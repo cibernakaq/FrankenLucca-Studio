@@ -305,6 +305,7 @@ enum {
     F_FLASH_SYNC, F_STATS, F_UI_INFO,
     F_AUDIO_IN, F_AUDIO_IN_INFO,                        // (optional: ain1, live audio input)
     F_LABELS_EPOCH, F_LABEL,                            // (optional: live panel labels, API.md engine.labels())
+    F_FB, F_FB_RESIZE,                                  // (optional: fb1, dynamic / widescreen framebuffer)
     F_N
 };
 const struct {
@@ -319,9 +320,14 @@ const struct {
     {"rfm1_flash_sync", 0, 1}, {"rfm1_stats", 2, 0},         {"rfm1_ui_info", 2, 0},
     {"rfm1_audio_in", 2, 0},   {"rfm1_audio_in_info", 2, 0},
     {"rfm1_labels_epoch", 0, 1}, {"rfm1_label", 1, 1},
+    {"rfm1_fb", 0, 1},         {"rfm1_fb_resize", 2, 1},
 };
-// optional, and with another signature as if absent (ain1's two; the live labels' two, as the web's engine.js)
-bool lenientExport(int f) { return f == F_AUDIO_IN || f == F_AUDIO_IN_INFO || f == F_LABELS_EPOCH || f == F_LABEL; }
+// optional, and with another signature as if absent (ain1's two; the live labels' two, fb1's two)
+bool lenientExport(int f)
+{
+    return f == F_AUDIO_IN || f == F_AUDIO_IN_INFO || f == F_LABELS_EPOCH || f == F_LABEL || f == F_FB ||
+           f == F_FB_RESIZE;
+}
 bool optionalExport(int f) { return f == F_INITIALIZE || lenientExport(f); }
 
 std::string base(const std::string &path)
@@ -900,6 +906,10 @@ struct core_w32 {
         shutdown, halted, flash_stage, flash, flash_dirty, flash_sync, param_epoch, knob_target, credits;
 };
 
+struct fb1_w32 {
+    uint32_t magic, version, max_w, max_h, width, height, stride, px_addr, writes, flags;
+};
+
 const int32_t LAYOUT[] = {
     sizeof(fm1panel_t),
     offsetof(fm1panel_t, keys), offsetof(fm1panel_t, buttons), offsetof(fm1panel_t, keys_tap),
@@ -1083,6 +1093,19 @@ public:
         sWords_ = scratch_ + STR_CAP;
         sAudio_ = (sWords_ + WORDS + 3u) & ~3u;
         sAudioIn_ = sAudio_ + AUDIO_FRAMES * 4;
+        if (fn_[F_FB] && fn_[F_FB_RESIZE] && !dead_) {
+            const uint32_t addr = call(F_FB);
+            if (!dead_ && inMem(addr, sizeof(fb1_w32))) {
+                fb1_w32 fb{};
+                std::memcpy(&fb, mem_ + addr, sizeof fb);
+                if (fb.magic == kFb1Magic && fb.version == kFb1Version &&
+                    fb.max_w > 0 && fb.max_h > 0 && fb.max_w <= kFb1MaxW && fb.max_h <= kFb1MaxH) {
+                    hasFb1_ = true;
+                    fbMaxW_ = (uint16_t)fb.max_w;
+                    fbMaxH_ = (uint16_t)fb.max_h;
+                }
+            }
+        }
         loadUs_ = (uint32_t)(usNow() - t0);
         return true;
     }
@@ -1094,6 +1117,56 @@ public:
     const char *kind() const override { return "wasm"; }
 
     fm1panel_t *panel() override { return panel_; }
+    bool has_fb1() const override { return hasFb1_; }
+    bool fb1_caps(uint16_t *max_w, uint16_t *max_h) const override
+    {
+        if (!hasFb1_) {
+            if (max_w)
+                *max_w = 0;
+            if (max_h)
+                *max_h = 0;
+            return false;
+        }
+        if (max_w)
+            *max_w = fbMaxW_;
+        if (max_h)
+            *max_h = fbMaxH_;
+        return true;
+    }
+    bool fb1_read(uint32_t *w, uint32_t *h, uint32_t *writes, const uint16_t **px) override
+    {
+        if (!hasFb1_ || dead_ || !fn_[F_FB])
+            return false;
+        const uint32_t addr = call(F_FB);
+        if (dead_ || !inMem(addr, sizeof(fb1_w32)))
+            return false;
+        fb1_w32 fb{};
+        std::memcpy(&fb, mem_ + addr, sizeof fb);
+        if (fb.magic != kFb1Magic || fb.version != kFb1Version || !(fb.flags & kFb1FlagActive))
+            return false;
+        if (!fb.width || !fb.height || fb.width > fb.max_w || fb.height > fb.max_h ||
+            fb.width > kFb1MaxW || fb.height > kFb1MaxH || fb.stride != fb.width)
+            return false;
+        const uint32_t bytes = fb.width * fb.height * 2u;
+        if (!inMem(fb.px_addr, bytes))
+            return false;
+        if (w)
+            *w = fb.width;
+        if (h)
+            *h = fb.height;
+        if (writes)
+            *writes = fb.writes;
+        if (px)
+            *px = reinterpret_cast<const uint16_t *>(mem_ + fb.px_addr);
+        return true;
+    }
+    bool fb1_resize(int32_t w, int32_t h) override
+    {
+        if (!hasFb1_ || dead_ || !fn_[F_FB_RESIZE])
+            return false;
+        const uint32_t rc = call(F_FB_RESIZE, (uint32_t)w, (uint32_t)h);
+        return !dead_ && rc != 0;
+    }
     uint8_t *flash() override
     {
         if (!d_.flash_size)
@@ -1526,6 +1599,8 @@ private:
     CoreDesc d_;
     fm1panel_t *panel_ = nullptr;
     uint8_t *flash_ = nullptr;
+    bool hasFb1_ = false;
+    uint16_t fbMaxW_ = 0, fbMaxH_ = 0;
     bool dead_ = false, shut_ = false;
     int exitCode_ = -1;
     uint32_t haltCode_ = 0;

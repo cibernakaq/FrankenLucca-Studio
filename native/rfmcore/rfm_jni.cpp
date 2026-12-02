@@ -710,6 +710,39 @@ JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativePreviewDirec
     return (jint)rfme_preview(host(p)->e, (uint32_t)have, static_cast<uint8_t *>(dst));
 }
 
+// (fb1) RGBA8888 preview up to 480x320 into direct `buf`; fills dims[0]=w, dims[1]=h and returns seq
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativePreviewEx(JNIEnv *env, jclass, jlong p, jint have,
+                                                                               jobject buf, jintArray dims)
+{
+    void *dst = buf ? env->GetDirectBufferAddress(buf) : nullptr;
+    const jlong cap = buf ? env->GetDirectBufferCapacity(buf) : 0;
+    if (!dst || cap < 240 * 240 * 4)
+        return 0;
+    uint16_t w = 240, h = 240;
+    const uint32_t seq = rfme_preview_ex(host(p)->e, (uint32_t)have, static_cast<uint8_t *>(dst), (uint32_t)cap, &w, &h);
+    if (dims && env->GetArrayLength(dims) >= 2) {
+        const jint wh[2] = {(jint)w, (jint)h};
+        env->SetIntArrayRegion(dims, 0, 2, wh);
+    }
+    return (jint)seq;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeFbCaps(JNIEnv *env, jclass, jlong p, jintArray out)
+{
+    uint16_t mw = 0, mh = 0;
+    const int ok = rfme_fb1_caps(host(p)->e, &mw, &mh);
+    if (out && env->GetArrayLength(out) >= 2) {
+        const jint wh[2] = {(jint)mw, (jint)mh};
+        env->SetIntArrayRegion(out, 0, 2, wh);
+    }
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeFbResize(JNIEnv *, jclass, jlong p, jint w, jint h)
+{
+    return rfme_fb1_resize(host(p)->e, (int32_t)w, (int32_t)h) ? JNI_TRUE : JNI_FALSE;
+}
+
 // rfme_panel into out (at least 56 ints): seq, keys, labels, enc[7], master, booted, play_green, master_pot,
 // pickup_seq, key_led[27], btn_led[14]; returns seq
 JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativePanel(JNIEnv *env, jclass, jlong p, jintArray out)

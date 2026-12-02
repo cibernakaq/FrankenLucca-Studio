@@ -35,6 +35,16 @@ interface PanelEngine {
     fun panel(out: IntArray): Int
     /** the LCD into [buf] (RGBA, 240 x 240) when it changed since [have]; its number */
     fun preview(have: Int, buf: ByteBuffer): Int
+    /** (fb1) dynamic RGBA preview into [buf] (up to 480 x 320 x 4) and active [dims] = [w, h]; its seq */
+    fun previewEx(have: Int, buf: ByteBuffer, dims: IntArray): Int {
+        dims[0] = 240
+        dims[1] = 240
+        return preview(have, buf)
+    }
+    /** (fb1) [maxW, maxH] if supported, or null */
+    fun fbCaps(): IntArray? = null
+    /** (fb1) request a framebuffer resize on the running core */
+    fun fbResize(w: Int, h: Int): Boolean = false
     val buttonNamesGen: Int
     fun buttonNames(): ButtonNames
     /** (A6) one channel message to the engine's MIDI in (toFirmware: straight to the firmware's) */
@@ -48,6 +58,9 @@ class EnginePanel(private val e: RfmEngine) : PanelEngine {
     override fun matrixEncoder(role: Int) = e.matrixEncoderId(role)
     override fun panel(out: IntArray) = e.panel(out)
     override fun preview(have: Int, buf: ByteBuffer) = e.previewDirect(have, buf)
+    override fun previewEx(have: Int, buf: ByteBuffer, dims: IntArray) = e.previewEx(have, buf, dims)
+    override fun fbCaps(): IntArray? = e.fbCaps()
+    override fun fbResize(w: Int, h: Int): Boolean = e.fbResize(w, h)
     override val buttonNamesGen get() = e.buttonNamesGen
     override fun buttonNames(): ButtonNames = PanelFeed.parseNames(e.buttonNamesText())
     override fun midiIn(bytes: ByteArray, toFirmware: Boolean) { e.midiIn(bytes, toFirmware = toFirmware) }
@@ -101,9 +114,18 @@ class PanelFeed(host: PanelEngine?) {
     var host: PanelEngine? = host
         private set
 
-    /** the core's screen: one bitmap updated in place; [frames] moves with each new frame */
-    val bitmap: Bitmap = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
-    val image: ImageBitmap = bitmap.asImageBitmap()
+    /** the core's screen: one bitmap per active resolution updated in place; [frames] moves with each new frame */
+    var bitmap: Bitmap by mutableStateOf(Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888))
+        private set
+    var image: ImageBitmap by mutableStateOf(bitmap.asImageBitmap())
+        private set
+    var displayWidth by mutableIntStateOf(240)
+        private set
+    var displayHeight by mutableIntStateOf(240)
+        private set
+    var fbCaps by mutableStateOf<IntArray?>(null)
+        private set
+    val supportsFb1: Boolean get() = fbCaps != null
     var frames by mutableIntStateOf(0)
         private set
     val lights = PanelLights()
@@ -125,7 +147,8 @@ class PanelFeed(host: PanelEngine?) {
     /** a knob turned (or MASTER moved) by a touch on this screen */
     var onKnobTouched: ((PanelKnob) -> Unit)? = null
 
-    private val rgba: ByteBuffer = ByteBuffer.allocateDirect(240 * 240 * 4).order(ByteOrder.nativeOrder())
+    private val rgba: ByteBuffer = ByteBuffer.allocateDirect(RfmEngine.FB1_MAX_W * RfmEngine.FB1_MAX_H * 4).order(ByteOrder.nativeOrder())
+    private val previewDims = IntArray(2) { 240 }
     private val panelBuf = IntArray(56)
     private var panelSeq = 0
     private var previewSeq = 0
@@ -141,11 +164,15 @@ class PanelFeed(host: PanelEngine?) {
 
     fun attach(h: PanelEngine?) {
         host = h
+        fbCaps = h?.fbCaps()
         panelSeq = 0
         previewSeq = 0
         namesGen = -1
         pickupSeq = null
     }
+
+    /** (fb1) request a display resolution (e.g. 480x272 or 240x240) when the booted core supports fb1 */
+    fun fbResize(w: Int, h: Int): Boolean = host?.fbResize(w, h) == true
 
     // ---- in (the same path as the FM-1's events)
 
@@ -264,19 +291,32 @@ class PanelFeed(host: PanelEngine?) {
         val g = h.buttonNamesGen
         if (g != namesGen) {
             namesGen = g
+            fbCaps = h.fbCaps()
             val n = h.buttonNames()
             if (n != names) names = n
         }
         onTick?.invoke()
-        rgba.rewind()
-        val s = h.preview(previewSeq, rgba)
+        rgba.clear()
+        val s = h.previewEx(previewSeq, rgba, previewDims)
         if (s != previewSeq && s != 0) {
             previewSeq = s
+            val pw = previewDims[0].coerceIn(1, RfmEngine.FB1_MAX_W)
+            val ph = previewDims[1].coerceIn(1, RfmEngine.FB1_MAX_H)
+            if (pw != displayWidth || ph != displayHeight) {
+                val nb = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+                bitmap = nb
+                image = nb.asImageBitmap()
+                displayWidth = pw
+                displayHeight = ph
+            }
+            rgba.limit(pw * ph * 4)
             rgba.rewind()
             bitmap.copyPixelsFromBuffer(rgba)
             frames++
-            rgba.rewind()
-            onFrame?.invoke(rgba)
+            if (pw == 240 && ph == 240) {
+                rgba.rewind()
+                onFrame?.invoke(rgba)
+            }
         }
     }
 

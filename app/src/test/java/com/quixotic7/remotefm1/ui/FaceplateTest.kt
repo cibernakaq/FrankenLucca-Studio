@@ -6,6 +6,7 @@
 package com.quixotic7.remotefm1.ui
 
 import com.quixotic7.remotefm1.ui.faceplate.ButtonNames
+import com.quixotic7.remotefm1.ui.faceplate.DisplayGeometry
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.FilmGeometry
@@ -277,5 +278,36 @@ class ButtonNamesTest {
         // the setting off, or a list not 14 long: all printed
         assertEquals(ButtonNames.PRINTED, ButtonNames(fw, use = false).labels)
         assertEquals(ButtonNames.PRINTED, ButtonNames(fw.dropLast(1)).labels)
+    }
+}
+
+class DisplayGeometryTest {
+    @Test fun fitAspectClassicAndWidescreen() {
+        val sq = DisplayGeometry.fitAspect(800f, 400f, 240, 240)
+        assertEquals(200f, sq.x, 0.01f)
+        assertEquals(0f, sq.y, 0.01f)
+        assertEquals(400f, sq.w, 0.01f)
+        assertEquals(400f, sq.h, 0.01f)
+
+        val wideInLandscape = DisplayGeometry.fitAspect(852f, 393f, 480, 272)
+        val expectedScale = 393f / 272f
+        assertEquals(480f * expectedScale, wideInLandscape.w, 0.05f)
+        assertEquals(393f, wideInLandscape.h, 0.05f)
+        assertEquals((852f - wideInLandscape.w) / 2f, wideInLandscape.x, 0.05f)
+
+        val wideInSquare = DisplayGeometry.fitAspect(240f, 240f, 480, 272)
+        assertEquals(240f, wideInSquare.w, 0.01f)
+        assertEquals(136f, wideInSquare.h, 0.01f)
+        assertEquals(52f, wideInSquare.y, 0.01f)
+    }
+
+    @Test fun bezelLayoutMatchesSquareAndRectangular() {
+        val classic = DisplayGeometry.layout(200f, 200f, 240, 240, density = 3f)
+        assertEquals(classic.lcd.w, classic.lcd.h, 0.01f)
+        assertTrue(classic.lcd.w > 170f && classic.lcd.w < 200f)
+
+        val wide = DisplayGeometry.layout(500f, 290f, 480, 272, density = 2f)
+        assertEquals(480f / 272f, wide.lcd.w / wide.lcd.h, 0.01f)
+        assertTrue(wide.lcd.x >= 6f && wide.lcd.y >= 6f)
     }
 }

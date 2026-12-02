@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.quixotic7.remotefm1.RfmEngine
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Skin
@@ -403,7 +405,21 @@ private fun ScreenOnlyView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip:
     val m = FaceplateLayout.Mapper(ref, PSize(w, h), uniform = true)
     val margin = 16 * m.s
     val top = if (portrait) 0f else 22f
-    val side = max(40f, minOf(w - 2 * margin, h - 2 * margin - 2 * top))
+    val wide = feed.supportsFb1 && w > h * 1.15f && ui.wideDisplay
+    DisposableEffect(wide, ui.displayAlone) {
+        if (wide && !ui.displayAlone) feed.fbResize(RfmEngine.FB1_WIDE_W, RfmEngine.FB1_WIDE_H)
+        onDispose {
+            if (wide && !ui.displayAlone && feed.supportsFb1) feed.fbResize(240, 240)
+        }
+    }
+    val box = if (wide) {
+        val availW = max(80f, w - 2 * margin)
+        val availH = max(48f, h - 2 * margin - 2 * top)
+        DisplayGeometry.fitAspect(availW, availH, RfmEngine.FB1_WIDE_W, RfmEngine.FB1_WIDE_H)
+    } else {
+        val side = max(40f, minOf(w - 2 * margin, h - 2 * margin - 2 * top))
+        PRect(0f, 0f, side, side)
+    }
     Box(Modifier.fillMaxSize()) {
         if (chrome) {
             if (portrait && w < 600) {
@@ -415,6 +431,6 @@ private fun ScreenOnlyView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip:
                 Grabber(theme, 88f, 40f, 20f, openSheet, Modifier.centredAt(w / 2, 22f, 88f, 44f))
             }
         }
-        ProtectedDisplay(feed, theme, side, ui, Modifier.centredAt(w / 2, h / 2, side, side))
+        ProtectedDisplay(feed, theme, box.w, ui, Modifier.centredAt(w / 2, h / 2, box.w, box.h), height = box.h)
     }
 }

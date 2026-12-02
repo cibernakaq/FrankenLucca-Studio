@@ -296,6 +296,11 @@ void rfme_test_slowdown(rfme_t *e, float factor);
 // the LCD last published (any thread but the clock's): if its number differs from `have`, copied as RGBA8888
 // (240 x 240 x 4) into rgba; returns its number (0: none yet)
 uint32_t rfme_preview(rfme_t *e, uint32_t have, uint8_t *rgba);
+// (fb1) widescreen / dynamic preview & capability helpers: fills *w and *h with active frame size and writes
+// *w x *h x 4 RGBA8888 into `rgba` when `cap_bytes` is large enough
+uint32_t rfme_preview_ex(rfme_t *e, uint32_t have, uint8_t *rgba, uint32_t cap_bytes, uint16_t *w, uint16_t *h);
+int rfme_fb1_caps(rfme_t *e, uint16_t *max_w, uint16_t *max_h);
+int rfme_fb1_resize(rfme_t *e, int32_t w, int32_t h);
 // (RFME_CLOCK_CALLER or NONE) FNV-1a of the core's LCD as it is now
 uint32_t rfme_lcd_hash(rfme_t *e);
 

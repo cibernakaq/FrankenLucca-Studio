@@ -162,6 +162,15 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     /** The LCD (240 x 240 RGBA) into the direct buffer [rgba] when it changed since [have]; returns its number. */
     fun previewDirect(have: Int, rgba: java.nio.ByteBuffer): Int = nativePreviewDirect(handle, have, rgba)
 
+    /** (fb1) Active RGBA preview (up to [FB1_MAX_W] x [FB1_MAX_H]) into direct [rgba]; fills [dims] = [w, h]. */
+    fun previewEx(have: Int, rgba: java.nio.ByteBuffer, dims: IntArray): Int = nativePreviewEx(handle, have, rgba, dims)
+
+    /** (fb1) Non-null [maxW, maxH] when the booted core exports rfm1_fb / rfm1_fb_resize; null otherwise. */
+    fun fbCaps(out: IntArray = IntArray(2)): IntArray? = if (nativeFbCaps(handle, out)) out else null
+
+    /** (fb1) Requests a framebuffer resize (e.g. 480x272 or 240x240) on the running core; false if unsupported. */
+    fun fbResize(width: Int, height: Int): Boolean = nativeFbResize(handle, width, height)
+
     /** rfme_panel into [out] (56 ints, PanelFeed's layout); returns its seq (0: none yet). */
     fun panel(out: IntArray): Int = nativePanel(handle, out)
 
@@ -284,6 +293,10 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         const val B_PLAY = 10; const val B_REC = 11; const val B_OCTDN = 12; const val B_OCTUP = 13
         const val E_SELECT = 0; const val E_ALGO = 1; const val E_PRESETS = 2; const val E_K1 = 3; const val E_K2 = 4
         const val E_K3 = 5; const val E_K4 = 6
+        const val FB1_MAX_W = 480
+        const val FB1_MAX_H = 320
+        const val FB1_WIDE_W = 480
+        const val FB1_WIDE_H = 272
 
         init {
             System.loadLibrary("rfmcore")
@@ -342,6 +355,9 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeClockSwap(h: Long, from: Int, to: Int): Boolean
         @JvmStatic private external fun nativeTestAudioHang(h: Long, closeMs: Int, openMs: Int)
         @JvmStatic private external fun nativePreviewDirect(h: Long, have: Int, rgba: java.nio.ByteBuffer): Int
+        @JvmStatic private external fun nativePreviewEx(h: Long, have: Int, rgba: java.nio.ByteBuffer, dims: IntArray): Int
+        @JvmStatic private external fun nativeFbCaps(h: Long, out: IntArray): Boolean
+        @JvmStatic private external fun nativeFbResize(h: Long, w: Int, height: Int): Boolean
         @JvmStatic private external fun nativePanel(h: Long, out: IntArray): Int
         @JvmStatic private external fun nativeButtonNamesGen(h: Long): Int
         @JvmStatic private external fun nativeButtonNames(h: Long): String

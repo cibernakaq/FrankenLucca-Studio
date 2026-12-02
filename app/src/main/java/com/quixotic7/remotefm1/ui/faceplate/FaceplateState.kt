@@ -29,6 +29,7 @@ class FaceplateUi {
     var sheetOpen by mutableStateOf(false)
     var editorOpen by mutableStateOf(false)
     var displayAlone by mutableStateOf(false)       // the display alone, full size (a double tap on it)
+    var wideDisplay by mutableStateOf(true)         // (fb1) use rectangular 480x272 in wide display views when supported
     var firmwareName by mutableStateOf<String?>(null)   // the running firmware: the status row's word
 
     val word: String get() = word(firmwareName)

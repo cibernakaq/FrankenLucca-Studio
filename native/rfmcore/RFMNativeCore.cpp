@@ -221,6 +221,10 @@ public:
     const char *kind() const override { return in_->kind(); }
     fm1panel_t *panel() override { return in_->panel(); }
     uint8_t *flash() override { return in_->flash(); }
+    bool has_fb1() const override { return in_->has_fb1(); }
+    bool fb1_caps(uint16_t *mw, uint16_t *mh) const override { return in_->fb1_caps(mw, mh); }
+    bool fb1_read(uint32_t *w, uint32_t *h, uint32_t *wr, const uint16_t **px) override { return in_->fb1_read(w, h, wr, px); }
+    bool fb1_resize(int32_t w, int32_t h) override { return in_->fb1_resize(w, h); }
     void options(const char *p, int a, int b, int c) override { in_->options(p, a, b, c); }
     bool has_boot_options() const override { return in_->has_boot_options(); }
     int boot_options(int f, const char *r, int s) override { return in_->boot_options(f, r, s); }

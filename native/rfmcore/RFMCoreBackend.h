@@ -145,6 +145,12 @@ struct AudioIn {
     }
 };
 
+inline constexpr uint32_t kFb1Magic = 0x31424652u;
+inline constexpr uint32_t kFb1Version = 1u;
+inline constexpr uint32_t kFb1MaxW = 480u;
+inline constexpr uint32_t kFb1MaxH = 320u;
+inline constexpr uint32_t kFb1FlagActive = 1u;
+
 class CoreBackend {
 public:
     virtual ~CoreBackend() = default;
@@ -158,6 +164,20 @@ public:
     virtual fm1panel_t *panel() = 0;
     virtual uint8_t *flash() = 0;                       // flash_size() bytes, or nullptr: no flash
     uint32_t flash_size() const { return info().flash_size; }
+    virtual bool has_fb1() const { return false; }
+    virtual bool fb1_caps(uint16_t *max_w, uint16_t *max_h) const
+    {
+        if (max_w)
+            *max_w = 0;
+        if (max_h)
+            *max_h = 0;
+        return false;
+    }
+    virtual bool fb1_read(uint32_t * /*w*/, uint32_t * /*h*/, uint32_t * /*writes*/, const uint16_t ** /*px*/)
+    {
+        return false;
+    }
+    virtual bool fb1_resize(int32_t /*w*/, int32_t /*h*/) { return false; }
 
     // ---- fm1core.h's entry points (the clock's thread, one at a time), same meaning and arguments
     virtual void options(const char *flash_path, int no_flash, int save_on_exit, int headless) = 0;

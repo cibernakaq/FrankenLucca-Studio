@@ -17,6 +17,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -24,8 +25,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,10 +53,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.quixotic7.remotefm1.RfmEngine
 import com.quixotic7.remotefm1.ui.theme.Palette
+import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Theme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -161,17 +171,29 @@ fun ScreenFilm(geo: FilmGeometry, protector: ScreenProtector, w: Float, h: Float
 
 /** the faceplate's display: a double tap shows the display alone */
 @Composable
-fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi, modifier: Modifier = Modifier) {
+fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi, modifier: Modifier = Modifier,
+                     height: Float = size) {
     DisplayView(feed, theme, size, modifier.testTag("display").pointerInput(Unit) {
         detectTapGestures(onDoubleTap = { ui.displayAlone = true })
-    })
+    }, height = height)
 }
 
-/** the display alone, filling the view: black, square, as large as fits */
+/** the display alone, filling the view: black, aspect-fitted (240x240 classic or 480x272 fb1 widescreen) */
 @Composable
 fun FullDisplay(feed: PanelFeed, ui: FaceplateUi) {
     val drag = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val canWide = feed.supportsFb1
+    val useWide = canWide && ui.wideDisplay
+    DisposableEffect(canWide, useWide) {
+        if (canWide) {
+            if (useWide) feed.fbResize(RfmEngine.FB1_WIDE_W, RfmEngine.FB1_WIDE_H)
+            else feed.fbResize(240, 240)
+        }
+        onDispose {
+            if (feed.supportsFb1) feed.fbResize(240, 240)
+        }
+    }
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black).testTag("display-alone")
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { ui.displayAlone = false }) }
@@ -199,12 +221,28 @@ fun FullDisplay(feed: PanelFeed, ui: FaceplateUi) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        val side = min(maxWidth.value, maxHeight.value)
-        Canvas(Modifier.size(side.dp).offset { IntOffset(0, (drag.value * density).roundToInt()) }
+        val dw = max(1, feed.displayWidth)
+        val dh = max(1, feed.displayHeight)
+        val fitted = DisplayGeometry.fitAspect(maxWidth.value, maxHeight.value, dw, dh)
+        Canvas(Modifier.size(fitted.w.dp, fitted.h.dp).offset { IntOffset(0, (drag.value * density).roundToInt()) }
             .semantics { contentDescription = "FM-1 display" }) {
             feed.frames
-            drawImage(feed.image, IntOffset.Zero, IntSize(240, 240), IntOffset.Zero,
+            drawImage(feed.image, IntOffset.Zero, IntSize(dw, dh), IntOffset.Zero,
                       IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.None)
+        }
+        if (canWide) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(12.dp)
+                    .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+                    .clickable { ui.wideDisplay = !ui.wideDisplay }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                BasicText(
+                    if (useWide) "${RfmEngine.FB1_WIDE_W}x${RfmEngine.FB1_WIDE_H}" else "240x240",
+                    style = TextStyle(color = Color.White.copy(alpha = 0.85f), fontFamily = RfmFonts.ui,
+                                      fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                )
+            }
         }
     }
 }

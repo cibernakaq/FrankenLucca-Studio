@@ -129,32 +129,69 @@ private fun rnd(v: Float) = Math.round(v).toFloat()
 
 // ---------------------------------------------------------------- 5.1 Display
 
-/** the bezel and the core's 240 x 240 framebuffer, nearest-neighbour, snapped to whole device pixels when that keeps
- *  at least 92 % of the room */
+/** geometric layout helpers for classic (240x240) and rectangular (fb1) displays */
+object DisplayGeometry {
+    data class BoxLayout(val lcd: PRect, val bezelRadius: Float, val lcdRadius: Float)
+
+    private fun rndPx(v: Float) = Math.round(v).toFloat()
+
+    /** fits [srcW]:[srcH] proportionally centred inside [availW] x [availH] */
+    fun fitAspect(availW: Float, availH: Float, srcW: Int, srcH: Int): PRect {
+        val sw = max(1, srcW).toFloat()
+        val sh = max(1, srcH).toFloat()
+        val s = min(max(0f, availW) / sw, max(0f, availH) / sh)
+        val w = sw * s
+        val h = sh * s
+        return PRect((availW - w) / 2f, (availH - h) / 2f, w, h)
+    }
+
+    /** bezel geometry for [boxW] x [boxH] dp containing [srcW] x [srcH] px, integer-snapped when >= 92% fills inner box */
+    fun layout(boxW: Float, boxH: Float, srcW: Int, srcH: Int, density: Float): BoxLayout {
+        val ref = min(boxW, boxH)
+        val pad = max(6f, rndPx(ref * 0.045f))
+        val br = max(10f, rndPx(ref * 0.09f))
+        val lr = max(4f, rndPx(ref * 0.035f))
+        val innerW = max(1f, boxW - 2 * pad)
+        val innerH = max(1f, boxH - 2 * pad)
+        val dw = max(1, srcW)
+        val dh = max(1, srcH)
+        val fitted = fitAspect(innerW, innerH, dw, dh)
+        val k = floor(min(innerW * density / dw, innerH * density / dh))
+        val useSnap = k >= 1f && k * dw / density >= fitted.w * 0.92f && k * dh / density >= fitted.h * 0.92f
+        val lw = if (useSnap) k * dw / density else fitted.w
+        val lh = if (useSnap) k * dh / density else fitted.h
+        val rScale = min(lw / innerW, lh / innerH)
+        return BoxLayout(PRect((boxW - lw) / 2f, (boxH - lh) / 2f, lw, lh), br, lr * rScale)
+    }
+}
+
+/** the bezel and the core's framebuffer (240 x 240 classic or fb1 rectangular), nearest-neighbour, snapped to whole
+ *  device pixels when that keeps at least 92 % of the fitted room */
 @Composable
-fun DisplayView(feed: PanelFeed, theme: Theme, size: Float, modifier: Modifier = Modifier) {
+fun DisplayView(feed: PanelFeed, theme: Theme, size: Float, modifier: Modifier = Modifier, height: Float = size) {
     val density = LocalDensity.current.density
-    Canvas(modifier.size(size.dp).semantics { contentDescription = "FM-1 display" }) {
-        val px = this.size.width
-        val u = px / size                                       // px per dp
-        val pad = max(6f, rnd(size * 0.045f))
-        val br = max(10f, rnd(size * 0.09f))
-        val lr = max(4f, rnd(size * 0.035f))
-        val inner = size - 2 * pad
-        val k = floor(inner * density / 240)
-        val snapped = if (k >= 1 && k * 240 / density >= inner * 0.92f) k * 240 / density else inner
-        drawRoundRect(Color.Black.copy(alpha = 0.25f), Offset(0f, 4 * u), Size(px, px), CornerRadius(br * u))
-        drawRoundRect(theme.bezel.color, Offset.Zero, Size(px, px), CornerRadius(br * u))
-        val s = snapped * u
-        val o = (px - s) / 2
-        val clip = Path().apply { addRoundRect(RoundRect(o, o, o + s, o + s, CornerRadius(lr * snapped / inner * u))) }
+    Canvas(modifier.size(size.dp, height.dp).semantics { contentDescription = "FM-1 display" }) {
+        val pxW = this.size.width
+        val pxH = this.size.height
+        val u = pxW / max(1f, size)                           // px per dp
+        val dw = max(1, feed.displayWidth)
+        val dh = max(1, feed.displayHeight)
+        val geo = DisplayGeometry.layout(size, height, dw, dh, density)
+        drawRoundRect(Color.Black.copy(alpha = 0.25f), Offset(0f, 4 * u), Size(pxW, pxH),
+                      CornerRadius(geo.bezelRadius * u))
+        drawRoundRect(theme.bezel.color, Offset.Zero, Size(pxW, pxH), CornerRadius(geo.bezelRadius * u))
+        val ox = geo.lcd.x * u
+        val oy = geo.lcd.y * u
+        val lw = geo.lcd.w * u
+        val lh = geo.lcd.h * u
+        val clip = Path().apply { addRoundRect(RoundRect(ox, oy, ox + lw, oy + lh, CornerRadius(geo.lcdRadius * u))) }
         feed.frames                                             // (redrawn on each frame)
         clipPath(clip) {
-            drawRect(Color.Black, Offset(o, o), Size(s, s))
-            drawImage(feed.image, srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
-                      srcSize = androidx.compose.ui.unit.IntSize(240, 240),
-                      dstOffset = androidx.compose.ui.unit.IntOffset(o.roundToInt(), o.roundToInt()),
-                      dstSize = androidx.compose.ui.unit.IntSize(s.roundToInt(), s.roundToInt()),
+            drawRect(Color.Black, Offset(ox, oy), Size(lw, lh))
+            drawImage(feed.image, srcOffset = IntOffset.Zero,
+                      srcSize = androidx.compose.ui.unit.IntSize(dw, dh),
+                      dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt()),
+                      dstSize = androidx.compose.ui.unit.IntSize(lw.roundToInt(), lh.roundToInt()),
                       filterQuality = FilterQuality.None)
         }
     }

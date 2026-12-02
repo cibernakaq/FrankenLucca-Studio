@@ -125,9 +125,10 @@ rfm_event_t panelEvent(uint8_t type, uint8_t index, int value)
 }
 
 struct Preview {
-    uint16_t lcd[FM1P_LCD_W * FM1P_LCD_H];
+    uint16_t lcd[rfm::kFb1MaxW * rfm::kFb1MaxH];
     rfm_leds_t leds;
     uint32_t seq = 0, devMs = 0;
+    uint16_t w = FM1P_LCD_W, h = FM1P_LCD_H;
 };
 
 double ticksToUs() { return rfm::kUsPerTick; }
@@ -218,6 +219,10 @@ struct rfme final : rfm::MoveTarget {
     std::mutex coreLock;                    // guards `core` against an unload while another thread reads its names
     int32_t masterV = -1;
     uint32_t lastPub = 0, lastWrites = 0, linkPubs = 0, pubSeq = 0;
+    uint16_t lastViewW = FM1P_LCD_W, lastViewH = FM1P_LCD_H;
+    std::atomic<bool> fb1Supported{false};
+    std::atomic<uint16_t> fb1MaxW{0}, fb1MaxH{0};
+    std::atomic<uint32_t> fbReq{0}, fbWantPack{0};
     uint32_t lastLinkPub = 0, lastLinkWrites = 0;
     rfm_leds_t lastLeds{}, lastLinkLeds{};
     // the on-screen panel's state (the clock's own, then published): each keymap id's LED (column, line), -1 none
@@ -696,15 +701,27 @@ struct rfme final : rfm::MoveTarget {
             lastLinkWrites = writes;
             lastLinkLeds = l;
         }
-        if (viewDue && (!pubValid || writes != lastWrites || !rfm_leds_equal(&l, &lastLeds))) {
+        uint32_t fbW = FM1P_LCD_W, fbH = FM1P_LCD_H, fbWrites = 0;
+        const uint16_t *fbPx = nullptr;
+        const bool fbActive = viewDue && core && core->fb1_read(&fbW, &fbH, &fbWrites, &fbPx);
+        const uint16_t viewW = fbActive ? (uint16_t)fbW : (uint16_t)FM1P_LCD_W;
+        const uint16_t viewH = fbActive ? (uint16_t)fbH : (uint16_t)FM1P_LCD_H;
+        const uint32_t viewWrites = fbActive ? (writes ^ fbWrites) : writes;
+        const uint16_t *viewSrc = fbActive ? fbPx : h->lcd;
+        if (viewDue && (!pubValid || viewWrites != lastWrites || viewW != lastViewW || viewH != lastViewH ||
+                        !rfm_leds_equal(&l, &lastLeds))) {
             Preview &p = preview.back();
-            std::memcpy(p.lcd, h->lcd, sizeof p.lcd);
+            std::memcpy(p.lcd, viewSrc, (size_t)viewW * viewH * sizeof(uint16_t));
             p.leds = l;
+            p.w = viewW;
+            p.h = viewH;
             p.seq = ++pubSeq;
             p.devMs = ms;
             preview.publish();
             lastPub = ms;
-            lastWrites = writes;
+            lastWrites = viewWrites;
+            lastViewW = viewW;
+            lastViewH = viewH;
             lastLeds = l;
             pubValid = true;
             snapshots.fetch_add(1, std::memory_order_relaxed);
@@ -758,6 +775,14 @@ struct rfme final : rfm::MoveTarget {
         }
         while (in.pop(ev))
             apply(ev);
+        if (const uint32_t req = fbReq.exchange(0, std::memory_order_acq_rel)) {
+            const int32_t rw = (int32_t)((req >> 16) - 1u);
+            const int32_t rh = (int32_t)((req & 0xFFFFu) - 1u);
+            if (core && core->has_fb1()) {
+                core->fb1_resize(rw, rh);
+                pubValid = false;
+            }
+        }
         // the Ableton Move (MoveLink.h; iOS ad33e95): its input, its sequencer by this clock (notes into the firmware
         // now), the FM-1's LEDs and screen back to it
         rfm::MoveLink *mv = move.load(std::memory_order_acquire);
@@ -1197,6 +1222,11 @@ struct rfme final : rfm::MoveTarget {
             booted = false;
             halted.store(false);
             haltCode.store(0);
+            fb1Supported.store(false, std::memory_order_release);
+            fb1MaxW.store(0, std::memory_order_relaxed);
+            fb1MaxH.store(0, std::memory_order_relaxed);
+            fbReq.store(0, std::memory_order_relaxed);
+            fbWantPack.store(0, std::memory_order_relaxed);
             core.reset();                               // (shutdown(); a native slot: dlclose, given back)
             namesGen.fetch_add(1);
         }
@@ -1216,6 +1246,11 @@ struct rfme final : rfm::MoveTarget {
         core->set_audio_in(&ain);
         dev = std::make_unique<rfm::CoreDevice>(*core);
         dev->set_frame_ms(frameMs.load(std::memory_order_relaxed));
+        uint16_t mw = 0, mh = 0;
+        const bool hasFb = core->fb1_caps(&mw, &mh);
+        fb1MaxW.store(hasFb ? mw : 0, std::memory_order_relaxed);
+        fb1MaxH.store(hasFb ? mh : 0, std::memory_order_relaxed);
+        fb1Supported.store(hasFb, std::memory_order_release);
         namesGen.fetch_add(1);
         return true;
     }
@@ -1235,6 +1270,10 @@ struct rfme final : rfm::MoveTarget {
         masterV = -1;
         pubValid = linkValid = false;
         lastPub = lastLinkPub = lastFlashCheck = lastStats = 0;
+        lastViewW = FM1P_LCD_W;
+        lastViewH = FM1P_LCD_H;
+        if (const uint32_t want = fbWantPack.load(std::memory_order_acquire))
+            fbReq.store(want, std::memory_order_release);
         lastPanel = 0;
         panelLast.booted = 0;                            // (differs from the first state: published again)
         const rfm::CoreDesc &d = core->info();
@@ -1702,14 +1741,92 @@ int rfme_test_core_threads(void) { return gCoreThreads.load(); }
 
 int rfme_test_realtime(double period_s) { return rfm::setRealtime(period_s) ? 1 : 0; }
 
+uint32_t rfme_preview_ex(rfme_t *e, uint32_t have, uint8_t *rgba, uint32_t cap_bytes, uint16_t *w, uint16_t *h)
+{
+    if (const Preview *p = e->preview.take())
+        e->viewSeq = p->seq;
+    const Preview *cur = e->preview.front();
+    const uint16_t pw = cur->w ? cur->w : (uint16_t)FM1P_LCD_W;
+    const uint16_t ph = cur->h ? cur->h : (uint16_t)FM1P_LCD_H;
+    if (w)
+        *w = pw;
+    if (h)
+        *h = ph;
+    if (!e->viewSeq || e->viewSeq == have || !rgba)
+        return e->viewSeq;
+    const uint32_t need = (uint32_t)pw * ph * 4u;
+    if (cap_bytes < need)
+        return 0;
+    rfm::lcdToRGBA(cur->lcd, rgba, (uint32_t)pw * ph);
+    return e->viewSeq;
+}
+
 uint32_t rfme_preview(rfme_t *e, uint32_t have, uint8_t *rgba)
 {
     if (const Preview *p = e->preview.take())
         e->viewSeq = p->seq;
     if (!e->viewSeq || e->viewSeq == have || !rgba)
         return e->viewSeq;
-    rfm::lcdToRGBA(e->preview.front()->lcd, rgba, FM1P_LCD_W * FM1P_LCD_H);
+    const Preview *cur = e->preview.front();
+    const uint32_t pw = cur->w ? cur->w : (uint32_t)FM1P_LCD_W;
+    const uint32_t ph = cur->h ? cur->h : (uint32_t)FM1P_LCD_H;
+    if (pw == FM1P_LCD_W && ph == FM1P_LCD_H) {
+        rfm::lcdToRGBA(cur->lcd, rgba, FM1P_LCD_W * FM1P_LCD_H);
+    } else {
+        // Legacy 240x240 buffer callers (e.g. thumbnails/tests): fill valid region safely without buffer overrun
+        std::memset(rgba, 0, FM1P_LCD_W * FM1P_LCD_H * 4u);
+        const uint32_t cw = pw < FM1P_LCD_W ? pw : FM1P_LCD_W;
+        const uint32_t ch = ph < FM1P_LCD_H ? ph : FM1P_LCD_H;
+        for (uint32_t y = 0; y < ch; y++)
+            rfm::lcdToRGBA(cur->lcd + y * pw, rgba + y * FM1P_LCD_W * 4u, cw);
+    }
     return e->viewSeq;
+}
+
+int rfme_fb1_caps(rfme_t *e, uint16_t *max_w, uint16_t *max_h)
+{
+    if (!e || !e->fb1Supported.load(std::memory_order_acquire)) {
+        if (max_w)
+            *max_w = 0;
+        if (max_h)
+            *max_h = 0;
+        return 0;
+    }
+    if (max_w)
+        *max_w = e->fb1MaxW.load(std::memory_order_relaxed);
+    if (max_h)
+        *max_h = e->fb1MaxH.load(std::memory_order_relaxed);
+    return 1;
+}
+
+int rfme_fb1_resize(rfme_t *e, int32_t w, int32_t h)
+{
+    if (!e || !e->fb1Supported.load(std::memory_order_acquire))
+        return 0;
+    const uint16_t mw = e->fb1MaxW.load(std::memory_order_relaxed);
+    const uint16_t mh = e->fb1MaxH.load(std::memory_order_relaxed);
+    if (w < (int32_t)FM1P_LCD_W)
+        w = FM1P_LCD_W;
+    if (h < (int32_t)FM1P_LCD_H)
+        h = FM1P_LCD_H;
+    if (mw && w > (int32_t)mw)
+        w = mw;
+    if (mh && h > (int32_t)mh)
+        h = mh;
+    const uint32_t pack = (((uint32_t)w + 1u) << 16) | ((uint32_t)h + 1u);
+    e->fbWantPack.store(pack, std::memory_order_release);
+    const int clk = e->clock.load(std::memory_order_seq_cst);
+    if ((clk == RFME_CLOCK_NONE || clk == RFME_CLOCK_CALLER) && e->inClock.load(std::memory_order_acquire) == 0 &&
+        e->core && e->booted) {
+        std::lock_guard<std::mutex> g(e->coreLock);
+        const bool ok = e->core->fb1_resize(w, h);
+        e->pubValid = false;
+        e->publish(e->devMs.load(std::memory_order_relaxed));
+        return ok ? 1 : 0;
+    }
+    e->fbReq.store(pack, std::memory_order_release);
+    e->wake.signal();
+    return 1;
 }
 
 uint32_t rfme_button_names_gen(rfme_t *e) { return e->namesGen.load(); }
