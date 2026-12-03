@@ -68,7 +68,7 @@ class FilmGeometry(val display: PRect, val radius: Float, val tab: PRect) {
     companion object {
         /** the tab's square beside a display, as on the FM-1: right of it, level with its top, overlapping a little */
         fun tab(display: PRect): PRect {
-            val t = Math.round(display.w * 0.13f).toFloat()
+            val t = Math.round(min(display.w, display.h) * 0.13f).toFloat()
             val o = Math.round(t * 0.15f).toFloat()
             return PRect(display.maxX - o, display.minY + o, t, t)
         }

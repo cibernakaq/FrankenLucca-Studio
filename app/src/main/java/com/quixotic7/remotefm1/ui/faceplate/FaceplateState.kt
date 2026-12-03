@@ -28,11 +28,22 @@ class FaceplateUi {
     var stepNumbers by mutableStateOf(false)        // step numbers 1-16 on the naturals (Settings)
     var sheetOpen by mutableStateOf(false)
     var editorOpen by mutableStateOf(false)
-    var displayAlone by mutableStateOf(false)       // the display alone, full size (a double tap on it)
-    var wideDisplay by mutableStateOf(true)         // (fb1) use rectangular 480x272 in wide display views when supported
+    var expandedDisplay by mutableStateOf(false)    // inline expanded screen (~2x width / 480x272) inside the faceplate
     var firmwareName by mutableStateOf<String?>(null)   // the running firmware: the status row's word
 
     val word: String get() = word(firmwareName)
+
+    /** toggles inline expanded display (~480x272 when fb1 is supported) and syncs the core without entering fullscreen */
+    fun toggleExpandedDisplay(feed: PanelFeed) {
+        val next = !expandedDisplay
+        expandedDisplay = next
+        if (feed.supportsFb1) {
+            feed.fbResize(
+                if (next) com.quixotic7.remotefm1.RfmEngine.FB1_WIDE_W else 240,
+                if (next) com.quixotic7.remotefm1.RfmEngine.FB1_WIDE_H else 240,
+            )
+        }
+    }
 
     /** the next or previous view (a sideways swipe: +1 / -1) */
     fun move(d: Int) {

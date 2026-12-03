@@ -49,7 +49,7 @@ static_assert(sizeof(RemoteSnapshot::lcd) == sizeof(fm1panel_t::lcd), "the LCD l
 namespace {
 
 constexpr uint32_t kPeriodMs = RemoteLink::kPeriodMs;   // the LCD and LEDs at most every 50 device ms (20 fps)
-constexpr uint32_t kPreviewMs = 33;                      // the app's preview at most every 33 device ms (30 fps)
+constexpr uint32_t kPreviewMs = 16;                      // the app's preview at most every 16 device ms (~60 fps)
 constexpr uint32_t kPanelMs = 8;                         // the on-screen panel's state at most every 8 device ms
 constexpr int kNIds = FM1P_NBTN + FM1P_NKEY;             // keymap ids: 0..13 matrix buttons, 14.. note keys
 constexpr uint32_t kFlashEveryMs = 30000;
@@ -706,7 +706,7 @@ struct rfme final : rfm::MoveTarget {
         const bool fbActive = viewDue && core && core->fb1_read(&fbW, &fbH, &fbWrites, &fbPx);
         const uint16_t viewW = fbActive ? (uint16_t)fbW : (uint16_t)FM1P_LCD_W;
         const uint16_t viewH = fbActive ? (uint16_t)fbH : (uint16_t)FM1P_LCD_H;
-        const uint32_t viewWrites = fbActive ? (writes ^ fbWrites) : writes;
+        const uint32_t viewWrites = fbActive ? fbWrites : writes;
         const uint16_t *viewSrc = fbActive ? fbPx : h->lcd;
         if (viewDue && (!pubValid || viewWrites != lastWrites || viewW != lastViewW || viewH != lastViewH ||
                         !rfm_leds_equal(&l, &lastLeds))) {

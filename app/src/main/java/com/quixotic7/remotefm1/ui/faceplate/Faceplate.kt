@@ -11,14 +11,9 @@
 // tap, or a swipe down) opens the pull-down sheet. The feed is polled every frame while a faceplate is on screen.
 package com.quixotic7.remotefm1.ui.faceplate
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,10 +37,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +88,19 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
             }
         }
     }
+    val coreWide = feed.displayWidth > 240 || feed.displayHeight > 240
+    var lastCoreWide by remember { mutableStateOf(coreWide) }
+    LaunchedEffect(coreWide) {
+        if (coreWide != lastCoreWide) {
+            lastCoreWide = coreWide
+            ui.expandedDisplay = coreWide
+        }
+    }
+    LaunchedEffect(feed.supportsFb1, ui.expandedDisplay) {
+        if (ui.expandedDisplay && feed.supportsFb1 && !coreWide) {
+            feed.fbResize(RfmEngine.FB1_WIDE_W, RfmEngine.FB1_WIDE_H)
+        }
+    }
     BoxWithConstraints(modifier.fillMaxSize().background(theme.body.color)) {
         val w = maxWidth.value
         val h = maxHeight.value
@@ -105,10 +114,6 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                 FaceplateUi.Page.CONTROLS -> ControlsView(feed, ui, theme, chip, w, h, chrome, onWord, openSheet)
                 FaceplateUi.Page.SCREEN -> ScreenOnlyView(feed, ui, theme, chip, w, h, chrome, openSheet, onWord)
             }
-        }
-        AnimatedVisibility(ui.displayAlone, enter = fadeIn(tween(250)) + scaleIn(tween(250), 0.92f),
-                           exit = fadeOut(tween(250)) + scaleOut(tween(250), 0.92f)) {
-            FullDisplay(feed, ui)
         }
     }
 }
@@ -227,7 +232,8 @@ private fun PageDots(theme: Theme, ui: FaceplateUi, scale: Float, cx: Float, cy:
 private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, protector: ScreenProtector,
                      kind: FaceplateLayout.Kind, w: Float, h: Float, chrome: Boolean, onWord: (() -> Unit)?,
                      openSheet: () -> Unit) {
-    val L = FaceplateLayout.full(kind)
+    val expanded = ui.expandedDisplay
+    val L = FaceplateLayout.full(kind, expanded = expanded)
     val m = FaceplateLayout.Mapper(kind.ref, PSize(w, h))
     val s = m.s
     Box(Modifier.fillMaxSize()) {
@@ -238,13 +244,23 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
             Grabber(theme, gr.w * s, 40 * s, gr.h * s, openSheet,
                     Modifier.centredAt(w / 2, max(22f, m.y(gr.midY)), max(gr.w * s, 88f), max(gr.h * s, 44f)))
         }
-        KnobGrid(PanelKnob.MAIN, L.main, m, theme, feed)
+        if (L.mainRow != null) {
+            KnRow(m, L.mainRow, theme, feed, PanelKnob.MAIN)
+        } else {
+            KnobGrid(PanelKnob.MAIN, L.main, m, theme, feed)
+        }
         val o = L.oct
         OctWell(theme, feed, o.width * m.sx, o.height * m.sy, o.pad * s, o.gap * s, o.radius * s, o.buttonRadius * s,
                 o.font * s, Modifier.place(m.rect(o.x, o.y, o.width, o.height)))
-        val ds = L.displaySize * s
-        val dr = PRect(m.x(L.displayX) + L.displaySize * m.sx / 2 - ds / 2, m.y(L.displayY), ds, ds)
-        ProtectedDisplay(feed, theme, ds, ui, Modifier.place(dr))
+        val dr = if (!expanded) {
+            val ds = L.displaySize * s
+            PRect(m.x(L.displayX) + L.displaySize * m.sx / 2 - ds / 2, m.y(L.displayY), ds, ds)
+        } else {
+            val dw = L.displayWidth * m.sx
+            val dh = L.displayHeight * m.sy
+            PRect(m.x(L.displayX), m.y(L.displayY), dw, dh)
+        }
+        ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h)
         when (val kn = L.kn) {
             is FaceplateLayout.KnRow.Row -> KnRow(m, kn, theme, feed)
             is FaceplateLayout.KnRow.Grid -> KnobGrid(PanelKnob.KN, kn.c, m, theme, feed)
@@ -259,7 +275,8 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         if (chrome && L.pageDots) PageDots(theme, ui, s, w / 2, h - 18 * m.sy - 12)
         // the screen protector: its film over the display, its red tab beside the screen (the wide layouts only)
         if (kind.landscape) {
-            val geo = remember(dr) { FilmGeometry(dr, max(10f, Math.round(ds * 0.09f).toFloat()), FilmGeometry.tab(dr)) }
+            val minSide = minOf(dr.w, dr.h)
+            val geo = remember(dr) { FilmGeometry(dr, max(10f, Math.round(minSide * 0.09f).toFloat()), FilmGeometry.tab(dr)) }
             ScreenFilm(geo, protector, w, h)
         }
     }
@@ -283,14 +300,15 @@ private fun KnobGrid(knobs: List<PanelKnob>, c: FaceplateLayout.Cluster, m: Face
 /** KN1-4 spread across a width (its first slot, led wide, left empty: the FM-1's red square there is the screen
  *  protector's tab, ScreenFilm) */
 @Composable
-private fun KnRow(m: FaceplateLayout.Mapper, r: FaceplateLayout.KnRow.Row, theme: Theme, feed: PanelFeed) {
+private fun KnRow(m: FaceplateLayout.Mapper, r: FaceplateLayout.KnRow.Row, theme: Theme, feed: PanelFeed,
+                  knobs: List<PanelKnob> = PanelKnob.KN) {
     val size = r.knob * m.s
     val cell = FaceplateLayout.knobCell(size)
     val w = r.width * m.sx
     val ledW = r.led * m.s
     val gap = (w - ledW - 4 * cell.w) / 4
     val cy = m.y(r.y) + cell.h / 2
-    PanelKnob.KN.forEachIndexed { i, k ->
+    knobs.forEachIndexed { i, k ->
         KnobView(k, size, theme, feed, labelWidth = cell.w + gap,
                  modifier = Modifier.centredAt(m.x(r.x) + ledW + gap * (i + 1) + cell.w * (i + 0.5f), cy, cell.w, cell.h))
     }
@@ -302,7 +320,8 @@ private fun KnRow(m: FaceplateLayout.Mapper, r: FaceplateLayout.KnRow.Row, theme
 private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, w: Float, h: Float,
                          chrome: Boolean, onWord: (() -> Unit)?, openSheet: () -> Unit) {
     val landscape = w > h
-    val L = FaceplateLayout.controls(landscape)
+    val expanded = ui.expandedDisplay
+    val L = FaceplateLayout.controls(landscape, expanded = expanded)
     val m = FaceplateLayout.Mapper(L.ref, PSize(w, h), uniform = w > 600)
     val s = m.s
     fun toggleSet() { ui.knobSet = if (ui.knobSet == FaceplateUi.KnobSet.MAIN) FaceplateUi.KnobSet.KN else FaceplateUi.KnobSet.MAIN }
@@ -314,9 +333,13 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
             Grabber(theme, gr.w * s, 40 * s, gr.h * s, openSheet,
                     Modifier.centredAt(w / 2, max(22f, m.y(gr.midY)), max(gr.w * s, 88f), max(gr.h * s, 44f)))
         }
-        val ds = L.displaySize * s
-        ProtectedDisplay(feed, theme, ds, ui,
-                         Modifier.place(PRect(m.x(L.displayX) + L.displaySize * m.sx / 2 - ds / 2, m.y(L.displayY), ds, ds)))
+        val dr = if (!expanded) {
+            val ds = L.displaySize * s
+            PRect(m.x(L.displayX) + L.displaySize * m.sx / 2 - ds / 2, m.y(L.displayY), ds, ds)
+        } else {
+            PRect(m.x(L.displayX), m.y(L.displayY), L.displayWidth * m.sx, L.displayHeight * m.sy)
+        }
+        ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h)
         // the deck's background: a sideways swipe here changes the deck
         Box(Modifier.place(m.rect(L.deck)).swipe { d -> ui.deck = if (d > 0) FaceplateUi.Deck.KEYS else FaceplateUi.Deck.BUTTONS })
         // the knob row (its gaps swipe the set too)
@@ -405,21 +428,11 @@ private fun ScreenOnlyView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip:
     val m = FaceplateLayout.Mapper(ref, PSize(w, h), uniform = true)
     val margin = 16 * m.s
     val top = if (portrait) 0f else 22f
-    val wide = feed.supportsFb1 && w > h * 1.15f && ui.wideDisplay
-    DisposableEffect(wide, ui.displayAlone) {
-        if (wide && !ui.displayAlone) feed.fbResize(RfmEngine.FB1_WIDE_W, RfmEngine.FB1_WIDE_H)
-        onDispose {
-            if (wide && !ui.displayAlone && feed.supportsFb1) feed.fbResize(240, 240)
-        }
-    }
-    val box = if (wide) {
-        val availW = max(80f, w - 2 * margin)
-        val availH = max(48f, h - 2 * margin - 2 * top)
-        DisplayGeometry.fitAspect(availW, availH, RfmEngine.FB1_WIDE_W, RfmEngine.FB1_WIDE_H)
-    } else {
-        val side = max(40f, minOf(w - 2 * margin, h - 2 * margin - 2 * top))
-        PRect(0f, 0f, side, side)
-    }
+    val availW = max(80f, w - 2 * margin)
+    val availH = max(48f, h - 2 * margin - 2 * top)
+    val srcW = feed.displayWidth.coerceAtLeast(1)
+    val srcH = feed.displayHeight.coerceAtLeast(1)
+    val box = DisplayGeometry.fitAspect(availW, availH, srcW, srcH)
     Box(Modifier.fillMaxSize()) {
         if (chrome) {
             if (portrait && w < 600) {

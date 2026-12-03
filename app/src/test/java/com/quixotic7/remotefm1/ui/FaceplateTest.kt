@@ -209,14 +209,17 @@ class FaceplateLayoutTest {
     }
 
     @Test fun everyLayoutFitsItsReference() {
-        for (k in FaceplateLayout.Kind.entries) {
-            val f = FaceplateLayout.full(k)
-            assertTrue(k.name, f.keybed.maxX <= k.ref.w && f.keybed.maxY <= k.ref.h)
-            assertTrue(k.name, f.buttons.x + f.buttons.size.w <= k.ref.w + 1)
-        }
-        for (l in listOf(false, true)) {
-            val c = FaceplateLayout.controls(l)
-            assertTrue(c.deck.maxY <= c.ref.h && c.keybed.maxX <= c.ref.w)
+        for (exp in listOf(false, true)) {
+            for (k in FaceplateLayout.Kind.entries) {
+                val f = FaceplateLayout.full(k, expanded = exp)
+                assertTrue("${k.name} exp=$exp keybed", f.keybed.maxX <= k.ref.w && f.keybed.maxY <= k.ref.h)
+                assertTrue("${k.name} exp=$exp buttons", f.buttons.x + f.buttons.size.w <= k.ref.w + 1)
+                assertTrue("${k.name} exp=$exp display", f.displayX + f.displayWidth <= k.ref.w + 1 && f.displayY + f.displayHeight <= f.keybed.minY + 1)
+            }
+            for (l in listOf(false, true)) {
+                val c = FaceplateLayout.controls(l, expanded = exp)
+                assertTrue("ctrl l=$l exp=$exp", c.deck.maxY <= c.ref.h && c.keybed.maxX <= c.ref.w)
+            }
         }
     }
 

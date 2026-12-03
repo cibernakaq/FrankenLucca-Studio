@@ -169,80 +169,11 @@ fun ScreenFilm(geo: FilmGeometry, protector: ScreenProtector, w: Float, h: Float
     }
 }
 
-/** the faceplate's display: a double tap shows the display alone */
+/** the faceplate's display: a double tap toggles inline expanded widescreen mode inside the faceplate (no fullscreen) */
 @Composable
 fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi, modifier: Modifier = Modifier,
                      height: Float = size) {
-    DisplayView(feed, theme, size, modifier.testTag("display").pointerInput(Unit) {
-        detectTapGestures(onDoubleTap = { ui.displayAlone = true })
+    DisplayView(feed, theme, size, modifier.testTag("display").pointerInput(feed, ui) {
+        detectTapGestures(onDoubleTap = { ui.toggleExpandedDisplay(feed) })
     }, height = height)
-}
-
-/** the display alone, filling the view: black, aspect-fitted (240x240 classic or 480x272 fb1 widescreen) */
-@Composable
-fun FullDisplay(feed: PanelFeed, ui: FaceplateUi) {
-    val drag = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val canWide = feed.supportsFb1
-    val useWide = canWide && ui.wideDisplay
-    DisposableEffect(canWide, useWide) {
-        if (canWide) {
-            if (useWide) feed.fbResize(RfmEngine.FB1_WIDE_W, RfmEngine.FB1_WIDE_H)
-            else feed.fbResize(240, 240)
-        }
-        onDispose {
-            if (feed.supportsFb1) feed.fbResize(240, 240)
-        }
-    }
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(Color.Black).testTag("display-alone")
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { ui.displayAlone = false }) }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var dx = 0f
-                    var dy = 0f
-                    var dragging = false
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!c.pressed) break
-                        dx = (c.position.x - down.position.x) / density
-                        dy = (c.position.y - down.position.y) / density
-                        if (!dragging && max(abs(dx), abs(dy)) > 16) dragging = true
-                        if (dragging) {
-                            c.consume()
-                            scope.launch { drag.snapTo(max(0f, dy)) }
-                        }
-                    }
-                    if (dragging && (dy > 80 || abs(dx) > 120)) ui.displayAlone = false
-                    scope.launch { drag.animateTo(0f, tween(200)) }
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        val dw = max(1, feed.displayWidth)
-        val dh = max(1, feed.displayHeight)
-        val fitted = DisplayGeometry.fitAspect(maxWidth.value, maxHeight.value, dw, dh)
-        Canvas(Modifier.size(fitted.w.dp, fitted.h.dp).offset { IntOffset(0, (drag.value * density).roundToInt()) }
-            .semantics { contentDescription = "FM-1 display" }) {
-            feed.frames
-            drawImage(feed.image, IntOffset.Zero, IntSize(dw, dh), IntOffset.Zero,
-                      IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.None)
-        }
-        if (canWide) {
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(12.dp)
-                    .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
-                    .clickable { ui.wideDisplay = !ui.wideDisplay }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                BasicText(
-                    if (useWide) "${RfmEngine.FB1_WIDE_W}x${RfmEngine.FB1_WIDE_H}" else "240x240",
-                    style = TextStyle(color = Color.White.copy(alpha = 0.85f), fontFamily = RfmFonts.ui,
-                                      fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                )
-            }
-        }
-    }
 }

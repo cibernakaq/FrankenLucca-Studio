@@ -66,11 +66,10 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
     LaunchedEffect(a) {
         snapshotFlow { ui.sheetOpen || ui.editorOpen }.collect { if (it) a.model.midi.learn.stop() }
     }
-    BackHandler(a.overlay != null || ui.editorOpen || ui.sheetOpen || ui.displayAlone) {
+    BackHandler(a.overlay != null || ui.editorOpen || ui.sheetOpen) {
         when {
             a.overlay != null -> a.overlay = null
             ui.editorOpen -> ui.editorOpen = false
-            ui.displayAlone -> ui.displayAlone = false
             a.page != null -> a.page = null
             else -> a.closeSheet()
         }
@@ -80,7 +79,7 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
         FaceplateView(a.feed, ui, skin?.theme ?: a.themes.current, a.chip, a.protector,
                       onWord = { a.openSheet(SheetPageId.FIRMWARE) }, openSheet = { a.openSheet() }, skin = skin)
         // (A7) the install prompt over the faceplate, as on iOS
-        if (!ui.sheetOpen && !ui.editorOpen && !ui.displayAlone && !a.feed.learn.active) {
+        if (!ui.sheetOpen && !ui.editorOpen && !a.feed.learn.active) {
             val p by a.appFm1.prompter.prompt.collectAsState()
             Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
                    horizontalAlignment = Alignment.CenterHorizontally) {
@@ -94,9 +93,9 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
         }
         // (G, iOS 391497e + dc771c8) a swipe in from the right edge: the running firmware's editor (RemoteFM1's: its
         // cartridge page)
-        if (!ui.sheetOpen && !ui.editorOpen && !ui.displayAlone && a.overlay == null) EditorEdgeSwipe(a)
+        if (!ui.sheetOpen && !ui.editorOpen && a.overlay == null) EditorEdgeSwipe(a)
         // (F, iOS 836a983) the firmware sidebar: a swipe in from the left edge
-        if (!ui.sheetOpen && !ui.editorOpen && !ui.displayAlone && !a.feed.learn.active && a.overlay == null) FirmwareSidebar(a)
+        if (!ui.sheetOpen && !ui.editorOpen && !a.feed.learn.active && a.overlay == null) FirmwareSidebar(a)
         PullDownSheet(ui.sheetOpen, { a.closeSheet() }) { SheetContent(a) }
         UpdateNoticeHost(a)                         // (F, iOS a67b1cf) the launch notice
         InstallProgressCover(a.appFm1.installer)

@@ -152,7 +152,7 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
         page = SheetPageId.of(launch.sheetPage)
         if (launch.sheet || page != null) ui.sheetOpen = true
         if (launch.themeEditor) ui.editorOpen = true
-        if (launch.displayAlone) ui.displayAlone = true
+        if (launch.displayAlone) ui.expandedDisplay = true
         if (launch.demoMap) model.midi.demoMap()
         if (launch.learn) {
             model.midi.startLearn(ui)

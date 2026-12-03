@@ -91,15 +91,17 @@ object FaceplateLayout {
         data class Grid(val c: Cluster, val ledX: Float, val ledY: Float, val led: Float) : KnRow()
     }
 
-    /** the Full view (Main, PhoneWide, PadWide, PadTall) */
+    /** the Full view (Main, PhoneWide, PadWide, PadTall), optionally with inline expanded widescreen display */
     data class Full(val kind: Kind, val status: Status?, val grabber: PRect?, val main: Cluster, val oct: Well,
                     val displayX: Float, val displayY: Float, val displaySize: Float, val kn: KnRow, val buttons: Buttons,
-                    val keybed: PRect, val keyWidth: Float?, val pageDots: Boolean)
+                    val keybed: PRect, val keyWidth: Float?, val pageDots: Boolean,
+                    val displayWidth: Float = displaySize, val displayHeight: Float = displaySize,
+                    val mainRow: KnRow.Row? = null)
 
     val phoneStatus = Status(50f, 16f, 28f, 11f, 12f, 88f, 40f, 12f, 0.14f)
     val padStatus = Status(26f, 48f, 30f, 12f, 13f, 96f, 48f, 13f, 0.16f)
 
-    fun full(k: Kind): Full = when (k) {
+    fun full(k: Kind, expanded: Boolean = false): Full = if (!expanded) when (k) {
         Kind.PHONE_PORTRAIT -> Full(k, phoneStatus, null,
             main = Cluster(16f, 96f, 148f, 46f, 8f),
             oct = Well(16f, 246f, 148f, 52f, 5f, 6f, 14f, 10f, 13f),
@@ -128,6 +130,40 @@ object FaceplateLayout {
             kn = KnRow.Grid(Cluster(570f, 88f, 224f, 84f, 8f), 677f, 344f, 10f),
             buttons = Buttons(77f, 404f, 100f, 64f, 12f),
             keybed = PRect(40f, 660f, 754f, 476f), keyWidth = null, pageDots = true)
+    } else when (k) {
+        Kind.PHONE_PORTRAIT -> Full(k, phoneStatus.copy(y = 44f), null,
+            main = Cluster(12f, 440f, 258f, 36f, 4f),
+            oct = Well(276f, 444f, 100f, 50f, 4f, 4f, 12f, 9f, 12f),
+            displayX = 12f, displayY = 74f, displaySize = 366f,
+            kn = KnRow.Row(16f, 286f, 358f, 42f, 0f),
+            buttons = Buttons(21f, 352f, 48f, 36f, 8f),
+            keybed = PRect(16f, 514f, 358f, 286f), keyWidth = 40f, pageDots = true,
+            displayWidth = 366f, displayHeight = 207f,
+            mainRow = KnRow.Row(12f, 440f, 258f, 36f, 0f))
+        Kind.PHONE_LANDSCAPE -> Full(k, null, PRect(378f, 0f, 88f, 20f),
+            main = Cluster(20f, 20f, 138f, 36f, 2f),
+            oct = Well(20f, 138f, 138f, 46f, 3f, 4f, 12f, 9f, 12f),
+            displayX = 174f, displayY = 20f, displaySize = 312f,
+            kn = KnRow.Row(500f, 20f, 328f, 38f, 0f),
+            buttons = Buttons(502f, 88f, 48f, 42f, 6f),
+            keybed = PRect(36f, 204f, 772f, 172f), keyWidth = null, pageDots = false,
+            displayWidth = 312f, displayHeight = 177f)
+        Kind.PAD_LANDSCAPE -> Full(k, padStatus.copy(margin = 48f), null,
+            main = Cluster(40f, 88f, 184f, 60f, 20f),
+            oct = Well(40f, 334f, 184f, 54f, 5f, 6f, 15f, 11f, 15f),
+            displayX = 244f, displayY = 88f, displaySize = 530f,
+            kn = KnRow.Row(794f, 88f, 360f, 50f, 0f),
+            buttons = Buttons(794f, 224f, 53f, 58f, 8f),
+            keybed = PRect(48f, 424f, 1098f, 362f), keyWidth = null, pageDots = true,
+            displayWidth = 530f, displayHeight = 300f)
+        Kind.PAD_PORTRAIT -> Full(k, padStatus.copy(margin = 40f), null,
+            main = Cluster(40f, 396f, 210f, 62f, 8f),
+            oct = Well(268f, 502f, 220f, 54f, 5f, 6f, 15f, 11f, 15f),
+            displayX = 153f, displayY = 82f, displaySize = 528f,
+            kn = KnRow.Row(268f, 396f, 526f, 62f, 0f),
+            buttons = Buttons(77f, 578f, 100f, 54f, 12f),
+            keybed = PRect(40f, 714f, 754f, 422f), keyWidth = null, pageDots = true,
+            displayWidth = 528f, displayHeight = 299f)
     }
 
     /** the Controls view (PhonePanel, PhoneKeys): a big display, one knob row with its MAIN | KN 1-4 switch, the
@@ -135,9 +171,9 @@ object FaceplateLayout {
     data class Controls(val ref: PSize, val status: Status?, val grabber: PRect?, val displayX: Float, val displayY: Float,
                         val displaySize: Float, val knobRow: PRect, val knob: Float, val setSwitch: PRect,
                         val deckSwitch: PRect, val deck: PRect, val buttons: Buttons, val oct: Well, val keybed: PRect,
-                        val keyWidth: Float)
+                        val keyWidth: Float, val displayWidth: Float = displaySize, val displayHeight: Float = displaySize)
 
-    fun controls(landscape: Boolean): Controls =
+    fun controls(landscape: Boolean, expanded: Boolean = false): Controls = if (!expanded) {
         if (!landscape) Controls(Kind.PHONE_PORTRAIT.ref, phoneStatus, null, 25f, 92f, 340f,
             knobRow = PRect(12f, 444f, 366f, 71f), knob = 50f,
             setSwitch = PRect(115f, 523f, 160f, 32f),
@@ -154,6 +190,26 @@ object FaceplateLayout {
             buttons = Buttons(399f, 176f, 61f, 46f, 8f),
             oct = Well(509f, 304f, 200f, 46f, 4f, 6f, 14f, 10f, 13f),
             keybed = PRect(404f, 176f, 420f, 186f), keyWidth = 40f)
+    } else {
+        if (!landscape) Controls(Kind.PHONE_PORTRAIT.ref, phoneStatus, null, 12f, 108f, 366f,
+            knobRow = PRect(12f, 352f, 366f, 71f), knob = 50f,
+            setSwitch = PRect(115f, 440f, 160f, 32f),
+            deckSwitch = PRect(95f, 484f, 200f, 36f),
+            deck = PRect(0f, 536f, 390f, 260f),
+            buttons = Buttons(15f, 548f, 50f, 52f, 8f),
+            oct = Well(95f, 720f, 200f, 48f, 4f, 6f, 14f, 10f, 13f),
+            keybed = PRect(16f, 548f, 358f, 232f), keyWidth = 40f,
+            displayWidth = 366f, displayHeight = 207f)
+        else Controls(Kind.PHONE_LANDSCAPE.ref, null, PRect(378f, 0f, 88f, 20f), 20f, 66f, 404f,
+            knobRow = PRect(440f, 30f, 384f, 67f), knob = 44f,
+            setSwitch = PRect(552f, 98f, 160f, 30f),
+            deckSwitch = PRect(532f, 132f, 200f, 34f),
+            deck = PRect(436f, 170f, 404f, 210f),
+            buttons = Buttons(440f, 176f, 56f, 46f, 6f),
+            oct = Well(532f, 304f, 200f, 46f, 4f, 6f, 14f, 10f, 13f),
+            keybed = PRect(440f, 176f, 384f, 186f), keyWidth = 40f,
+            displayWidth = 404f, displayHeight = 229f)
+    }
 
     /** the knob's cell: label above, the knob, room for its shadow (Knob.dc.html: size + 28 wide) */
     fun knobCell(size: Float): PSize {
