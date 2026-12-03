@@ -169,11 +169,74 @@ fun ScreenFilm(geo: FilmGeometry, protector: ScreenProtector, w: Float, h: Float
     }
 }
 
-/** the faceplate's display: a double tap toggles inline expanded widescreen mode inside the faceplate (no fullscreen) */
+/** the faceplate's display: forwards direct touchscreen events (`touch1`) when supported, while a double tap toggles inline expanded widescreen mode inside the faceplate */
 @Composable
 fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi, modifier: Modifier = Modifier,
                      height: Float = size) {
-    DisplayView(feed, theme, size, modifier.testTag("display").pointerInput(feed, ui) {
-        detectTapGestures(onDoubleTap = { ui.toggleExpandedDisplay(feed) })
-    }, height = height)
+    val touchEnabled = feed.hasTouch1
+    val gestureMod = if (!touchEnabled) {
+        Modifier.pointerInput(feed, ui) {
+            detectTapGestures(onDoubleTap = { ui.toggleExpandedDisplay(feed) })
+        }
+    } else {
+        Modifier.pointerInput(feed, ui) {
+            var lastTapUpMs = 0L
+            var lastTapPos = Offset.Zero
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val dw = feed.displayWidth.coerceAtLeast(1)
+                val dh = feed.displayHeight.coerceAtLeast(1)
+                val boxW = this.size.width / density
+                val boxH = this.size.height / density
+                var curPos = down.position
+                var upMs = down.uptimeMillis
+                var curLcd = DisplayGeometry.mapToLcd(curPos.x, curPos.y, boxW, boxH, dw, dh, density)
+                var dragged = false
+                val slopPx = viewConfiguration.touchSlop
+                down.consume()
+                feed.touch(RfmEngine.TOUCH_DOWN, curLcd.x, curLcd.y, 0)
+                var canceled = false
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id }
+                    if (c == null) {
+                        canceled = true
+                        break
+                    }
+                    curPos = c.position
+                    upMs = c.uptimeMillis
+                    if (!c.pressed) {
+                        c.consume()
+                        break
+                    }
+                    if ((curPos - down.position).getDistance() > slopPx)
+                        dragged = true
+                    val nextLcd = DisplayGeometry.mapToLcd(curPos.x, curPos.y, boxW, boxH, dw, dh, density)
+                    if (nextLcd != curLcd || dragged) {
+                        curLcd = nextLcd
+                        c.consume()
+                        feed.touch(RfmEngine.TOUCH_MOVE, curLcd.x, curLcd.y, 0)
+                    }
+                }
+                val endLcd = DisplayGeometry.mapToLcd(curPos.x, curPos.y, boxW, boxH, dw, dh, density)
+                if (canceled) {
+                    feed.touch(RfmEngine.TOUCH_CANCEL, endLcd.x, endLcd.y, 0)
+                    lastTapUpMs = 0L
+                } else {
+                    feed.touch(RfmEngine.TOUCH_UP, endLcd.x, endLcd.y, 0)
+                    if (!dragged && lastTapUpMs != 0L && (upMs - lastTapUpMs) <= 280L &&
+                        (curPos - lastTapPos).getDistance() <= 28f * density) {
+                        lastTapUpMs = 0L
+                        ui.toggleExpandedDisplay(feed)
+                    } else if (!dragged) {
+                        lastTapUpMs = upMs
+                        lastTapPos = curPos
+                    } else {
+                        lastTapUpMs = 0L
+                    }
+                }
+            }
+        }
+    }
+    DisplayView(feed, theme, size, modifier.testTag("display").then(gestureMod), height = height)
 }

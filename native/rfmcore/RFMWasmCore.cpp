@@ -306,6 +306,7 @@ enum {
     F_AUDIO_IN, F_AUDIO_IN_INFO,                        // (optional: ain1, live audio input)
     F_LABELS_EPOCH, F_LABEL,                            // (optional: live panel labels, API.md engine.labels())
     F_FB, F_FB_RESIZE,                                  // (optional: fb1, dynamic / widescreen framebuffer)
+    F_TOUCH,                                            // (optional: touch1, direct screen touch coordinates)
     F_N
 };
 const struct {
@@ -321,12 +322,13 @@ const struct {
     {"rfm1_audio_in", 2, 0},   {"rfm1_audio_in_info", 2, 0},
     {"rfm1_labels_epoch", 0, 1}, {"rfm1_label", 1, 1},
     {"rfm1_fb", 0, 1},         {"rfm1_fb_resize", 2, 1},
+    {"rfm1_touch", 4, 1},
 };
-// optional, and with another signature as if absent (ain1's two; the live labels' two, fb1's two)
+// optional, and with another signature as if absent (ain1's two; the live labels' two, fb1's two, touch1)
 bool lenientExport(int f)
 {
     return f == F_AUDIO_IN || f == F_AUDIO_IN_INFO || f == F_LABELS_EPOCH || f == F_LABEL || f == F_FB ||
-           f == F_FB_RESIZE;
+           f == F_FB_RESIZE || f == F_TOUCH;
 }
 bool optionalExport(int f) { return f == F_INITIALIZE || lenientExport(f); }
 
@@ -1106,6 +1108,7 @@ public:
                 }
             }
         }
+        hasTouch1_ = fn_[F_TOUCH] != nullptr && !dead_;
         loadUs_ = (uint32_t)(usNow() - t0);
         return true;
     }
@@ -1166,6 +1169,14 @@ public:
             return false;
         const uint32_t rc = call(F_FB_RESIZE, (uint32_t)w, (uint32_t)h);
         return !dead_ && rc != 0;
+    }
+    bool has_touch1() const override { return hasTouch1_; }
+    int touch(int32_t kind, int32_t x, int32_t y, int32_t pointer_id) override
+    {
+        if (!hasTouch1_ || dead_ || !fn_[F_TOUCH])
+            return 0;
+        const uint32_t rc = call(F_TOUCH, (uint32_t)kind, (uint32_t)x, (uint32_t)y, (uint32_t)pointer_id);
+        return !dead_ && rc != 0 ? 1 : 0;
     }
     uint8_t *flash() override
     {
@@ -1600,6 +1611,7 @@ private:
     fm1panel_t *panel_ = nullptr;
     uint8_t *flash_ = nullptr;
     bool hasFb1_ = false;
+    bool hasTouch1_ = false;
     uint16_t fbMaxW_ = 0, fbMaxH_ = 0;
     bool dead_ = false, shut_ = false;
     int exitCode_ = -1;

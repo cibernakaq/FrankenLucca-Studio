@@ -85,6 +85,13 @@ struct CtlEvent {
 struct LearnMsg {
     uint8_t data[3];
 };
+// (touch1) direct touch coordinates forwarded to the core thread
+struct TouchEv {
+    int32_t kind;
+    int32_t x;
+    int32_t y;
+    int32_t ptr;
+};
 // a USB-MIDI packet of the core's, with the ring position it was made at
 struct OutPacket {
     uint64_t at;
@@ -221,8 +228,10 @@ struct rfme final : rfm::MoveTarget {
     uint32_t lastPub = 0, lastWrites = 0, linkPubs = 0, pubSeq = 0;
     uint16_t lastViewW = FM1P_LCD_W, lastViewH = FM1P_LCD_H;
     std::atomic<bool> fb1Supported{false};
+    std::atomic<bool> touch1Supported{false};
     std::atomic<uint16_t> fb1MaxW{0}, fb1MaxH{0};
     std::atomic<uint32_t> fbReq{0}, fbWantPack{0};
+    rfm::Spsc<TouchEv, 64> touchQ;
     uint32_t lastLinkPub = 0, lastLinkWrites = 0;
     rfm_leds_t lastLeds{}, lastLinkLeds{};
     // the on-screen panel's state (the clock's own, then published): each keymap id's LED (column, line), -1 none
@@ -783,6 +792,15 @@ struct rfme final : rfm::MoveTarget {
                 pubValid = false;
             }
         }
+        if (core && core->has_touch1()) {
+            for (TouchEv te{}; touchQ.pop(te);) {
+                if (core->touch(te.kind, te.x, te.y, te.ptr) > 0)
+                    pubValid = false;
+            }
+        } else {
+            for (TouchEv te{}; touchQ.pop(te);) {
+            }
+        }
         // the Ableton Move (MoveLink.h; iOS ad33e95): its input, its sequencer by this clock (notes into the firmware
         // now), the FM-1's LEDs and screen back to it
         rfm::MoveLink *mv = move.load(std::memory_order_acquire);
@@ -1223,10 +1241,13 @@ struct rfme final : rfm::MoveTarget {
             halted.store(false);
             haltCode.store(0);
             fb1Supported.store(false, std::memory_order_release);
+            touch1Supported.store(false, std::memory_order_release);
             fb1MaxW.store(0, std::memory_order_relaxed);
             fb1MaxH.store(0, std::memory_order_relaxed);
             fbReq.store(0, std::memory_order_relaxed);
             fbWantPack.store(0, std::memory_order_relaxed);
+            for (TouchEv te{}; touchQ.pop(te);) {
+            }
             core.reset();                               // (shutdown(); a native slot: dlclose, given back)
             namesGen.fetch_add(1);
         }
@@ -1251,6 +1272,7 @@ struct rfme final : rfm::MoveTarget {
         fb1MaxW.store(hasFb ? mw : 0, std::memory_order_relaxed);
         fb1MaxH.store(hasFb ? mh : 0, std::memory_order_relaxed);
         fb1Supported.store(hasFb, std::memory_order_release);
+        touch1Supported.store(core->has_touch1(), std::memory_order_release);
         namesGen.fetch_add(1);
         return true;
     }
@@ -1827,6 +1849,29 @@ int rfme_fb1_resize(rfme_t *e, int32_t w, int32_t h)
     e->fbReq.store(pack, std::memory_order_release);
     e->wake.signal();
     return 1;
+}
+
+int rfme_has_touch1(rfme_t *e)
+{
+    return (e && e->touch1Supported.load(std::memory_order_acquire)) ? 1 : 0;
+}
+
+void rfme_touch(rfme_t *e, int32_t kind, int32_t x, int32_t y, int32_t pointer_id)
+{
+    if (!e || !e->touch1Supported.load(std::memory_order_acquire) || !e->booted)
+        return;
+    const int clk = e->clock.load(std::memory_order_seq_cst);
+    if ((clk == RFME_CLOCK_NONE || clk == RFME_CLOCK_CALLER) && e->inClock.load(std::memory_order_acquire) == 0 &&
+        e->core && e->booted) {
+        std::lock_guard<std::mutex> g(e->coreLock);
+        if (e->core->touch(kind, x, y, pointer_id) > 0) {
+            e->pubValid = false;
+            e->publish(e->devMs.load(std::memory_order_relaxed));
+        }
+        return;
+    }
+    e->touchQ.push(TouchEv{kind, x, y, pointer_id});
+    e->wake.signal();
 }
 
 uint32_t rfme_button_names_gen(rfme_t *e) { return e->namesGen.load(); }

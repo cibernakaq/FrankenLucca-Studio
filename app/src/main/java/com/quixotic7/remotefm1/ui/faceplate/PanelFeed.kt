@@ -45,6 +45,10 @@ interface PanelEngine {
     fun fbCaps(): IntArray? = null
     /** (fb1) request a framebuffer resize on the running core */
     fun fbResize(w: Int, h: Int): Boolean = false
+    /** (touch1) whether the core supports direct screen touch */
+    fun hasTouch1(): Boolean = false
+    /** (touch1) send screen touch event (pixel coordinates in core framebuffer space) */
+    fun touch(kind: Int, x: Int, y: Int, pointerId: Int = 0) {}
     val buttonNamesGen: Int
     fun buttonNames(): ButtonNames
     /** (A6) one channel message to the engine's MIDI in (toFirmware: straight to the firmware's) */
@@ -61,6 +65,8 @@ class EnginePanel(private val e: RfmEngine) : PanelEngine {
     override fun previewEx(have: Int, buf: ByteBuffer, dims: IntArray) = e.previewEx(have, buf, dims)
     override fun fbCaps(): IntArray? = e.fbCaps()
     override fun fbResize(w: Int, h: Int): Boolean = e.fbResize(w, h)
+    override fun hasTouch1(): Boolean = e.hasTouch1()
+    override fun touch(kind: Int, x: Int, y: Int, pointerId: Int) = e.touch(kind, x, y, pointerId)
     override val buttonNamesGen get() = e.buttonNamesGen
     override fun buttonNames(): ButtonNames = PanelFeed.parseNames(e.buttonNamesText())
     override fun midiIn(bytes: ByteArray, toFirmware: Boolean) { e.midiIn(bytes, toFirmware = toFirmware) }
@@ -126,6 +132,8 @@ class PanelFeed(host: PanelEngine?) {
     var fbCaps by mutableStateOf<IntArray?>(null)
         private set
     val supportsFb1: Boolean get() = fbCaps != null
+    var hasTouch1 by mutableStateOf(false)
+        private set
     var frames by mutableIntStateOf(0)
         private set
     val lights = PanelLights()
@@ -165,6 +173,7 @@ class PanelFeed(host: PanelEngine?) {
     fun attach(h: PanelEngine?) {
         host = h
         fbCaps = h?.fbCaps()
+        hasTouch1 = h?.hasTouch1() == true
         panelSeq = 0
         previewSeq = 0
         namesGen = -1
@@ -173,6 +182,11 @@ class PanelFeed(host: PanelEngine?) {
 
     /** (fb1) request a display resolution (e.g. 480x272 or 240x240) when the booted core supports fb1 */
     fun fbResize(w: Int, h: Int): Boolean = host?.fbResize(w, h) == true
+
+    /** (touch1) forward a direct screen touch in core framebuffer pixel coordinates */
+    fun touch(kind: Int, x: Int, y: Int, pointerId: Int = 0) {
+        if (hasTouch1) host?.touch(kind, x, y, pointerId)
+    }
 
     // ---- in (the same path as the FM-1's events)
 
@@ -292,6 +306,7 @@ class PanelFeed(host: PanelEngine?) {
         if (g != namesGen) {
             namesGen = g
             fbCaps = h.fbCaps()
+            hasTouch1 = h.hasTouch1()
             val n = h.buttonNames()
             if (n != names) names = n
         }

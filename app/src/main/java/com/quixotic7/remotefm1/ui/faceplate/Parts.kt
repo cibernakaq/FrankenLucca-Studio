@@ -163,6 +163,21 @@ object DisplayGeometry {
         val rScale = min(lw / innerW, lh / innerH)
         return BoxLayout(PRect((boxW - lw) / 2f, (boxH - lh) / 2f, lw, lh), br, lr * rScale)
     }
+
+    /** maps a pointer coordinate in compositor pixels inside a [boxW]x[boxH] dp DisplayView to core framebuffer [srcW]x[srcH] */
+    fun mapToLcd(xPx: Float, yPx: Float, boxW: Float, boxH: Float, srcW: Int, srcH: Int, density: Float): IntOffset {
+        val dw = max(1, srcW)
+        val dh = max(1, srcH)
+        val d = max(0.5f, density)
+        val geo = layout(boxW, boxH, dw, dh, d)
+        val ox = geo.lcd.x * d
+        val oy = geo.lcd.y * d
+        val lw = max(1f, geo.lcd.w * d)
+        val lh = max(1f, geo.lcd.h * d)
+        val lx = (((xPx - ox) / lw).coerceIn(0f, 0.9999f) * dw).toInt().coerceIn(0, dw - 1)
+        val ly = (((yPx - oy) / lh).coerceIn(0f, 0.9999f) * dh).toInt().coerceIn(0, dh - 1)
+        return IntOffset(lx, ly)
+    }
 }
 
 /** the bezel and the core's framebuffer (240 x 240 classic or fb1 rectangular), nearest-neighbour, snapped to whole

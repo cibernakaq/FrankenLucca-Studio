@@ -743,6 +743,17 @@ JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeFbResize
     return rfme_fb1_resize(host(p)->e, (int32_t)w, (int32_t)h) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeHasTouch1(JNIEnv *, jclass, jlong p)
+{
+    return rfme_has_touch1(host(p)->e) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeTouch(JNIEnv *, jclass, jlong p, jint kind, jint x,
+                                                                        jint y, jint pointerId)
+{
+    rfme_touch(host(p)->e, (int32_t)kind, (int32_t)x, (int32_t)y, (int32_t)pointerId);
+}
+
 // rfme_panel into out (at least 56 ints): seq, keys, labels, enc[7], master, booted, play_green, master_pot,
 // pickup_seq, key_led[27], btn_led[14]; returns seq
 JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativePanel(JNIEnv *env, jclass, jlong p, jintArray out)

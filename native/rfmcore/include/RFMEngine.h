@@ -301,6 +301,9 @@ uint32_t rfme_preview(rfme_t *e, uint32_t have, uint8_t *rgba);
 uint32_t rfme_preview_ex(rfme_t *e, uint32_t have, uint8_t *rgba, uint32_t cap_bytes, uint16_t *w, uint16_t *h);
 int rfme_fb1_caps(rfme_t *e, uint16_t *max_w, uint16_t *max_h);
 int rfme_fb1_resize(rfme_t *e, int32_t w, int32_t h);
+// (touch1) optional direct touchscreen coordinates on the core framebuffer
+int rfme_has_touch1(rfme_t *e);
+void rfme_touch(rfme_t *e, int32_t kind, int32_t x, int32_t y, int32_t pointer_id);
 // (RFME_CLOCK_CALLER or NONE) FNV-1a of the core's LCD as it is now
 uint32_t rfme_lcd_hash(rfme_t *e);
 

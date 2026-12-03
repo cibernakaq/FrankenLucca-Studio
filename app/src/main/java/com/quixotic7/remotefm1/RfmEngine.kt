@@ -171,6 +171,12 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     /** (fb1) Requests a framebuffer resize (e.g. 480x272 or 240x240) on the running core; false if unsupported. */
     fun fbResize(width: Int, height: Int): Boolean = nativeFbResize(handle, width, height)
 
+    /** (touch1) True when the running core exports rfm1_touch. */
+    fun hasTouch1(): Boolean = nativeHasTouch1(handle)
+
+    /** (touch1) Forwards direct screen touch coordinates in core framebuffer pixel space. */
+    fun touch(kind: Int, x: Int, y: Int, pointerId: Int = 0) = nativeTouch(handle, kind, x, y, pointerId)
+
     /** rfme_panel into [out] (56 ints, PanelFeed's layout); returns its seq (0: none yet). */
     fun panel(out: IntArray): Int = nativePanel(handle, out)
 
@@ -297,6 +303,10 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         const val FB1_MAX_H = 320
         const val FB1_WIDE_W = 480
         const val FB1_WIDE_H = 272
+        const val TOUCH_DOWN = 0
+        const val TOUCH_MOVE = 1
+        const val TOUCH_UP = 2
+        const val TOUCH_CANCEL = 3
 
         init {
             System.loadLibrary("rfmcore")
@@ -358,6 +368,8 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativePreviewEx(h: Long, have: Int, rgba: java.nio.ByteBuffer, dims: IntArray): Int
         @JvmStatic private external fun nativeFbCaps(h: Long, out: IntArray): Boolean
         @JvmStatic private external fun nativeFbResize(h: Long, w: Int, height: Int): Boolean
+        @JvmStatic private external fun nativeHasTouch1(h: Long): Boolean
+        @JvmStatic private external fun nativeTouch(h: Long, kind: Int, x: Int, y: Int, pointerId: Int)
         @JvmStatic private external fun nativePanel(h: Long, out: IntArray): Int
         @JvmStatic private external fun nativeButtonNamesGen(h: Long): Int
         @JvmStatic private external fun nativeButtonNames(h: Long): String

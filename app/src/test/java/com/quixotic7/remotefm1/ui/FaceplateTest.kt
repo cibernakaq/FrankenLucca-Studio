@@ -312,5 +312,12 @@ class DisplayGeometryTest {
         val wide = DisplayGeometry.layout(500f, 290f, 480, 272, density = 2f)
         assertEquals(480f / 272f, wide.lcd.w / wide.lcd.h, 0.01f)
         assertTrue(wide.lcd.x >= 6f && wide.lcd.y >= 6f)
+
+        val geo = DisplayGeometry.layout(500f, 290f, 480, 272, density = 2f)
+        val centerPxX = (geo.lcd.x + geo.lcd.w * 0.5f) * 2f
+        val centerPxY = (geo.lcd.y + geo.lcd.h * 0.5f) * 2f
+        val mapped = DisplayGeometry.mapToLcd(centerPxX, centerPxY, 500f, 290f, 480, 272, density = 2f)
+        assertTrue(mapped.x in 238..242)
+        assertTrue(mapped.y in 134..138)
     }
 }

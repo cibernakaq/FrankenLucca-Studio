@@ -178,6 +178,8 @@ public:
         return false;
     }
     virtual bool fb1_resize(int32_t /*w*/, int32_t /*h*/) { return false; }
+    virtual bool has_touch1() const { return false; }
+    virtual int touch(int32_t /*kind*/, int32_t /*x*/, int32_t /*y*/, int32_t /*pointer_id*/) { return 0; }
 
     // ---- fm1core.h's entry points (the clock's thread, one at a time), same meaning and arguments
     virtual void options(const char *flash_path, int no_flash, int save_on_exit, int headless) = 0;
