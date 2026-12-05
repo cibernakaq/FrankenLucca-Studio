@@ -42,7 +42,7 @@ class UpdateNoticeTest {
         val f = listOf(File("../release/android.json"), File("release/android.json")).first { it.isFile }
         val l = LatestBuild.parse(f.readBytes())
         assertNotNull(l)
-        assertEquals("https://github.com/Quixotic7/RemoteFM1Android/releases/latest", l?.url)
+        assertEquals("https://github.com/cibernakaq/RemoteFM1Android/releases/latest", l?.url)
         assertNull(LatestBuild.parse("<html>".toByteArray()))
     }
 }

@@ -5,19 +5,25 @@
 // keybed's geometry, the layouts, the firmware's button names, the knob's detents, the film's fold.
 package com.quixotic7.remotefm1.ui
 
+import com.quixotic7.remotefm1.midi.MidiSettings
+import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.ui.faceplate.ButtonNames
 import com.quixotic7.remotefm1.ui.faceplate.DisplayGeometry
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.FilmGeometry
 import com.quixotic7.remotefm1.ui.faceplate.KeybedGeometry
+import com.quixotic7.remotefm1.ui.faceplate.KnobPrecision
 import com.quixotic7.remotefm1.ui.faceplate.KnobSpec
 import com.quixotic7.remotefm1.ui.faceplate.PRect
 import com.quixotic7.remotefm1.ui.faceplate.PSize
+import com.quixotic7.remotefm1.ui.faceplate.PanelEngine
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
+import com.quixotic7.remotefm1.ui.faceplate.TelemetryFeed
 import com.quixotic7.remotefm1.ui.theme.Rgb
 import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.ThemeTokens
+import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -181,6 +187,37 @@ class KeybedGeometryTest {
         assertEquals("C sharp 4", KeybedGeometry.spokenName(8))
         assertEquals("G5", KeybedGeometry.spokenName(26))
     }
+
+    @Test fun yVelocityAndRootLabels() {
+        val r = PRect(10f, 100f, 40f, 120f)
+        // top of key = softest (36), bottom = loudest (127), clamped outside
+        assertEquals(36, KeybedGeometry.velocityAtY(100f, r))
+        assertEquals(36, KeybedGeometry.velocityAtY(80f, r))
+        assertEquals(127, KeybedGeometry.velocityAtY(220f, r))
+        assertEquals(127, KeybedGeometry.velocityAtY(260f, r))
+        val mid = KeybedGeometry.velocityAtY(160f, r)
+        assertTrue("midpoint velocity $mid in 80..83", mid in 80..83)
+
+        // verify Row & Scroll velocityFor integration
+        val row = KeybedGeometry(PSize(1098f, 362f), KeybedGeometry.Layout.Row)
+        val c4 = row.keys.first { it.index == 7 }
+        assertTrue(row.velocityFor(c4, c4.rect.midX, c4.rect.minY + 1f) < row.velocityFor(c4, c4.rect.midX, c4.rect.maxY - 1f))
+
+        val scroll = KeybedGeometry(PSize(358f, 272f), KeybedGeometry.Layout.Scroll(40f))
+        val f3 = scroll.keys.first { it.index == 0 }
+        val px = scroll.stage.minX + f3.rect.midX
+        assertEquals(36, scroll.velocityFor(f3, px, scroll.stage.minY + f3.rect.minY, 0f))
+        assertEquals(127, scroll.velocityFor(f3, px, scroll.stage.minY + f3.rect.maxY, 0f))
+
+        // root/octave orientation labels on F3..G5
+        assertEquals("F3", KeybedGeometry.rootNoteLabel(0))
+        assertEquals("C4", KeybedGeometry.rootNoteLabel(7))
+        assertEquals("F4", KeybedGeometry.rootNoteLabel(12))
+        assertEquals("C5", KeybedGeometry.rootNoteLabel(19))
+        assertEquals("F5", KeybedGeometry.rootNoteLabel(24))
+        assertNull(KeybedGeometry.rootNoteLabel(1))
+        assertNull(KeybedGeometry.rootNoteLabel(2))
+    }
 }
 
 class FaceplateLayoutTest {
@@ -219,6 +256,23 @@ class FaceplateLayoutTest {
             for (l in listOf(false, true)) {
                 val c = FaceplateLayout.controls(l, expanded = exp)
                 assertTrue("ctrl l=$l exp=$exp", c.deck.maxY <= c.ref.h && c.keybed.maxX <= c.ref.w)
+            }
+        }
+    }
+
+    @Test fun every43LayoutFitsItsReference() {
+        for (exp in listOf(false, true)) {
+            for (k in FaceplateLayout.Kind.entries) {
+                val f = FaceplateLayout.full(k, expanded = exp, aspect43 = true)
+                assertTrue("4:3 ${k.name} exp=$exp keybed", f.keybed.maxX <= k.ref.w && f.keybed.maxY <= k.ref.h)
+                assertTrue("4:3 ${k.name} exp=$exp buttons", f.buttons.x + f.buttons.size.w <= k.ref.w + 1)
+                assertTrue("4:3 ${k.name} exp=$exp display", f.displayX + f.displayWidth <= k.ref.w + 1 && f.displayY + f.displayHeight <= f.keybed.minY + 1)
+                assertEquals("4:3 ${k.name} exp=$exp aspect", 4f / 3f, f.displayWidth / f.displayHeight, 0.02f)
+            }
+            for (l in listOf(false, true)) {
+                val c = FaceplateLayout.controls(l, expanded = exp, aspect43 = true)
+                assertTrue("4:3 ctrl l=$l exp=$exp", c.deck.maxY <= c.ref.h && c.keybed.maxX <= c.ref.w)
+                assertEquals("4:3 ctrl l=$l exp=$exp aspect", 4f / 3f, c.displayWidth / c.displayHeight, 0.02f)
             }
         }
     }
@@ -319,5 +373,111 @@ class DisplayGeometryTest {
         val mapped = DisplayGeometry.mapToLcd(centerPxX, centerPxY, 500f, 290f, 480, 272, density = 2f)
         assertTrue(mapped.x in 238..242)
         assertTrue(mapped.y in 134..138)
+    }
+
+    @Test fun touch480x360MappingExact() {
+        val geo = DisplayGeometry.layout(532f, 399f, 480, 360, density = 2f)
+        assertEquals(4f / 3f, geo.lcd.w / geo.lcd.h, 0.01f)
+        val tl = DisplayGeometry.mapToLcd(geo.lcd.x * 2f, geo.lcd.y * 2f, 532f, 399f, 480, 360, density = 2f)
+        val br = DisplayGeometry.mapToLcd((geo.lcd.maxX - 0.1f) * 2f, (geo.lcd.maxY - 0.1f) * 2f, 532f, 399f, 480, 360, density = 2f)
+        assertEquals(0, tl.x)
+        assertEquals(0, tl.y)
+        assertEquals(479, br.x)
+        assertEquals(359, br.y)
+    }
+}
+
+class KnobPrecisionAndTouchModeTest {
+    @Test fun fineAndSuperFineDetentScaling() {
+        // Relative: 9 dp per detent at 1x, 36 dp at Fine (0.25x), 90 dp at Super Fine (0.10x)
+        assertEquals(10, KnobSpec.detents(-90f, KnobPrecision.NORMAL, TouchMode.RELATIVE))
+        assertEquals(2, KnobSpec.detents(-90f, KnobPrecision.FINE, TouchMode.RELATIVE))
+        assertEquals(1, KnobSpec.detents(-90f, KnobPrecision.SUPER_FINE, TouchMode.RELATIVE))
+        assertEquals(-1, KnobSpec.detents(36f, KnobPrecision.FINE, TouchMode.RELATIVE))
+
+        // Direct vertical sweep is 2x faster (4.5 dp/detent at 1x) and scales with precision
+        assertEquals(2, KnobSpec.detents(-9f, KnobPrecision.NORMAL, TouchMode.DIRECT))
+        assertEquals(1, KnobSpec.detents(-18f, KnobPrecision.FINE, TouchMode.DIRECT))
+
+        // MASTER scaling & clamping
+        assertEquals(255, KnobSpec.master(0, -220f, KnobPrecision.FINE, TouchMode.RELATIVE))
+        assertEquals(102, KnobSpec.master(0, -220f, KnobPrecision.SUPER_FINE, TouchMode.RELATIVE))
+        assertEquals(1023, KnobSpec.master(800, -110f, KnobPrecision.NORMAL, TouchMode.DIRECT))
+        assertEquals(0, KnobSpec.master(50, 110f, KnobPrecision.NORMAL, TouchMode.DIRECT))
+    }
+
+    @Test fun directAngularMath() {
+        // 12 o'clock -> 0 deg -> 512; 7:30 -> -135 deg -> 0; 4:30 -> +135 deg -> 1023
+        assertEquals(0f, KnobSpec.pointerAngleDeg(0f, -20f), 0.01f)
+        assertEquals(90f, KnobSpec.pointerAngleDeg(20f, 0f), 0.01f)
+        assertEquals(512, KnobSpec.directAngleMaster(0f, -20f))
+        assertEquals(0, KnobSpec.directAngleMaster(-20f, 20f))
+        assertEquals(1023, KnobSpec.directAngleMaster(20f, 20f))
+
+        // Wrap-around delta across +-180
+        assertEquals(20f, KnobSpec.shortestAngleDelta(170f, -170f), 0.01f)
+        assertEquals(-20f, KnobSpec.shortestAngleDelta(-170f, 170f), 0.01f)
+
+        // Angular detents (18 deg per detent at 1x)
+        assertEquals(2, KnobSpec.angularDetents(36f, KnobPrecision.NORMAL))
+        assertEquals(1, KnobSpec.angularDetents(72f, KnobPrecision.FINE))
+        assertEquals(1, KnobSpec.angularDetents(180f, KnobPrecision.SUPER_FINE))
+    }
+
+    @Test fun precisionCyclingAndTouchModeSerialization() {
+        assertEquals(KnobPrecision.FINE, KnobPrecision.NORMAL.next())
+        assertEquals(KnobPrecision.SUPER_FINE, KnobPrecision.FINE.next())
+        assertEquals(KnobPrecision.NORMAL, KnobPrecision.SUPER_FINE.next())
+
+        val def = MidiSettings.fromJson("{}")
+        assertEquals(TouchMode.RELATIVE, def.touchMode)
+        assertTrue(def.expressiveVelocity)
+
+        val custom = MidiSettings(touchMode = TouchMode.DIRECT, expressiveVelocity = false)
+        val roundTrip = MidiSettings.fromJson(custom.toJson())
+        assertEquals(TouchMode.DIRECT, roundTrip.touchMode)
+        assertFalse(roundTrip.expressiveVelocity)
+        assertEquals(TouchMode.RELATIVE, TouchMode.of("unknown"))
+    }
+
+    @Test fun panelEngineVelocityAndTelemetryFeed() {
+        val recordedEvents = mutableListOf<Triple<Int, Int, Int>>()
+        val fake = object : PanelEngine {
+            override fun event(type: Int, index: Int, value: Int): Boolean {
+                recordedEvents.add(Triple(type, index, value))
+                return true
+            }
+            override fun matrixButton(label: Int) = label
+            override fun matrixEncoder(role: Int) = role
+            override fun panel(out: IntArray) = 0
+            override fun preview(have: Int, buf: ByteBuffer) = have
+            override fun telemetry(out: IntArray): Int {
+                out[0] = 34 // cpuPct
+                out[1] = 2  // underruns
+                out[2] = 19 // coreLoadPct
+                return (128 shl 8) or 255
+            }
+            override val buttonNamesGen get() = 1
+            override fun buttonNames() = ButtonNames.STANDARD
+        }
+        // Default PanelEngine.key delegates cleanly to EV_KEY
+        assertTrue(fake.key(7, true, 118))
+        assertTrue(fake.key(7, false, 0))
+        assertEquals(listOf(Triple(1, 7, 1), Triple(1, 7, 0)), recordedEvents)
+
+        val stats = IntArray(3)
+        val packed = fake.telemetry(stats)
+        val telemetry = TelemetryFeed()
+        telemetry.update(packed, stats)
+        assertEquals(128f / 255f, telemetry.vuL, 0.01f)
+        assertEquals(1f, telemetry.vuR, 0.01f)
+        assertEquals(34, telemetry.cpuPct)
+        assertEquals(2, telemetry.underruns)
+        assertEquals(19, telemetry.coreLoadPct)
+
+        // Silence resets VU smoothly to 0
+        telemetry.update(0, intArrayOf(0, 2, 0))
+        assertEquals(0f, telemetry.vuL, 0.001f)
+        assertEquals(0f, telemetry.vuR, 0.001f)
     }
 }

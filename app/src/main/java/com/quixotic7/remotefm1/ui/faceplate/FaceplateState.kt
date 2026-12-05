@@ -28,20 +28,26 @@ class FaceplateUi {
     var stepNumbers by mutableStateOf(false)        // step numbers 1-16 on the naturals (Settings)
     var sheetOpen by mutableStateOf(false)
     var editorOpen by mutableStateOf(false)
-    var expandedDisplay by mutableStateOf(false)    // inline expanded screen (~2x width / 480x272) inside the faceplate
+    var expandedDisplay by mutableStateOf(false)    // inline expanded screen inside the faceplate (4:3 480x360 or fb1 widescreen)
     var firmwareName by mutableStateOf<String?>(null)   // the running firmware: the status row's word
 
     val word: String get() = word(firmwareName)
 
-    /** toggles inline expanded display (~480x272 when fb1 is supported) and syncs the core without entering fullscreen */
+    /** toggles inline expanded display inside the faceplate without entering fullscreen; 4:3 cores keep 480x360 */
     fun toggleExpandedDisplay(feed: PanelFeed) {
         val next = !expandedDisplay
         expandedDisplay = next
         if (feed.supportsFb1) {
-            feed.fbResize(
-                if (next) com.quixotic7.remotefm1.RfmEngine.FB1_WIDE_W else 240,
-                if (next) com.quixotic7.remotefm1.RfmEngine.FB1_WIDE_H else 240,
-            )
+            val caps = feed.fbCaps
+            val is43 = (caps != null && caps[1] >= 360) || (feed.displayWidth == 480 && feed.displayHeight > 280)
+            if (is43) {
+                feed.fbResize(com.quixotic7.remotefm1.RfmEngine.FB1_WIDE_W, com.quixotic7.remotefm1.RfmEngine.FB1_WIDE_H)
+            } else {
+                feed.fbResize(
+                    if (next) com.quixotic7.remotefm1.RfmEngine.FB1_WIDE_W else 240,
+                    if (next) (caps?.getOrNull(1)?.coerceAtMost(com.quixotic7.remotefm1.RfmEngine.FB1_MAX_H) ?: 272) else 240,
+                )
+            }
         }
     }
 
@@ -54,6 +60,19 @@ class FaceplateUi {
     companion object {
         /** the status row's word: the firmware's name in capitals, REMOTE FM1 without one */
         fun word(firmware: String?): String = firmware?.trim().orEmpty().let { if (it.isEmpty()) "REMOTE FM1" else it.uppercase() }
+    }
+}
+
+/** knob fine-tuning sensitivity multiplier (Waldorf-inspired Normal / Fine / Super Fine) */
+enum class KnobPrecision(val raw: String, val badge: String, val label: String, val scale: Float) {
+    NORMAL("1x", "1x", "Normal (1×)", 1.0f),
+    FINE("fine", "FINE", "Fine (0.25×)", 0.25f),
+    SUPER_FINE("sfine", "SFINE", "Super Fine (0.10×)", 0.10f);
+
+    fun next(): KnobPrecision = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun of(raw: String?): KnobPrecision = entries.firstOrNull { it.raw.equals(raw, ignoreCase = true) } ?: NORMAL
     }
 }
 

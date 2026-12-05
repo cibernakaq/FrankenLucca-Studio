@@ -166,6 +166,18 @@ void putErr(char *err, uint32_t n, const std::string &s)
     }
 }
 
+uint8_t vuByte(float v)
+{
+    if (v < 0.002f)                                      // below ~-54 dBFS
+        return 0;
+    if (v >= 0.995f)                                     // 0 dBFS clip
+        return 255;
+    const float db = 20.f * std::log10(v);
+    const float norm = (db + 54.f) / 54.f;
+    const int q = (int)(norm * 254.f + 0.5f);
+    return (uint8_t)(q < 1 ? 1 : q > 254 ? 254 : q);
+}
+
 } // namespace
 
 struct rfme final : rfm::MoveTarget {
@@ -195,7 +207,7 @@ struct rfme final : rfm::MoveTarget {
     uint32_t noteKeys = 0, labels = 0, matrixButtons = 0;
     uint8_t noteVel[FM1P_NKEY] = {};        // (TOUCH) each FM-1 key's press velocity, 0 none given (kRemoteVel)
     // host MIDI (the clock's own; FM1VST's midiKeys_, midiVel_, noteKey_, keyCount_, appliedKeys_, inRing_)
-    uint32_t midiKeys = 0, appliedKeys = 0;
+    uint32_t midiKeys = 0, appliedKeys = 0, velDirty = 0;
     uint8_t midiVel[FM1P_NKEY] = {};
     uint8_t keyCount[FM1P_NKEY] = {};
     int8_t noteKey[16][128];
@@ -251,6 +263,8 @@ struct rfme final : rfm::MoveTarget {
     std::atomic<uint32_t> haltCode{0}, devMs{0}, lcdWrites{0}, snapshots{0}, applied{0}, dropped{0}, keysPressed{0};
     std::atomic<uint32_t> lastVel{0}, lastLean{0};  // (TOUCH) key << 8 | the key_vel / key_lean last given the core
     std::atomic<uint32_t> midiOut{0}, shed{0}, cpuPct{0}, haveStats{0}, flashCopies{0}, flashDirty{0};
+    std::atomic<uint16_t> vuPeakLR{0};      // packed (vuL8 << 8) | vuR8, smoothly decayed in renderChunk
+    float vuDecayL = 0.f, vuDecayR = 0.f;    // (core thread's) smooth VU peak followers
     std::atomic<uint64_t> renders{0}, renderFrames{0}, renderTicks{0};
     std::atomic<uint32_t> renderLastUs{0}, renderMaxUs{0}, renderLastFrames{0};
     std::atomic<double> rate{0};
@@ -379,22 +393,25 @@ struct rfme final : rfm::MoveTarget {
     void pushKeys()
     {
         const uint32_t m = noteKeys | midiKeys;
-        if (m == appliedKeys)
+        const uint32_t upd = (m & ~appliedKeys) | (m & velDirty);
+        if (m == appliedKeys && !upd)
             return;
-        const uint32_t down = m & ~appliedKeys;
         for (int k = 0; k < FM1P_NKEY; k++)
-            if ((down >> k) & 1u) {
+            if ((upd >> k) & 1u) {
                 const int v = (midiKeys >> k) & 1u ? midiVel[k] : (noteKeys >> k) & 1u ? (noteVel[k] ? noteVel[k] : kRemoteVel) : 0;
                 dev->key_vel(k, v);
                 lastVel.store((uint32_t)k << 8 | (uint32_t)v, std::memory_order_relaxed);
             }
-        dev->keys(m);
-        appliedKeys = m;
+        velDirty = 0;
+        if (m != appliedKeys) {
+            dev->keys(m);
+            appliedKeys = m;
+        }
     }
 
     void resetMidi()
     {
-        midiKeys = appliedKeys = 0;
+        midiKeys = appliedKeys = velDirty = 0;
         std::memset(noteKey, -1, sizeof noteKey);
         std::memset(keyCount, 0, sizeof keyCount);
         inR = inW = 0;
@@ -534,10 +551,13 @@ struct rfme final : rfm::MoveTarget {
             const bool keysHere = kc == RFME_KEYS_ANY || kc == ch + 1;
             if (st == 0x90 && n >= 3 && vel > 0) {
                 const int key = (int)note - kNoteBase + 12 * transpose.load(std::memory_order_relaxed);
-                if (keysHere && noteKey[ch][note] < 0 && key >= 0 && key < FM1P_NKEY) {
-                    noteKey[ch][note] = (int8_t)key;
+                if (keysHere && key >= 0 && key < FM1P_NKEY) {
+                    if (noteKey[ch][note] < 0) {
+                        noteKey[ch][note] = (int8_t)key;
+                        keyCount[key]++;
+                    }
                     midiVel[key] = vel;
-                    keyCount[key]++;
+                    velDirty |= 1u << key;
                     midiKeys |= 1u << key;
                     keyNote = true;
                     midiNotes.fetch_add(1, std::memory_order_relaxed);
@@ -937,6 +957,8 @@ struct rfme final : rfm::MoveTarget {
         Scope cs(this, RFME_CLOCK_TIMER);
         if (!cs.ok)
             return;
+        vuDecayL = vuDecayR = 0.f;
+        vuPeakLR.store(0, std::memory_order_relaxed);
         controllerMidi();
         if (timerRebase) {
             timerRebase = false;
@@ -1070,14 +1092,27 @@ struct rfme final : rfm::MoveTarget {
             const uint32_t i = (uint32_t)(w & (kRingFrames - 1));   // (chunks never wrap: kRingFrames % kChunk == 0)
             mv->coreAudio(w, bufL.get() + i, bufR.get() + i, n, (uint32_t)(rate + 0.5));
         }
-        // (idle detection for the app's background policy) anything above a whisper (-60 dBFS) counts as sound
+        // (idle detection & stereo VU peak tracking) anything above a whisper (-60 dBFS) counts as sound
+        float maxL = 0.f, maxR = 0.f;
         for (uint64_t f = w; f < end; f++) {
             const uint32_t j = (uint32_t)(f & (kRingFrames - 1));
-            if (std::fabs(bufL[j]) > 0.001f || std::fabs(bufR[j]) > 0.001f) {
-                lastSoundMs.store(devMs.load(std::memory_order_relaxed), std::memory_order_relaxed);
-                break;
-            }
+            const float al = std::fabs(bufL[j]);
+            const float ar = std::fabs(bufR[j]);
+            if (al > maxL)
+                maxL = al;
+            if (ar > maxR)
+                maxR = ar;
         }
+        if (maxL > 0.001f || maxR > 0.001f)
+            lastSoundMs.store(devMs.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        vuDecayL = std::fmax(maxL, vuDecayL * 0.965f);
+        vuDecayR = std::fmax(maxR, vuDecayR * 0.965f);
+        if (vuDecayL < 0.0005f)
+            vuDecayL = 0.f;
+        if (vuDecayR < 0.0005f)
+            vuDecayR = 0.f;
+        vuPeakLR.store((uint16_t)(((uint16_t)vuByte(vuDecayL) << 8) | (uint16_t)vuByte(vuDecayR)),
+                       std::memory_order_relaxed);
     }
 
     // ---- the audio callback (RFME_CLOCK_AUDIO): the ring into L and R, host events queued. Real-time safe:
@@ -1238,6 +1273,8 @@ struct rfme final : rfm::MoveTarget {
             std::lock_guard<std::mutex> g(coreLock);    // (no other thread reads this core's names any more)
             dev.reset();
             booted = false;
+            vuDecayL = vuDecayR = 0.f;
+            vuPeakLR.store(0, std::memory_order_relaxed);
             halted.store(false);
             haltCode.store(0);
             fb1Supported.store(false, std::memory_order_release);
@@ -1305,6 +1342,8 @@ struct rfme final : rfm::MoveTarget {
         std::memcpy(encId, h->enc_id, sizeof encId);
         flashCopy.assign(dev->flash_size(), 0);
         savedDirty = dev->flash_dirty();
+        vuDecayL = vuDecayR = 0.f;
+        vuPeakLR.store(0, std::memory_order_relaxed);
         halted.store(false);
         haltCode.store(0);
         dev->set_between([this](uint32_t ms, bool frame) { between(ms, frame); });
@@ -2002,5 +2041,23 @@ int rfme_param_persist(rfme_t *e, char *name, uint32_t n, int32_t *min, int32_t 
 void rfme_test_frame_stall(rfme_t *e, uint32_t us) { e->stallUs = us; }
 
 void rfme_test_slowdown(rfme_t *e, float factor) { e->testSlow.store(factor > 1.f ? factor : 1.f); }
+
+uint32_t rfme_telemetry(rfme_t *e, uint32_t *cpu_pct, uint32_t *underruns, uint32_t *load_pct)
+{
+    if (!e)
+        return 0;
+    if (cpu_pct)
+        *cpu_pct = e->cpuPct.load(std::memory_order_relaxed);
+    if (underruns)
+        *underruns = e->underruns.load(std::memory_order_relaxed);
+    if (load_pct) {
+        const uint64_t cf = e->coreFrames.load(std::memory_order_relaxed);
+        const double r = e->rate.load(std::memory_order_relaxed);
+        const double ticks = (double)e->coreTicks.load(std::memory_order_relaxed);
+        *load_pct = (cf && r > 0) ? (uint32_t)(ticks * e->usPerTick / ((double)cf * 1e6 / r) * 100.0 + 0.5) : 0;
+    }
+    const bool audio = e->clock.load(std::memory_order_relaxed) == RFME_CLOCK_AUDIO && e->booted;
+    return audio ? (uint32_t)e->vuPeakLR.load(std::memory_order_relaxed) : 0u;
+}
 
 } // extern "C"

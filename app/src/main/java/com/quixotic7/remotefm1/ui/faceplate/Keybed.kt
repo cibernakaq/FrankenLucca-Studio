@@ -23,11 +23,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -93,8 +98,78 @@ fun KeybedView(theme: Theme, feed: PanelFeed, w: Float, h: Float, layout: Keybed
                         val r = k.rect
                         val down = L.keyDown(k.index)
                         val dy = if (down) 1.5f * d else 0f
-                        capFace(if (down) theme.hi.color else theme.key.color, theme.hi.color, theme.lo.color, k.radius * d,
-                                4 * d, dy, x = r.x * d, y = r.y * d, w = r.w * d, h = r.h * d)
+                        val xPx = r.x * d
+                        val yPx = r.y * d + dy
+                        val wPx = r.w * d
+                        val hPx = r.h * d
+                        val cr = CornerRadius(k.radius * d)
+
+                        val baseFace = if (k.natural) {
+                            if (down) lerp(theme.key.color, theme.hi.color, 0.75f) else theme.key.color
+                        } else {
+                            if (down) lerp(theme.key.color, theme.hi.color, 0.48f)
+                            else lerp(theme.key.color, theme.lo.color, 0.54f)
+                        }
+                        val topBevel = if (k.natural) lerp(theme.hi.color, Color.White, 0.08f)
+                                       else lerp(baseFace, theme.hi.color, 0.35f)
+                        val dropColor = if (k.natural) theme.lo.color else lerp(theme.lo.color, Color.Black, 0.45f)
+                        val dropPx = (if (down) 2f else if (k.natural) 4.2f else 4.8f) * d
+
+                        drawRoundRect(dropColor, Offset(xPx, yPx + dropPx), Size(wPx, hPx), cr)
+                        val keyPath = Path().apply { addRoundRect(RoundRect(xPx, yPx, xPx + wPx, yPx + hPx, cr)) }
+                        clipPath(keyPath) {
+                            drawRect(topBevel, Offset(xPx, yPx), Size(wPx, hPx))
+                            val faceGrad = Brush.verticalGradient(
+                                colors = listOf(
+                                    lerp(baseFace, theme.hi.color, if (k.natural) 0.16f else 0.12f),
+                                    baseFace,
+                                    lerp(baseFace, if (k.natural) theme.lo.color else Color.Black, if (k.natural) 0.14f else 0.24f),
+                                ),
+                                startY = yPx + 2f * d,
+                                endY = yPx + hPx,
+                            )
+                            drawRoundRect(faceGrad, Offset(xPx, yPx + 2f * d), Size(wPx, hPx), cr)
+                            // subtle bottom bevel chamfer
+                            drawRect(
+                                Color.Black.copy(alpha = if (down) 0.06f else 0.14f),
+                                Offset(xPx, yPx + hPx - 3f * d),
+                                Size(wPx, 3f * d),
+                            )
+                            // active velocity-proportional glow on pressed keys
+                            if (down) {
+                                val vel = feed.keyVelocities[k.index].let { if (it in 1..127) it else 100 }
+                                val vNorm = KeybedGeometry.clamp(
+                                    (vel - KeybedGeometry.VEL_MIN).toFloat() / (KeybedGeometry.VEL_MAX - KeybedGeometry.VEL_MIN),
+                                    0f,
+                                    1f,
+                                )
+                                drawRect(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, led.copy(alpha = 0.08f + 0.24f * vNorm)),
+                                        startY = yPx + hPx * 0.25f,
+                                        endY = yPx + hPx,
+                                    ),
+                                    Offset(xPx, yPx),
+                                    Size(wPx, hPx),
+                                )
+                                drawRoundRect(
+                                    led.copy(alpha = 0.22f + 0.42f * vNorm),
+                                    Offset(xPx, yPx),
+                                    Size(wPx, hPx),
+                                    cr,
+                                    style = Stroke(1.5f * d),
+                                )
+                            } else {
+                                drawRoundRect(
+                                    theme.hi.color.copy(alpha = if (k.natural) 0.20f else 0.14f),
+                                    Offset(xPx, yPx),
+                                    Size(wPx, hPx),
+                                    cr,
+                                    style = Stroke(1f * d),
+                                )
+                            }
+                        }
+
                         val level = L.keys[k.index]
                         val a = LedLevel.alpha(level)
                         val showStep = stepNumbers && k.natural
@@ -114,6 +189,22 @@ fun KeybedView(theme: Theme, feed: PanelFeed, w: Float, h: Float, layout: Keybed
                             val t = measurer.measure("${k.step + 1}", stepStyle.copy(fontSize = (nf * d).toSp()))
                             drawText(t, topLeft = Offset((r.x + r.w / 2) * d - t.size.width / 2f,
                                                          (ly + k.ledH + spacing) * d + dy + (textH * d - t.size.height) / 2))
+                        } else if (k.natural && (w >= 500f || r.w >= 36f)) {
+                            val noteLbl = KeybedGeometry.rootNoteLabel(k.index)
+                            val bottomRoom = (r.h - k.ledH) / 2f
+                            if (noteLbl != null && bottomRoom >= 14f) {
+                                val lf = min(11f, max(8f, Math.round(min(r.w * 0.22f, bottomRoom * 0.48f)).toFloat()))
+                                val isC = noteLbl.startsWith("C")
+                                val lblColor = theme.keyText.color.copy(alpha = if (down) 0.95f else if (isC) 0.80f else 0.54f)
+                                val t = measurer.measure(noteLbl, stepStyle.copy(fontSize = (lf * d).toSp(), color = lblColor))
+                                drawText(
+                                    t,
+                                    topLeft = Offset(
+                                        (r.x + r.w / 2f) * d - t.size.width / 2f,
+                                        (r.maxY - bottomRoom * 0.5f) * d + dy - t.size.height / 2f,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -182,26 +273,31 @@ private fun KeyTouchArea(g: KeybedGeometry, offset: Float, feed: PanelFeed) {
                     val id = c.id
                     if (c.pressed && !c.previousPressed) {
                         if (feed.learnActive) continue                 // (MIDI learn: the keys play nothing)
-                        val k = gg.keyNear(px, py, off, gg.gap / 2)?.index ?: continue
+                        val key = gg.keyNear(px, py, off, gg.gap / 2) ?: continue
+                        val k = key.index
+                        val vel = if (feed.expressiveVelocity) gg.velocityFor(key, px, py, off) else 0
                         held[id] = k
-                        feed.keyDown(k)
+                        feed.key(k, true, vel)
                         c.consume()
                     } else if (c.pressed) {
-                        val k = gg.keyNear(px, py, off, gg.gap)?.index ?: continue   // (off the keys: the last one stays down)
+                        val key = gg.keyNear(px, py, off, gg.gap) ?: continue   // (off the keys: the last one stays down)
+                        val k = key.index
                         val old = held[id]
                         if (old != null) {
                             if (old != k) {
+                                val vel = if (feed.expressiveVelocity) gg.velocityFor(key, px, py, off) else 0
                                 held[id] = k
-                                feed.keyDown(k)                        // (the new one first: a legato glissando)
-                                feed.keyUp(old)
+                                feed.key(k, true, vel)                 // (the new one first: a legato glissando)
+                                feed.key(old, false)
                             }
                         } else if (!feed.learnActive) {
+                            val vel = if (feed.expressiveVelocity) gg.velocityFor(key, px, py, off) else 0
                             held[id] = k
-                            feed.keyDown(k)
+                            feed.key(k, true, vel)
                         }
                         c.consume()
                     } else if (!c.pressed && c.previousPressed) {
-                        held.remove(id)?.let { feed.keyUp(it) }
+                        held.remove(id)?.let { feed.key(it, false) }
                         c.consume()
                     }
                 }

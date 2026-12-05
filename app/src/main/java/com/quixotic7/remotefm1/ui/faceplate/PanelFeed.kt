@@ -14,28 +14,38 @@
 // too, so every part of the faceplate can read them.
 package com.quixotic7.remotefm1.ui.faceplate
 
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.quixotic7.remotefm1.RfmEngine
+import com.quixotic7.remotefm1.midi.MidiSettings
+import com.quixotic7.remotefm1.midi.TouchMode
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 
 /** something that owns an engine the faceplate can play and read (the app's RfmEngine; a fake in tests) */
 interface PanelEngine {
     fun event(type: Int, index: Int, value: Int): Boolean
+    /** Note key 0..26 down or up with optional velocity 1..127 (0 = engine default). */
+    fun key(index: Int, down: Boolean, vel: Int = 0): Boolean =
+        event(RfmEngine.EV_KEY, index, if (down) 1 else 0)
     fun matrixButton(label: Int): Int
     fun matrixEncoder(role: Int): Int
     /** rfme_panel into [out] (56 ints: see RfmEngine.panel); its seq */
     fun panel(out: IntArray): Int
+    /** Lock-free telemetry: returns packed (vuL << 8) | vuR (0..255 each) and fills [out] = [cpuPct, underruns, coreLoadPct]. */
+    fun telemetry(out: IntArray): Int = 0
     /** the LCD into [buf] (RGBA, 240 x 240) when it changed since [have]; its number */
     fun preview(have: Int, buf: ByteBuffer): Int
-    /** (fb1) dynamic RGBA preview into [buf] (up to 480 x 320 x 4) and active [dims] = [w, h]; its seq */
+    /** (fb1) dynamic RGBA preview into [buf] (up to 480 x 360 x 4) and active [dims] = [w, h]; its seq */
     fun previewEx(have: Int, buf: ByteBuffer, dims: IntArray): Int {
         dims[0] = 240
         dims[1] = 240
@@ -58,9 +68,11 @@ interface PanelEngine {
 /** the app's engine as the faceplate sees it */
 class EnginePanel(private val e: RfmEngine) : PanelEngine {
     override fun event(type: Int, index: Int, value: Int) = e.event(type, index, value)
+    override fun key(index: Int, down: Boolean, vel: Int) = e.key(index, down, vel)
     override fun matrixButton(label: Int) = e.matrixButtonId(label)
     override fun matrixEncoder(role: Int) = e.matrixEncoderId(role)
     override fun panel(out: IntArray) = e.panel(out)
+    override fun telemetry(out: IntArray) = e.telemetry(out)
     override fun preview(have: Int, buf: ByteBuffer) = e.previewDirect(have, buf)
     override fun previewEx(have: Int, buf: ByteBuffer, dims: IntArray) = e.previewEx(have, buf, dims)
     override fun fbCaps(): IntArray? = e.fbCaps()
@@ -106,6 +118,32 @@ class PanelLights {
     internal fun changed() { version++ }
 }
 
+/** live audio & CPU telemetry read from the engine every frame (isolated so only the status pill recomposes) */
+class TelemetryFeed {
+    var vuL by mutableFloatStateOf(0f)
+        internal set
+    var vuR by mutableFloatStateOf(0f)
+        internal set
+    var cpuPct by mutableIntStateOf(0)
+        internal set
+    var coreLoadPct by mutableIntStateOf(0)
+        internal set
+    var underruns by mutableIntStateOf(0)
+        internal set
+
+    fun update(packedVu: Int, stats: IntArray) {
+        val l = ((packedVu ushr 8) and 0xFF) / 255f
+        val r = (packedVu and 0xFF) / 255f
+        if (abs(l - vuL) > 0.004f || (l == 0f && vuL != 0f)) vuL = l
+        if (abs(r - vuR) > 0.004f || (r == 0f && vuR != 0f)) vuR = r
+        if (stats.size >= 3) {
+            if (stats[0] != cpuPct) cpuPct = stats[0]
+            if (stats[1] != underruns) underruns = stats[1]
+            if (stats[2] != coreLoadPct) coreLoadPct = stats[2]
+        }
+    }
+}
+
 /** the knobs: clockwise detents per role since power-on (pointer angles), MASTER */
 class KnobFeed {
     val turns = IntArray(7)
@@ -138,6 +176,15 @@ class PanelFeed(host: PanelEngine?) {
         private set
     val lights = PanelLights()
     val knobs = KnobFeed()
+    val telemetry = TelemetryFeed()
+    /** touch-input UX modes (synced from MidiSettings on faceplate mount & settings changes) */
+    var touchMode by mutableStateOf(TouchMode.RELATIVE)
+    var knobPrecision by mutableStateOf(KnobPrecision.NORMAL)
+    var activeModifierPrecision by mutableStateOf<KnobPrecision?>(null)
+    val effectivePrecision: KnobPrecision get() = activeModifierPrecision ?: knobPrecision
+    var expressiveVelocity by mutableStateOf(true)
+    /** active per-key press velocity (1..127, 0 when unpressed) for keybed glow feedback */
+    val keyVelocities = IntArray(27)
     /** the running firmware's button names, read again when the engine's core or setting changes */
     var names by mutableStateOf(ButtonNames.STANDARD)
         private set
@@ -158,6 +205,10 @@ class PanelFeed(host: PanelEngine?) {
     private val rgba: ByteBuffer = ByteBuffer.allocateDirect(RfmEngine.FB1_MAX_W * RfmEngine.FB1_MAX_H * 4).order(ByteOrder.nativeOrder())
     private val previewDims = IntArray(2) { 240 }
     private val panelBuf = IntArray(56)
+    private val telemetryBuf = IntArray(3)
+    private var settingsSynced = false
+    private var touchModeOverridden = false
+    private var velocityOverridden = false
     private var panelSeq = 0
     private var previewSeq = 0
     private var namesGen = -1
@@ -180,6 +231,25 @@ class PanelFeed(host: PanelEngine?) {
         pickupSeq = null
     }
 
+    fun updateTouchMode(mode: TouchMode) {
+        touchMode = mode
+        touchModeOverridden = true
+    }
+
+    fun updateExpressiveVelocity(on: Boolean) {
+        expressiveVelocity = on
+        velocityOverridden = true
+    }
+
+    internal fun syncSettingsFromPrefs(prefs: SharedPreferences?) {
+        if (settingsSynced || prefs == null) return
+        settingsSynced = true
+        val json = prefs.getString(MidiSettings.PREFS_KEY, null) ?: return
+        val s = MidiSettings.fromJson(json)
+        if (!touchModeOverridden) touchMode = s.touchMode
+        if (!velocityOverridden) expressiveVelocity = s.expressiveVelocity
+    }
+
     /** (fb1) request a display resolution (e.g. 480x272 or 240x240) when the booted core supports fb1 */
     fun fbResize(w: Int, h: Int): Boolean = host?.fbResize(w, h) == true
 
@@ -195,8 +265,13 @@ class PanelFeed(host: PanelEngine?) {
         host?.event(type, index, value)
     }
 
+    /** convenience wrapper for key down/up with optional velocity (1..127; 0 = engine default) */
+    fun key(k: Int, down: Boolean, vel: Int = 0, source: Source = Source.SCREEN) {
+        if (down) keyDown(k, source, vel) else keyUp(k, source)
+    }
+
     /** a finger (or the OMX-27) down on note key [k] (several fingers on one key: one press) */
-    fun keyDown(k: Int, source: Source = Source.SCREEN) {
+    fun keyDown(k: Int, source: Source = Source.SCREEN, vel: Int = 0) {
         if (k !in 0 until 27) return
         val was = keyHeld(k)
         when (source) {
@@ -204,9 +279,15 @@ class PanelFeed(host: PanelEngine?) {
             Source.OMX -> omxKeys = omxKeys or (1 shl k)
         }
         if (was) return
+        val clampedVel = if (vel > 0) vel.coerceIn(1, 127) else 0
+        keyVelocities[k] = if (clampedVel > 0) clampedVel else 100
         lights.touchedKeys = lights.touchedKeys or (1 shl k)
         lights.changed()
-        event(RfmEngine.EV_KEY, k, 1)
+        if (source == Source.SCREEN) {
+            host?.key(k, true, clampedVel)
+        } else {
+            event(RfmEngine.EV_KEY, k, 1)
+        }
     }
 
     fun keyUp(k: Int, source: Source = Source.SCREEN) {
@@ -216,9 +297,14 @@ class PanelFeed(host: PanelEngine?) {
             Source.OMX -> { if (omxKeys and (1 shl k) == 0) return; omxKeys = omxKeys and (1 shl k).inv() }
         }
         if (keyHeld(k)) return
+        keyVelocities[k] = 0
         lights.touchedKeys = lights.touchedKeys and (1 shl k).inv()
         lights.changed()
-        event(RfmEngine.EV_KEY, k, 0)
+        if (source == Source.SCREEN) {
+            host?.key(k, false, 0)
+        } else {
+            event(RfmEngine.EV_KEY, k, 0)
+        }
     }
 
     private fun keyHeld(k: Int) = keyTouches[k] > 0 || omxKeys and (1 shl k) != 0
@@ -299,6 +385,7 @@ class PanelFeed(host: PanelEngine?) {
     fun poll() {
         val h = host ?: return
         pollPanel(h)
+        telemetry.update(h.telemetry(telemetryBuf), telemetryBuf)
         val now = SystemClock.uptimeMillis()
         pickup.expire(now)
         toast.expire(now)

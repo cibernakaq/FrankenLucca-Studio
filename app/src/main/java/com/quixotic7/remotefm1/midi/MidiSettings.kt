@@ -29,12 +29,24 @@ sealed class KeyChannel {
     }
 }
 
+/** how touch gestures turn knobs on the faceplate */
+enum class TouchMode(val raw: String, val label: String) {
+    RELATIVE("relative", "Relative"),
+    DIRECT("direct", "Direct");
+
+    companion object {
+        fun of(raw: String?): TouchMode = entries.firstOrNull { it.raw.equals(raw, ignoreCase = true) } ?: RELATIVE
+    }
+}
+
 data class MidiSettings(
     val keyChannel: KeyChannel = KeyChannel.Any,   // MIDI notes on it play the FM-1's keys; the rest go to the firmware
     val transpose: Int = 0,                        // octaves, -2..2
     val keyNotesToFirmware: Boolean = false,       // the notes that played a key also go to the firmware's MIDI in
     val useLearnedMap: Boolean = true,             // MIDI learn's knobs and buttons play (off: kept, their messages flow on)
     val keyTouch: Boolean = true,                  // TOUCH (RemoteFM1 0.3.1+): the FM-1's keys' velocity and pressure
+    val touchMode: TouchMode = TouchMode.RELATIVE, // knob drag mode: Relative (detents from touch) or Direct (angular/sweep)
+    val expressiveVelocity: Boolean = true,        // Y-position velocity on the on-screen touch keybed (36..127)
 ) {
     /** rfmc_set_key_touch's flags (RFMC_TOUCH_VEL | RFMC_TOUCH_PRESS) */
     val keyTouchFlags: Int get() = if (keyTouch) 3 else 0
@@ -46,6 +58,7 @@ data class MidiSettings(
     fun toJson(): String = JSONObject()
         .put("keyChannel", keyChannel.engineValue).put("notesPlayKeys", notesPlayKeys).put("transpose", transpose)
         .put("keyNotesToFirmware", keyNotesToFirmware).put("useLearnedMap", useLearnedMap).put("keyTouch", keyTouch)
+        .put("touchMode", touchMode.raw).put("expressiveVelocity", expressiveVelocity)
         .toString()
 
     companion object {
@@ -58,8 +71,16 @@ data class MidiSettings(
                 d.has("notesPlayKeys") -> if (d.optBoolean("notesPlayKeys", true)) KeyChannel.Any else KeyChannel.Off
                 else -> KeyChannel.Any
             }
-            return MidiSettings(ch, d.optInt("transpose", 0).coerceIn(-2, 2), d.optBoolean("keyNotesToFirmware", false),
-                                d.optBoolean("useLearnedMap", true), d.optBoolean("keyTouch", true))
+            val tm = if (d.has("touchMode")) TouchMode.of(d.optString("touchMode", TouchMode.RELATIVE.raw)) else TouchMode.RELATIVE
+            return MidiSettings(
+                ch,
+                d.optInt("transpose", 0).coerceIn(-2, 2),
+                d.optBoolean("keyNotesToFirmware", false),
+                d.optBoolean("useLearnedMap", true),
+                d.optBoolean("keyTouch", true),
+                tm,
+                d.optBoolean("expressiveVelocity", true),
+            )
         }
     }
 }

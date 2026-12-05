@@ -23,6 +23,7 @@ class PerfGuard {
     private var core = ""
     private val learned = HashMap<String, Pair<Int, Int>>()     // id -> headroom us, frame step
     private var frameStep = 0
+    private var cleanWindows = 0
     private var realtimeKind = ""
 
     /** the last window's load (0..1+) */
@@ -40,6 +41,7 @@ class PerfGuard {
     private fun use(id: String) {
         if (core.isNotEmpty()) learned[core] = headroomUs to frameStep
         core = id
+        cleanWindows = 0
         if (id.isEmpty()) {
             headroomUs = DEFAULT_HEADROOM_US
             frameStep = 0
@@ -77,8 +79,20 @@ class PerfGuard {
             headroomUs = minOf(MAX_HEADROOM_US, headroomUs * 2)     // (dropouts: more headroom, a slower screen)
             frameStep = minOf(WASM_FRAME_MS.size - 1, frameStep + 1)
             frameMs = WASM_FRAME_MS[frameStep]
+            cleanWindows = 0
             learned[core] = headroomUs to frameStep
             under = 0
+        } else if (under == 0L && load < 0.70 && frameStep > 0) {
+            // recover animation smoothness cleanly once audio stabilizes
+            cleanWindows++
+            if (cleanWindows >= 3) {
+                frameStep--
+                frameMs = WASM_FRAME_MS[frameStep]
+                cleanWindows = 0
+                learned[core] = headroomUs to frameStep
+            }
+        } else if (under > 0 || load >= 0.70) {
+            cleanWindows = 0
         }
         note = note(load, under, name)
         return note

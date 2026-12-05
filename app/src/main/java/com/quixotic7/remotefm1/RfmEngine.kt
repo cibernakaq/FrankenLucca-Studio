@@ -168,7 +168,7 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     /** (fb1) Non-null [maxW, maxH] when the booted core exports rfm1_fb / rfm1_fb_resize; null otherwise. */
     fun fbCaps(out: IntArray = IntArray(2)): IntArray? = if (nativeFbCaps(handle, out)) out else null
 
-    /** (fb1) Requests a framebuffer resize (e.g. 480x272 or 240x240) on the running core; false if unsupported. */
+    /** (fb1) Requests a framebuffer resize (e.g. 480x360) on the running core; false if unsupported. */
     fun fbResize(width: Int, height: Int): Boolean = nativeFbResize(handle, width, height)
 
     /** (touch1) True when the running core exports rfm1_touch. */
@@ -179,6 +179,9 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
 
     /** rfme_panel into [out] (56 ints, PanelFeed's layout); returns its seq (0: none yet). */
     fun panel(out: IntArray): Int = nativePanel(handle, out)
+
+    /** Lock-free audio/CPU telemetry: returns packed (vuL << 8) | vuR (0..255 each) and fills [out] = [cpuPct, underruns, coreLoadPct]. */
+    fun telemetry(out: IntArray): Int = nativeTelemetry(handle, out)
 
     /** Moves when the running core or the button-names setting changed. */
     val buttonNamesGen: Int get() = nativeButtonNamesGen(handle)
@@ -300,9 +303,9 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         const val E_SELECT = 0; const val E_ALGO = 1; const val E_PRESETS = 2; const val E_K1 = 3; const val E_K2 = 4
         const val E_K3 = 5; const val E_K4 = 6
         const val FB1_MAX_W = 480
-        const val FB1_MAX_H = 320
+        const val FB1_MAX_H = 360
         const val FB1_WIDE_W = 480
-        const val FB1_WIDE_H = 272
+        const val FB1_WIDE_H = 360
         const val TOUCH_DOWN = 0
         const val TOUCH_MOVE = 1
         const val TOUCH_UP = 2
@@ -371,6 +374,7 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeHasTouch1(h: Long): Boolean
         @JvmStatic private external fun nativeTouch(h: Long, kind: Int, x: Int, y: Int, pointerId: Int)
         @JvmStatic private external fun nativePanel(h: Long, out: IntArray): Int
+        @JvmStatic private external fun nativeTelemetry(h: Long, out: IntArray): Int
         @JvmStatic private external fun nativeButtonNamesGen(h: Long): Int
         @JvmStatic private external fun nativeButtonNames(h: Long): String
         @JvmStatic private external fun nativeSetButtonNames(h: Long, use: Boolean)

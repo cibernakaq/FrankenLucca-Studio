@@ -125,6 +125,12 @@ class KeybedGeometry(val size: PSize, val layout: Layout, stepMode: Boolean = fa
         return keys.firstOrNull { lx >= it.rect.minX - slop && lx <= it.rect.maxX + slop && ly >= it.rect.minY && ly <= it.rect.maxY }
     }
 
+    /** vertical Y-position MIDI velocity (36..127) for a touch at ([px], [py]) on [key] */
+    fun velocityFor(key: Key, px: Float, py: Float, offset: Float = 0f): Int {
+        val (_, ly) = local(px, py, offset)
+        return velocityAtY(ly, key.rect)
+    }
+
     /** the range strip's cells (scroll), in the keybed's coordinates */
     fun stripCell(i: Int): PRect {
         val w = (size.w - 2 * pad - 15 * 2) / 16
@@ -151,6 +157,25 @@ class KeybedGeometry(val size: PSize, val layout: Layout, stepMode: Boolean = fa
         val SHARP_AFTER = intArrayOf(0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14)
 
         fun clamp(v: Float, a: Float, b: Float) = max(a, min(b, v))
+
+        const val VEL_MIN = 36
+        const val VEL_MAX = 127
+
+        /** maps local vertical [ly] inside [rect] to velocity [VEL_MIN..VEL_MAX] (top = soft, bottom = loud) */
+        fun velocityAtY(ly: Float, rect: PRect): Int {
+            val t = clamp((ly - rect.minY) / max(1f, rect.h), 0f, 1f)
+            return VEL_MIN + Math.round(t * (VEL_MAX - VEL_MIN))
+        }
+
+        /** clean root/octave orientation label for C & F naturals on the F3..G5 keybed (null for other keys) */
+        fun rootNoteLabel(k: Int): String? = when (k) {
+            0 -> "F3"
+            7 -> "C4"
+            12 -> "F4"
+            19 -> "C5"
+            24 -> "F5"
+            else -> null
+        }
 
         private val NOTE = arrayOf("F", "F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#", "E")
 

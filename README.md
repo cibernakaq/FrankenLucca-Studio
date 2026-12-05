@@ -8,7 +8,7 @@ An Android phone and tablet host for FM-1 firmware cores, the port of RemoteFM1 
 RemoteFM1 for Android is not in the Play Store. You install the APK yourself:
 
 1. On the phone or tablet, download `RemoteFM1-<version>.apk` from the
-   [GitHub Releases](https://github.com/Quixotic7/RemoteFM1Android/releases) page.
+   [GitHub Releases](https://github.com/cibernakaq/RemoteFM1Android/releases) page.
 2. Allow your browser or file manager to install apps: Android asks the first time you open the APK
    (Settings › Apps › Special app access › Install unknown apps, then the app you downloaded it with).
 3. **Samsung:** turn off **Auto Blocker** while you install (Settings › Security and privacy › Auto Blocker). It blocks
@@ -29,11 +29,11 @@ audio doesn't work and can make the FM-1 drop off USB; play through the phone's 
 
 Check the download (optional): its SHA-256 is in the release notes and in `RemoteFM1-<version>.apk.sha256`:
 
-    shasum -a 256 RemoteFM1-0.3.0.apk                       # macOS / Linux; Windows: certutil -hashfile <file> SHA256
+    shasum -a 256 RemoteFM1-0.4.0.apk                       # macOS / Linux; Windows: certutil -hashfile <file> SHA256
 
 and the signing certificate, with the Android SDK's build-tools:
 
-    apksigner verify --print-certs RemoteFM1-0.3.0.apk
+    apksigner verify --print-certs RemoteFM1-0.4.0.apk
 
 must show `Signer #1 certificate SHA-256 digest: 6fd9956c1ce876619e710ebb33ef44a5d72cf6968ca29b278613938b6a1799cb`.
 An APK with another certificate is not from me.

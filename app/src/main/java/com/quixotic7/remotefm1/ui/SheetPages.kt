@@ -64,6 +64,8 @@ import com.quixotic7.remotefm1.AudioState
 import com.quixotic7.remotefm1.LinkState
 import com.quixotic7.remotefm1.Mode
 import com.quixotic7.remotefm1.Source
+import com.quixotic7.remotefm1.midi.TouchMode
+import com.quixotic7.remotefm1.ui.faceplate.KnobPrecision
 import com.quixotic7.remotefm1.ui.faceplate.PanelChip
 import com.quixotic7.remotefm1.ui.sheet.FirmwareEntry
 import com.quixotic7.remotefm1.ui.sheet.FirmwareThumb
@@ -626,13 +628,42 @@ private fun AudioOutputPage(a: AppUi) {
 @Composable
 private fun SettingsPage(a: AppUi) {
     val d = a.data
+    val midi = a.model.midi
+    val ms = midi.settings
     SheetPage("Settings", back = { a.page = null }) {
         BackgroundSection(a)
         SheetSectionTitle("Keys")
         SheetList {
-            SheetToggle("Step numbers on the keys", a.ui.stepNumbers, divider = false, tag = "toggle-steps") { a.useStepNumbers(it) }
+            SheetToggle("Step numbers on the keys", a.ui.stepNumbers, tag = "toggle-steps") { a.useStepNumbers(it) }
+            SheetToggle("Expressive touch velocity", ms.expressiveVelocity, divider = false, tag = "toggle-expressivevel") {
+                midi.update(ms.copy(expressiveVelocity = it))
+                a.feed.updateExpressiveVelocity(it)
+            }
         }
-        SheetNote("Shows 1–16 on the lower keys, for a firmware in a step mode.")
+        SheetNote("Step numbers show 1–16 on the lower keys. Expressive velocity maps vertical touch position on each key (top = soft, bottom = loud).")
+        SheetSectionTitle("Knobs")
+        SheetList {
+            SheetSegmented(
+                "Touch mode",
+                TouchMode.entries.map { it.label },
+                TouchMode.entries.indexOf(a.feed.touchMode).coerceAtLeast(0),
+                tag = "touchmode",
+            ) { idx ->
+                val mode = TouchMode.entries[idx]
+                midi.update(ms.copy(touchMode = mode))
+                a.feed.updateTouchMode(mode)
+            }
+            SheetSegmented(
+                "Precision",
+                KnobPrecision.entries.map { it.badge },
+                KnobPrecision.entries.indexOf(a.feed.knobPrecision).coerceAtLeast(0),
+                divider = false,
+                tag = "precision",
+            ) { idx ->
+                a.feed.knobPrecision = KnobPrecision.entries[idx]
+            }
+        }
+        SheetNote("Relative turns incrementally from the touch point. Direct tracks dial angle or fast vertical sweep. Hold a second finger on a knob for temporary Fine control.")
         SheetSectionTitle("Controllers")
         SheetList {
             SheetRow("Ableton Move", value = moveRowValue(a.model.midi.move), divider = false, tag = "row-move") { a.page = SheetPageId.MOVE }

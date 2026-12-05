@@ -52,7 +52,7 @@ data class UpdateNotice(
     companion object {
         /** the firmware whose updates the notice tells of: RemoteFM1's own */
         val FIRMWARE_IDS = setOf("remotefm1")
-        const val LATEST_URL = "https://raw.githubusercontent.com/Quixotic7/RemoteFM1Android/main/release/android.json"
+        const val LATEST_URL = "https://raw.githubusercontent.com/cibernakaq/RemoteFM1Android/main/release/android.json"
         const val DISMISSED_KEY = "updateNotice.dismissed"
 
         /** what to tell, null: nothing new. [updates]: Get firmware's entries in the Update state (name, its version) */

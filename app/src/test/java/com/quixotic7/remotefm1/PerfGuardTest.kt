@@ -54,4 +54,29 @@ class PerfGuardTest {
         assertTrue(PerfGuard.note(0.95, 0, "X").startsWith("X is too heavy for this device (95% of the audio time)"))
         assertTrue(PerfGuard.note(0.4, 3, "X").contains("40% of the audio time, 3 dropouts"))
     }
+
+    @Test fun recoversFrameRateAfterCleanWindows() {
+        val g = PerfGuard()
+        val s = S()
+        var t = 0L
+        g.up(s, "Unleashed", t)
+        repeat(2) {
+            t += 2000
+            s.wakes += 1000; s.frames += 96000; s.avgUs = 800; s.underruns += 5
+            g.up(s, "Unleashed", t)
+        }
+        assertEquals(66, g.frameMs)
+        repeat(3) {
+            t += 2000
+            s.wakes += 1000; s.frames += 96000
+            g.up(s, "Unleashed", t)
+        }
+        assertEquals(50, g.frameMs)
+        repeat(3) {
+            t += 2000
+            s.wakes += 1000; s.frames += 96000
+            g.up(s, "Unleashed", t)
+        }
+        assertEquals(33, g.frameMs)
+    }
 }

@@ -26,6 +26,8 @@
 #include "RFMWasm.h"
 #include "RFMMove.h"
 
+extern "C" uint32_t rfme_telemetry(rfme_t *e, uint32_t *cpu_pct, uint32_t *underruns, uint32_t *load_pct);
+
 namespace {
 
 struct Host {
@@ -472,6 +474,7 @@ JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeStatus(JN
     j.num("frames_deferred", s.frames_deferred);
     j.num("frame_ms", s.frame_ms);
     j.num("perf_hint", s.perf_hint);
+    j.num("vu_peak_lr", rfme_telemetry(h->e, nullptr, nullptr, nullptr));
     {
         Json ai;
         uint32_t shortF = 0, dropF = 0;
@@ -710,7 +713,7 @@ JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativePreviewDirec
     return (jint)rfme_preview(host(p)->e, (uint32_t)have, static_cast<uint8_t *>(dst));
 }
 
-// (fb1) RGBA8888 preview up to 480x320 into direct `buf`; fills dims[0]=w, dims[1]=h and returns seq
+// (fb1) RGBA8888 preview up to 480x360 into direct `buf`; fills dims[0]=w, dims[1]=h and returns seq
 JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativePreviewEx(JNIEnv *env, jclass, jlong p, jint have,
                                                                                jobject buf, jintArray dims)
 {
@@ -780,6 +783,17 @@ JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativePanel(JNIEnv
         v[n++] = s.btn_led[i];
     env->SetIntArrayRegion(out, 0, n, v);
     return (jint)seq;
+}
+
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeTelemetry(JNIEnv *env, jclass, jlong p, jintArray out)
+{
+    uint32_t cpu = 0, und = 0, load = 0;
+    const uint32_t vu = rfme_telemetry(host(p)->e, &cpu, &und, &load);
+    if (out && env->GetArrayLength(out) >= 3) {
+        const jint v[3] = {(jint)cpu, (jint)und, (jint)load};
+        env->SetIntArrayRegion(out, 0, 3, v);
+    }
+    return (jint)vu;
 }
 
 JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeButtonNamesGen(JNIEnv *, jclass, jlong p)

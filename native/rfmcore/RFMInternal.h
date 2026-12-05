@@ -85,14 +85,22 @@ private:
 // RGB565 with each pixel's bytes big-endian in memory (emu_hal_t.lcd, fm1panel_t.lcd) -> RGBA8888
 inline void lcdToRGBA(const uint16_t *lcd, uint8_t *rgba, uint32_t pixels)
 {
+    static const uint32_t *const kLut = []() -> const uint32_t * {
+        static uint32_t t[65536];
+        for (uint32_t v = 0; v < 65536u; v++) {
+            const uint32_t r = v >> 11, g = (v >> 5) & 63u, b = v & 31u;
+            const uint32_t r8 = (r << 3) | (r >> 2);
+            const uint32_t g8 = (g << 2) | (g >> 4);
+            const uint32_t b8 = (b << 3) | (b >> 2);
+            t[v] = r8 | (g8 << 8) | (b8 << 16) | (255u << 24);
+        }
+        return t;
+    }();
     const uint8_t *p = reinterpret_cast<const uint8_t *>(lcd);
-    for (uint32_t i = 0; i < pixels; i++, p += 2, rgba += 4) {
+    uint32_t *dst = reinterpret_cast<uint32_t *>(rgba);
+    for (uint32_t i = 0; i < pixels; i++, p += 2) {
         const uint32_t v = (uint32_t)p[0] << 8 | p[1];
-        const uint32_t r = v >> 11, g = (v >> 5) & 63u, b = v & 31u;
-        rgba[0] = (uint8_t)(r << 3 | r >> 2);
-        rgba[1] = (uint8_t)(g << 2 | g >> 4);
-        rgba[2] = (uint8_t)(b << 3 | b >> 2);
-        rgba[3] = 255;
+        dst[i] = kLut[v];
     }
 }
 

@@ -8,6 +8,7 @@
 package com.quixotic7.remotefm1.ui.faceplate
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,12 +21,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -65,12 +71,15 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.quixotic7.remotefm1.midi.MidiTarget
+import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.color
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -217,7 +226,9 @@ fun DisplayView(feed: PanelFeed, theme: Theme, size: Float, modifier: Modifier =
 object KnobSpec {
     const val DEGREES_PER_DETENT = 18f          // (20 detents a turn)
     const val POINTS_PER_DETENT = 9f
+    const val DIRECT_POINTS_PER_DETENT = 4.5f
     const val MASTER_SWEEP_POINTS = 220f
+    const val DIRECT_MASTER_SWEEP_POINTS = 110f
 
     fun angle(k: PanelKnob, f: KnobFeed): Float =
         if (k == PanelKnob.MASTER) -135f + f.master / 1023f * 270f else f.turns[k.ordinal] * DEGREES_PER_DETENT
@@ -225,57 +236,175 @@ object KnobSpec {
     /** the detents a vertical drag of [dy] dp has turned (up = clockwise), toward zero */
     fun detents(dy: Float): Int = (-dy / POINTS_PER_DETENT).toInt()
 
+    /** detents for [dy] dp scaled by [precision] and [touchMode] */
+    fun detents(dy: Float, precision: KnobPrecision, touchMode: TouchMode = TouchMode.RELATIVE): Int {
+        val pts = if (touchMode == TouchMode.DIRECT) DIRECT_POINTS_PER_DETENT else POINTS_PER_DETENT
+        return (-dy * precision.scale / pts).toInt()
+    }
+
     /** MASTER after a drag of [dy] from [start] */
     fun master(start: Int, dy: Float): Int = start + (-dy / MASTER_SWEEP_POINTS * 1023).toInt()
+
+    /** MASTER after a drag of [dy] from [start], scaled by [precision] and [touchMode], clamped to 0..1023 */
+    fun master(start: Int, dy: Float, precision: KnobPrecision, touchMode: TouchMode = TouchMode.RELATIVE): Int {
+        val sweep = if (touchMode == TouchMode.DIRECT) DIRECT_MASTER_SWEEP_POINTS else MASTER_SWEEP_POINTS
+        return (start + (-dy * precision.scale / sweep * 1023f).toInt()).coerceIn(0, 1023)
+    }
+
+    /** angle in degrees around the knob center (0 = 12 o'clock, +90 = 3 o'clock, -90 = 9 o'clock) */
+    fun pointerAngleDeg(dxFromCenter: Float, dyFromCenter: Float): Float =
+        Math.toDegrees(atan2(dxFromCenter.toDouble(), (-dyFromCenter).toDouble())).toFloat()
+
+    /** shortest signed angular step in (-180..180] degrees */
+    fun shortestAngleDelta(fromDeg: Float, toDeg: Float): Float {
+        var d = (toDeg - fromDeg) % 360f
+        if (d > 180f) d -= 360f
+        if (d <= -180f) d += 360f
+        return d
+    }
+
+    /** Direct-mode absolute MASTER value (0..1023) from touch coordinates relative to knob center */
+    fun directAngleMaster(dxFromCenter: Float, dyFromCenter: Float): Int {
+        val deg = pointerAngleDeg(dxFromCenter, dyFromCenter).coerceIn(-135f, 135f)
+        return ((deg + 135f) / 270f * 1023f).roundToInt().coerceIn(0, 1023)
+    }
+
+    /** Direct-mode precision MASTER value from cumulative angular delta around the knob */
+    fun masterFromAngleDelta(start: Int, accumDeg: Float, precision: KnobPrecision): Int =
+        (start + (accumDeg * precision.scale / 270f * 1023f).roundToInt()).coerceIn(0, 1023)
+
+    /** detents from cumulative angular drag around the knob center */
+    fun angularDetents(accumDeg: Float, precision: KnobPrecision = KnobPrecision.NORMAL): Int =
+        (accumDeg * precision.scale / DEGREES_PER_DETENT).toInt()
 }
 
-/** a knob: its label above, the body; vertical drag turns it (up = clockwise), a sideways swipe goes to [onSwipe] */
+/** a knob: its label above, the body; vertical drag (or Direct angular drag) turns it, a sideways swipe goes to [onSwipe] */
 @Composable
 fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifier: Modifier = Modifier,
              labelWidth: Float? = null, onSwipe: ((Int) -> Unit)? = null) {
     val lf = max(9f, rnd(size * 0.17f))
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
+    var dragging by remember(knob) { mutableStateOf(false) }
     Column(
         modifier
             .size((size + 28).dp, (lf + 6 + size + 6).dp)
             .testTag("knob-${knob.label}")
             .semantics { contentDescription = "${knob.label} knob" }
-            .pointerInput(knob, onSwipe != null) {
+            .pointerInput(knob, feed, onSwipe != null) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     if (feed.learnActive) { feed.learn.pick(MidiTarget.knob(knob).id); return@awaitEachGesture }
-                    val start = feed.knobs.master
-                    var axis = 0
-                    var sent = 0
-                    var last = down.position
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        last = c.position
-                        val dx = (c.position.x - down.position.x) / density
-                        val dy = (c.position.y - down.position.y) / density
-                        if (!c.pressed) {
-                            if (axis == 2 && abs(dx) > 40) onSwipe?.invoke(if (dx < 0) 1 else -1)
-                            break
-                        }
-                        c.consume()
-                        if (axis == 0) {
-                            if (max(abs(dx), abs(dy)) <= 6) continue
-                            axis = if (onSwipe != null && abs(dx) > abs(dy) * 1.2f) 2 else 1
-                        }
-                        if (axis != 1) continue
-                        if (knob == PanelKnob.MASTER) {
-                            feed.master(KnobSpec.master(start, dy))
-                        } else {
-                            val target = KnobSpec.detents(dy)
-                            if (target != sent) {
-                                feed.turn(knob, target - sent)
-                                sent = target
-                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    val centerX = this.size.width / 2f
+                    val centerY = (lf + 6f + size / 2f) * density
+                    val initR = hypot((down.position.x - centerX) / density, (down.position.y - centerY) / density)
+                    var activePrecision = feed.knobPrecision
+                    var anchorPos = down.position
+                    var startMaster = feed.knobs.master
+                    var sentDetents = 0
+                    var accumAngleDeg = 0f
+                    var prevAngleDeg: Float? = null
+                    var axis = 0 // 0=undecided, 1=vertical sweep, 2=sideways swipe, 3=direct angular
+                    dragging = true
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            val twoFinger = ev.changes.count { it.pressed } >= 2
+                            val nextPrec = if (twoFinger) {
+                                if (feed.knobPrecision == KnobPrecision.NORMAL) KnobPrecision.FINE else KnobPrecision.SUPER_FINE
+                            } else {
+                                feed.knobPrecision
+                            }
+                            if (nextPrec != activePrecision) {
+                                activePrecision = nextPrec
+                                anchorPos = c.position
+                                startMaster = feed.knobs.master
+                                sentDetents = 0
+                                accumAngleDeg = 0f
+                                prevAngleDeg = KnobSpec.pointerAngleDeg(
+                                    (c.position.x - centerX) / density,
+                                    (c.position.y - centerY) / density,
+                                )
+                            }
+                            feed.activeModifierPrecision = if (twoFinger) nextPrec else null
+
+                            val dx = (c.position.x - anchorPos.x) / density
+                            val dy = (c.position.y - anchorPos.y) / density
+                            val totalDx = (c.position.x - down.position.x) / density
+                            val totalDy = (c.position.y - down.position.y) / density
+                            if (!c.pressed) {
+                                if (axis == 2 && abs(totalDx) > 40) onSwipe?.invoke(if (totalDx < 0) 1 else -1)
+                                break
+                            }
+                            c.consume()
+                            val mode = feed.touchMode
+                            if (axis == 0) {
+                                if (max(abs(totalDx), abs(totalDy)) <= 6) continue
+                                val wantSwipe = onSwipe != null && when (mode) {
+                                    TouchMode.RELATIVE -> abs(totalDx) > abs(totalDy) * 1.2f
+                                    TouchMode.DIRECT -> initR < size * 0.25f && abs(totalDx) > abs(totalDy) * 1.4f
+                                }
+                                if (wantSwipe) {
+                                    axis = 2
+                                } else if (mode == TouchMode.DIRECT) {
+                                    val curDxC = (c.position.x - centerX) / density
+                                    val curDyC = (c.position.y - centerY) / density
+                                    val curR = hypot(curDxC, curDyC)
+                                    if (knob == PanelKnob.MASTER && curR >= size * 0.18f) {
+                                        axis = 3
+                                        prevAngleDeg = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                                    } else if (knob != PanelKnob.MASTER && curR >= size * 0.28f && abs(totalDx) > abs(totalDy) * 0.9f) {
+                                        axis = 3
+                                        prevAngleDeg = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                                    } else {
+                                        axis = 1
+                                    }
+                                } else {
+                                    axis = 1
+                                }
+                            }
+                            if (axis == 2) continue
+
+                            if (knob == PanelKnob.MASTER) {
+                                if (axis == 3) {
+                                    val curDxC = (c.position.x - centerX) / density
+                                    val curDyC = (c.position.y - centerY) / density
+                                    if (activePrecision == KnobPrecision.NORMAL) {
+                                        feed.master(KnobSpec.directAngleMaster(curDxC, curDyC))
+                                    } else {
+                                        val curA = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                                        val prevA = prevAngleDeg ?: curA
+                                        accumAngleDeg += KnobSpec.shortestAngleDelta(prevA, curA)
+                                        prevAngleDeg = curA
+                                        feed.master(KnobSpec.masterFromAngleDelta(startMaster, accumAngleDeg, activePrecision))
+                                    }
+                                } else {
+                                    feed.master(KnobSpec.master(startMaster, dy, activePrecision, mode))
+                                }
+                            } else {
+                                val target = if (axis == 3) {
+                                    val curDxC = (c.position.x - centerX) / density
+                                    val curDyC = (c.position.y - centerY) / density
+                                    val curA = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                                    val prevA = prevAngleDeg ?: curA
+                                    accumAngleDeg += KnobSpec.shortestAngleDelta(prevA, curA)
+                                    prevAngleDeg = curA
+                                    KnobSpec.angularDetents(accumAngleDeg, activePrecision)
+                                } else {
+                                    KnobSpec.detents(dy, activePrecision, mode)
+                                }
+                                if (target != sentDetents) {
+                                    feed.turn(knob, target - sentDetents)
+                                    sentDetents = target
+                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                }
                             }
                         }
+                    } finally {
+                        dragging = false
+                        feed.activeModifierPrecision = null
                     }
                 }
             },
@@ -291,7 +420,31 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
             autoSize = TextAutoSize.StepBased(minFontSize = dsp(lf * 0.5f), maxFontSize = dsp(lf)),
         )
         Spacer(Modifier.height(6.dp))
-        KnobBody(knob, size, theme, feed)
+        Box(contentAlignment = Alignment.BottomCenter) {
+            KnobBody(knob, size, theme, feed)
+            val eff = feed.effectivePrecision
+            if (dragging && eff != KnobPrecision.NORMAL) {
+                Box(
+                    Modifier
+                        .offset(y = 3.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Palette.sheetBackground.copy(alpha = 0.92f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                        .testTag("knob-precision-badge"),
+                ) {
+                    BasicText(
+                        eff.badge,
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontSize = dsp(max(7f, rnd(size * 0.14f))),
+                            letterSpacing = dsp(0.5f),
+                            color = Palette.sheetAccent,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -317,6 +470,17 @@ private fun KnobFace(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed
                    style = Stroke(8 * u, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.2f * u, 3.9f * u))))
         drawCircle(theme.knob.color, r - 14 * u, c)
         drawCircle(Color.White.copy(alpha = 0.07f), r - 14 * u, c)
+        if (knob == PanelKnob.MASTER && feed.touchMode == TouchMode.DIRECT) {
+            drawArc(
+                theme.mark.color.copy(alpha = 0.24f),
+                startAngle = 135f,
+                sweepAngle = 270f,
+                useCenter = false,
+                topLeft = Offset(3 * u, 3 * u),
+                size = Size(px - 6 * u, px - 6 * u),
+                style = Stroke(2.2f * u),
+            )
+        }
         feed.knobs.version
         rotate(KnobSpec.angle(knob, feed.knobs), c) {
             drawRoundRect(theme.mark.color, Offset(r - 3.5f * u, r - 30 * u - 13.5f * u), Size(7 * u, 27 * u),

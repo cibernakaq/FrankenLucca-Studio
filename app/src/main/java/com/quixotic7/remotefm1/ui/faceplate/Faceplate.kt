@@ -11,12 +11,16 @@
 // tap, or a swipe down) opens the pull-down sheet. The feed is polled every frame while a faceplate is on screen.
 package com.quixotic7.remotefm1.ui.faceplate
 
+import android.content.Context
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -51,6 +55,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -79,6 +84,10 @@ import kotlin.math.max
 fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, protector: ScreenProtector,
                   modifier: Modifier = Modifier, kind: FaceplateLayout.Kind? = null, chrome: Boolean = true,
                   poll: Boolean = true, onWord: (() -> Unit)? = null, openSheet: () -> Unit = {}, skin: Skin? = null) {
+    val ctx = LocalContext.current
+    LaunchedEffect(feed) {
+        feed.syncSettingsFromPrefs(ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE))
+    }
     if (poll) {
         LaunchedEffect(feed) {
             try {
@@ -89,6 +98,7 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
         }
     }
     val coreWide = feed.displayWidth > 240 || feed.displayHeight > 240
+    val is43 = (feed.displayWidth == 480 && feed.displayHeight > 280) || ((feed.fbCaps?.getOrNull(1) ?: 0) >= 360)
     var lastCoreWide by remember { mutableStateOf(coreWide) }
     LaunchedEffect(coreWide) {
         if (coreWide != lastCoreWide) {
@@ -96,9 +106,10 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
             ui.expandedDisplay = coreWide
         }
     }
-    LaunchedEffect(feed.supportsFb1, ui.expandedDisplay) {
-        if (ui.expandedDisplay && feed.supportsFb1 && !coreWide) {
-            feed.fbResize(RfmEngine.FB1_WIDE_W, RfmEngine.FB1_WIDE_H)
+    LaunchedEffect(feed.supportsFb1, ui.expandedDisplay, is43) {
+        if (feed.supportsFb1 && !coreWide && (ui.expandedDisplay || is43)) {
+            val h = if (is43) RfmEngine.FB1_WIDE_H else (feed.fbCaps?.getOrNull(1)?.coerceAtMost(272) ?: 272)
+            feed.fbResize(RfmEngine.FB1_WIDE_W, h)
         }
     }
     BoxWithConstraints(modifier.fillMaxSize().background(theme.body.color)) {
@@ -140,16 +151,23 @@ fun Modifier.swipe(go: (Int) -> Unit): Modifier = pointerInput(Unit) {
 
 @Composable
 private fun StatusRow(theme: Theme, chip: PanelChip, spec: FaceplateLayout.Status, m: FaceplateLayout.Mapper,
-                      word: String, onWord: (() -> Unit)?, openSheet: () -> Unit) {
+                      word: String, feed: PanelFeed, onWord: (() -> Unit)?, openSheet: () -> Unit) {
     val y = m.y(spec.y)
     val h = m.len(32f)
     val s = m.s
     val rw = (m.ref.w - 2 * spec.margin) * m.sx
     val x = m.ox + m.ref.w * m.sx / 2 - rw / 2
     Box(Modifier.place(PRect(x, y, rw, h))) {
+        Grabber(theme, spec.grabberWidth * s, spec.barWidth * s, 44f, openSheet, Modifier.align(Alignment.Center))
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Chip(theme, chip, spec.chipHeight * s, spec.chipPad * s, spec.chipFont * s)
+            Spacer(Modifier.width((6f * s).dp))
+            VuHealthPill(theme, feed, spec.chipHeight * s, spec.chipFont * s, compact = rw < 500f)
             Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(((spec.barWidth + 12f) * s).dp))
+            Spacer(Modifier.weight(1f))
+            PrecisionPill(theme, feed, spec.chipHeight * s, spec.chipFont * s)
+            Spacer(Modifier.width((6f * s).dp))
             BasicText(
                 word,
                 Modifier.height(44.dp).wrapContentSize(Alignment.CenterEnd).testTag("word")
@@ -160,7 +178,125 @@ private fun StatusRow(theme: Theme, chip: PanelChip, spec: FaceplateLayout.Statu
                 autoSize = TextAutoSize.StepBased(minFontSize = dsp(spec.wordFont * s * 0.6f), maxFontSize = dsp(spec.wordFont * s)),
             )
         }
-        Grabber(theme, spec.grabberWidth * s, spec.barWidth * s, 44f, openSheet, Modifier.align(Alignment.Center))
+    }
+}
+
+@Composable
+private fun VuHealthPill(theme: Theme, feed: PanelFeed, height: Float, font: Float, compact: Boolean) {
+    val t = feed.telemetry
+    val barW = if (compact) 26f else 44f
+    val padH = if (compact) 6f else 8f
+    val segs = if (compact) 8 else 12
+    val cpu = max(t.cpuPct, t.coreLoadPct).coerceIn(0, 999)
+    val underruns = t.underruns
+    val dotColor = when {
+        underruns > 0 -> Palette.recGlyph
+        cpu >= 75 -> Palette.orange
+        cpu > 0 || t.vuL > 0.01f || t.vuR > 0.01f -> Palette.linkedDot
+        else -> theme.label.color.copy(alpha = 0.35f)
+    }
+    val offSegColor = theme.label.color.copy(alpha = 0.16f)
+    Row(
+        Modifier
+            .height(height.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.16f))
+            .border(1.dp, theme.label.color.copy(alpha = 0.14f), RoundedCornerShape(50))
+            .clickable(remember { MutableInteractionSource() }, null) {
+                val urText = if (underruns > 0) " · $underruns underruns" else ""
+                feed.toast.show("CPU $cpu%$urText · Knobs: ${feed.touchMode.label}", ToastCenter.Tone.NEUTRAL, 2.2)
+            }
+            .padding(horizontal = padH.dp)
+            .testTag("vu-meter")
+            .semantics { contentDescription = "Stereo VU meter and CPU load $cpu percent" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(Modifier.size(5.dp).clip(CircleShape).background(dotColor))
+        Canvas(Modifier.width(barW.dp).height((height * 0.54f).dp)) {
+            val l = t.vuL
+            val r = t.vuR
+            val gapX = 1.2f * density
+            val gapY = 1.6f * density
+            val segW = max(1f, (this.size.width - gapX * (segs - 1)) / segs)
+            val segH = max(1f, (this.size.height - gapY) / 2f)
+            val cr = CornerRadius(1f * density)
+            for (row in 0..1) {
+                val level = if (row == 0) l else r
+                val yOff = row * (segH + gapY)
+                for (i in 0 until segs) {
+                    val threshold = (i + 0.35f) / segs
+                    val lit = level >= threshold
+                    val c = if (!lit) {
+                        offSegColor
+                    } else if (i == segs - 1 && level >= 0.96f) {
+                        Palette.recGlyph
+                    } else if (i.toFloat() / segs >= 0.72f) {
+                        Palette.orange
+                    } else {
+                        Palette.linkedDot
+                    }
+                    drawRoundRect(c, Offset(i * (segW + gapX), yOff), Size(segW, segH), cr)
+                }
+            }
+        }
+        if (!compact) {
+            BasicText(
+                if (underruns > 0) "$cpu%!" else "$cpu%",
+                style = TextStyle(
+                    fontFamily = RfmFonts.mono,
+                    fontSize = dsp(font * 0.78f),
+                    color = if (underruns > 0) Palette.recGlyph else theme.label.color.copy(alpha = 0.85f),
+                ),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PrecisionPill(theme: Theme, feed: PanelFeed, height: Float, font: Float) {
+    val eff = feed.effectivePrecision
+    val active = eff != KnobPrecision.NORMAL
+    val bg = if (active) Palette.sheetAccent else Color.Black.copy(alpha = 0.16f)
+    val fg = if (active) Palette.sheetBackground else theme.label.color
+    val border = if (active) Palette.sheetAccent else theme.label.color.copy(alpha = 0.16f)
+    Box(
+        Modifier
+            .height(height.dp)
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(50))
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                    val next = feed.knobPrecision.next()
+                    feed.knobPrecision = next
+                    feed.toast.show("Knob precision: ${next.label}", ToastCenter.Tone.NEUTRAL, 1.8)
+                },
+                onLongClick = {
+                    val next = if (feed.knobPrecision == KnobPrecision.SUPER_FINE) KnobPrecision.NORMAL else KnobPrecision.SUPER_FINE
+                    feed.knobPrecision = next
+                    feed.toast.show("Knob precision: ${next.label}", ToastCenter.Tone.NEUTRAL, 1.8)
+                },
+            )
+            .padding(horizontal = 8.dp)
+            .testTag("precision-pill")
+            .semantics { contentDescription = "Knob precision ${eff.label}"; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            eff.badge,
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(font * 0.80f),
+                letterSpacing = dsp(font * 0.06f),
+                color = fg,
+            ),
+            maxLines = 1,
+        )
     }
 }
 
@@ -233,12 +369,13 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
                      kind: FaceplateLayout.Kind, w: Float, h: Float, chrome: Boolean, onWord: (() -> Unit)?,
                      openSheet: () -> Unit) {
     val expanded = ui.expandedDisplay
-    val L = FaceplateLayout.full(kind, expanded = expanded)
+    val is43 = (feed.displayWidth == 480 && feed.displayHeight > 280) || ((feed.fbCaps?.getOrNull(1) ?: 0) >= 360)
+    val L = FaceplateLayout.full(kind, expanded = expanded, aspect43 = is43)
     val m = FaceplateLayout.Mapper(kind.ref, PSize(w, h))
     val s = m.s
     Box(Modifier.fillMaxSize()) {
         if (chrome && L.status != null) {
-            StatusRow(theme, chip, L.status, m, ui.word, onWord, openSheet)
+            StatusRow(theme, chip, L.status, m, ui.word, feed, onWord, openSheet)
         } else if (chrome && L.grabber != null) {
             val gr = L.grabber
             Grabber(theme, gr.w * s, 40 * s, gr.h * s, openSheet,
@@ -252,7 +389,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         val o = L.oct
         OctWell(theme, feed, o.width * m.sx, o.height * m.sy, o.pad * s, o.gap * s, o.radius * s, o.buttonRadius * s,
                 o.font * s, Modifier.place(m.rect(o.x, o.y, o.width, o.height)))
-        val dr = if (!expanded) {
+        val dr = if (!expanded && !is43) {
             val ds = L.displaySize * s
             PRect(m.x(L.displayX) + L.displaySize * m.sx / 2 - ds / 2, m.y(L.displayY), ds, ds)
         } else {
@@ -321,19 +458,20 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
                          chrome: Boolean, onWord: (() -> Unit)?, openSheet: () -> Unit) {
     val landscape = w > h
     val expanded = ui.expandedDisplay
-    val L = FaceplateLayout.controls(landscape, expanded = expanded)
+    val is43 = (feed.displayWidth == 480 && feed.displayHeight > 280) || ((feed.fbCaps?.getOrNull(1) ?: 0) >= 360)
+    val L = FaceplateLayout.controls(landscape, expanded = expanded, aspect43 = is43)
     val m = FaceplateLayout.Mapper(L.ref, PSize(w, h), uniform = w > 600)
     val s = m.s
     fun toggleSet() { ui.knobSet = if (ui.knobSet == FaceplateUi.KnobSet.MAIN) FaceplateUi.KnobSet.KN else FaceplateUi.KnobSet.MAIN }
     Box(Modifier.fillMaxSize()) {
         if (chrome && L.status != null) {
-            StatusRow(theme, chip, L.status, m, ui.word, onWord, openSheet)
+            StatusRow(theme, chip, L.status, m, ui.word, feed, onWord, openSheet)
         } else if (chrome && L.grabber != null) {
             val gr = L.grabber
             Grabber(theme, gr.w * s, 40 * s, gr.h * s, openSheet,
                     Modifier.centredAt(w / 2, max(22f, m.y(gr.midY)), max(gr.w * s, 88f), max(gr.h * s, 44f)))
         }
-        val dr = if (!expanded) {
+        val dr = if (!expanded && !is43) {
             val ds = L.displaySize * s
             PRect(m.x(L.displayX) + L.displaySize * m.sx / 2 - ds / 2, m.y(L.displayY), ds, ds)
         } else {
@@ -436,10 +574,10 @@ private fun ScreenOnlyView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip:
     Box(Modifier.fillMaxSize()) {
         if (chrome) {
             if (portrait && w < 600) {
-                StatusRow(theme, chip, FaceplateLayout.phoneStatus, m, ui.word, onWord, openSheet)   // (F, iOS 836a983: the firmware's name)
+                StatusRow(theme, chip, FaceplateLayout.phoneStatus, m, ui.word, feed, onWord, openSheet)   // (F, iOS 836a983: the firmware's name)
             } else if (portrait) {
                 StatusRow(theme, chip, FaceplateLayout.padStatus,
-                          FaceplateLayout.Mapper(FaceplateLayout.Kind.PAD_PORTRAIT.ref, PSize(w, h)), ui.word, onWord, openSheet)
+                          FaceplateLayout.Mapper(FaceplateLayout.Kind.PAD_PORTRAIT.ref, PSize(w, h)), ui.word, feed, onWord, openSheet)
             } else {
                 Grabber(theme, 88f, 40f, 20f, openSheet, Modifier.centredAt(w / 2, 22f, 88f, 44f))
             }
