@@ -1,61 +1,95 @@
-# RemoteFM1 for Android
+# RemoteFM1 for Android (Felucca Unleashed Edition)
 
-An Android phone and tablet host for FM-1 firmware cores, the port of RemoteFM1 for iOS (`../RemoteFM1IOS`). See
-[PLAN.md](PLAN.md) for the design and the milestones.
+[![Version: v0.4.0](https://img.shields.io/badge/version-v0.4.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.4.0)
+[![Paired Core: Felucca Unleashed v0.40](https://img.shields.io/badge/core-Felucca%20Unleashed%20v0.40-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.40)
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-## Install (sideload)
+An Android phone and **tablet-first** host for M-VAVE FM-1 firmware cores and **Fantasy `.rfm1` Workstation CFWs**, forked from [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) (itself the Android port of `RemoteFM1IOS`). See [PLAN.md](PLAN.md) for the upstream architecture and milestones.
 
-RemoteFM1 for Android is not in the Play Store. You install the APK yourself:
+---
 
-1. On the phone or tablet, download `RemoteFM1-<version>.apk` from the
-   [GitHub Releases](https://github.com/cibernakaq/RemoteFM1Android/releases) page.
-2. Allow your browser or file manager to install apps: Android asks the first time you open the APK
-   (Settings › Apps › Special app access › Install unknown apps, then the app you downloaded it with).
-3. **Samsung:** turn off **Auto Blocker** while you install (Settings › Security and privacy › Auto Blocker). It blocks
-   every app not from a store. You can turn it back on afterwards.
-4. Open the APK and tap Install. Android may show a Play Protect note for an app it doesn't know: choose to install
-   anyway.
+## Why This Fork Exists & Goals
 
-Updates: download the newer APK and open it; it installs over the old one and keeps your firmware, states and
-settings (every release is signed with the same key). If Android refuses an update because the package conflicts
-with the one installed, that APK was not signed by me: don't uninstall to get round it, since uninstalling deletes
-the app's data (back it up first: Settings › Your data › Back up everything).
+While upstream `RemoteFM1Android` targets stock 240×240 M-VAVE FM-1 firmware compatibility and hardware linking, this fork (`cibernakaq/RemoteFM1Android`) has evolved into a **high-throughput widescreen synthesizer host** tailored specifically for **[Felucca Unleashed (`v0.40+`)](https://github.com/cibernakaq/Felucca-Unleashed)** on **medium/large Android tablets** (e.g., 4:3 and landscape tablets such as OnePlus Pad, Snapdragon 8-series) and modern smartphones — while preserving 100% backward compatibility with the 6 built-in C++ cores (`ChoralRoot`, `Felucca`, `FIZZ`, `Saadet`, `Boardwalk`, `LOOM-8`) and physical M-VAVE FM-1 USB/BLE hardware.
 
-What you need: Android 10 or newer on an arm64 phone or tablet (nearly every phone since 2017). For the panel, an
-FM-1 running the RemoteFM1 firmware, over USB (USB-C or an OTG adapter) or Bluetooth; without one you play on the
-screen. Known issues: on some Samsung/Qualcomm devices (seen on a Galaxy Tab A9+) sound through the FM-1's own USB
-audio doesn't work and can make the FM-1 drop off USB; play through the phone's speaker, headphones or Bluetooth
-(see [Known issues](#known-issues)).
+### Core Objectives
+1. **Tablet & Widescreen Native Canvas (`fb1` `480×360`):** Break free from the hardware `240×240` SPI LCD bottleneck so fantasy `.rfm1` cores render multi-pane visualizers, live Bode curves, waterfall wavetables, 128-pt FFT spectra, and 4-track mixers at crisp **4:3 (`480×360`)** resolution.
+2. **Direct Touchscreen Workstation Ergonomics (`touch1` + Keybed/Knob UX):** Turn Android tablets into responsive tactile instruments with direct canvas touch/drag inside `.rfm1` views alongside configurable knob modes, precision scaling, and velocity-sensitive on-screen keys.
+3. **Headroom & Low-Latency Performance under Heavy DSP (`32 Voices`):** Eliminate framebuffer and lock bottlenecks via precomputed RGB565→RGBA8888 LUT blitting, lock-free stereo VU/CPU telemetry, and adaptive `PerfGuard` animation scaling.
+4. **Seamless Paired Lifecycle with Felucca Unleashed:** Align ABI extensions (`ain1`, `fb1`, `touch1`, `fs1` `/data/` shared storage), release versioning (`v0.4.0` ↔ `v0.40`), and in-app update notifications (`UpdateNotice` → `cibernakaq/RemoteFM1Android`).
 
-Check the download (optional): its SHA-256 is in the release notes and in `RemoteFM1-<version>.apk.sha256`:
+---
+
+## What Changes in This Fork (`v0.3.1-fb1` → `v0.4.0`, vs. Upstream)
+
+### 1. Dynamic Widescreen `fb1` & Native `480×360` (4:3) Support
+- **Expanded Framebuffer ABI (`RFMCoreBackend.h`, `RFMEngine.cpp`, `RfmEngine.kt`):**
+  - Supports dynamic rectangular/widescreen `.rfm1` framebuffers (`wants: ["fb1"]`, `rfm1_fb()`, `rfm1_fb_resize(w, h)`) raised from `480×272` (`v0.3.1-fb1`) up to **`480×360` (`kFb1MaxW = 480`, `kFb1MaxH = 360`)** in **`v0.4.0`**.
+  - **Inline Widescreen Faceplate & Bidirectional Sync (`v0.3.2-fb1` + `v0.4.0` `aspect43`):** Dedicated **Phone Portrait**, **Phone Landscape**, **Pad Portrait**, and **Pad Landscape** 4:3 layouts (`FaceplateLayout.kt`), plus bidirectional sync between core resize commands (e.g., `GLO + HOME`) and Android screen double-tap.
+
+### 2. Direct Touchscreen Canvas Interaction (`touch1`)
+- **`touch1` ABI (`v0.3.3-fb1+`, `RFMWasmCore.cpp`, `Parts.kt`, `Faceplate.kt`):**
+  - Translates touch `DOWN` / `MOVE` / `UP` gestures inside the firmware viewport into `rfm1_touch(kind, x, y, pointer_id)` coordinates.
+  - Enables direct touch dragging on `.rfm1` parameter cards (`K1..4` & `[ARP]+K1..4`), live mixer sliders, X/Y/Z pads (`XYZ PAD`, `WAYPNTS`), `WAVE+` waterfall scrubbing, Bode filter curves, `MSEG`/`SHAPER` nodes, sequencer step rows, lists, and menus.
+
+### 3. Native C++ Acceleration, Lock-Free Telemetry & `PerfGuard`
+- **64K RGB565 → RGBA8888 LUT Blitter (`RFMInternal.h`):** Replaces per-pixel bit-unpacking math in `lcdToRGBA()` with a static 65,536-entry lookup table for lower-overhead `480×360` rendering.
+- **Lock-Free Audio/CPU & Stereo VU Telemetry (`RFMEngine.cpp`, `rfm_jni.cpp`, `RfmEngine.kt`):** Exports `rfme_telemetry()` / `nativeTelemetry()` streaming real-time packed L/R peak meters (`vu_peak_lr`), `cpuPct`, `underruns`, and `coreLoadPct` without blocking the audio callback.
+- **Adaptive `PerfGuard` Recovery (`PerfGuard.kt`):** Automatically steps down UI animation frame rates under DSP overload and smoothly recovers animation smoothness (`cleanWindows >= 3`) once core load drops back below `70%`.
+
+### 4. Touch Keybed & Knob Ergonomics (`v0.4.0`)
+- **Knob Touch Modes & Precision (`MidiSettings.kt`, `SheetPages.kt`, `PanelFeed.kt`):** Choose **`Relative`** (incremental detents from touch start) or **`Direct`** (angular/sweep) knob tracking in **Settings › Knobs**, alongside selectable **Precision** steps.
+- **Expressive Touch Velocity (`Keybed.kt`, `MidiSettings.kt`):** Optional vertical Y-position velocity mapping (**`36..127`**, soft at top → loud at bottom) directly on the on-screen touch keybed (with step numbers toggle preserved).
+
+### 5. Independent Fork Updates & Signing
+- **`UpdateNotice` (`UpdateNotice.kt`, `release/android.json`):** Checks `cibernakaq/RemoteFM1Android/main/release/android.json` and links to `cibernakaq/RemoteFM1Android/releases`.
+- **Single-Entry Feed Deduplication (`3f9c3fa`):** Prevents duplicate firmware entries when upstream/community catalogs share alternate IDs.
+
+---
+
+## Compatibility Matrix (`RemoteFM1Android` ↔ `Felucca Unleashed`)
+
+| RemoteFM1 Android | Key Host Capabilities Added | Recommended Felucca Unleashed Core |
+| --- | --- | --- |
+| **`0.4.0`** *(latest)* | `480×360` (4:3) `fb1` + `aspect43` layouts, 64K LUT blit, lock-free VU/CPU telemetry, `PerfGuard` recovery, `Relative`/`Direct` knobs, Expressive keybed velocity | **[`v0.40`](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.40)** (Waves 1–4: `#56 VA PRO`, Super-`WAVE` PPG+, `WAYPNTS`, `H8 MACRO`, `SMAT 40`) |
+| `0.3.3-fb1` | `touch1` (`rfm1_touch`) direct touchscreen canvas control | `v0.39` (`touch1` & Scala `.kbm`) |
+| `0.3.2-fb1` | Inline expanded widescreen faceplate & bidirectional resize sync | `v0.38.1` (`480×272` balanced wide UX) |
+| `0.3.1-fb1` | Initial `fb1` dynamic widescreen framebuffer (`<= 480×320`) | `v0.37`–`v0.38` |
+
+---
+
+## Install (Sideload)
+
+RemoteFM1 for Android is distributed via GitHub Releases (not on the Play Store):
+
+1. On your Android 10+ (`arm64-v8a`) phone or tablet, download **`RemoteFM1-0.4.0.apk`** (and optionally `RemoteFM1-0.4.0.apk.sha256`) from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
+2. Allow your browser or file manager to install unknown apps (**Settings › Apps › Special app access › Install unknown apps**).
+3. **Samsung:** temporarily turn off **Auto Blocker** while installing (**Settings › Security and privacy › Auto Blocker**), then turn it back on.
+4. Open the APK and tap **Install**.
+
+> [!IMPORTANT]
+> **Upgrading from Upstream `Quixotic7/RemoteFM1Android`:**
+> Builds in this fork are signed with this fork's own release key (`CN=cibernakaq`). Subsequent `cibernakaq` releases (`v0.3.1-fb1` → `v0.4.0+`) update seamlessly over one another keeping all `/data/`, firmwares, and states. However, if you currently have an upstream `Quixotic7` APK installed, back up your `/data/` folder (**Settings › Your data › Back up everything**) before switching certificates.
+
+Check the download integrity and release signature (optional):
 
     shasum -a 256 RemoteFM1-0.4.0.apk                       # macOS / Linux; Windows: certutil -hashfile <file> SHA256
-
-and the signing certificate, with the Android SDK's build-tools:
-
     apksigner verify --print-certs RemoteFM1-0.4.0.apk
 
-must show `Signer #1 certificate SHA-256 digest: 6fd9956c1ce876619e710ebb33ef44a5d72cf6968ca29b278613938b6a1799cb`.
-An APK with another certificate is not from me.
+Expected fork release certificate digest:
+`Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`
 
-Status: A2 (cores, sound, flash files) built and verified on the headless emulator; the tablet and the real FM-1's
-USB audio are still to be tried. A1 (the FM-1 link) verified on libremotefm1's fake unit; the real FM-1 test is
-[docs/A1-DEVICE-TEST.md](docs/A1-DEVICE-TEST.md). The APK carries the six built-in cores (ChoralRoot 0.26.1, Felucca
-1.6.1, FIZZ 0.12.0-beta.12, Saadet 0.1.1, Boardwalk 0.9, LOOM-8 0.9.3), the engine and the FM-1 link copied from the
-iOS app, an Android MIDI back end (AMidi) for libremotefm1, USB and Bluetooth LE MIDI discovery, a Bluetooth page,
-the main page (sound source, Pattern / Core mode, the core, the sound), Diagnostics (as iOS's) and a foreground
-service. Each core's memory is kept in `files/cores/<id>.bin` as on iOS (safe writes, `<id>.bin.prev`, the sidecar
-`<id>.json` with iOS's fields), saved when iOS saves (the clock's copy every 30 device s when the flash changed, the
-app going to the background, Pattern mode, a core switch, Restart, a firmware's own reboot, the service stopping);
-Restart firmware (a power cycle from the flash); the audio output picked from Android's outputs (Oboe device id), a
-note when the sound goes to a USB sound card, the stream reopened after a disconnect or when the picked output goes.
-No faceplate yet (A3). After the first real FM-1 test (2026-11-01, see "Known issues"): the sound never goes to a USB
-output unless picked, and the link reopens a link whose write failed or whose unit went quiet. After the second
-(2026-11-01): the screen and buttons worked and the sound on the tablet worked, but the sound to the FM-1's USB audio
-played nothing, the FM-1 dropped off USB, and a stream's close then froze the app (killed by Android); so every audio
-stream call now runs on an audio-control thread that never makes the UI wait and goes on past a stuck call, and USB
-outputs are offered only with Settings › Sound through USB devices (experimental). The third-round device test is
-[docs/A1-DEVICE-TEST.md](docs/A1-DEVICE-TEST.md).
+**Current Status (`v0.4.0`):** Full Jetpack Compose faceplate (`480×360` 4:3 tablet/phone + classic layouts), 6 built-in C++ cores (`ChoralRoot`, `Felucca`, `FIZZ`, `Saadet`, `Boardwalk`, `LOOM-8`), `wasm3` `32 MiB` fantasy `.rfm1` runtime (`fs1` SAF `/data/`, `ain1` audio-in, `fb1` `480×360`, `touch1`), Oboe audio engine with dedicated non-blocking `RFMAudioCtl` thread, USB & BLE MIDI link to physical M-VAVE FM-1, custom background skins, MIDI Learn, OMX-27 remote support, Ableton Move (`rfm1cs-abletonmove`), lock-free VU/CPU telemetry, and `306` JVM unit tests (`298` passed, `8` skipped, `0` failed in `v0.4.0`). See [docs/RELEASE-NOTES-0.4.0.md](docs/RELEASE-NOTES-0.4.0.md) and [docs/A1-DEVICE-TEST.md](docs/A1-DEVICE-TEST.md) for device test history.
+
+---
+
+## Fork Roadmap
+
+- **Host & Hardware Ergonomics:** Continued layout refinements for large Android tablets (`10"–13"+`), USB-C low-latency audio/MIDI reliability, and multi-touch gesture enhancements inside `.rfm1` `touch1` views.
+- **Data Pack & Library Tooling:** Streamlined `/data/` management in SAF folders for **Felucca Unleashed** Surge XT preset banks (`SX_*.u1p`), wavetables (`.wt`), Scala microtunings (`.scl`/`.kbm`), and sample capture (`.wav`).
+- **SBC / External Display Alignment:** Keeping `fb1` aspect ratios (`480×360` 4:3 and future high-res scaling) aligned with upcoming **Felucca Unleashed** single-board computer targets (e.g., Raspberry Pi 5 displays ≥ 5").
+
+---
 
 ## Layout
 
@@ -138,6 +172,14 @@ debug key), checks the certificate (SHA-256 `6fd9956c...a1799cb`), the v2/v3 sig
 ELF alignment of every `.so`, the cores and engine present and no debug-only parts in the manifest, and writes
 `build/release/RemoteFM1-<version>.apk` with its `.sha256`. `./gradlew releaseApk` alone builds and copies the APK
 without the checks. R8 is off (JNI names, the JSON code and the web editors' `@JavascriptInterface` stay as written).
+
+Building the signed APK on **Windows (PowerShell)** with prebuilt native cores in `build/cores/android/jniLibs`:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+.\gradlew.bat testDebugUnitTest releaseApk -PrfmSkipCores=true --no-daemon
+```
 
 ## Run
 
