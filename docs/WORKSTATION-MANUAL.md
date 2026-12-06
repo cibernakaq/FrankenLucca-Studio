@@ -1,8 +1,8 @@
-# FrankenLucca Studio Workstation Manual (`1.1.2`)
+# FrankenLucca Studio Workstation Manual (`1.1.3`)
 
-**FrankenLucca Studio** (`1.1.2`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.12`)**.
+**FrankenLucca Studio** (`1.1.3`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.13`)**.
 
-This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface, MIDI controller profile (including **Novation Launchkey 49 MK4 bidirectional DAW feedback**), synthesis engine (`64` selectable), Virtual Carts folder layout, adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, stress benchmark, and open-source support architecture in **FrankenLucca Studio `1.1.2`**. See also the **[Live `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**.
+This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface (including taller **`PADS`** / **`SKIFF`** layouts and **`Always show touch strip`**), MIDI controller profile (including **Novation Launchkey 49 MK4 bidirectional DAW feedback**), synthesis engine (`64` selectable), Virtual Carts folder layout (`/data/soundfonts/` Data Pack 2), adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, stress benchmark, and open-source support architecture in **FrankenLucca Studio `1.1.3`**. See also the **[Live `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**.
 
 ---
 
@@ -93,9 +93,9 @@ Directly below the `4:3` display sit 8 simultaneous rotary knobs controlled by t
   - **`PANIC`:** Releases all held screen touches and sends MIDI `CC 123` (All Notes Off) across all 16 MIDI channels.
   - **`OCT - / +`:** Shifts the hardware keyboard octave (`OctWell`).
 
-### Slimmed Pitch/Mod Wheels & Thickened `RibbonStrip`
-- **Pitch Bend & Modulation Wheels (`PitchModWheels`):** Compact, ribbed touch wheels in the bottom-left bay. **`PB`** is spring-return 14-bit Pitch Bend (`-8192..+8191`, exact center `0x2000` with center-crossing haptic); **`MOD`** is a latched Modulation Wheel (`CC 1`, `0..127`).
-- **Horizontal `RibbonStrip` (`WorkstationRibbonStrip`):** Sits directly above the bottom performance surface with expanded vertical height (`tall` mode on tablets) for expressive sliding. Tap the left mode pill to cycle four modes:
+### Slimmed Pitch/Mod Wheels & Adaptive `RibbonStrip`
+- **Pitch Bend & Modulation Wheels (`PitchModWheels`):** Compact, ribbed touch wheels in the bottom-left bay. **`PB`** is spring-return 14-bit Pitch Bend (`-8192..+8191`, exact center `0x2000` with center-crossing haptic); **`MOD`** is a latched Modulation Wheel (`CC 1`, `0..127`). The Pitch/Mod wheels remain active and unobstructed on the left across all 4 bottom surfaces (`KEYS`, `2ROW`, `PADS`, `SKIFF`).
+- **Horizontal `RibbonStrip` (`WorkstationRibbonStrip`) & `Always show touch strip`:** Sits above `KEYS` and `2ROW` keybeds for expressive sliding (`PITCH`, `MOD`, `XYZ`, `SPICE / DICE`). When **`PADS`** (`4×4 RGB Pads`) or **`SKIFF`** (`16-Step Skiff`) is selected, the ribbon strip hides automatically by default so the pad/step grid expands vertically into the freed space; enable **Settings › Keys › `Always show touch strip`** to keep the ribbon visible above `PADS` and `SKIFF`. Tap the left mode pill to cycle four modes:
   1. **`PITCH`:** Spring-back bipolar 14-bit Pitch Bend (`-8192..+8191`, center deadzone `CTR 0`).
   2. **`MOD`:** Sticky Modulation ribbon (`CC 1`, `0..127`).
   3. **`XYZ`:** Dual-axis **X (`CC 74` Brightness)** + **Z (`CC 71` Resonance)** surface. Tap the right-hand readout pill in `XYZ` mode to toggle simultaneous **Channel Aftertouch** (`0xD0`) on the Z axis.
@@ -170,17 +170,18 @@ Switch surfaces in one tap using the bottom-right **`KEYS | 2ROW | PADS | SKIFF`
 
 1. **`KEYS` — `Compact Test`:** Slim single-row audition keybed (`F3..G5` default, octave-shiftable `±2` octaves) with optional `HOLD` latch and `1–16` step numbers. Ideal when playing primarily from an external 3+ octave MIDI keyboard.
 2. **`2ROW` — `2-Row 8-Oct`:** Dual stacked keyboard rows spanning **`C0..C8`** (`57` natural keys) with an interactive overview pan bar, `HOLD` latch, and adjustable horizontal zoom (**`8–28` natural keys per row** via pinch/header or **Settings › Keys › Keys per row**).
-3. **`PADS` — `4×4 RGB Pads` Pro:** Velocity-sensitive (`56..127` by vertical strike position) 16-pad multi-touch matrix with **enlarged, comfortable pad spacing**, **6 sub-modes**, and **3 RGB LED styles** (`LED:RNB` Rainbow, `LED:FAM` Family, `LED:PLS` Beat Pulse):
+3. **`PADS` — `4×4 RGB Pads` Pro:** Velocity-sensitive (`56..127` by vertical strike position) 16-pad multi-touch matrix with **taller expanded vertical height** (when `RibbonStrip` is hidden by default), **enlarged pad spacing**, **6 sub-modes**, and **3 RGB LED styles** (`LED:RNB` Rainbow, `LED:FAM` Family, `LED:PLS` Beat Pulse):
    - **`SCALE` (`Scale & Chords`):** Top two rows play diatonic triads (`I..VIII`) with chord quality badges; bottom two rows play single scale notes. Tap the header pills to cycle **Root (`C..B`)**, **Scale (`Major`, `Minor`, `Dorian`, `Phrygian`, `Lydian`, `Mixolydian`, `Harm Min`, `Min Pent`)**, and **Octave (`1..5`)**.
    - **`DRUM` (`GM Drums`):** 16 GM percussion pads (`36 KICK`..`51 RIDE`). Toggle **`ACT`** (active track) vs **`CH 10`** channel routing, cycle beat-synced **Note Repeat (`RPT OFF`, `RPT 1/8`, `RPT 1/16`, `RPT 1/32`)**, and use built-in **Hi-Hat Choke** (`42` CHH / `44` PHH / `46` OHH automatically mute each other with **`HH CHK*`** feedback).
    - **`SMPL` (`Samples & SFZ`):** Top 8 pads trigger or save sample slots (`SMPL 1..8`, `CC 80..87` with **`SAVE`** arming); bottom 8 pads play `.sfz` multi-sample bank notes across **`BANK 1..4`** (MIDI notes `36..99`).
    - **`FX` (`Punch-In FX`):** 16 instant performance FX triggers (`RPT 1/8`, `RPT 1/16`, `RPT 1/32`, `REV+`, `LPF SWP`, `HPF SWP`, `TAPE STP`, `FREEZE`, `OCT UP`, `OCT DN`, `FLANGE`, `PHASER`, `RPT THR`, `ECH THR`, `VIBRATO`, `DIVE`) via `ED_CRV op 117`. Switch between **`MOM`** (momentary) and **`LATCH`**, and tap **`CLR FX`** to release all latched FX.
    - **`ARP` (`Arp Snaps & Favs`):** Top 8 pads recall/save Arp Snapshots (`CC 90`, `0..7` recall / `64..71` save when **`SAVE`** is armed); bottom 8 pads recall/save Waypoints Favs (`ED_CRV op 108` + `CC 80..87`).
    - **`WP` (`Waypoints Favs`):** Top 8 pads recall/save Waypoints Favs (`WP 1..8`); Row 3 captures or morphs Corners (`CRN A..D`); Row 4 sets Orbit LFO modes (`ORB OFF`, `CIRCLE`, `FIG 8`, `WANDER`).
-4. **`SKIFF` — `16-Step Skiff`:** 16 illuminated sequencer step pads across 4 pages (**`PG 1..4`**, steps `1..64`) with live playhead LED sync and selectable **`STEP`**, **`TOUCH`** (`rfm1_touch` LCD footer sync), or **`MIDI`** dispatch modes.
+4. **`SKIFF` — `16-Step Skiff`:** 16 illuminated sequencer step pads across 4 pages (**`PG 1..4`**, steps `1..64`) with **taller vertical step buttons** when `RibbonStrip` is hidden, live playhead LED sync, and selectable **`STEP`**, **`TOUCH`** (`rfm1_touch` LCD footer sync), or **`MIDI`** dispatch modes.
 
-**Keyboard Themes & Velocity (**Settings › Keys**):**
+**Keyboard Themes, Touch Strip & Velocity (**Settings › Keys**):**
 - Choose from 5 independent **`KeybedTheme`**s: **`Classic Ivory`** *(default)*, **`Match Chassis`**, **`Dark Obsidian`**, **`Warm Amber`**, and **`High Contrast`**.
+- Toggle **`Always show touch strip`** (`KeybedSettingsStore.alwaysShowRibbon`, off by default) to keep the horizontal `RibbonStrip` visible above `PADS` and `SKIFF` instead of expanding those surfaces vertically into the ribbon bay.
 - Toggle **Expressive touch velocity** (`36..127` vertical position mapping on keys; `56..127` on pads/skiff).
 
 ---
@@ -237,15 +238,15 @@ When a **Novation Launchkey MK4** (`25/37/49/61` or `Mini MK4`) is connected ove
 
 ## 6. Complete 64 Selectable Synthesis Engines (`65` Total Incl. `#1 DIGITAL`)
 
-Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) to choose any of the **64 selectable FrankenLucca Unleashed engines** across 6 families (**`1,929`** built-in browsable presets):
+Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) to choose any of the **64 selectable FrankenLucca Unleashed engines** across 6 families (**`1,989`** audited preset slots):
 
 | Family | Count | Selectable Engines (Name & Firmware ID) |
 | :--- | :---: | :--- |
 | **Analog & Bass** | 15 | `ANALOG` (0), **`VA PRO`** (56 · Tri-VCO / 36 presets), `P5 REV4` (32), `P600` (48), `PROPHET` (24), `RODEO` (44), `MARE` (45), `JUNO` (26), `SEM` (41), `HADES` (42), `CS80` (18), `ACID` (28), **`BS-MONO`** (59), `SUPER` (20), `TRIO` (6) |
 | **FM, PD & Organ** | 7 | `FM6` (12), `FMX` (46), `HYPER8` (55), `TONE` (31), `CZ` (27), `PHASE` (2), `WHEEL` (7) |
 | **Wavetable, Hybrid & Ensemble** | 15 | `WAVE` (29), `DWAVE` (49), `SURGE` (53), **`VITALIS`** (61), `HYBRID` (47), `WSEQ` (17), `VECTOR` (22), `SEEDS` (57), `VPS` (15), `TERRAIN` (21), `STRINGS` (16), `ENSEMB` (43), `ADDTV` (33), `SID` (23), `LOFI` (3) |
-| **Mutable & Physical** | 10 | `PLAITS` (35), `BRAIDS` (38), `ELEM` (36), `RINGS` (37), `BEADS` (39), `PL:LIT` (25), `PHYS` (9), `PHYS 2` (51), **`FRODHES`** (58), **`FAUNA`** (62 · 16 species / 32 presets) |
-| **Sample, Granular, Vocal & Noise** | 14 | `SAMPLE` (4), `ADPCM` (14), `SLICE` (13), `GRAIN` (8), `STRETCH` (30), `GRNSM` (50), `VOICE` (5), `VOX PRO` (52 · 11 tracts), `VOX SING` (54 · 12v + EN/ES `text/*.txt`), `DRONE` (19), **`GRIMM`** (60), `NOISE` (11), **`USER DSP`** (63), **`NOISE PRO`** (64 · 8 algos / 24 presets) |
+| **Mutable & Physical** | 10 | `PLAITS` (35), `BRAIDS` (38), `ELEM` (36), `RINGS` (37), `BEADS` (39), `PL:LIT` (25), `PHYS` (9), **`PHYS 2`** (51 · incl. Helmholtz `OCARNA` / 32 presets), **`FRODHES`** (58), **`FAUNA`** (62 · 16 species / 32 presets) |
+| **Sample, Granular, Vocal & Noise** | 14 | **`SAMPLE`** (4 · `SAMPLE PRO` 64 presets / `.sf2` + `.sfz`), `ADPCM` (14), `SLICE` (13), `GRAIN` (8), `STRETCH` (30), `GRNSM` (50), `VOICE` (5), `VOX PRO` (52 · 11 tracts), `VOX SING` (54 · 12v + EN/ES `text/*.txt`), **`DRONE`** (19 · 8v polyphonic), **`GRIMM`** (60), `NOISE` (11), **`USER DSP`** (63), **`NOISE PRO`** (64 · 8 algos / 24 presets) |
 | **Drums & Percussion** | 3 | `DRUM` (10), `DRUM-X` (34), `HEX` (40) |
 
 ### Highlighted Engines
@@ -269,7 +270,8 @@ FrankenLucca Studio maps Virtual Carts (`fs1`) to your shared Android Storage Ac
   ├── presets/      <-- Surge XT banks (SX_*.u1p) & saved user presets (.u1p)
   ├── wavetables/   <-- Surge XT "vawt" multi-frame .wt wavetables (#49 DWAVE)
   ├── tunings/      <-- Scala .scl microtunings & .kbm keyboard maps
-  ├── samples/      <-- User .wav samples & .sfz instruments (#50 GRNSM & SMPL pads)
+  ├── soundfonts/   <-- Data Pack 2: 19 CC0 .sf2 SoundFont 2.04 banks (#12 SAMPLE PRO)
+  ├── samples/      <-- Data Pack 2 .sfz + .wav banks & user .wav samples (#12 SAMPLE & #50 GRNSM)
   ├── text/         <-- User & bundled EN/ES .txt singing phrases (#54 VOX SING, 14 in pack)
   ├── projects/     <-- Saved .f11 projects
   ├── patterns/     <-- Saved .fpt patterns
@@ -277,10 +279,9 @@ FrankenLucca Studio maps Virtual Carts (`fs1`) to your shared Android Storage Ac
   └── p600/         <-- Prophet-600 .syx patches
 ```
 
-### Auto-Sync & Surge Data Pack
-- Copy the extracted **Surge Data Pack** (`presets/*.u1p`, `wavetables/*.wt`, `tunings/*.scl` & `*.kbm`) into the corresponding folders above.
-- At boot or whenever FrankenLucca Studio returns to the foreground, `fs1_sync` scans new files in the background with strict content/signature deduplication—avoiding duplicate wavetables or presets.
-- To trigger a manual rescan while open, go to **`SAVE > FILES`** on the firmware LCD, pick **`PRST`** or **`WTAB`**, highlight **`* [SYNC ALL]`**, and press **`LOAD`**.
+### Auto-Sync, Surge Data Pack 1 & SoundFont `CC0 1.0` Data Pack 2
+- **Data Pack 1 (`felucca_unleashed-surge_data_pack.zip`):** Copy `presets/*.u1p`, `wavetables/*.wt`, and `tunings/*.scl`/`*.kbm` into the corresponding folders above. At boot or foreground resume, `fs1_sync` scans new files in the background with strict content/signature deduplication. To rescan manually, go to **`SAVE > FILES`**, pick **`PRST`** or **`WTAB`**, highlight **`* [SYNC ALL]`**, and press **`LOAD`**.
+- **Data Pack 2 (`felucca_unleashed-soundfont_pack.zip`):** Copy the `19` `CC0 1.0` `.sf2` banks (`soundfonts/*.sf2`) into **`/data/soundfonts/`** (`<Selected_Folder>/RemoteFM1/data/frankenlucca_unleashed/soundfonts/` or `/sdcard/Documents/felucca_unleashed/soundfonts/`), and optionally copy `samples/*` (`GrandPiano.sfz`, `ChamberStrings.sfz`, `Ocarina.sfz` + `.wav` audio) into **`/data/samples/`**. Selecting presets `12..63` on **`#12 SAMPLE`** (`SET = SF2/Z`) auto-loads the matching `.sf2` directly from `/data/soundfonts/` (or load any `.sf2`/`.sfz` manually in **`SAVE > FILES > SAMP`**). When Data Pack 2 is absent, `#12 SAMPLE` falls back seamlessly to matched built-in CC0 sets.
 
 ---
 

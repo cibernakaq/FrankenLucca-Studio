@@ -116,7 +116,9 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                     DisplayToneStore.reload(p)
                     ui.displayTone = DisplayTonePrefs.read(p)
                 }
-                HostKeybedMode.PREF_KEY, KeybedZoomPrefs.KEY -> {
+                HostKeybedMode.PREF_KEY,
+                KeybedZoomPrefs.KEY,
+                KeybedSettingsStore.ALWAYS_SHOW_RIBBON_PREF_KEY -> {
                     val tablet = ctx.resources.configuration.smallestScreenWidthDp >= 600
                     KeybedSettingsStore.reload(p, isTablet = tablet)
                 }
@@ -593,21 +595,25 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         OctWell(theme, feed, o.width * m.sx, o.height * m.sy, o.pad * s, o.gap * s, o.radius * s, o.buttonRadius * s,
                 o.font * s, Modifier.place(m.rect(o.x, o.y, o.width, o.height)))
         WorkstationWheelBay(theme, m.rect(L.wheels), s, feed)
-        WorkstationRibbonStrip(
-            theme = theme,
-            feed = feed,
-            scale = s,
-            keybedTheme = KeybedThemeStore.current,
-            modifier = Modifier.place(m.rect(L.ribbonStrip)),
-        )
-        val kr = m.rect(L.keybed)
+        val surfaceMode = KeybedSettingsStore.mode
+        val alwaysShowRibbon = KeybedSettingsStore.alwaysShowRibbon
+        if (FaceplateLayout.shouldShowRibbonStrip(surfaceMode, alwaysShowRibbon)) {
+            WorkstationRibbonStrip(
+                theme = theme,
+                feed = feed,
+                scale = s,
+                keybedTheme = KeybedThemeStore.current,
+                modifier = Modifier.place(m.rect(L.ribbonStrip)),
+            )
+        }
+        val kr = m.rect(FaceplateLayout.effectiveKeybedRect(L, surfaceMode, alwaysShowRibbon))
         WorkstationBottomSurface(
             theme = theme,
             feed = feed,
             ui = ui,
             w = kr.w,
             h = kr.h,
-            mode = KeybedSettingsStore.mode,
+            mode = surfaceMode,
             visibleNaturalsPerRow = KeybedSettingsStore.visibleNaturalsPerRow,
             onZoomChange = { KeybedSettingsStore.setZoom(prefs, it) },
             keybedTheme = KeybedThemeStore.current,

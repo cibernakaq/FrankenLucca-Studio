@@ -679,12 +679,19 @@ private fun SettingsPage(a: AppUi) {
                 onSelect = { KeybedThemeStore.select(prefs, it) },
             )
             SheetToggle("Step numbers on the keys", a.ui.stepNumbers, tag = "toggle-steps") { a.useStepNumbers(it) }
+            SheetToggle(
+                "Always show touch strip",
+                KeybedSettingsStore.alwaysShowRibbon,
+                tag = "toggle-always-ribbon",
+            ) {
+                KeybedSettingsStore.setAlwaysShowRibbon(prefs, it)
+            }
             SheetToggle("Expressive touch velocity", ms.expressiveVelocity, divider = false, tag = "toggle-expressivevel") {
                 midi.update(ms.copy(expressiveVelocity = it))
                 a.feed.updateExpressiveVelocity(it)
             }
         }
-        SheetNote("Compact Test keeps a slim audition strip for external MIDI keyboards. 2-Row 8-Oct gives two stacked rows across C0–C8 with adjustable horizontal zoom (8–28 keys/row). 4×4 RGB Pads switches the bay to Scale/Chords, GM Drums, Arp Snapshots, or Waypoints Favs. 16-Step Skiff offers 16 illuminated sequencer step pads. Step numbers show 1–16 on F3–G5.")
+        SheetNote("Compact Test keeps a slim audition strip for external MIDI keyboards. 2-Row 8-Oct gives two stacked rows across C0–C8 with adjustable horizontal zoom (8–28 keys/row). 4×4 RGB Pads switches the bay to Scale/Chords, GM Drums, Arp Snapshots, or Waypoints Favs. 16-Step Skiff offers 16 illuminated sequencer step pads. Always show touch strip keeps the ribbon visible above Pads and Skiff instead of expanding them vertically. Step numbers show 1–16 on F3–G5.")
         SheetSectionTitle("Knobs")
         SheetList {
             SheetSegmented(

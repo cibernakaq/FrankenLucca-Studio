@@ -272,9 +272,13 @@ object KeybedThemeStore {
 
 /** Observable state holder bridging Settings (`SheetPages`) and Workstation faceplate (`Faceplate`). */
 object KeybedSettingsStore {
+    const val ALWAYS_SHOW_RIBBON_PREF_KEY = "rfm1.alwaysShowRibbon"
+
     var mode by mutableStateOf(HostKeybedMode.DEFAULT)
         private set
     var visibleNaturalsPerRow by mutableIntStateOf(KeybedZoomPrefs.DEFAULT_TABLET)
+        private set
+    var alwaysShowRibbon by mutableStateOf(false)
         private set
     private var loaded = false
 
@@ -294,6 +298,7 @@ object KeybedSettingsStore {
         if (prefs == null) return
         mode = HostKeybedMode.load(prefs)
         visibleNaturalsPerRow = KeybedZoomPrefs.read(prefs, tablet = isTablet)
+        alwaysShowRibbon = prefs.getBoolean(ALWAYS_SHOW_RIBBON_PREF_KEY, false)
         KeybedThemeStore.reload(prefs)
         loaded = true
     }
@@ -311,9 +316,16 @@ object KeybedSettingsStore {
         KeybedZoomPrefs.write(prefs, clamped)
     }
 
+    fun setAlwaysShowRibbon(prefs: SharedPreferences?, alwaysShow: Boolean) {
+        alwaysShowRibbon = alwaysShow
+        loaded = true
+        prefs?.edit()?.putBoolean(ALWAYS_SHOW_RIBBON_PREF_KEY, alwaysShow)?.apply()
+    }
+
     internal fun resetForTest(isTablet: Boolean = true) {
         mode = HostKeybedMode.DEFAULT
         visibleNaturalsPerRow = KeybedZoomPrefs.defaultFor(isTablet)
+        alwaysShowRibbon = false
         KeybedThemeStore.resetForTest()
         loaded = false
     }

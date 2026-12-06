@@ -4,13 +4,21 @@ package com.quixotic7.remotefm1.ui
 
 import com.quixotic7.remotefm1.ui.faceplate.DrumChannelTarget
 import com.quixotic7.remotefm1.ui.faceplate.DrumRepeatRate
+import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
+import com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode
+import com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore
+import com.quixotic7.remotefm1.ui.faceplate.PSize
 import com.quixotic7.remotefm1.ui.faceplate.PadLedStyle
+import com.quixotic7.remotefm1.ui.faceplate.Pads4x4Geometry
 import com.quixotic7.remotefm1.ui.faceplate.Pads4x4Spec
 import com.quixotic7.remotefm1.ui.faceplate.Pads4x4SubMode
+import com.quixotic7.remotefm1.ui.faceplate.StepStrip16Geometry
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
+import com.quixotic7.remotefm1.ui.theme.MemPrefs
 import com.quixotic7.remotefm1.ui.theme.Rgb
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -125,5 +133,67 @@ class Pads4x4RgbModesTest {
         val trough = Pads4x4Spec.padAccentForStyle(0, base, PadLedStyle.BEAT_PULSE, 0.5f)
         assertEquals(base, peak)
         assertTrue(trough.r < peak.r && trough.g < peak.g && trough.b < peak.b)
+    }
+
+    @Test
+    fun alwaysShowRibbonSettingPersistsAndControlsPadAndSkiffHeightAcrossAllKinds() {
+        val prefs = MemPrefs()
+        KeybedSettingsStore.resetForTest(isTablet = true)
+        assertFalse(KeybedSettingsStore.alwaysShowRibbon)
+
+        KeybedSettingsStore.setAlwaysShowRibbon(prefs, true)
+        assertTrue(KeybedSettingsStore.alwaysShowRibbon)
+        assertTrue(prefs.getBoolean(KeybedSettingsStore.ALWAYS_SHOW_RIBBON_PREF_KEY, false))
+
+        KeybedSettingsStore.resetForTest(isTablet = true)
+        assertFalse(KeybedSettingsStore.alwaysShowRibbon)
+
+        KeybedSettingsStore.ensureLoaded(prefs, isTablet = true)
+        assertTrue(KeybedSettingsStore.alwaysShowRibbon)
+
+        KeybedSettingsStore.setAlwaysShowRibbon(prefs, false)
+        assertFalse(KeybedSettingsStore.alwaysShowRibbon)
+        assertFalse(prefs.getBoolean(KeybedSettingsStore.ALWAYS_SHOW_RIBBON_PREF_KEY, true))
+
+        for (kind in FaceplateLayout.Kind.entries) {
+            val w = FaceplateLayout.workstation(kind)
+
+            // Default (alwaysShowRibbon = false): Pads and Skiff expand vertically into ribbonStrip
+            val effPads = FaceplateLayout.effectiveKeybedRect(w, HostKeybedMode.PERF_PADS_4X4, alwaysShowRibbon = false)
+            val basePads = Pads4x4Geometry(PSize(w.keybed.w, w.keybed.h))
+            val expPads = Pads4x4Geometry(PSize(effPads.w, effPads.h))
+
+            assertTrue("${kind.name} wheels remain left of expanded pads", w.wheels.maxX <= effPads.minX + 0.01f)
+            val padHeightDelta = expPads.pads[0].rect.h - basePads.pads[0].rect.h
+            val minPadDelta = if (kind == FaceplateLayout.Kind.PAD_LANDSCAPE || kind == FaceplateLayout.Kind.PAD_PORTRAIT) 10f else 5f
+            assertTrue(
+                "${kind.name} pad height increase $padHeightDelta >= $minPadDelta",
+                padHeightDelta >= minPadDelta,
+            )
+            for (i in expPads.pads.indices) {
+                val p = expPads.pads[i]
+                assertTrue("${kind.name} pad $i inside grid", expPads.gridRect.contains(p.rect.midX, p.rect.midY))
+                assertEquals("${kind.name} pad $i hit-test", i, expPads.padAt(p.rect.midX, p.rect.midY)?.index)
+            }
+
+            // alwaysShowRibbon = true restores original keybed & pad heights
+            val forcedPadsRect = FaceplateLayout.effectiveKeybedRect(w, HostKeybedMode.PERF_PADS_4X4, alwaysShowRibbon = true)
+            assertEquals(w.keybed, forcedPadsRect)
+            val forcedPads = Pads4x4Geometry(PSize(forcedPadsRect.w, forcedPadsRect.h))
+            assertEquals(basePads.pads[0].rect.h, forcedPads.pads[0].rect.h, 0.01f)
+
+            // 16-Step Skiff also expands vertically when ribbon is hidden and restores when alwaysShowRibbon = true
+            val effSkiff = FaceplateLayout.effectiveKeybedRect(w, HostKeybedMode.STEP_STRIP_16, alwaysShowRibbon = false)
+            val baseSkiff = StepStrip16Geometry(PSize(w.keybed.w, w.keybed.h))
+            val expSkiff = StepStrip16Geometry(PSize(effSkiff.w, effSkiff.h))
+            assertTrue(
+                "${kind.name} skiff step height ${expSkiff.steps[0].rect.h} > ${baseSkiff.steps[0].rect.h}",
+                expSkiff.steps[0].rect.h > baseSkiff.steps[0].rect.h + 10f,
+            )
+            val forcedSkiffRect = FaceplateLayout.effectiveKeybedRect(w, HostKeybedMode.STEP_STRIP_16, alwaysShowRibbon = true)
+            assertEquals(w.keybed, forcedSkiffRect)
+        }
+
+        KeybedSettingsStore.resetForTest(isTablet = true)
     }
 }

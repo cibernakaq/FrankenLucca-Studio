@@ -14,6 +14,8 @@ import com.quixotic7.remotefm1.ui.faceplate.PRect
 import com.quixotic7.remotefm1.ui.faceplate.PSize
 import com.quixotic7.remotefm1.ui.faceplate.PadLedStyle
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
+import com.quixotic7.remotefm1.ui.faceplate.Pads4x4Geometry
+import com.quixotic7.remotefm1.ui.faceplate.StepStrip16Geometry
 import com.quixotic7.remotefm1.ui.faceplate.V090WorkstationState
 import com.quixotic7.remotefm1.ui.faceplate.VitalisWavePreset
 import com.quixotic7.remotefm1.ui.faceplate.VitalisWavetableMath
@@ -564,5 +566,85 @@ class WorkstationLayoutTest {
         assertEquals(0, def.lcdTone)
         assertFalse(def.junoVcfInv)
         assertFalse(def.synced)
+    }
+
+    @Test
+    fun ribbonVisibilityAndExpandedBottomSurfaceAcrossAllKindsAndModes() {
+        // Policy check: ribbon is hidden only for PERF_PADS_4X4 and STEP_STRIP_16 when alwaysShowRibbon == false
+        assertTrue(FaceplateLayout.shouldShowRibbonStrip(HostKeybedMode.COMPACT_TEST, alwaysShowRibbon = false))
+        assertTrue(FaceplateLayout.shouldShowRibbonStrip(HostKeybedMode.DUAL_ROW_8OCT, alwaysShowRibbon = false))
+        assertFalse(FaceplateLayout.shouldShowRibbonStrip(HostKeybedMode.PERF_PADS_4X4, alwaysShowRibbon = false))
+        assertFalse(FaceplateLayout.shouldShowRibbonStrip(HostKeybedMode.STEP_STRIP_16, alwaysShowRibbon = false))
+        for (mode in HostKeybedMode.entries) {
+            assertTrue(
+                "$mode with alwaysShowRibbon=true must show ribbon",
+                FaceplateLayout.shouldShowRibbonStrip(mode, alwaysShowRibbon = true),
+            )
+        }
+
+        for (k in FaceplateLayout.Kind.entries) {
+            for (scale in DisplayScalePrefs.PRESETS) {
+                val w = FaceplateLayout.workstation(k, displayScale = scale)
+
+                // Keyboard modes & alwaysShowRibbon=true preserve original w.keybed exactly
+                for (mode in listOf(HostKeybedMode.COMPACT_TEST, HostKeybedMode.DUAL_ROW_8OCT)) {
+                    assertEquals("${k.name} $mode keeps keybed", w.keybed, FaceplateLayout.effectiveKeybedRect(w, mode, alwaysShowRibbon = false))
+                }
+                for (mode in HostKeybedMode.entries) {
+                    assertEquals("${k.name} $mode alwaysShowRibbon=true keeps keybed", w.keybed, FaceplateLayout.effectiveKeybedRect(w, mode, alwaysShowRibbon = true))
+                }
+
+                // Performance modes expand into ribbonStrip + gap when alwaysShowRibbon == false
+                for (perfMode in listOf(HostKeybedMode.PERF_PADS_4X4, HostKeybedMode.STEP_STRIP_16)) {
+                    val eff = FaceplateLayout.effectiveKeybedRect(w, perfMode, alwaysShowRibbon = false)
+                    assertEquals("${k.name} $perfMode x unchanged", w.keybed.x, eff.x, 0.01f)
+                    assertEquals("${k.name} $perfMode w unchanged", w.keybed.w, eff.w, 0.01f)
+                    assertEquals("${k.name} $perfMode top aligned to ribbonStrip", min(w.ribbonStrip.y, w.keybed.y), eff.y, 0.01f)
+                    assertEquals("${k.name} $perfMode bottom aligned to keybed", w.keybed.maxY, eff.maxY, 0.01f)
+                    assertTrue(
+                        "${k.name} $perfMode expanded height (${eff.h}) >= keybed+ribbon (${w.keybed.h + w.ribbonStrip.h})",
+                        eff.h >= w.keybed.h + w.ribbonStrip.h - 0.01f,
+                    )
+                    assertTrue("${k.name} $perfMode inside ref", insideRef(eff, k.ref.w, k.ref.h))
+                    assertTrue(
+                        "${k.name} $perfMode ratio <= 0.40",
+                        eff.h / k.ref.h <= FaceplateLayout.MAX_KEYBED_HEIGHT_RATIO + 0.0001f,
+                    )
+
+                    // Wheel bay stays completely intact and non-overlapping to the left
+                    assertTrue("${k.name} $perfMode wheels left of eff", w.wheels.maxX <= eff.minX + 0.01f)
+                    assertFalse("${k.name} $perfMode wheels vs eff", overlaps(w.wheels, eff))
+
+                    // Zero collisions with every other control (excluding ribbonStrip which is hidden)
+                    assertFalse("${k.name} $perfMode eff vs displayBay", overlaps(eff, w.displayBay))
+                    assertFalse("${k.name} $perfMode eff vs display", overlaps(eff, w.display))
+                    assertFalse("${k.name} $perfMode eff vs viewSwitcher", overlaps(eff, w.viewSwitcher))
+                    assertFalse("${k.name} $perfMode eff vs surfaceSwitcher", overlaps(eff, w.surfaceSwitcher))
+                    assertFalse("${k.name} $perfMode eff vs octWell", overlaps(eff, w.octRect))
+                    w.navKnobs.forEachIndexed { idx, r -> assertFalse("${k.name} eff vs navKnob[$idx]", overlaps(eff, r)) }
+                    w.paramKnobs.forEachIndexed { idx, r -> assertFalse("${k.name} eff vs paramKnob[$idx]", overlaps(eff, r)) }
+                    w.partButtons.forEachIndexed { idx, r -> assertFalse("${k.name} eff vs part[$idx]", overlaps(eff, r)) }
+                    w.perfButtons.forEachIndexed { idx, r -> assertFalse("${k.name} eff vs perf[$idx]", overlaps(eff, r)) }
+                    w.consoleButtons.forEachIndexed { idx, slot -> assertFalse("${k.name} eff vs console[$idx]", overlaps(eff, slot.rect)) }
+                }
+
+                // Expanded rect yields taller Pads4x4 & StepStrip16 cells
+                val effPads = FaceplateLayout.effectiveKeybedRect(w, HostKeybedMode.PERF_PADS_4X4, alwaysShowRibbon = false)
+                val basePadsGeo = Pads4x4Geometry(PSize(w.keybed.w, w.keybed.h))
+                val expPadsGeo = Pads4x4Geometry(PSize(effPads.w, effPads.h))
+                assertTrue(
+                    "${k.name} expanded pad height (${expPadsGeo.pads[0].rect.h}) > base (${basePadsGeo.pads[0].rect.h})",
+                    expPadsGeo.pads[0].rect.h > basePadsGeo.pads[0].rect.h + 4f,
+                )
+
+                val effSkiff = FaceplateLayout.effectiveKeybedRect(w, HostKeybedMode.STEP_STRIP_16, alwaysShowRibbon = false)
+                val baseSkiffGeo = StepStrip16Geometry(PSize(w.keybed.w, w.keybed.h))
+                val expSkiffGeo = StepStrip16Geometry(PSize(effSkiff.w, effSkiff.h))
+                assertTrue(
+                    "${k.name} expanded skiff step height (${expSkiffGeo.steps[0].rect.h}) > base (${baseSkiffGeo.steps[0].rect.h})",
+                    expSkiffGeo.steps[0].rect.h > baseSkiffGeo.steps[0].rect.h + 10f,
+                )
+            }
+        }
     }
 }

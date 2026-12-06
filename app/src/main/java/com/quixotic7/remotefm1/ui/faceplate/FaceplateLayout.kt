@@ -434,6 +434,21 @@ object FaceplateLayout {
         }
     }
 
+    /** True when the horizontal touch ribbon strip should be shown above the Workstation bottom surface. */
+    fun shouldShowRibbonStrip(mode: HostKeybedMode, alwaysShowRibbon: Boolean): Boolean =
+        alwaysShowRibbon || (mode != HostKeybedMode.PERF_PADS_4X4 && mode != HostKeybedMode.STEP_STRIP_16)
+
+    /**
+     * Effective bottom surface rectangle in reference dp for [w] given [mode] and [alwaysShowRibbon].
+     * When the ribbon strip is hidden, expands vertically into [Workstation.ribbonStrip] and the inter-bay gap
+     * while preserving `keybed.x`, `keybed.w`, and `keybed.maxY`.
+     */
+    fun effectiveKeybedRect(w: Workstation, mode: HostKeybedMode, alwaysShowRibbon: Boolean): PRect {
+        if (shouldShowRibbonStrip(mode, alwaysShowRibbon)) return w.keybed
+        val y = min(w.ribbonStrip.y, w.keybed.y)
+        return PRect(w.keybed.x, y, w.keybed.w, w.keybed.maxY - y)
+    }
+
     /** Computes the scaled LCD rectangle centered inside [bay], preserving [srcW]:[srcH] (default 480:360) and never exceeding [bay]. */
     fun workstationDisplayRect(bay: PRect, kind: Kind, displayScale: Float, srcW: Int = 480, srcH: Int = 360): PRect {
         val scale = DisplayScalePrefs.sanitize(displayScale)
