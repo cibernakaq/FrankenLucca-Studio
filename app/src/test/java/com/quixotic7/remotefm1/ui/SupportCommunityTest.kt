@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 RemoteFM1 contributors
+package com.quixotic7.remotefm1.ui
+
+import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINES
+import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINE_FAMILIES
+import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
+import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
+import com.quixotic7.remotefm1.ui.theme.MemPrefs
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class SupportCommunityTest {
+
+    private val dayMs = 24L * 60L * 60L * 1000L
+    private val t0 = 1_780_000_000_000L
+
+    @Before
+    @After
+    fun resetStore() {
+        SupportPrefsStore.resetForTest()
+    }
+
+    @Test
+    fun versionGateOnlyEnablesStrictlyPostV1() {
+        // v1.0.0 and older must ALWAYS be disabled
+        for (v in listOf("1.0.0", "v1.0.0", "1.0", "0.9.9", "0.90", "1.0.0-rc1", "", "invalid", null)) {
+            assertFalse("Expected '$v' to be disabled", SupportNoticePolicy.isPostV1(v))
+        }
+        // Strictly > 1.0.0 enabled
+        for (v in listOf("1.0.1", "1.1.0", "v1.1.0", "1.2.3", "1.10.0", "2.0.0")) {
+            assertTrue("Expected '$v' to be enabled", SupportNoticePolicy.isPostV1(v))
+        }
+    }
+
+    @Test
+    fun reminderRespectsV100DisableDay0Grace15DayCooldownAndOptOut() {
+        val fifteenDays = SupportNoticePolicy.FIFTEEN_DAYS_MS
+        assertEquals(15L * dayMs, fifteenDays)
+
+        // Day 0 uninitialized or freshly seen: never ambushes user
+        val uninitialized = SupportReminderState()
+        assertFalse(uninitialized.shouldShowBanner(t0, "1.1.0"))
+
+        val day0 = uninitialized.ensureFirstSeen(t0)
+        assertFalse(day0.shouldShowBanner(t0, "1.1.0"))
+        assertFalse(day0.shouldShowBanner(t0 + 14L * dayMs + (dayMs - 1L), "1.1.0"))
+
+        // At 15 days: disabled on 1.0.0, enabled on > 1.0.0
+        val t15 = t0 + 15L * dayMs
+        assertFalse(day0.shouldShowBanner(t15, "1.0.0"))
+        assertFalse(day0.shouldShowBanner(t0 + 120L * dayMs, "1.0.0"))
+        assertTrue(day0.shouldShowBanner(t15, "1.1.0"))
+        assertTrue(day0.shouldShowBanner(t15, "1.0.1"))
+
+        // "Remind in 15 days" starts a fresh 15-day cooldown
+        val snoozed = day0.remindIn15Days(t15)
+        assertFalse(snoozed.shouldShowBanner(t15, "1.1.0"))
+        assertFalse(snoozed.shouldShowBanner(t15 + 14L * dayMs, "1.1.0"))
+        assertTrue(snoozed.shouldShowBanner(t15 + 15L * dayMs, "1.1.0"))
+
+        // "Don't show again" permanently opts out
+        val dismissed = snoozed.dismissPermanently(t15 + 15L * dayMs)
+        assertTrue(dismissed.permanentlyDismissed)
+        assertFalse(dismissed.shouldShowBanner(t15 + 15L * dayMs, "1.1.0"))
+        assertFalse(dismissed.shouldShowBanner(t15 + 365L * dayMs, "2.0.0"))
+
+        // "Support / Donate" also stops future reminders
+        val supported = day0.markSupported(t15)
+        assertTrue(supported.supportedClicked)
+        assertFalse(supported.shouldShowBanner(t15, "1.1.0"))
+        assertFalse(supported.shouldShowBanner(t15 + 90L * dayMs, "1.1.0"))
+    }
+
+    @Test
+    fun supportPrefsStorePersistsCooldownAndDismissalAcrossReloads() {
+        val prefs = MemPrefs()
+
+        // First load sets firstSeenEpochMs = t0, does not show on Day 0
+        val initial = SupportPrefsStore.ensureLoaded(prefs, t0)
+        assertEquals(t0, initial.firstSeenEpochMs)
+        assertFalse(initial.shouldShowBanner(t0, "1.1.0"))
+
+        // Reload after 15 days shows banner on 1.1.0 (still false on 1.0.0)
+        SupportPrefsStore.resetForTest()
+        val reloaded15 = SupportPrefsStore.ensureLoaded(prefs, t0 + 15L * dayMs)
+        assertFalse(reloaded15.shouldShowBanner(t0 + 15L * dayMs, "1.0.0"))
+        assertTrue(reloaded15.shouldShowBanner(t0 + 15L * dayMs, "1.1.0"))
+
+        // Snooze 15 days persists
+        SupportPrefsStore.remindIn15Days(prefs, t0 + 15L * dayMs)
+        SupportPrefsStore.resetForTest()
+        val afterSnooze = SupportPrefsStore.ensureLoaded(prefs, t0 + 20L * dayMs)
+        assertFalse(afterSnooze.shouldShowBanner(t0 + 20L * dayMs, "1.1.0"))
+        assertTrue(afterSnooze.shouldShowBanner(t0 + 30L * dayMs, "1.1.0"))
+
+        // Permanent dismissal persists
+        SupportPrefsStore.dismissPermanently(prefs, t0 + 30L * dayMs)
+        SupportPrefsStore.resetForTest()
+        val afterDismiss = SupportPrefsStore.ensureLoaded(prefs, t0 + 100L * dayMs)
+        assertTrue(afterDismiss.permanentlyDismissed)
+        assertFalse(afterDismiss.shouldShowBanner(t0 + 100L * dayMs, "1.1.0"))
+    }
+
+    @Test
+    fun engineTableHas64SelectableEnginesIncludingNoisePro() {
+        assertEquals(64, FRANKENLUCCA_ENGINES.size)
+        assertEquals(6, FRANKENLUCCA_ENGINE_FAMILIES.size)
+
+        val noisePro = frankenLuccaEngineById(64)
+        assertEquals("NOISE PRO", noisePro?.name)
+        assertEquals("Sample, Granular & Vocal", noisePro?.family)
+
+        val userDsp = frankenLuccaEngineById(63)
+        assertEquals("USER DSP", userDsp?.name)
+        assertEquals("Sample, Granular & Vocal", userDsp?.family)
+    }
+
+    @Test
+    fun controlsSetSwitchHasWideNonWrappingWidthAcrossAllModes() {
+        for (landscape in listOf(false, true)) {
+            for (expanded in listOf(false, true)) {
+                for (aspect43 in listOf(false, true)) {
+                    val c = FaceplateLayout.controls(landscape = landscape, expanded = expanded, aspect43 = aspect43)
+                    assertTrue(
+                        "setSwitch width ${c.setSwitch.w} too narrow for MAIN | KN 1-4 | MACROS",
+                        c.setSwitch.w >= 240f,
+                    )
+                    assertTrue(c.setSwitch.minX >= 0f && c.setSwitch.maxX <= c.ref.w)
+                    assertTrue(c.setSwitch.minY >= c.knobRow.maxY)
+                    assertTrue(c.setSwitch.maxY <= c.deckSwitch.minY)
+                }
+            }
+        }
+    }
+}

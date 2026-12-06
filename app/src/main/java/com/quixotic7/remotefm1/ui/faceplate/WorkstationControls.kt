@@ -1714,7 +1714,7 @@ fun WorkstationPerformanceStrip(
     }
 }
 
-/** In-faceplate compact overlay listing all 56 FrankenLucca engines grouped into 6 synthesis families for 1-tap switching. */
+/** In-faceplate compact overlay listing all 64 FrankenLucca engines grouped into 6 synthesis families for 1-tap switching. */
 @Composable
 fun WorkstationEnginePickerOverlay(
     theme: Theme,

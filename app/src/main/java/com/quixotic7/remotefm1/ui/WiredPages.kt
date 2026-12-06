@@ -142,8 +142,17 @@ class AppFirmwarePages(private val a: AppUi) : FirmwarePagesModel {
             c.id == "frankenlucca" -> "Native ARM64 · Multi-Core (NATIVE MC)"
             else -> "Native ARM64"
         }
-        val rows = listOf("licence" to c.license.ifEmpty { "–" }, "execution" to execLabel, "family" to c.family.ifEmpty { "–" }, "core ABI" to "${c.abi}",
-                          "flash" to "${c.flashSize / 1024} KiB")
+        val engineCount = com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINES.size
+        val hostVer = com.quixotic7.remotefm1.BuildConfig.VERSION_NAME
+        val rows = buildList {
+            add("host" to "FrankenLucca Studio $hostVer")
+            add("licence" to c.license.ifEmpty { "–" })
+            add("execution" to execLabel)
+            add("family" to c.family.ifEmpty { "–" })
+            if (c.id == "frankenlucca") add("engines" to "$engineCount selectable (6 families)")
+            add("core ABI" to "${c.abi}")
+            add("flash" to "${c.flashSize / 1024} KiB")
+        }
         val text = gpl + "The firmware above is free software under ${c.license.ifEmpty { "its licence" }}; it runs as built " +
             "from the source named here, through FM1VST's core interface." +
             (if (c.sourceURL.isNotEmpty()) "\n\nSource: ${c.sourceURL}" else "") + (if (c.credits.isNotEmpty()) "\n\n${c.credits}" else "")

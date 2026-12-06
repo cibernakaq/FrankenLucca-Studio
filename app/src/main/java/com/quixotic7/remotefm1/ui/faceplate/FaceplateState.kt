@@ -719,7 +719,7 @@ object WorkstationSysEx {
     fun enginePrev(): ByteArray = engineStep(-1)
     fun engineNext(): ByteArray = engineStep(1)
 
-    /** Subop 2: Set active track engine by FrankenLucca engine ID (0..57). */
+    /** Subop 2: Set active track engine by FrankenLucca engine ID (0..64). */
     fun engineSet(engineId: Int): ByteArray =
         frame(SUBOP_ENGINE_SET, engineId.coerceIn(0, 127))
 
@@ -1441,12 +1441,12 @@ object VitalisWavetableMath {
         buildHarmChunkFrames(slot, frame, IntArray(mags64.size) { mags64[it] })
 }
 
-/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..62, skipping retired DIGITAL=1). */
+/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..64, skipping retired DIGITAL=1). */
 data class FrankenLuccaEngine(val id: Int, val name: String, val family: String)
 
 data class FrankenLuccaFamily(val title: String, val engines: List<FrankenLuccaEngine>)
 
-/** All 62 selectable FrankenLucca Unleashed engines grouped in the 6 synthesis families (`engines.c` ENGINE_ORDER). */
+/** All 64 selectable FrankenLucca Unleashed engines grouped in the 6 synthesis families (`engines.c` ENGINE_ORDER). */
 val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
     FrankenLuccaFamily(
         "Analog & Bass",
@@ -1530,6 +1530,8 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(19, "DRONE", "Sample, Granular & Vocal"),
             FrankenLuccaEngine(60, "GRIMM", "Sample, Granular & Vocal"),
             FrankenLuccaEngine(11, "NOISE", "Sample, Granular & Vocal"),
+            FrankenLuccaEngine(63, "USER DSP", "Sample, Granular & Vocal"),
+            FrankenLuccaEngine(64, "NOISE PRO", "Sample, Granular & Vocal"),
         ),
     ),
     FrankenLuccaFamily(

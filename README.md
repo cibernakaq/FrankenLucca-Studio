@@ -4,15 +4,15 @@
 
 # FrankenLucca Studio
 
-[![Version: v1.0.0](https://img.shields.io/badge/version-v1.0.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v1.0.0)
-[![Paired Core: FrankenLucca Unleashed v1.00](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v1.00-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v1.00)
+[![Version: v1.1.0](https://img.shields.io/badge/version-v1.1.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v1.1.0)
+[![Paired Core: FrankenLucca Unleashed v1.10](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v1.10-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v1.10)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v1.00`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, and native **VST3 / CLAP / LV2** DAW plugins).
+**FrankenLucca Studio** is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v1.10`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, and native **VST3 / CLAP / LV2** DAW plugins).
 
 Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning an everyday Android 10+ (`arm64-v8a`) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 4-part multi-timbral synthesizer studio.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-1.0.0.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-1.1.0.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 
@@ -69,8 +69,8 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
   7. **Nektar Impact LX49+ / LX61+**
   8. **Generic Class-Compliant MIDI Controller**
 
-### 6. 62 Selectable Synthesis Engines & Tablet Stress Benchmark
-- **62 Engines in 6 Families (`FRANKENLUCCA_ENGINES`):** Steps cleanly with `< ENG` / `ENG >` or the 6-family modal picker across `Analog & Bass` (15), `FM, PD & Organ` (7), `Wavetable, Hybrid & Ensemble` (15), `Mutable & Physical` (10), `Sample, Granular & Vocal` (12), and `Drums & Percussion` (3), including **`#58 FRODHES`**, **`#59 BS-MONO`**, **`#60 GRIMM`**, **`#61 VITALIS`**, and **`#62 FAUNA`**.
+### 6. 64 Selectable Synthesis Engines & Tablet Stress Benchmark
+- **64 Engines in 6 Families (`FRANKENLUCCA_ENGINES`, `65` Total Incl. `#1 DIGITAL`):** Steps cleanly with `< ENG` / `ENG >` or the 6-family modal picker across `Analog & Bass` (15), `FM, PD & Organ` (7), `Wavetable, Hybrid & Ensemble` (15), `Mutable & Physical` (10), `Sample, Granular, Vocal & Noise` (14), and `Drums & Percussion` (3), including **`#58 FRODHES`**, **`#59 BS-MONO`**, **`#60 GRIMM`**, **`#61 VITALIS`**, **`#62 FAUNA`** (16 species / 32 presets), **`#63 USER DSP`**, and **`#64 NOISE PRO`** (`VELVET` / `PERLIN` / `RESO-3`, 24 presets), plus **`#52 VOX PRO`** (11 vocal tracts) and **`#54 VOX SING`** (12 voices + EN/ES `data_pack/text/*.txt`).
 - **Tablet Stress Benchmark (`Settings › Diagnostics`):** Runs a 5-stage live Oboe DSP stress suite (`SEEDS / VA PRO 8 → 16 → 32 voices`, `4-Part Layer + INS1..3 + Reverb/FDN8`, and `Rapid SysEx Telemetry Storm`), reporting real `core_load_pct`, `core_avg_us`, `core_max_us`, `xruns`, `underruns`, `buffer_size`, and `safeMaxSummary`.
 
 ---
@@ -85,11 +85,11 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 | :---: | :---: | :---: | :---: |
 | ![Vitalis wavetable editor on tablet](docs/images/tablet_vitalis_wt.png) | ![Controls view on tablet](docs/images/tablet_ctrl_view.png) | ![Fauna engine](docs/images/fw_fauna.png) | ![Vitalis engine](docs/images/fw_vitalis.png) |
 
-| Home & Quad-Track Mixer | `#58 FRODHES` Electric Piano | `#59 BS-MONO` Bass & Acid | `#60 GRIMM` Dark Ambient |
-| :---: | :---: | :---: | :---: |
-| ![Home screen](docs/images/fw_home.png) | ![Frodhes engine](docs/images/fw_frodhes.png) | ![BS-Mono engine](docs/images/fw_bsmono.png) | ![Grimm engine](docs/images/fw_grimm.png) |
+| Home & Quad-Track Mixer | `#58 FRODHES` Electric Piano | `#59 BS-MONO` Bass & Acid | `#60 GRIMM` Dark Ambient | `#64 NOISE PRO` Procedural Noise |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Home screen](docs/images/fw_home.png) | ![Frodhes engine](docs/images/fw_frodhes.png) | ![BS-Mono engine](docs/images/fw_bsmono.png) | ![Grimm engine](docs/images/fw_grimm.png) | ![Noise Pro engine](docs/images/fw_noisepro.png) |
 
-See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide and [docs/RELEASE-NOTES-v1.0.0.md](docs/RELEASE-NOTES-v1.0.0.md) for the `1.0.0` release notes.
+See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide and [docs/RELEASE-NOTES-v1.1.0.md](docs/RELEASE-NOTES-v1.1.0.md) for the `1.1.0` release notes.
 
 ---
 
@@ -97,10 +97,10 @@ See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete co
 
 FrankenLucca Studio for Android is distributed via GitHub Releases:
 
-1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-1.0.0.apk`** from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
+1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-1.1.0.apk`** from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
 2. Allow your browser or file manager to install unknown apps if prompted (**Settings › Apps › Special app access › Install unknown apps**).
 3. **Samsung devices:** temporarily turn off **Auto Blocker** while installing (**Settings › Security and privacy › Auto Blocker**), then turn it back on.
-4. Open **`FrankenLuccaStudio-1.0.0.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
+4. Open **`FrankenLuccaStudio-1.1.0.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
 
 > [!IMPORTANT]
 > **Side-by-Side Coexistence with Upstream `Quixotic7/RemoteFM1Android`:**
@@ -108,12 +108,12 @@ FrankenLucca Studio for Android is distributed via GitHub Releases:
 
 Verify download integrity and release signature (optional):
 
-    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-1.0.0.apk
-    # Windows: certutil -hashfile FrankenLuccaStudio-1.0.0.apk SHA256
-    apksigner verify --print-certs FrankenLuccaStudio-1.0.0.apk
+    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-1.1.0.apk
+    # Windows: certutil -hashfile FrankenLuccaStudio-1.1.0.apk SHA256
+    apksigner verify --print-certs FrankenLuccaStudio-1.1.0.apk
 
-`FrankenLuccaStudio-1.0.0.apk` SHA-256:
-`5daed662e5c5d0e8c2a47a3a854697678911b4ae22d03f933fbcbeec45f329fb`
+`FrankenLuccaStudio-1.1.0.apk` (`31,936,742` bytes) SHA-256:
+`9AB8C4A407DF3D336A26ED93A7A6AE63E72FAA16A83A568FEF673E1322188C59`
 
 Expected fork release certificate digest:
 `Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`
@@ -204,6 +204,7 @@ For physical FM-1 hardware linking (`1209:0001` USB or BLE-MIDI `03B80E5A-...`),
 ## Documentation & Release Notes
 
 - [Workstation User Manual (`docs/WORKSTATION-MANUAL.md`)](docs/WORKSTATION-MANUAL.md)
+- [Release Notes `1.1.0` (`docs/RELEASE-NOTES-v1.1.0.md`)](docs/RELEASE-NOTES-v1.1.0.md)
 - [Release Notes `1.0.0` (`docs/RELEASE-NOTES-v1.0.0.md`)](docs/RELEASE-NOTES-v1.0.0.md)
 - [Release Notes `0.9.0` (`docs/RELEASE-NOTES-0.9.0.md`)](docs/RELEASE-NOTES-0.9.0.md)
 - [Release Notes `0.8.0` (`docs/RELEASE-NOTES-0.8.0.md`)](docs/RELEASE-NOTES-0.8.0.md)

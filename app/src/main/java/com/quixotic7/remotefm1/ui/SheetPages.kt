@@ -188,6 +188,11 @@ private fun MainSheet(a: AppUi) {
                 SheetRow("Settings", divider = false, tag = "row-settings") { a.page = SheetPageId.SETTINGS }
             }
             if (m.message.isNotEmpty()) SheetNote(m.message, Palette.orange)
+            val ctx = LocalContext.current
+            val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
+            val supportNowMs = remember { System.currentTimeMillis() }
+            LaunchedEffect(prefs) { SupportPrefsStore.ensureLoaded(prefs, supportNowMs) }
+            MainSheetSupportBanner(prefs = prefs, nowEpochMs = supportNowMs)
         }
     }
 }
@@ -634,6 +639,7 @@ private fun SettingsPage(a: AppUi) {
     remember(prefs) { DisplayToneStore.ensureLoaded(prefs) }
     remember(prefs, isTablet) { KeybedSettingsStore.ensureLoaded(prefs, isTablet = isTablet) }
     remember(prefs) { KeybedThemeStore.ensureLoaded(prefs) }
+    remember(prefs) { SupportPrefsStore.ensureLoaded(prefs) }
     SheetPage("Settings", back = { a.page = null }) {
         BackgroundSection(a)
         SheetSectionTitle("Display")
@@ -729,6 +735,7 @@ private fun SettingsPage(a: AppUi) {
         if (d.sendTransfer != null) SheetNote("Send to another device makes one file with every state, each firmware's current " +
             "memory and the firmware files they need. Send it or save it, then open it on the other device (Android, iPhone " +
             "or iPad): everything is added there, and its current memory loads with one tap.")
+        SupportAndCommunitySection(prefs = prefs)
     }
 }
 

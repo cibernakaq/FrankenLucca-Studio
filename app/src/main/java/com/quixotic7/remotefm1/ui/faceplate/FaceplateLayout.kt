@@ -246,7 +246,7 @@ object FaceplateLayout {
         if (!expanded) {
             if (!landscape) Controls(Kind.PHONE_PORTRAIT.ref, phoneStatus, null, 25f, 92f, 340f,
                 knobRow = PRect(12f, 444f, 366f, 71f), knob = 50f,
-                setSwitch = PRect(115f, 523f, 160f, 32f),
+                setSwitch = PRect(75f, 523f, 240f, 32f),
                 deckSwitch = PRect(95f, 565f, 200f, 36f),
                 deck = PRect(0f, 605f, 390f, 196f),
                 buttons = Buttons(15f, 611f, 50f, 48f, 8f),
@@ -255,7 +255,7 @@ object FaceplateLayout {
                 displayWidth = 340f, displayHeight = 255f)
             else Controls(Kind.PHONE_LANDSCAPE.ref, null, PRect(378f, 0f, 88f, 20f), 36f, 32f, 340f,
                 knobRow = PRect(404f, 30f, 410f, 67f), knob = 46f,
-                setSwitch = PRect(529f, 98f, 160f, 30f),
+                setSwitch = PRect(489f, 98f, 240f, 30f),
                 deckSwitch = PRect(509f, 132f, 200f, 34f),
                 deck = PRect(396f, 170f, 448f, 210f),
                 buttons = Buttons(399f, 176f, 61f, 46f, 8f),
@@ -265,7 +265,7 @@ object FaceplateLayout {
         } else {
             if (!landscape) Controls(Kind.PHONE_PORTRAIT.ref, phoneStatus, null, 12f, 88f, 366f,
                 knobRow = PRect(12f, 376f, 366f, 71f), knob = 50f,
-                setSwitch = PRect(115f, 456f, 160f, 32f),
+                setSwitch = PRect(75f, 456f, 240f, 32f),
                 deckSwitch = PRect(95f, 498f, 200f, 36f),
                 deck = PRect(0f, 544f, 390f, 252f),
                 buttons = Buttons(15f, 556f, 50f, 50f, 8f),
@@ -274,7 +274,7 @@ object FaceplateLayout {
                 displayWidth = 366f, displayHeight = 275f)
             else Controls(Kind.PHONE_LANDSCAPE.ref, null, PRect(378f, 0f, 88f, 20f), 20f, 40f, 404f,
                 knobRow = PRect(440f, 30f, 384f, 67f), knob = 44f,
-                setSwitch = PRect(552f, 98f, 160f, 30f),
+                setSwitch = PRect(512f, 98f, 240f, 30f),
                 deckSwitch = PRect(532f, 132f, 200f, 34f),
                 deck = PRect(436f, 170f, 404f, 210f),
                 buttons = Buttons(440f, 176f, 56f, 46f, 6f),
@@ -285,7 +285,7 @@ object FaceplateLayout {
     } else if (!expanded) {
         if (!landscape) Controls(Kind.PHONE_PORTRAIT.ref, phoneStatus, null, 25f, 92f, 340f,
             knobRow = PRect(12f, 444f, 366f, 71f), knob = 50f,
-            setSwitch = PRect(115f, 523f, 160f, 32f),
+            setSwitch = PRect(75f, 523f, 240f, 32f),
             deckSwitch = PRect(95f, 565f, 200f, 36f),
             deck = PRect(0f, 605f, 390f, 196f),
             buttons = Buttons(15f, 611f, 50f, 48f, 8f),
@@ -293,7 +293,7 @@ object FaceplateLayout {
             keybed = PRect(16f, 611f, 358f, 186f), keyWidth = 40f)
         else Controls(Kind.PHONE_LANDSCAPE.ref, null, PRect(378f, 0f, 88f, 20f), 40f, 32f, 330f,
             knobRow = PRect(404f, 30f, 410f, 67f), knob = 46f,
-            setSwitch = PRect(529f, 98f, 160f, 30f),
+            setSwitch = PRect(489f, 98f, 240f, 30f),
             deckSwitch = PRect(509f, 132f, 200f, 34f),
             deck = PRect(396f, 170f, 448f, 210f),
             buttons = Buttons(399f, 176f, 61f, 46f, 8f),
@@ -302,7 +302,7 @@ object FaceplateLayout {
     } else {
         if (!landscape) Controls(Kind.PHONE_PORTRAIT.ref, phoneStatus, null, 12f, 108f, 366f,
             knobRow = PRect(12f, 352f, 366f, 71f), knob = 50f,
-            setSwitch = PRect(115f, 440f, 160f, 32f),
+            setSwitch = PRect(75f, 440f, 240f, 32f),
             deckSwitch = PRect(95f, 484f, 200f, 36f),
             deck = PRect(0f, 536f, 390f, 260f),
             buttons = Buttons(15f, 548f, 50f, 52f, 8f),
@@ -311,7 +311,7 @@ object FaceplateLayout {
             displayWidth = 366f, displayHeight = 207f)
         else Controls(Kind.PHONE_LANDSCAPE.ref, null, PRect(378f, 0f, 88f, 20f), 20f, 66f, 404f,
             knobRow = PRect(440f, 30f, 384f, 67f), knob = 44f,
-            setSwitch = PRect(552f, 98f, 160f, 30f),
+            setSwitch = PRect(512f, 98f, 240f, 30f),
             deckSwitch = PRect(532f, 132f, 200f, 34f),
             deck = PRect(436f, 170f, 404f, 210f),
             buttons = Buttons(440f, 176f, 56f, 46f, 6f),

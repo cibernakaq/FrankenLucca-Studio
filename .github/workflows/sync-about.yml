@@ -1,0 +1,57 @@
+name: Sync GitHub About
+
+on:
+  push:
+    branches:
+      - main
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  sync-about:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Build & sync GitHub About description
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          lock = json.loads(Path("versions.lock.json").read_text(encoding="utf-8"))
+          app_ver = str(lock["remote_fm1_android"]["current_name"]).strip()
+          fw_ver = str(lock["felucca_unleashed"]["current"]).strip()
+
+          state_src = Path("app/src/main/java/com/quixotic7/remotefm1/ui/faceplate/FaceplateState.kt").read_text(encoding="utf-8")
+          engine_count = len(re.findall(r"FrankenLuccaEngine\(", state_src))
+          if engine_count <= 0:
+              raise RuntimeError("Could not parse FRANKENLUCCA_ENGINES count")
+
+          desc = (
+              f"FrankenLucca Studio v{app_ver} — Android tablet-first workstation host "
+              f"(org.frankenlucca.studio) for FrankenLucca Unleashed v{fw_ver}. "
+              f"Hybrid ARM64 NATIVE MC + .rfm1 Wasm, {engine_count} engines, 4x4 RGB Pads, "
+              f"Sound Lab, SMAT 40, 8 controller profiles & live Oboe DSP (GPL-3.0-only)."
+          )
+          if len(desc) > 350:
+              raise RuntimeError(f"About description exceeds 350 chars ({len(desc)})")
+
+          repo = os.environ.get("GITHUB_REPOSITORY", "cibernakaq/RemoteFM1Android")
+          print(f"Syncing GitHub About for {repo} ({len(desc)} chars): {desc}")
+          subprocess.run(["gh", "repo", "edit", repo, "--description", desc], check=True)
+          PY

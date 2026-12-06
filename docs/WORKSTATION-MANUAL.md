@@ -1,8 +1,8 @@
-# FrankenLucca Studio Workstation Manual (`1.0.0`)
+# FrankenLucca Studio Workstation Manual (`1.1.0`)
 
-**FrankenLucca Studio** transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.00`)**.
+**FrankenLucca Studio** transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.10`)**.
 
-This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface, MIDI controller profile, synthesis engine, Virtual Carts folder layout, adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, and stress benchmark in **FrankenLucca Studio `1.0.0`**.
+This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface, MIDI controller profile, synthesis engine (`64` selectable), Virtual Carts folder layout, adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, and stress benchmark in **FrankenLucca Studio `1.1.0`**.
 
 ---
 
@@ -75,7 +75,7 @@ Directly below the `4:3` display sit 8 simultaneous rotary knobs controlled by t
 - **Two-Finger Precision Modifier:** Touch a second finger anywhere on screen while turning a knob to temporarily engage **`FINE`** (from `1×`) or **`SFINE`** (from `FINE`/`SFINE`).
 
 ### Engine Switcher, Track Routing (`T1..T4`), Performance & Console Strips
-- **`< ENG | ENGINE | ENG >` (`WorkstationEngineSwitcher`):** Step backward or forward across all **62 synthesis engines**, or tap the center engine pill to open the 6-family **62-Engine Modal Picker**.
+- **`< ENG | ENGINE | ENG >` (`WorkstationEngineSwitcher`):** Step backward or forward across all **64 selectable synthesis engines**, or tap the center engine pill to open the 6-family **64-Engine Modal Picker**.
 - **`T1`, `T2`, `T3`, `T4` (`WorkstationPartStrip`):** Selects the active track immediately (`WorkstationSysEx.partSelect` + `FaceplateUi.optimisticPartSelect`). When **Ch1 Active-Track Follower (`ROUTE_FOLW`)** is active, selecting `T1..T4` automatically routes incoming Channel 1 controller MIDI and on-screen playing surfaces to that track.
 - **Performance Strip:**
   - **`LATCH`:** Toggles Arpeggiator Hold/Latch (with live LED indicator synced to firmware state).
@@ -216,28 +216,28 @@ FrankenLucca Studio automatically detects your connected hardware (or lets you p
 
 ---
 
-## 6. Complete 62 Selectable Synthesis Engines
+## 6. Complete 64 Selectable Synthesis Engines (`65` Total Incl. `#1 DIGITAL`)
 
-Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) to choose any of the **62 selectable FrankenLucca Unleashed engines** across 6 families:
+Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) to choose any of the **64 selectable FrankenLucca Unleashed engines** across 6 families (`1,917` built-in browsable presets):
 
 | Family | Count | Selectable Engines (Name & Firmware ID) |
 | :--- | :---: | :--- |
 | **Analog & Bass** | 15 | `ANALOG` (0), `VA PRO` (56), `P5 REV4` (32), `P600` (48), `PROPHET` (24), `RODEO` (44), `MARE` (45), `JUNO` (26), `SEM` (41), `HADES` (42), `CS80` (18), `ACID` (28), **`BS-MONO`** (59), `SUPER` (20), `TRIO` (6) |
 | **FM, PD & Organ** | 7 | `FM6` (12), `FMX` (46), `HYPER8` (55), `TONE` (31), `CZ` (27), `PHASE` (2), `WHEEL` (7) |
 | **Wavetable, Hybrid & Ensemble** | 15 | `WAVE` (29), `DWAVE` (49), `SURGE` (53), **`VITALIS`** (61), `HYBRID` (47), `WSEQ` (17), `VECTOR` (22), `SEEDS` (57), `VPS` (15), `TERRAIN` (21), `STRINGS` (16), `ENSEMB` (43), `ADDTV` (33), `SID` (23), `LOFI` (3) |
-| **Mutable & Physical** | 10 | `PLAITS` (35), `BRAIDS` (38), `ELEM` (36), `RINGS` (37), `BEADS` (39), `PL:LIT` (25), `PHYS` (9), `PHYS 2` (51), **`FRODHES`** (58), **`FAUNA`** (62) |
-| **Sample, Granular & Vocal** | 12 | `SAMPLE` (4), `ADPCM` (14), `SLICE` (13), `GRAIN` (8), `STRETCH` (30), `GRNSM` (50), `VOICE` (5), `VOX PRO` (52), `VOX SING` (54), `DRONE` (19), **`GRIMM`** (60), `NOISE` (11) |
+| **Mutable & Physical** | 10 | `PLAITS` (35), `BRAIDS` (38), `ELEM` (36), `RINGS` (37), `BEADS` (39), `PL:LIT` (25), `PHYS` (9), `PHYS 2` (51), **`FRODHES`** (58), **`FAUNA`** (62 · 16 species / 32 presets) |
+| **Sample, Granular, Vocal & Noise** | 14 | `SAMPLE` (4), `ADPCM` (14), `SLICE` (13), `GRAIN` (8), `STRETCH` (30), `GRNSM` (50), `VOICE` (5), `VOX PRO` (52 · 11 tracts), `VOX SING` (54 · 12v + EN/ES `text/*.txt`), `DRONE` (19), **`GRIMM`** (60), `NOISE` (11), **`USER DSP`** (63), **`NOISE PRO`** (64 · 8 algos / 24 presets) |
 | **Drums & Percussion** | 3 | `DRUM` (10), `DRUM-X` (34), `HEX` (40) |
 
 ### Highlighted Engines
 
-| `#62 FAUNA` — Bio-Acoustic Creature & Vocal Tract | `#61 VITALIS` — Spectral Warping Wavetable (256-pt IFFT) | `#58 FRODHES` — Physical-Modeling Electric Piano & Mallet |
+| `#62 FAUNA` — Bio-Acoustic Creature & Vocal Tract (16 Species) | `#61 VITALIS` — Spectral Warping Wavetable (256-pt IFFT) | `#58 FRODHES` — Physical-Modeling Electric Piano & Mallet |
 | :---: | :---: | :---: |
 | ![Fauna screen](images/fw_fauna.png) | ![Vitalis screen](images/fw_vitalis.png) | ![Frodhes screen](images/fw_frodhes.png) |
 
-| `#59 BS-MONO` — Mono/Paraphonic Bass & Acid + K-WASUB | `#60 GRIMM` — Dark Ambient / Ghost-Choir / Cavernous FDN |
-| :---: | :---: |
-| ![BS-Mono screen](images/fw_bsmono.png) | ![Grimm screen](images/fw_grimm.png) |
+| `#59 BS-MONO` — Mono/Paraphonic Bass & Acid + K-WASUB | `#60 GRIMM` — Dark Ambient / Ghost-Choir / Cavernous FDN | `#64 NOISE PRO` — Procedural Noise (`VELVET` / `PERLIN` / `RESO-3`) |
+| :---: | :---: | :---: |
+| ![BS-Mono screen](images/fw_bsmono.png) | ![Grimm screen](images/fw_grimm.png) | ![Noise Pro screen](images/fw_noisepro.png) |
 
 ---
 
@@ -251,7 +251,7 @@ FrankenLucca Studio maps Virtual Carts (`fs1`) to your shared Android Storage Ac
   ├── wavetables/   <-- Surge XT "vawt" multi-frame .wt wavetables (#49 DWAVE)
   ├── tunings/      <-- Scala .scl microtunings & .kbm keyboard maps
   ├── samples/      <-- User .wav samples & .sfz instruments (#50 GRNSM & SMPL pads)
-  ├── text/         <-- User .txt singing phrases (#54 VOX SING)
+  ├── text/         <-- User & bundled EN/ES .txt singing phrases (#54 VOX SING, 14 in pack)
   ├── projects/     <-- Saved .f11 projects
   ├── patterns/     <-- Saved .fpt patterns
   ├── songs/        <-- Saved .fsg song chains

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -88,7 +89,7 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                   @Suppress("UNUSED_PARAMETER") protector: ScreenProtector = ScreenProtector(null),
                   modifier: Modifier = Modifier, kind: FaceplateLayout.Kind? = null, chrome: Boolean = true,
                   poll: Boolean = true, onWord: (() -> Unit)? = null, openSheet: () -> Unit = {},
-                  openSoundLab: (() -> Unit)? = null, skin: Skin? = null, chipText: String = chip.text) {
+                  openSoundLab: (() -> Unit)? = null, skin: Skin? = null, chipText: () -> String = { chip.text }) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     LaunchedEffect(feed) {
@@ -224,7 +225,7 @@ fun Modifier.swipe(go: (Int) -> Unit): Modifier = pointerInput(Unit) {
 // ---------------------------------------------------------------- status row, grabber, page dots
 
 @Composable
-private fun StatusRow(theme: Theme, chip: PanelChip, chipText: String, spec: FaceplateLayout.Status, m: FaceplateLayout.Mapper,
+private fun StatusRow(theme: Theme, chip: PanelChip, chipText: () -> String, spec: FaceplateLayout.Status, m: FaceplateLayout.Mapper,
                       word: String, feed: PanelFeed, onWord: (() -> Unit)?, openSheet: () -> Unit) {
     val y = m.y(spec.y)
     val h = m.len(32f)
@@ -375,7 +376,7 @@ private fun PrecisionPill(theme: Theme, feed: PanelFeed, height: Float, font: Fl
 }
 
 @Composable
-private fun Chip(theme: Theme, chip: PanelChip, chipText: String, height: Float, pad: Float, font: Float) {
+private fun Chip(theme: Theme, chip: PanelChip, chipText: () -> String, height: Float, pad: Float, font: Float) {
     val dot = when (chip) {
         PanelChip.NATIVE_MC, PanelChip.LINKED -> Palette.linkedDot
         PanelChip.WASM, PanelChip.IN_USE -> Palette.sheetAccent
@@ -385,7 +386,7 @@ private fun Chip(theme: Theme, chip: PanelChip, chipText: String, height: Float,
             .padding(horizontal = pad.dp).testTag("chip"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(dot.copy(alpha = if (chip == PanelChip.SEARCHING) 0.5f else 1f)))
-        BasicText(chipText, style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold,
+        BasicText(chipText(), style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold,
                                                fontSize = dsp(font), color = theme.label.color), maxLines = 1)
     }
 }
@@ -545,7 +546,7 @@ internal fun resolveWorkstationSourceDims(feed: PanelFeed): Pair<Int, Int> =
     resolveWorkstationSourceDims(feed.displayWidth, feed.displayHeight, feed.frames)
 
 @Composable
-private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, chipText: String,
+private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, chipText: () -> String,
                      kind: FaceplateLayout.Kind, w: Float, h: Float, chrome: Boolean, onWord: (() -> Unit)?,
                      openSheet: () -> Unit, openSoundLab: (() -> Unit)? = null) {
     val animatedScale by animateFloatAsState(DisplayScalePrefs.sanitize(ui.displayScale), tween(160), label = "displayScale")
@@ -621,7 +622,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
 // ---------------------------------------------------------------- Controls (Phone Workstation Stack)
 
 @Composable
-private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, chipText: String, w: Float, h: Float,
+private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, chipText: () -> String, w: Float, h: Float,
                          chrome: Boolean, onWord: (() -> Unit)?, openSheet: () -> Unit) {
     val landscape = w > h
     val expanded = ui.expandedDisplay
@@ -776,8 +777,11 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
 /** MAIN | KN 1-4 | MACROS */
 @Composable
 private fun SetSwitch(theme: Theme, ui: FaceplateUi, scale: Float, modifier: Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy((4 * scale).dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy((4 * scale).dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         val items = listOf(
             Triple("MAIN", "main") {
                 ui.knobBank = FaceplateUi.KnobBank.PANEL
@@ -798,13 +802,36 @@ private fun SetSwitch(theme: Theme, ui: FaceplateUi, scale: Float, modifier: Mod
                 else -> ui.knobBank == FaceplateUi.KnobBank.MACROS
             }
             val f = 9.5f * scale
-            Box(Modifier.height(44.dp).clickable(remember { MutableInteractionSource() }, null) { act() }
-                .testTag("set-$tag"), contentAlignment = Alignment.Center) {
-                BasicText(t, Modifier.height((30 * scale).dp).clip(RoundedCornerShape(50))
-                    .background(if (on) Color.Black.copy(alpha = 0.18f) else Color.Transparent)
-                    .padding(horizontal = (8 * scale).dp).wrapContentSize(Alignment.Center),
-                          style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(f), letterSpacing = dsp(f * 0.10f),
-                                            color = theme.label.color))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clickable(remember { MutableInteractionSource() }, null) { act() }
+                    .testTag("set-$tag"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height((28 * scale).dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (on) Color.Black.copy(alpha = 0.18f) else Color.Transparent)
+                        .padding(horizontal = (5 * scale).dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        t,
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontSize = dsp(f),
+                            letterSpacing = dsp(f * 0.06f),
+                            color = theme.label.color,
+                            textAlign = TextAlign.Center,
+                        ),
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f * scale), maxFontSize = dsp(f)),
+                    )
+                }
             }
         }
     }
