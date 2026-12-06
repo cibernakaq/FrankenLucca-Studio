@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The app: Kotlin + Compose (AGP 9's built-in Kotlin), the native engine (native/CMakeLists.txt: librfmcore.so) and
-// the cores, which scripts/build_cores_android.sh builds into build/cores/android/jniLibs before every build
-// (incremental; -PrfmSkipCores=true skips it). The libraries are extracted at install (useLegacyPackaging), so the
-// engine's loader finds the cores by listing nativeLibraryDir.
+// The app: Kotlin + Compose (AGP 9's built-in Kotlin) and the native engine (native/CMakeLists.txt: librfmcore.so,
+// librfmlzfse.so, and wasm3). All firmwares are loaded dynamically as .rfm1 (WebAssembly) files.
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -31,8 +29,8 @@ android {
         applicationId = "com.quixotic7.remotefm1"
         minSdk = 29
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.4.0"
+        versionCode = 11
+        versionName = "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
@@ -74,23 +72,10 @@ android {
             version = "3.31.6"
         }
     }
-    sourceSets {
-        getByName("main") {
-            jniLibs.directories.add(rootProject.layout.projectDirectory.dir("build/cores/android/jniLibs").asFile.path)
-        }
-    }
     packaging {
         jniLibs { useLegacyPackaging = true }
     }
 }
-
-val buildCores = tasks.register<Exec>("buildCores") {
-    description = "Builds the FM-1 cores (scripts/build_cores_android.sh)"
-    workingDir = rootProject.projectDir
-    commandLine("bash", "scripts/build_cores_android.sh")
-    onlyIf { !(project.findProperty("rfmSkipCores")?.toString()?.toBoolean() ?: false) }
-}
-tasks.named("preBuild") { dependsOn(buildCores) }
 
 // (A8) a release build without the key stops here
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
@@ -130,4 +115,8 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+if (rootProject.file("gradle/verifyVersions.gradle.kts").exists()) {
+    apply(from = "../gradle/verifyVersions.gradle.kts")
 }

@@ -39,12 +39,19 @@ class BatteryDeviceTest {
     private fun clock(): Int { var c = -1; rule.runOnUiThread { c = m.engine.status().optInt("clock") }; return c }
 
     @Test fun stopWhenLeavingAndPauseInTheNotification() {
+        val key = m.catalog.firstOrNull()?.id ?: run {
+            val imp = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets
+                .open("firmware/amb-1.3.rfm1").use { m.fw.library.import(it, "amb-1.3.rfm1") }
+            org.junit.Assert.assertNull(imp.error)
+            m.refreshCatalog()
+            imp.key
+        }
         rule.runOnUiThread {
             if (m.source != Source.TABLET) m.useSource(Source.TABLET)
-            if (m.selected != "fizz") m.select("fizz")
+            if (m.selected != key) m.select(key)
             if (m.mode != Mode.CORE) m.useMode(Mode.CORE)
         }
-        assertTrue("FIZZ runs", until(15_000) { m.coreRunning })
+        assertTrue("firmware runs", until(15_000) { m.coreRunning })
         val saved = m.battery.policy
         try {
             // Settings shows the choices

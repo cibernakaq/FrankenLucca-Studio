@@ -35,8 +35,19 @@ class MoveE2eTest {
             e.setClock(RfmEngine.CLOCK_CALLER)
             e.moveAttach(h)
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-            RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
-            val list = MoveCatalog.build(com.quixotic7.remotefm1.firmware.CoreInfo.builtInList(RfmEngine.cores()), emptyMap(),
+            val amb = java.io.File(ctx.cacheDir, "movee2e-amb-1.3.rfm1").apply {
+                if (!isFile || length() != 214_629L) {
+                    InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
+                        outputStream().use { i.copyTo(it) }
+                    }
+                }
+            }
+            val cores = listOf(
+                com.quixotic7.remotefm1.firmware.CoreInfo("amb", "amb", "AMB-1", "1.3", "wasm", path = amb.path),
+                com.quixotic7.remotefm1.firmware.CoreInfo("choralroot", "choralroot", "ChoralRoot", "0.26.1", "wasm"),
+                com.quixotic7.remotefm1.firmware.CoreInfo("felucca", "felucca", "Felucca", "1.6.1", "wasm"),
+            )
+            val list = MoveCatalog.build(cores, emptyMap(),
                 emptyList(), { com.quixotic7.remotefm1.firmware.InstallState.NotInstalled }, emptyMap())
             assertEquals("Felucca's pad in the script: ${list.map { it.id }}", 2, list.indexOfFirst { it.id == "felucca" })
             MoveNative.fwList(h, list)
@@ -102,7 +113,7 @@ class MoveE2eTest {
             }
             Log.i("RFMMoveE2e", "browser: FW_LOAD ${load ?: "never"}; ${MoveNative.testFw(h).lineSequence().first()}")
             assertEquals("the jog's click loads Felucca", "felucca", load)
-            assertEquals(null, e.load("felucca"))
+            assertEquals(null, e.loadWasm(amb.path))
             assertTrue(e.boot())
             MoveNative.fwProgress(h, "felucca", 100)
             MoveNative.fwSlot(h, "felucca")
@@ -113,7 +124,7 @@ class MoveE2eTest {
                 SystemClock.sleep(2)
             }
             assertEquals("felucca", MoveNative.testFw(h).lineSequence().first().split(' ')[3])
-            assertEquals("felucca", e.status().optString("core_id"))
+            assertEquals("amb", e.status().optString("core_id"))
             // the socket cut under the session: lost, RETRYING, connected again by itself (~1 s)
             MoveNative.testDrop(h)
             var retrying = false

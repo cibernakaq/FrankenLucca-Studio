@@ -21,6 +21,7 @@ import com.quixotic7.remotefm1.ui.Overlay
 import com.quixotic7.remotefm1.ui.SheetPageId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,14 +68,37 @@ class ManagerTest {
         return out
     }
 
+    private fun ensureChoralRootKey(): String {
+        m.catalog.firstOrNull { it.firmwareID == "choralroot" }?.let { return it.id }
+        val pushed = java.io.File(rule.activity.filesDir, "test-rfm1").listFiles()
+            ?.sortedBy { it.name }
+            ?.firstOrNull { it.name.startsWith("choralroot-") && it.name.endsWith(".rfm1") }
+        if (pushed != null) {
+            val imp = m.fw.library.import(pushed)
+            if (imp.error == null) {
+                m.refreshCatalog()
+                return imp.key
+            }
+        }
+        val store = m.fw.store
+        store.refresh()
+        val entry = store.available.value.firstOrNull { it.id == "choralroot" }
+        assumeTrue("no choralroot .rfm1 pushed and none from feeds (${store.problem.value})", entry != null)
+        val installed = store.install(entry!!)
+        assumeTrue("choralroot install failed: ${store.failure.value}", installed != null)
+        m.refreshCatalog()
+        return installed!!.key
+    }
+
     @Test fun choralRootsManagerReadsTheRunningFirmware() {
+        val key = ensureChoralRootKey()
         rule.runOnUiThread {
             if (m.source != Source.TABLET) m.useSource(Source.TABLET)
-            if (m.selected != "choralroot") m.select("choralroot")
+            if (m.selected != key) m.select(key)
             if (m.mode != Mode.CORE) m.useMode(Mode.CORE)
         }
         assertTrue("ChoralRoot runs", until(15_000) { m.engineStatus.optInt("booted") != 0 })
-        val copies0 = m.safety.safetyCopies("choralroot").size
+        val copies0 = m.safety.safetyCopies(key).size
         val a = (rule.activity as MainActivity).appUi
         rule.runOnUiThread { a.openSheet(SheetPageId.FIRMWARE) }
         rule.mainClock.advanceTimeBy(800)
@@ -98,9 +122,9 @@ class ManagerTest {
         assertTrue("the core's replies came back", b.received > 0)
         // (a new copy; or, when an earlier test left an event copy of these very bytes, that copy is kept as it is,
         // as on iOS: the newest copy is an event copy of the flash as saved)
-        val flash = java.io.File(rule.activity.filesDir, "cores/choralroot.bin")
+        val flash = m.fw.flashFile(key)
         assertTrue("a safety copy before manager write",
-                   until(5_000) { m.safety.safetyCopies("choralroot").let { it.size > copies0 || it.any { s -> s.reason.contains("manager") } ||
+                   until(5_000) { m.safety.safetyCopies(key).let { it.size > copies0 || it.any { s -> s.reason.contains("manager") } ||
                        it.firstOrNull()?.let { s -> s.kind == com.quixotic7.remotefm1.data.FlashHistory.Kind.EVENT &&
                            s.sha256 == com.quixotic7.remotefm1.FlashFile.sha256(flash.readBytes()) } == true } })
         // (G, iOS 14c9b96) the page's confirm() is a real dialog: OK answers true (it was a Cancel: "Place all" did nothing)
@@ -122,9 +146,10 @@ class ManagerTest {
 
     /** (G, iOS 391497e) a swipe in from the right edge opens the running firmware's editor; the back gesture closes it */
     @Test fun rightEdgeSwipeOpensTheEditor() {
+        val key = ensureChoralRootKey()
         rule.runOnUiThread {
             if (m.source != Source.TABLET) m.useSource(Source.TABLET)
-            if (m.selected != "choralroot") m.select("choralroot")
+            if (m.selected != key) m.select(key)
             if (m.mode != Mode.CORE) m.useMode(Mode.CORE)
         }
         assertTrue(until(15_000) { m.engineStatus.optInt("booted") != 0 })

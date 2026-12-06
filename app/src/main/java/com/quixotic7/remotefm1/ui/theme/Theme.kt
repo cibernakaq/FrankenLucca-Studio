@@ -175,7 +175,8 @@ class ThemeTokens(json: String) {
 
     companion object {
         /** the design's order of the presets (JSON objects have none) */
-        val ORDER = listOf("Tangerine", "Midnight", "Mint", "Lilac", "Cream")
+        val ORDER = listOf("Tangerine", "Midnight", "Mint", "Lilac", "Cream",
+                           "Studio Gray", "High Contrast Dark", "High Contrast Light")
 
         /** (only if the asset were missing: Tangerine alone) */
         const val FALLBACK = """{"defaultTheme":"Tangerine","themes":{"Tangerine":{"body":"#EE7A3C","label":"#3A1606","bed":"#874332","key":"#924E3A","hi":"#A9614B","lo":"#64301F","keyText":"#FBEDE3","knob":"#1B1715","mark":"#F4EDE6","bezel":"#141210","lcd":"#C9D6EA","ink":"#13203A","led":"#FFE6A8","ledOff":"#6F6668"}}}"""

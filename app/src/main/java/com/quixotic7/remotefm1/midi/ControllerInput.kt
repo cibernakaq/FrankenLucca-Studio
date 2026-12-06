@@ -55,11 +55,19 @@ class ControllerInput(ctx: Context, private val prefs: SharedPreferences, sink: 
     /** the devices that can be picked (not the FM-1, not excluded), as Android lists them */
     var sources by mutableStateOf<List<Source>>(emptyList())
         private set
+    /** display names of currently connected MIDI controller sources */
+    val connectedDeviceNames: List<String>
+        get() = sources.filter { it.connected }.map { it.name }
+    /** true when any currently connected MIDI controller matches [LaunchkeyProfile.isLaunchkey] */
+    val hasConnectedLaunchkey: Boolean
+        get() = connectedDeviceNames.any { LaunchkeyProfile.isLaunchkey(it) }
     var selection by mutableStateOf(Selection.of(prefs.getString(KEY, null)))
         private set
     /** a device someone else owns (the OMX-27 in REMOTE mode): never connected here. Call reconnect() when it changes */
     @Volatile var exclude: ((MidiDesc) -> Boolean)? = null
     @Volatile var sink: MidiInSink? = sink
+    /** optional source-aware MIDI hook (receives device descriptor, message bytes, and length); overrides [sink] when set */
+    @Volatile var onMidiBytes: ((MidiDesc, ByteArray, Int) -> Unit)? = null
 
     private val app = ctx.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -73,6 +81,7 @@ class ControllerInput(ctx: Context, private val prefs: SharedPreferences, sink: 
     private val open = HashMap<Int, Open>()            // by MidiDeviceInfo.id (the handler thread)
 
     init {
+        RfmMidi.initContext(app)
         handler.post {
             val m = app.getSystemService(Context.MIDI_SERVICE) as? MidiManager
             mm = m
@@ -157,7 +166,14 @@ class ControllerInput(ctx: Context, private val prefs: SharedPreferences, sink: 
                     Log.w(TAG, "${d.displayName}: output port $p would not open")
                     continue
                 }
-                val parser = MidiParser { b, n -> this.sink?.midiIn(b, n) }
+                val parser = MidiParser { b, n ->
+                    val hook = this.onMidiBytes
+                    if (hook != null) {
+                        hook(d, b, n)
+                    } else {
+                        this.sink?.midiIn(b, n)
+                    }
+                }
                 port.connect(object : MidiReceiver() {
                     override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) = parser.feed(msg, offset, count)
                 })

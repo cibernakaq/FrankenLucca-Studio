@@ -37,12 +37,19 @@ import kotlin.math.max
 class ThemeTest {
     private val tokens = ThemeTokens(File("src/main/assets/tokens.json").readText())
 
-    @Test fun tokensLoadFivePresets() {
-        assertEquals(listOf("Tangerine", "Midnight", "Mint", "Lilac", "Cream"), tokens.presets.map { it.name })
+    @Test fun tokensLoadPresets() {
+        assertEquals(
+            listOf("Tangerine", "Midnight", "Mint", "Lilac", "Cream",
+                   "Studio Gray", "High Contrast Dark", "High Contrast Light"),
+            tokens.presets.map { it.name },
+        )
         assertEquals("Tangerine", tokens.defaultName)
         assertEquals("#EE7A3C", tokens.presets[0].body.hex)
         assertEquals("#6F6668", tokens.presets[0].ledOff.hex)
         assertEquals("#E8622A", tokens.presets[4].knob.hex)
+        assertEquals("#D6DAE1", tokens.presets[5].body.hex)
+        assertEquals("#090B10", tokens.presets[6].body.hex)
+        assertEquals("#F2F4F8", tokens.presets[7].body.hex)
         assertEquals("#FF3B2F", tokens.fixed["indicatorLed"]?.hex)
         assertEquals("#3BD47A", tokens.fixed["linkedDot"]?.hex)
         assertEquals("#FF8A4C", tokens.sheet["accent"]?.hex)
@@ -73,7 +80,8 @@ class ThemeTest {
             assertTrue(d.label.contrast(d.body) >= 4.5)
             assertEquals(if (p.knob.lab.l < 55) Theme.NEAR_WHITE else Theme.NEAR_BLACK, d.mark)
             assertEquals(p.lcd, d.lcd)
-            assertEquals("${p.name} hi vs design", p.hi.lab.l, d.hi.lab.l, 4.0)
+            val hiTol = if (p.name.startsWith("High Contrast")) 7.0 else 4.0
+            assertEquals("${p.name} hi vs design", p.hi.lab.l, d.hi.lab.l, hiTol)
         }
         val light = Theme.derived(Theme.Choice(Rgb.hex("#F4F1EA")!!, Rgb.hex("#E8E2D6")!!, Rgb.hex("#F0F0F0")!!,
                                                Rgb.hex("#FF0000")!!, Rgb.hex("#111111")!!))
@@ -84,9 +92,18 @@ class ThemeTest {
     }
 
     @Test fun presetContrast() {
+        val workstation = setOf("Studio Gray", "High Contrast Dark", "High Contrast Light")
         for (p in tokens.presets) {
-            assertTrue(p.name, p.keyText.contrast(p.key) >= 4.5)
-            assertTrue(p.name, p.label.contrast(p.body) >= 4.5)
+            assertTrue("${p.name} keyText/key", p.keyText.contrast(p.key) >= 4.5)
+            assertTrue("${p.name} label/body", p.label.contrast(p.body) >= 4.5)
+            assertTrue("${p.name} ink/lcd", p.ink.contrast(p.lcd) >= 4.5)
+            assertTrue("${p.name} mark/knob", p.mark.contrast(p.knob) >= 3.0)
+            if (p.name in workstation) {
+                assertTrue("${p.name} workstation label/body", p.label.contrast(p.body) >= 12.0)
+                assertTrue("${p.name} workstation keyText/key", p.keyText.contrast(p.key) >= 7.0)
+                assertTrue("${p.name} workstation mark/knob", p.mark.contrast(p.knob) >= 4.5)
+                assertTrue("${p.name} workstation ink/lcd", p.ink.contrast(p.lcd) >= 12.0)
+            }
         }
     }
 

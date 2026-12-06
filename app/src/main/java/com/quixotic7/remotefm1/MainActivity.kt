@@ -143,7 +143,7 @@ class MainActivity : ComponentActivity() {
             val d: UsbDevice? = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
             else @Suppress("DEPRECATION") i.getParcelableExtra(UsbManager.EXTRA_DEVICE)
             Log.i(AppModel.TAG, "USB attached: ${d?.let { "%04x:%04x %s / %s".format(it.vendorId, it.productId, it.manufacturerName, it.productName) }}")
-            model.link.rescan()
+            if (model.source == Source.FM1) model.link.rescan()
         }
     }
 

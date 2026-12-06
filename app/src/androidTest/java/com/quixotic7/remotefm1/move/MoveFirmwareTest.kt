@@ -88,15 +88,30 @@ class MoveFirmwareTest {
     /** the core's firmware state: caps, active, the view's track, slot 0, the list's length */
     private fun head(): List<String> = MoveNative.testFw(h).lineSequence().first().split(' ')
 
+    private fun ambFile(): File {
+        val f = File(dir, "amb-1.3.rfm1")
+        if (!f.isFile) {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
+                f.outputStream().use { i.copyTo(it) }
+            }
+        }
+        return f
+    }
+
     private fun setup(extra: List<MoveFw> = emptyList(), vol: Float? = null): Host {
         dir = File(ctx.cacheDir, "move-fw-test-${System.nanoTime()}").apply { mkdirs() }
-        RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
+        val amb = ambFile()
         val e = RfmEngine(null)
         engine = e
         assertTrue(e.testLoadEcho())
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_CALLER)
-        val host = Host(CoreInfo.builtInList(RfmEngine.cores()), extra, vol)
+        val cores = listOf(
+            CoreInfo("amb", coreID = "amb", name = "AMB-1", version = "1.3", kind = "wasm", path = amb.path),
+            CoreInfo("choralroot", coreID = "choralroot", name = "ChoralRoot", version = "0.26.1", kind = "wasm"),
+            CoreInfo("felucca", coreID = "felucca", name = "Felucca", version = "1.6.1", kind = "wasm"),
+        )
+        val host = Host(cores, extra, vol)
         val main = Handler(Looper.getMainLooper())
         val l = MoveLink({ e.moveAttach(it) }, MoveSettings(MapPrefs()), MoveProjects(File(dir, "projects"), MoveNative.FileCodec),
             MoveTakes(File(dir, "takes")), MoveLibrary(File(dir, "library.bin"), MoveNative.libraryMax), { null }, { main.post(it) })
@@ -126,8 +141,8 @@ class MoveFirmwareTest {
         for (t in listOf(42, 41)) { cc(t, 127); cc(t, 0) }
         step(1200)
         assertEquals("Tracks 2 and 3: nothing", listOf("0", "0"), head().subList(1, 3))
-        // Felucca's pad (All: the installed ones in the list's order), the jog's click: FW_LOAD to the app
-        val cell = ids.indexOf("felucca")
+        // AMB-1's pad (All: the installed ones in the list's order), the jog's click: FW_LOAD to the app
+        val cell = ids.indexOf("amb")
         assertTrue(cell >= 0)
         val pad = 68 + (3 - cell / 8) * 8 + cell % 8
         press(MoveNative.note(pad, 100)); press(MoveNative.note(pad, 0))
@@ -135,15 +150,16 @@ class MoveFirmwareTest {
         cc(3, 127); cc(3, 0)
         var asked: Pair<String, (String?) -> Unit>? = null
         await("FW_LOAD") { asked = host.loads.poll(); asked != null }
-        assertEquals("felucca", asked!!.first)
-        // the app's load: the bundled core into the engine (on this, the core thread), then done
+        assertEquals("amb", asked!!.first)
+        // the app's load: the .rfm1 core into the engine (on this, the core thread), then done
         val e = engine!!
-        assertEquals(null, e.load(asked!!.first))
+        val targetPath = host.cores.first { it.id == asked!!.first }.path
+        assertEquals(null, e.loadWasm(targetPath))
         assertTrue(e.boot())
-        host.playing = "felucca"
+        host.playing = "amb"
         asked!!.second(null)
-        await("slot 0 said back") { head()[3] == "felucca" }
-        assertEquals("felucca", e.status().optString("core_id"))
+        await("slot 0 said back") { head()[3] == "amb" }
+        assertEquals("amb", e.status().optString("core_id"))
         // the library blob (FW_LIBRARY on a flush) kept in the app's file, and the next core starts from it
         link!!.flush()
         val lib = File(dir, "library.bin")
@@ -152,7 +168,7 @@ class MoveFirmwareTest {
         assertEquals("RMVL", String(b, 0, 4))
         val h2 = MoveNative.create(null, b)
         extra += h2
-        assertEquals("the stored library's slot 0", "felucca", MoveNative.testFw(h2).lineSequence().first().split(' ')[3])
+        assertEquals("the stored library's slot 0", "amb", MoveNative.testFw(h2).lineSequence().first().split(' ')[3])
         assertEquals("0", MoveNative.testFw(h2).lineSequence().first().split(' ')[0])
     }
 

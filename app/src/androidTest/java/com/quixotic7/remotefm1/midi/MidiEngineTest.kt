@@ -40,7 +40,6 @@ class MidiEngineTest {
     private val KEYS_ANY = 0; private val KEYS_OFF = -1
 
     @Before fun setUp() {
-        RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
         e = RfmEngine()
     }
 
@@ -49,8 +48,18 @@ class MidiEngineTest {
         e.close()
     }
 
+    private fun ambPath(): String {
+        val f = File(ctx.cacheDir, "midiengine-amb-1.3.rfm1")
+        if (!f.isFile || f.length() != 214_629L) {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
+                f.outputStream().use { i.copyTo(it) }
+            }
+        }
+        return f.path
+    }
+
     private fun core() {
-        assertNull(e.load("choralroot"))
+        assertNull(e.loadWasm(ambPath()))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_CALLER)
         e.run(1500)
@@ -290,7 +299,7 @@ class MidiEngineTest {
     /** render ahead (the audio clock, offline so the test's renders wait for the core thread): a controller's mapped
      *  CC turns KN1 on the core thread, and its note plays its key there (iOS: the AU's render MIDI; Android has none) */
     @Test fun underTheAudioClock() {
-        assertNull(e.load("choralroot"))
+        assertNull(e.loadWasm(ambPath()))
         assertTrue(e.boot())
         e.setOffline(true)
         e.setClock(RfmEngine.CLOCK_AUDIO)

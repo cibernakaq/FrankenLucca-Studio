@@ -55,10 +55,20 @@ class AudioControlDeviceTest {
         }
     }
 
+    private fun ambPath(): String {
+        val f = java.io.File(ctx.cacheDir, "audioctl-amb-1.3.rfm1")
+        if (!f.isFile || f.length() != 214_629L) {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
+                f.outputStream().use { i.copyTo(it) }
+            }
+        }
+        return f.path
+    }
+
     @Before fun setUp() {
-        assertEquals(6, RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir))
+        assertEquals(0, RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir))
         e = RfmEngine()
-        assertNull(e.load("choralroot"))
+        assertNull(e.loadWasm(ambPath()))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_TIMER)
         val am = ctx.getSystemService(AudioManager::class.java)

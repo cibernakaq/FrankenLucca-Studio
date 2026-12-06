@@ -8,6 +8,7 @@
 // output page), Settings. iOS has no dialog in the sheet: About is a page here, questions are asked in the row.
 package com.quixotic7.remotefm1.ui
 
+import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -61,12 +63,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quixotic7.remotefm1.AudioRoute
 import com.quixotic7.remotefm1.AudioState
-import com.quixotic7.remotefm1.LinkState
 import com.quixotic7.remotefm1.Mode
-import com.quixotic7.remotefm1.Source
 import com.quixotic7.remotefm1.midi.TouchMode
+import com.quixotic7.remotefm1.ui.faceplate.DisplayScale
+import com.quixotic7.remotefm1.ui.faceplate.DisplayScaleStore
+import com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode
+import com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore
+import com.quixotic7.remotefm1.ui.faceplate.KeybedZoomPrefs
 import com.quixotic7.remotefm1.ui.faceplate.KnobPrecision
-import com.quixotic7.remotefm1.ui.faceplate.PanelChip
 import com.quixotic7.remotefm1.ui.sheet.FirmwareEntry
 import com.quixotic7.remotefm1.ui.sheet.FirmwareThumb
 import com.quixotic7.remotefm1.ui.sheet.Glyph
@@ -81,7 +85,6 @@ import com.quixotic7.remotefm1.ui.sheet.SheetRow
 import com.quixotic7.remotefm1.ui.sheet.SheetSectionTitle
 import com.quixotic7.remotefm1.ui.sheet.SheetStepper
 import com.quixotic7.remotefm1.ui.sheet.SheetToggle
-import com.quixotic7.remotefm1.ui.sheet.SourceCard
 import com.quixotic7.remotefm1.ui.sheet.StateItem
 import com.quixotic7.remotefm1.ui.sheet.ThemeSwatches
 import com.quixotic7.remotefm1.ui.sheet.ViewTiles
@@ -138,26 +141,9 @@ private fun MainSheet(a: AppUi) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
             SheetSectionTitle(a.current?.let { "${it.name} ${it.version}" } ?: "Firmware", top = 18)
             DataRows(a, from = null)
-            // (F, iOS 836a983: was "Sound source", read as where the sound comes out. This picks where the firmware
-            // runs; where the sound comes out is Audio output, right under it)
-            SheetSectionTitle("Firmware runs on")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SourceCard("This ${a.deviceWord}", "Emulator, play by touch", m.source == Source.TABLET, Palette.sheetAccent,
-                           "source-tablet") { a.pick(Source.TABLET) }
-                SourceCard("My FM-1", fm1Line(a), m.source == Source.FM1,
-                           if (a.chip == PanelChip.IN_USE) Palette.sheetAccent else Palette.linkedDot, "source-fm1") { a.pick(Source.FM1) }
-            }
-            // (the FM-1 card's actions: the Bluetooth pairing, as on iOS)
-            if (m.source == Source.FM1) {
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SheetButton("Bluetooth…", tag = "button-bluetooth") { a.overlay = Overlay.BLUETOOTH }
-                }
-                SheetNote("The FM-1 plays through its own speaker and headphone jack; this ${a.deviceWord} is its remote.")
-            } else {
-                SheetList(Modifier.padding(top = 10.dp)) {
-                    SheetRow("Audio output", value = AudioRoute.kindTitle(m.pickable, m.outputPick), divider = false, tag = "row-output-main") {
-                        a.page = SheetPageId.AUDIO_OUTPUT
-                    }
+            SheetList(Modifier.padding(top = 12.dp)) {
+                SheetRow("Audio output", value = AudioRoute.kindTitle(m.pickable, m.outputPick), divider = false, tag = "row-output-main") {
+                    a.page = SheetPageId.AUDIO_OUTPUT
                 }
             }
             SheetSectionTitle("View · or swipe sideways")
@@ -166,7 +152,6 @@ private fun MainSheet(a: AppUi) {
                 SheetToggle("Firmware's button names", a.buttonNames, tag = "toggle-names") { a.useButtonNames(it) }
                 SheetToggle("Screen protector", a.protector.on, divider = false, tag = "toggle-protector") { a.protector.set(it) }
             }
-            SheetNote("Double-tap the display to see it alone; double-tap again or swipe down to close.")
             SheetSectionTitle("Theme")
             ThemeSwatches(a.themes) { a.ui.editorOpen = true }
             SheetSectionTitle("Background")
@@ -178,16 +163,6 @@ private fun MainSheet(a: AppUi) {
             }
             if (m.message.isNotEmpty()) SheetNote(m.message, Palette.orange)
         }
-    }
-}
-
-private fun fm1Line(a: AppUi): String {
-    val m = a.model
-    return when (val s = m.state) {
-        is LinkState.InUse -> "In use by another app"
-        is LinkState.Connected -> "Remote control · ${if (s.bluetooth) "Bluetooth" else "USB"}${if (m.backend.isFake) " (fake)" else ""}"
-        LinkState.NotFound -> "Not found · plug in or pair over Bluetooth"
-        else -> "Remote control · USB or Bluetooth"
     }
 }
 
@@ -219,14 +194,13 @@ private fun DataRows(a: AppUi, from: SheetPageId?) {
 private fun FirmwarePage(a: AppUi) {
     val m = a.model
     val all = a.firmware.entries
-    val builtIn = all.filter { !it.imported }
     val imported = all.filter { it.imported }
     val c = a.current
     SheetPage(c?.name ?: "Firmware", back = { a.page = null }) {
         androidx.compose.runtime.SideEffect { Recompositions.firmwarePage++ }
         if (c != null) {
             FirmwareInfoCard(a, c)
-            SheetNote("${c.version}${if (c.imported) " · imported" else " · built in"}${if (a.running) " · running" else ""}")
+            SheetNote("${c.version}${if (c.imported) " · imported" else ""}${if (a.running) " · running" else ""}")
             PerfNote(a)                                         // (E: PerfGuard, a firmware too heavy here)
             AudioInputSection(a, c)                             // (E: ain1, iOS c47ac4f)
         }
@@ -246,19 +220,17 @@ private fun FirmwarePage(a: AppUi) {
                 SheetRow("Screen reader", value = "reads the screen out", tag = "row-reader") { a.overlay = Overlay.READER }
             }
             SheetRow("About this firmware", enabled = c != null, tag = "row-about") { a.page = SheetPageId.ABOUT }
-            SheetRow("Restart the firmware", divider = false, chevron = false, tag = "row-restart") { m.restartFirmware() }
+            SheetRow("Restart the firmware", divider = false, chevron = false, enabled = c != null, tag = "row-restart") { m.restartFirmware() }
         }
         Box(Modifier.padding(top = 12.dp)) { Column { DataRows(a, from = SheetPageId.FIRMWARE) } }
         // (a Fantasy CFW that reads files) its RemoteFM1 folder
         c?.let { a.firmware.fantasy(it) }?.takeIf { it.virtual && it.usesFolder }?.let { FantasyFolderSection(a, it) }
-        // (F, iOS 836a983) the lists sorted; the big Get more firmware button under the built-ins
+        // (F, iOS 836a983) the lists sorted; the big Get more firmware button
         a.model.fw.store.allVersions.collectAsState().value.size
         SheetSectionTitle("Sort")
         ChipPicker(com.quixotic7.remotefm1.firmware.FirmwareListing.Sort.entries.map { it to it.title }, a.listPrefs.sort, "sort") {
             a.listPrefs.sort(it)
         }
-        SheetSectionTitle("Built in", top = 14)
-        FirmwareTileGrid(a, builtIn)
         Box(Modifier.padding(top = 14.dp)) {
             GetMoreButton(toDownload(a), a.firmware.updates) { a.page = SheetPageId.GET_FIRMWARE }
         }
@@ -274,7 +246,9 @@ private fun FirmwarePage(a: AppUi) {
         }
         SheetNote(if (imported.isEmpty()) "Add .rfm1 firmware files here, or open one from a file manager." else
                       "Long-press an imported firmware to delete it.")
-        if (m.mode != Mode.CORE) {
+        if (all.isEmpty()) {
+            SheetNote("No firmware imported yet. Add a .rfm1 file or download one from Get more firmware.")
+        } else if (m.mode != Mode.CORE) {
             SheetNote("The test pattern is on (Settings · Diagnostics): the keys play nothing.")
             Box(Modifier.padding(top = 8.dp)) { SheetButton("Run the firmware") { m.useMode(Mode.CORE) } }
         }
@@ -561,15 +535,11 @@ private fun MidiAudioPage(a: AppUi) {
             SheetStepper("Transpose", ms.transpose, -2..2, text = { if (it == 0) "0" else "${if (it > 0) "+" else "−"}${kotlin.math.abs(it)} oct" }) {
                 midi.update(ms.copy(transpose = it))
             }
-            SheetToggle("Velocity & pressure from my FM-1", ms.keyTouch, tag = "toggle-keytouch") { midi.update(ms.copy(keyTouch = it)) }
-            SheetRow("Bluetooth MIDI devices", tag = "row-bluetooth") { a.overlay = Overlay.BLUETOOTH }
-            SheetRow("Look for the FM-1 again", divider = false, chevron = false) { m.link.rescan() }
+            SheetRow("Bluetooth MIDI devices", divider = false, tag = "row-bluetooth") { a.overlay = Overlay.BLUETOOTH }
         }
         SheetNote("Keys from MIDI: notes on that channel (or any) play the keys, transposed by octaves. Notes on other " +
                   "channels, notes outside the keys, every note when Off, and whatever the learned knobs don't take go to " +
-                  "the firmware's MIDI in. Velocity & pressure: the FM-1's keys play at their own velocity and send their " +
-                  "pressure to the firmware (RemoteFM1 0.3.1 or later; off: velocity 100).")
-        SheetNote("FM-1 link: ${m.statusText}")
+                  "the firmware's MIDI in.")
         Box(Modifier.onGloballyPositioned { knobsAt = it.positionInParent().y.toInt() }) {
             Column {
                 MidiMapSection(midi.store, ms.useLearnedMap, { midi.update(ms.copy(useLearnedMap = it)) }, a.feed.names,
@@ -630,17 +600,47 @@ private fun SettingsPage(a: AppUi) {
     val d = a.data
     val midi = a.model.midi
     val ms = midi.settings
+    val ctx = LocalContext.current
+    val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
+    val isTablet = a.deviceWord == "tablet"
+    remember(prefs) { DisplayScaleStore.ensureLoaded(prefs) }
+    remember(prefs, isTablet) { KeybedSettingsStore.ensureLoaded(prefs, isTablet = isTablet) }
     SheetPage("Settings", back = { a.page = null }) {
         BackgroundSection(a)
+        SheetSectionTitle("Display")
+        SheetList {
+            SheetSegmented(
+                "Screen scale (480×360)",
+                DisplayScale.entries.map { it.label },
+                DisplayScale.entries.indexOf(DisplayScaleStore.current).coerceAtLeast(0),
+                divider = false,
+                tag = "screen-scale",
+            ) { idx ->
+                DisplayScaleStore.select(prefs, DisplayScale.entries[idx])
+            }
+        }
+        SheetNote("Scales the 480×360 display from 1× to 2× (default 1.50×), clamped proportionally to fit the available screen space.")
         SheetSectionTitle("Keys")
         SheetList {
+            SheetSegmented(
+                "Workstation keyboard",
+                HostKeybedMode.entries.map { it.label },
+                HostKeybedMode.entries.indexOf(KeybedSettingsStore.mode).coerceAtLeast(0),
+                tag = "keybed-mode",
+            ) { idx ->
+                KeybedSettingsStore.selectMode(prefs, HostKeybedMode.entries[idx])
+            }
+            KeybedZoomStepperRow(
+                value = KeybedSettingsStore.visibleNaturalsPerRow,
+                onChange = { KeybedSettingsStore.setZoom(prefs, it) },
+            )
             SheetToggle("Step numbers on the keys", a.ui.stepNumbers, tag = "toggle-steps") { a.useStepNumbers(it) }
             SheetToggle("Expressive touch velocity", ms.expressiveVelocity, divider = false, tag = "toggle-expressivevel") {
                 midi.update(ms.copy(expressiveVelocity = it))
                 a.feed.updateExpressiveVelocity(it)
             }
         }
-        SheetNote("Step numbers show 1–16 on the lower keys. Expressive velocity maps vertical touch position on each key (top = soft, bottom = loud).")
+        SheetNote("Compact Test keeps a slim audition strip for external MIDI keyboards. 2-Row 8-Oct gives two stacked rows across C0–C8 with adjustable horizontal zoom (8–28 keys/row). Step numbers show 1–16 on F3–G5.")
         SheetSectionTitle("Knobs")
         SheetList {
             SheetSegmented(
@@ -674,14 +674,6 @@ private fun SettingsPage(a: AppUi) {
             SheetRow("Diagnostics", divider = false, tag = "row-diagnostics") { a.overlay = Overlay.DIAGNOSTICS }
         }
         SheetNote("Diagnostics has the link, the core, the unit's HELLO_R and the test pattern mode.")
-        SheetSectionTitle("FM-1 firmware")
-        SheetList {
-            SheetRow("Install RemoteFM1 on the FM-1", value = a.fm1.installBadge, tag = "row-install") { a.page = SheetPageId.INSTALL }
-            SheetRow("Send a DX7 cartridge", value = if (a.fm1.cartBusy) "sending…" else null, divider = false, tag = "row-cart") {
-                a.cartBackTitle = "Settings"; a.page = SheetPageId.CART
-            }
-        }
-        SheetNote("A DX7 cartridge (.syx) becomes a user bank on RemoteFM1 0.3.0 or later.")
         SheetSectionTitle("Your data")
         SheetList {
             SheetRow(if (d.backingUp) "Backing up…" else "Back up everything", chevron = false) { if (!d.backingUp) d.backUp() }
@@ -722,6 +714,49 @@ private fun BackgroundSection(a: AppUi) {
  *  a scope of its own: only these lines recompose with it, not the page */
 @Composable
 private fun Live(content: @Composable () -> Unit) = content()
+
+@Composable
+private fun KeybedZoomStepperRow(
+    value: Int,
+    onChange: (Int) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .divider(true)
+            .testTag("keybed-zoom")
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Keys per row (Zoom)", Modifier.weight(1f), style = ui(15, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("$value keys", style = ui(15, 500, Palette.sheetMuted2))
+        Row(Modifier.clip(RoundedCornerShape(50)).background(Palette.sheetRaised), verticalAlignment = Alignment.CenterVertically) {
+            val canMinus = value > KeybedZoomPrefs.MIN
+            Box(
+                Modifier
+                    .size(44.dp, 32.dp)
+                    .clickable(enabled = canMinus) { onChange(KeybedZoomPrefs.stepBy(value, -KeybedZoomPrefs.STEP)) }
+                    .testTag("keybed-zoom-minus"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph("minus", if (canMinus) Palette.sheetText else Palette.sheetDim, 13)
+            }
+            Box(Modifier.size(1.dp, 18.dp).background(Palette.sheetLine))
+            val canPlus = value < KeybedZoomPrefs.MAX
+            Box(
+                Modifier
+                    .size(44.dp, 32.dp)
+                    .clickable(enabled = canPlus) { onChange(KeybedZoomPrefs.stepBy(value, KeybedZoomPrefs.STEP)) }
+                    .testTag("keybed-zoom-plus"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph("plus", if (canPlus) Palette.sheetText else Palette.sheetDim, 13)
+            }
+        }
+    }
+}
 
 @Composable
 private fun LiveAudioLines(m: com.quixotic7.remotefm1.AppModel) {

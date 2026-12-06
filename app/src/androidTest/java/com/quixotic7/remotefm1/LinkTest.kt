@@ -155,15 +155,24 @@ class LinkTest {
         r.put("sessions", status().getInt("sessions")).put("runs", status().getInt("runs")).put("pass", true)
     }
 
-    /** Core mode: ChoralRoot on the fake panel; a key on the fake reaches it and makes sound, its screen reaches the fake */
+    private fun ambFile(): File {
+        val f = File(ctx.cacheDir, "linktest-amb-1.3.rfm1")
+        if (!f.isFile || f.length() != 214_629L) {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
+                f.outputStream().use { i.copyTo(it) }
+            }
+        }
+        return f
+    }
+
+    /** Core mode: AMB-1 (.rfm1) on the fake panel; a key on the fake reaches it and makes sound, its screen reaches the fake */
     @Test
     fun coreRunsOnTheFakePanel() {
         name = "core_on_fake"
-        RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
         val l = fakeLink()
         val e = RfmEngine(l)
         engine = e
-        assertEquals(null, e.load("choralroot"))
+        assertEquals(null, e.loadWasm(ambFile().path))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_AUDIO)
         e.setOffline(true)
@@ -174,18 +183,18 @@ class LinkTest {
         val f0 = fake().getInt("frames")
         r.put("before_rms", lv[0])
         val k0 = est().getInt("keys_pressed")
-        l.fakeKey(7, true, 100)
+        l.fakeKey(9, true, 100)
         assertTrue("the key reached the core", until(3.0, render = true) { est().getInt("keys_pressed") > k0 })
         e.renderBlocks(200, 240, 48000.0, lv)                  // (1 s held)
         r.put("held_rms", lv[0]).put("held_peak", lv[1])
-        l.fakeKey(7, false)
+        l.fakeKey(9, false)
         e.renderBlocks(100, 240, 48000.0, null)
         // (offline renders run far ahead of the wall clock: the session sends the newest screen at its own pace)
         assertTrue("the core's screen reached the fake", until(3.0, render = true) { fake().getInt("frames") > f0 })
         val st = status()
         val f = fake()
         r.put("fake_frames_from_core", f.getInt("frames") - f0).put("acks", st.getInt("acks"))
-            .put("events_applied", est().getInt("events_applied")).put("key_lit", f.getLong("lit_keys") and (1L shl 7) != 0L)
+            .put("events_applied", est().getInt("events_applied")).put("key_lit", f.getLong("lit_keys") and (1L shl 9) != 0L)
         assertTrue("held RMS ${lv[0]}", r.getDouble("held_rms") > 0.001)
         r.put("pass", true)
     }
@@ -404,17 +413,16 @@ class LinkTest {
         r.put("pass", true)
     }
 
-    /** ChoralRoot on the virtual unit over AMidi: a key there plays the core */
+    /** AMB-1 (.rfm1) on the virtual unit over AMidi: a key there plays the core */
     @Test
     fun virtualCoreKeyPlays() {
         name = "virtual_core"
-        RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
         val svc = virtualService()
         val l = RfmLink(Backend.Device, virtualName = Fm1Candidate.VIRTUAL_NAME)
         link = l
         val e = RfmEngine(l)
         engine = e
-        assertEquals(null, e.load("choralroot"))
+        assertEquals(null, e.loadWasm(ambFile().path))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_AUDIO)
         e.setOffline(true)
@@ -423,12 +431,12 @@ class LinkTest {
         e.renderBlocks(200, 240, 48000.0, null)
         val k0 = est().getInt("keys_pressed")
         val tk = SystemClock.elapsedRealtime()
-        svc.fake().key(7, true)
+        svc.fake().key(9, true)
         assertTrue(until(3.0, render = true) { est().getInt("keys_pressed") > k0 })
         r.put("key_to_core_ms", SystemClock.elapsedRealtime() - tk)
         val lv = DoubleArray(2)
         e.renderBlocks(200, 240, 48000.0, lv)
-        svc.fake().key(7, false)
+        svc.fake().key(9, false)
         r.put("held_rms", lv[0]).put("unit_frames", svc.fake().state().getInt("frames"))
         assertTrue("held RMS ${lv[0]}", lv[0] > 0.001)
         r.put("pass", true)

@@ -48,8 +48,14 @@ object RfmMidi {
     @Volatile var changes = 0
         private set
 
+    /** Initializes context for [describe] without starting FM-1 hardware discovery. */
+    fun initContext(context: Context) {
+        if (!::ctx.isInitialized) ctx = context.applicationContext
+    }
+
     /** Starts watching MIDI devices ([virtualName]: also the tests' loopback device of that name). */
     fun start(context: Context, virtualName: String = "") {
+        initContext(context)
         handler.post {
             this.virtualName = virtualName
             if (started) {

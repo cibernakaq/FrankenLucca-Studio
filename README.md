@@ -1,49 +1,64 @@
 # RemoteFM1 for Android (Felucca Unleashed Edition)
 
-[![Version: v0.4.0](https://img.shields.io/badge/version-v0.4.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.4.0)
-[![Paired Core: Felucca Unleashed v0.40](https://img.shields.io/badge/core-Felucca%20Unleashed%20v0.40-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.40)
+[![Version: v0.5.0](https://img.shields.io/badge/version-v0.5.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.5.0)
+[![Paired Core: Felucca Unleashed v0.50](https://img.shields.io/badge/core-Felucca%20Unleashed%20v0.50-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.50)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-An Android phone and **tablet-first** host for M-VAVE FM-1 firmware cores and **Fantasy `.rfm1` Workstation CFWs**, forked from [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) (itself the Android port of `RemoteFM1IOS`). See [PLAN.md](PLAN.md) for the upstream architecture and milestones.
+An Android phone and **tablet-first** Emulator Workstation host for **Fantasy `.rfm1` Workstation CFWs** (WebAssembly), forked from [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) (itself the Android port of `RemoteFM1IOS`). See [PLAN.md](PLAN.md) for the upstream architecture and milestones.
 
 ---
 
 ## Why This Fork Exists & Goals
 
-While upstream `RemoteFM1Android` targets stock 240×240 M-VAVE FM-1 firmware compatibility and hardware linking, this fork (`cibernakaq/RemoteFM1Android`) has evolved into a **high-throughput widescreen synthesizer host** tailored specifically for **[Felucca Unleashed (`v0.40+`)](https://github.com/cibernakaq/Felucca-Unleashed)** on **medium/large Android tablets** (e.g., 4:3 and landscape tablets such as OnePlus Pad, Snapdragon 8-series) and modern smartphones — while preserving 100% backward compatibility with the 6 built-in C++ cores (`ChoralRoot`, `Felucca`, `FIZZ`, `Saadet`, `Boardwalk`, `LOOM-8`) and physical M-VAVE FM-1 USB/BLE hardware.
+While upstream `RemoteFM1Android` targets stock 240×240 M-VAVE FM-1 firmware compatibility and physical FM-1 hardware linking, this fork (`cibernakaq/RemoteFM1Android`) is a **pure Emulator-Only widescreen synthesizer workstation** tailored specifically for **[Felucca Unleashed (`v0.50+`)](https://github.com/cibernakaq/Felucca-Unleashed)** on **Android tablets** and modern smartphones — dropping bundled C++ firmware cores (`ChoralRoot`, `Felucca`, `FIZZ`, `Saadet`, `Boardwalk`, `LOOM-8`) in favor of dynamic `.rfm1` WebAssembly loading and desktop-inspired workstation ergonomics.
 
 ### Core Objectives
-1. **Tablet & Widescreen Native Canvas (`fb1` `480×360`):** Break free from the hardware `240×240` SPI LCD bottleneck so fantasy `.rfm1` cores render multi-pane visualizers, live Bode curves, waterfall wavetables, 128-pt FFT spectra, and 4-track mixers at crisp **4:3 (`480×360`)** resolution.
-2. **Direct Touchscreen Workstation Ergonomics (`touch1` + Keybed/Knob UX):** Turn Android tablets into responsive tactile instruments with direct canvas touch/drag inside `.rfm1` views alongside configurable knob modes, precision scaling, and velocity-sensitive on-screen keys.
-3. **Headroom & Low-Latency Performance under Heavy DSP (`32 Voices`):** Eliminate framebuffer and lock bottlenecks via precomputed RGB565→RGBA8888 LUT blitting, lock-free stereo VU/CPU telemetry, and adaptive `PerfGuard` animation scaling.
-4. **Seamless Paired Lifecycle with Felucca Unleashed:** Align ABI extensions (`ain1`, `fb1`, `touch1`, `fs1` `/data/` shared storage), release versioning (`v0.4.0` ↔ `v0.40`), and in-app update notifications (`UpdateNotice` → `cibernakaq/RemoteFM1Android`).
+1. **Emulator-Only / Zero Built-in Firmwares Architecture (`0.5.0`):** Boots directly as a standalone Android synthesizer host (`Source.TABLET`, zero `libfm1core_*.so` cores packaged, `fw.start(emptyList())`), removing the Sound source hardware switcher and built-in tile clutter so users import `.rfm1` firmwares cleanly from **Firmware**.
+2. **Workstation Desktop Ergonomics (MiniFreak 49 / Leviasynth Desktop / Iridium MK2 inspired):** Dedicated **8+ rotary knobs** (`PANEL 8` & `MACROS 1–8`), quick-access `SEL` / `VAL` / `MST %` navigation, 1-tap `HELP` (`[GLO + EDIT]`) and `PANIC` (MIDI CC 123) console buttons, left-side **Pitch Bend & Modulation** touch wheels, and a **Compact Test Strip** vs **2-Row 8-Octave Zoomable Keybed** (`<= 40%` viewport height budget).
+3. **Tablet & Widescreen Native Canvas (`fb1` `480×360` + Display Scale `1×..2×`):** Renders `.rfm1` cores at crisp **4:3 (`480×360`)** resolution with `touch1` direct canvas drag/scrubbing and Settings-controlled **Screen scale** (`1×`, `1.25×`, `1.50×`, `1.75×`, `2×`; default `1.50×`).
+4. **Headroom, Plug & Play MIDI, & Coordinated Versioning:** Precomputed 64K RGB565→RGBA8888 LUT blitting, lock-free stereo VU/CPU telemetry, adaptive `PerfGuard`, **Novation Launchkey 49 MK4** Plug & Play auto-mapping, and monotonic `versions.lock.json` build verification (`0.5.0` ↔ `Felucca Unleashed v0.50`).
 
 ---
 
-## What Changes in This Fork (`v0.3.1-fb1` → `v0.4.0`, vs. Upstream)
+## What Changes in This Fork (`v0.4.0` → `v0.5.0`)
 
-### 1. Dynamic Widescreen `fb1` & Native `480×360` (4:3) Support
-- **Expanded Framebuffer ABI (`RFMCoreBackend.h`, `RFMEngine.cpp`, `RfmEngine.kt`):**
-  - Supports dynamic rectangular/widescreen `.rfm1` framebuffers (`wants: ["fb1"]`, `rfm1_fb()`, `rfm1_fb_resize(w, h)`) raised from `480×272` (`v0.3.1-fb1`) up to **`480×360` (`kFb1MaxW = 480`, `kFb1MaxH = 360`)** in **`v0.4.0`**.
-  - **Inline Widescreen Faceplate & Bidirectional Sync (`v0.3.2-fb1` + `v0.4.0` `aspect43`):** Dedicated **Phone Portrait**, **Phone Landscape**, **Pad Portrait**, and **Pad Landscape** 4:3 layouts (`FaceplateLayout.kt`), plus bidirectional sync between core resize commands (e.g., `GLO + HOME`) and Android screen double-tap.
+### 1. Emulator-Only / Zero Built-in Firmwares (`AppModel.kt`, `SheetPages.kt`, `app/build.gradle.kts`)
+- **Zero Bundled C++ Cores:** Removed `buildCores` and `build/cores/android/jniLibs` packaging from `app/build.gradle.kts`, and initialized `FirmwareCenter` with `emptyList()` built-in cores.
+- **Clean Emulator-First Startup:** Defaults directly to `Source.TABLET` (`NO_FIRMWARE_MESSAGE = "Import a .rfm1 firmware (e.g. Felucca Unleashed) in Firmware"`), hides the `Sound source` (`FM-1` vs `This tablet`) cards and `Built in` section in normal builds, and leaves `RfmMidi` hardware FM-1 link discovery off unless debug test extras (`source=fm1`, `virtual`, `fake`, `fakeble`) are active.
 
-### 2. Direct Touchscreen Canvas Interaction (`touch1`)
-- **`touch1` ABI (`v0.3.3-fb1+`, `RFMWasmCore.cpp`, `Parts.kt`, `Faceplate.kt`):**
-  - Translates touch `DOWN` / `MOVE` / `UP` gestures inside the firmware viewport into `rfm1_touch(kind, x, y, pointer_id)` coordinates.
-  - Enables direct touch dragging on `.rfm1` parameter cards (`K1..4` & `[ARP]+K1..4`), live mixer sliders, X/Y/Z pads (`XYZ PAD`, `WAYPNTS`), `WAVE+` waterfall scrubbing, Bode filter curves, `MSEG`/`SHAPER` nodes, sequencer step rows, lists, and menus.
+### 2. Workstation Desktop Ergonomics (`WorkstationControls.kt`, `FaceplateLayout.kt`, `PitchModWheels.kt`, `DualKeybed.kt`)
+- **8 Simultaneous Rotary Knobs & Quick Nav:**
+  - `WorkstationKnobDeck` renders **8 simultaneous knobs** (`PANEL 8`: `Master`, `Select`, `Presets`, `Algo` + `KN1..KN4`; `MACROS 1–8`: `TIMB`, `ENV`, `FILT`, `CHAR`, `MOTN`, `SPAC`, `DRIV`, `PTCH` sending MIDI CC 56–63) toggled by `WorkstationBankPill`.
+  - `WorkstationQuickNavBar` keeps `SEL`, `VAL`, and `MST %` reachable regardless of active bank.
+- **Direct Console Strip (`HELP` & `PANIC`):**
+  - Exposes all 12 panel buttons (`EDIT`, `ENV`, `LFO`, `FX`, `ARP`, `SEQ`, `SEL`, `SAVE`, `GLO`, `HOME`, `PLAY`, `REC`) plus 1-tap `HELP` (`triggerHelpChord` sending `[GLO + EDIT]`) and `PANIC` (`triggerMidiPanic` releasing touches and sending CC 123 All Notes Off across channels 1–16).
+- **Pitch Bend & Modulation Touch Wheels (`PitchModWheels.kt`):**
+  - Left-side `WorkstationWheelBay` houses a spring-return 14-bit **Pitch Bend** wheel (`0x2000` center) and a latched **Modulation** wheel (`CC 1`, `0..127`) with live value badges.
+- **Compact Test Strip vs Dual-Row 8-Octave Zoom Keybed (`DualKeybed.kt`, `KeybedSettings.kt`):**
+  - **`Compact Test` (`COMPACT_TEST`, default):** Slim audition strip (`<= 25%` visual key height) for external MIDI controller workflows with Hold toggle and octave shift.
+  - **`2-Row 8-Oct` (`DUAL_ROW_8OCT`):** Two stacked keyboard rows spanning **C0–C8** with live range overview bar and adjustable horizontal zoom (**8–28 natural keys/row** via Settings › Keys or on-bar zoom controls), strictly bounded to `<= 40%` (`MAX_KEYBED_HEIGHT_RATIO = 0.40f`) of the viewport height.
 
-### 3. Native C++ Acceleration, Lock-Free Telemetry & `PerfGuard`
-- **64K RGB565 → RGBA8888 LUT Blitter (`RFMInternal.h`):** Replaces per-pixel bit-unpacking math in `lcdToRGBA()` with a static 65,536-entry lookup table for lower-overhead `480×360` rendering.
-- **Lock-Free Audio/CPU & Stereo VU Telemetry (`RFMEngine.cpp`, `rfm_jni.cpp`, `RfmEngine.kt`):** Exports `rfme_telemetry()` / `nativeTelemetry()` streaming real-time packed L/R peak meters (`vu_peak_lr`), `cpuPct`, `underruns`, and `coreLoadPct` without blocking the audio callback.
-- **Adaptive `PerfGuard` Recovery (`PerfGuard.kt`):** Automatically steps down UI animation frame rates under DSP overload and smoothly recovers animation smoothness (`cleanWindows >= 3`) once core load drops back below `70%`.
+### 3. Display Scale Settings (`DisplayScale.kt`, `ScreenFilm.kt`, `SheetPages.kt`)
+- **Settings › Display › Screen scale (480×360):** Selectable **`1×`**, **`1.25×`**, **`1.50×`** *(default)*, **`1.75×`**, **`2×`** (`rfm1.displayScale`), proportionally clamped (`workstationDisplayRect` / `fitScaled43`) inside the center `displayBay` with zero control overlaps.
+- **Predictable Screen Interaction:** Double-tapping the display (`toggleExpandedDisplay`) is intentionally a no-op so `touch1` canvas gestures never accidentally resize the screen.
 
-### 4. Touch Keybed & Knob Ergonomics (`v0.4.0`)
-- **Knob Touch Modes & Precision (`MidiSettings.kt`, `SheetPages.kt`, `PanelFeed.kt`):** Choose **`Relative`** (incremental detents from touch start) or **`Direct`** (angular/sweep) knob tracking in **Settings › Knobs**, alongside selectable **Precision** steps.
-- **Expressive Touch Velocity (`Keybed.kt`, `MidiSettings.kt`):** Optional vertical Y-position velocity mapping (**`36..127`**, soft at top → loud at bottom) directly on the on-screen touch keybed (with step numbers toggle preserved).
+### 4. Workstation Themes (`tokens.json`, `Theme.kt`)
+- Added **Studio Gray**, **High Contrast Dark**, and **High Contrast Light** presets alongside **Tangerine**, **Midnight**, **Mint**, **Lilac**, and **Cream** (verified for high WCAG contrast ratios across label/body, keyText/key, ink/lcd, and mark/knob).
 
-### 5. Independent Fork Updates & Signing
-- **`UpdateNotice` (`UpdateNotice.kt`, `release/android.json`):** Checks `cibernakaq/RemoteFM1Android/main/release/android.json` and links to `cibernakaq/RemoteFM1Android/releases`.
-- **Single-Entry Feed Deduplication (`3f9c3fa`):** Prevents duplicate firmware entries when upstream/community catalogs share alternate IDs.
+### 5. Novation Launchkey 49 MK4 Plug & Play (`LaunchkeyProfile.kt`, `AppMidi.kt`)
+- Auto-detects Novation Launchkey MK4 controllers (`Launchkey` / `LKMK4`) when `launchkeyAutoMap` is enabled (and not overridden by MIDI Learn or explicit learned mappings):
+  - Encoders **CC 21–28** → Felucca Hardware Macros **CC 56–63** (`TIMB..PTCH`, preserving MIDI channel and syncing on-screen Macro knobs).
+  - Transport **CC 115 (Play)**, **CC 116 (Stop)**, **CC 117 (Rec)** → Faceplate `PLAY` / `REC`.
+  - Scene / Arp Snapshot **CC 104–107** → Felucca Arp Snapshot recall **CC 90** (`slots 0..3`).
+  - Notes, Pitch Bend, Mod Wheel, Sustain (CC 64), Poly/Channel Aftertouch, and Program Change pass straight through.
+
+### 6. `versions.lock.json` Monotonic Version Guard (`gradle/verifyVersions.gradle.kts`)
+- Gradle `verifyVersions` task runs automatically before `preBuild`, verifying `app/build.gradle.kts` `versionCode >= min_expected_code` and `versionName >= min_expected_name` against `versions.lock.json`.
+
+### Preserved Foundations (`v0.4.0` Capabilities)
+- **`480×360` (4:3) `fb1` + `touch1` + `ain1` + `fs1` (`/data/` SAF)** `.rfm1` WebAssembly runtime (`wasm3`, `32 MiB`).
+- **64K RGB565 → RGBA8888 LUT Blitter**, lock-free stereo VU/CPU telemetry (`VuHealthPill`), and adaptive `PerfGuard`.
+- **Expressive Touch Velocity (`36..127`)** and **Knob Touch Mode (`Relative` / `Direct`) & Precision (`1×`, `FINE`, `SFINE`)**.
 
 ---
 
@@ -51,7 +66,8 @@ While upstream `RemoteFM1Android` targets stock 240×240 M-VAVE FM-1 firmware co
 
 | RemoteFM1 Android | Key Host Capabilities Added | Recommended Felucca Unleashed Core |
 | --- | --- | --- |
-| **`0.4.0`** *(latest)* | `480×360` (4:3) `fb1` + `aspect43` layouts, 64K LUT blit, lock-free VU/CPU telemetry, `PerfGuard` recovery, `Relative`/`Direct` knobs, Expressive keybed velocity | **[`v0.40`](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.40)** (Waves 1–4: `#56 VA PRO`, Super-`WAVE` PPG+, `WAYPNTS`, `H8 MACRO`, `SMAT 40`) |
+| **`0.5.0`** *(latest)* | Emulator-Only (zero built-in cores), Workstation Desktop (`8` knobs `PANEL 8`/`MACROS 1–8`, `HELP`/`PANIC`, Pitch/Mod wheels), `Compact Test` vs `2-Row 8-Oct` Zoom (`<= 40%`), Display Scale (`1×..2×`, default `1.50×`), Studio Gray & High-Contrast themes, Launchkey 49 MK4 Plug & Play, `versions.lock.json` guard | **[`v0.50`](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.50)** |
+| `0.4.0` | `480×360` (4:3) `fb1` + `aspect43` layouts, 64K LUT blit, lock-free VU/CPU telemetry, `PerfGuard` recovery, `Relative`/`Direct` knobs, Expressive keybed velocity | [`v0.40`](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.40) |
 | `0.3.3-fb1` | `touch1` (`rfm1_touch`) direct touchscreen canvas control | `v0.39` (`touch1` & Scala `.kbm`) |
 | `0.3.2-fb1` | Inline expanded widescreen faceplate & bidirectional resize sync | `v0.38.1` (`480×272` balanced wide UX) |
 | `0.3.1-fb1` | Initial `fb1` dynamic widescreen framebuffer (`<= 480×320`) | `v0.37`–`v0.38` |
@@ -62,24 +78,24 @@ While upstream `RemoteFM1Android` targets stock 240×240 M-VAVE FM-1 firmware co
 
 RemoteFM1 for Android is distributed via GitHub Releases (not on the Play Store):
 
-1. On your Android 10+ (`arm64-v8a`) phone or tablet, download **`RemoteFM1-0.4.0.apk`** (and optionally `RemoteFM1-0.4.0.apk.sha256`) from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
-2. Allow your browser or file manager to install unknown apps (**Settings › Apps › Special app access › Install unknown apps**).
+1. On your Android 10+ (`arm64-v8a`) phone or tablet, download **`RemoteFM1-0.5.0.apk`** (and optionally `RemoteFM1-0.5.0.apk.sha256`) from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
+2. Allow your browser or file manager to install unknown apps if prompted (**Settings › Apps › Special app access › Install unknown apps**).
 3. **Samsung:** temporarily turn off **Auto Blocker** while installing (**Settings › Security and privacy › Auto Blocker**), then turn it back on.
-4. Open the APK and tap **Install**.
+4. Open the APK, tap **Install**, and import your `.rfm1` firmware (such as `felucca_unleashed-0.50.rfm1`) via **Firmware › Add firmware file…** or **Get more firmware**.
 
 > [!IMPORTANT]
 > **Upgrading from Upstream `Quixotic7/RemoteFM1Android`:**
-> Builds in this fork are signed with this fork's own release key (`CN=cibernakaq`). Subsequent `cibernakaq` releases (`v0.3.1-fb1` → `v0.4.0+`) update seamlessly over one another keeping all `/data/`, firmwares, and states. However, if you currently have an upstream `Quixotic7` APK installed, back up your `/data/` folder (**Settings › Your data › Back up everything**) before switching certificates.
+> Builds in this fork are signed with this fork's own release key (`CN=cibernakaq`). Subsequent `cibernakaq` releases (`v0.3.1-fb1` → `v0.5.0+`) update seamlessly over one another keeping all `/data/`, firmwares, and states. However, if you currently have an upstream `Quixotic7` APK installed, back up your `/data/` folder (**Settings › Your data › Back up everything**) before switching certificates.
 
 Check the download integrity and release signature (optional):
 
-    shasum -a 256 RemoteFM1-0.4.0.apk                       # macOS / Linux; Windows: certutil -hashfile <file> SHA256
-    apksigner verify --print-certs RemoteFM1-0.4.0.apk
+    shasum -a 256 RemoteFM1-0.5.0.apk                       # macOS / Linux; Windows: certutil -hashfile <file> SHA256
+    apksigner verify --print-certs RemoteFM1-0.5.0.apk
 
 Expected fork release certificate digest:
 `Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`
 
-**Current Status (`v0.4.0`):** Full Jetpack Compose faceplate (`480×360` 4:3 tablet/phone + classic layouts), 6 built-in C++ cores (`ChoralRoot`, `Felucca`, `FIZZ`, `Saadet`, `Boardwalk`, `LOOM-8`), `wasm3` `32 MiB` fantasy `.rfm1` runtime (`fs1` SAF `/data/`, `ain1` audio-in, `fb1` `480×360`, `touch1`), Oboe audio engine with dedicated non-blocking `RFMAudioCtl` thread, USB & BLE MIDI link to physical M-VAVE FM-1, custom background skins, MIDI Learn, OMX-27 remote support, Ableton Move (`rfm1cs-abletonmove`), lock-free VU/CPU telemetry, and `306` JVM unit tests (`298` passed, `8` skipped, `0` failed in `v0.4.0`). See [docs/RELEASE-NOTES-0.4.0.md](docs/RELEASE-NOTES-0.4.0.md) and [docs/A1-DEVICE-TEST.md](docs/A1-DEVICE-TEST.md) for device test history.
+**Current Status (`v0.5.0`):** Pure Emulator-Only Workstation host (zero built-in C++ cores), Workstation Desktop Compose faceplate (`8` simultaneous knobs `PANEL 8`/`MACROS 1–8`, quick nav, `HELP`/`PANIC`, Pitch/Mod touch wheels, `Compact Test` vs `2-Row 8-Oct` zoomable keybed `<= 40%`), Settings-controlled `1×..2×` display scale (default `1.50×`) for `480×360` 4:3 `fb1` + `touch1`, `Studio Gray` / `High Contrast Dark` / `High Contrast Light` themes, Novation Launchkey 49 MK4 Plug & Play profile, `wasm3` `32 MiB` `.rfm1` runtime (`fs1` SAF `/data/`, `ain1` audio-in), Oboe audio engine on `RFMAudioCtl`, custom background skins, MIDI Learn, OMX-27 remote support, Ableton Move (`rfm1cs-abletonmove`), lock-free VU/CPU telemetry, and `versions.lock.json` build guard. See [docs/RELEASE-NOTES-0.5.0.md](docs/RELEASE-NOTES-0.5.0.md) and [docs/A1-DEVICE-TEST.md](docs/A1-DEVICE-TEST.md) for device test history.
 
 ---
 
@@ -130,55 +146,28 @@ Expected fork release certificate digest:
   v0.1.1 (2eff7f1), fm1-base (6c0b47e, Saadet's), Boardwalk v0.9 (cff737a, with its `base`) and LOOM-8 v0.9.3
   (92b4bf2, with its `base`). FM1VST's `cores/melodee` is not needed (Melodee comes as the catalog's `.rfm1`).
 
-### How the cores get into the APK
+### How `.rfm1` firmwares are loaded (`0.5.0`)
 
-The cores are not part of the Gradle CMake build: their generators run Python on the Mac and write into their own
-trees, so `scripts/build_cores_android.sh` builds them on a copy of the sources (`build/cores/src`, as on iOS) with
-the NDK's CMake toolchain. Gradle runs the script before every build (`preBuild` depends on the `buildCores` task;
-the script is incremental, a few seconds when nothing changed; `-PrfmSkipCores=true` skips it) and packages
-`build/cores/android/jniLibs` as a jniLibs folder. The libraries are extracted at install (`useLegacyPackaging`), so
-the engine's loader finds the cores by listing `applicationInfo.nativeLibraryDir`, and loads each instance as its own
-copy (`android_dlopen_ext` with `ANDROID_DLEXT_FORCE_LOAD`: fresh globals, which iOS gets from its four slots).
-
-## Build
-
-Tooling: the Android SDK in `~/Library/Android/sdk` with platform 36, build-tools 36.0.0, NDK 29.0.14206865, CMake
-3.31.6, the emulator and the android-36 google_apis arm64-v8a image; JDK 21; python.org's Python 3.11 with Pillow
-(with libraqm), fontTools and numpy for the cores' generators (`CR_PYTHON=...` picks another).
-
-    git submodule update --init vendor/RemoteFM1 vendor/FM1VST vendor/FIZZ vendor/saadet vendor/fm1-base vendor/boardwalk vendor/loom
-    git -C vendor/boardwalk submodule update --init base
-    git -C vendor/loom submodule update --init base
-    git -C vendor/FM1VST submodule update --init cores/ChoralRootFM1
-    git -C vendor/FM1VST submodule update --init --recursive cores/Felucca
-    echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties
-    export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
-    ./gradlew assembleDebug                         # app/build/outputs/apk/debug/app-debug.apk
-
-The cores alone (all six, or the ones named):
-
-    scripts/build_cores_android.sh [choralroot felucca fizz saadet boardwalk loom]
-
-It prints a line per core and fails only when ChoralRoot does (`RFM_REQUIRED="a b"` for others).
+As of `0.5.0`, RemoteFM1Android ships as a **zero built-in firmware** Emulator host (`fw.start(emptyList())`): `app/build.gradle.kts` no longer packages `libfm1core_*.so` native cores into `jniLibs`. All firmwares are loaded dynamically at runtime as `.rfm1` WebAssembly modules via `wasm3` (`native/rfmcore/RFMWasmCore.cpp`), imported through **Firmware › Add firmware file…**, **Get more firmware**, or system `VIEW` intents.
 
 The signed release APK (A8; the owner's key, kept outside the repo):
 
     scripts/build_release.sh                        # NOCLEAN=1 skips the clean
 
-It builds the six cores and the app from clean, signs with the key named in
+It builds the app and native `librfmcore.so` / `librfmlzfse.so` / `wasm3` engine from clean, signs with the key named in
 `~/.android-keys/remotefm1-release.properties` (storeFile, storePassword, keyAlias, keyPassword; `RFM_SIGNING_PROPS`
 as a Gradle property or env var names another file; without one a release build stops, it is never signed with the
-debug key), checks the certificate (SHA-256 `6fd9956c...a1799cb`), the v2/v3 signatures, zip alignment, the 16 KB
-ELF alignment of every `.so`, the cores and engine present and no debug-only parts in the manifest, and writes
-`build/release/RemoteFM1-<version>.apk` with its `.sha256`. `./gradlew releaseApk` alone builds and copies the APK
-without the checks. R8 is off (JNI names, the JSON code and the web editors' `@JavascriptInterface` stay as written).
+debug key), checks the certificate, v2/v3 signatures, zip alignment, 16 KB ELF alignment of every `.so`, and writes
+`build/release/RemoteFM1-<version>.apk` with its `.sha256`. `./gradlew verifyVersions releaseApk` builds, verifies
+`versions.lock.json`, and copies the APK directly. R8 is off (JNI names, the JSON code and the web editors'
+`@JavascriptInterface` stay as written).
 
-Building the signed APK on **Windows (PowerShell)** with prebuilt native cores in `build/cores/android/jniLibs`:
+Building and verifying on **Windows (PowerShell)**:
 
 ```powershell
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-.\gradlew.bat testDebugUnitTest releaseApk -PrfmSkipCores=true --no-daemon
+.\gradlew.bat verifyVersions testDebugUnitTest assembleDebug compileDebugAndroidTestKotlin releaseApk --no-daemon
 ```
 
 ## Run
@@ -195,9 +184,14 @@ the virtual FM-1), `--es source fm1|tablet`, `--es mode pattern|core`, `--es cor
 
 ## Test
 
-    ./gradlew test                                  # JVM tests
+    .\gradlew.bat verifyVersions testDebugUnitTest --no-daemon   # Windows PowerShell JVM + version lock checks
+    .\gradlew.bat connectedDebugAndroidTest                      # Connected tablet / emulator instrumentation
 
-The core test on the headless emulator (it boots the AVD `RFM_Tablet` with no window and no audio if no emulator
+In `0.5.0`, the verification suite covers:
+- **JVM Unit Tests (`338` total: `330` passed, `8` skipped for external fixture sets):** includes `VersionGuardTest`, `DisplayScaleTest`, `ThemeTest`, `WorkstationLayoutTest`, `DualKeybedTest`, `LaunchkeyProfileTest`, `FirmwareLibraryTest`, `MidiMapTest`, `MidiSettingsTest`, `OmxTest`, and `ManagerListTest`.
+- **On-Device Instrumentation (`133` total on `OPD2514` Android 17: `0` failures, `0` errors, `12` skipped built-in/hardware tests):** includes `WorkstationUiTest`, `FaceplateUiTest`, `CoreTest`, `FirmwareTest`, `MidiEngineTest`, `MidiDevicesTest`, `ManagerTest`, `LinkTest`, `AudioControlDeviceTest`, and `PerfTest` (measured **`6.498×` offline real-time** with `felucca_unleashed-0.50.rfm1`, **`0` underruns**, **`0` xruns**).
+
+The core test on the headless emulator (historical upstream A0/A1 scripts for `RFM_Tablet` AVD; it boots the AVD `RFM_Tablet` with no window and no audio if no emulator
 runs it, and shuts down an emulator it booted; it only talks to `emulator-*` serials):
 
     scripts/emu_coretest.sh [AVD]                   # NOBUILD=1, OUT=... (default build/emu-coretest)

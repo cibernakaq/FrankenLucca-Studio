@@ -301,7 +301,7 @@ private fun footer(store: FirmwareStore): String {
             else -> "${ago / 86400} days ago"
         } + "."
     }
-    return from + whenText + " Firmware built into the app isn't listed."
+    return from + whenText
 }
 
 /** Install, Update, Installed, or the download's progress (a tap cancels) */

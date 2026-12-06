@@ -7,8 +7,8 @@
 //                    Dragging the tab across the screen folds the film back (the fold halfway between the tab's place
 //                    and the finger); let go early and it springs back, past a third of the way it peels off and is
 //                    gone, the red square with it. Remembered (ScreenProtector). Only the tab takes touches.
-//   ProtectedDisplay the faceplate's display, and a double tap that shows the display alone
-//   FullDisplay      the display alone: black, square, as large as fits; a double tap or a swipe down closes it
+//   ProtectedDisplay the faceplate's display: forwards direct touchscreen events (touch1) when supported;
+//                    display scale is controlled in Settings
 package com.quixotic7.remotefm1.ui.faceplate
 
 import androidx.compose.animation.core.Animatable
@@ -20,7 +20,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -169,19 +168,15 @@ fun ScreenFilm(geo: FilmGeometry, protector: ScreenProtector, w: Float, h: Float
     }
 }
 
-/** the faceplate's display: forwards direct touchscreen events (`touch1`) when supported, while a double tap toggles inline expanded widescreen mode inside the faceplate */
+/** the faceplate's display: forwards direct touchscreen events (`touch1`) when supported; display scale is controlled in Settings */
 @Composable
 fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi, modifier: Modifier = Modifier,
                      height: Float = size) {
     val touchEnabled = feed.hasTouch1
     val gestureMod = if (!touchEnabled) {
-        Modifier.pointerInput(feed, ui) {
-            detectTapGestures(onDoubleTap = { ui.toggleExpandedDisplay(feed) })
-        }
+        Modifier
     } else {
-        Modifier.pointerInput(feed, ui) {
-            var lastTapUpMs = 0L
-            var lastTapPos = Offset.Zero
+        Modifier.pointerInput(feed) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val dw = feed.displayWidth.coerceAtLeast(1)
@@ -189,7 +184,6 @@ fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi
                 val boxW = this.size.width / density
                 val boxH = this.size.height / density
                 var curPos = down.position
-                var upMs = down.uptimeMillis
                 var curLcd = DisplayGeometry.mapToLcd(curPos.x, curPos.y, boxW, boxH, dw, dh, density)
                 var dragged = false
                 val slopPx = viewConfiguration.touchSlop
@@ -204,7 +198,6 @@ fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi
                         break
                     }
                     curPos = c.position
-                    upMs = c.uptimeMillis
                     if (!c.pressed) {
                         c.consume()
                         break
@@ -221,19 +214,8 @@ fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi
                 val endLcd = DisplayGeometry.mapToLcd(curPos.x, curPos.y, boxW, boxH, dw, dh, density)
                 if (canceled) {
                     feed.touch(RfmEngine.TOUCH_CANCEL, endLcd.x, endLcd.y, 0)
-                    lastTapUpMs = 0L
                 } else {
                     feed.touch(RfmEngine.TOUCH_UP, endLcd.x, endLcd.y, 0)
-                    if (!dragged && lastTapUpMs != 0L && (upMs - lastTapUpMs) <= 280L &&
-                        (curPos - lastTapPos).getDistance() <= 28f * density) {
-                        lastTapUpMs = 0L
-                        ui.toggleExpandedDisplay(feed)
-                    } else if (!dragged) {
-                        lastTapUpMs = upMs
-                        lastTapPos = curPos
-                    } else {
-                        lastTapUpMs = 0L
-                    }
                 }
             }
         }

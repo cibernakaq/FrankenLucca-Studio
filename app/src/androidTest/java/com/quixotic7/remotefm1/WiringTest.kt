@@ -11,9 +11,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -47,10 +50,20 @@ class WiringTest {
         if (m.mode != Mode.CORE) m.useMode(Mode.CORE)
     }
 
+    private fun ensureImportedWasm(): String {
+        m.catalog.firstOrNull()?.let { return it.id }
+        val imp = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("firmware/amb-1.3.rfm1").use { m.fw.library.import(it, "amb-1.3.rfm1") }
+        assertNull(imp.error)
+        m.refreshCatalog()
+        return imp.key
+    }
+
     @Test fun anRfm1FromTheCatalogPlaysThroughTheFaceplate() {
         core()
         val store = m.fw.store
         store.refresh()                                             // (the live list: network)
+        assumeTrue("no network: ${store.problem.value}", store.available.value.isNotEmpty())
         val e = store.available.value.firstOrNull { it.id == "melodee" } ?: store.list(m.fw.catalog.value.filter { !it.imported }).first()
         val f = store.install(e)
         assertNotNull("installed ${e.id}: ${store.failure.value}", f)
@@ -66,13 +79,13 @@ class WiringTest {
         assertTrue("the key reached ${f.name}", until(5_000) { m.engine.status().optInt("keys_pressed") > before })
         rule.onNodeWithTag("keybed").performTouchInput { up() }
         tick()
-        rule.runOnUiThread { m.select("choralroot") }
     }
 
     /** (0.5.11) the app's volume is MASTER: the Move's level turns the faceplate's MASTER, and MASTER is the volume */
     @Test fun theVolumeIsMaster() {
         core()
-        rule.runOnUiThread { m.select("choralroot") }
+        val key = ensureImportedWasm()
+        rule.runOnUiThread { m.select(key) }
         assertTrue(until(10_000) { m.engineStatus.optInt("booted") != 0 })
         rule.runOnUiThread { m.setVolume(0.4f, fromMove = true) }
         val feed = rule.activity.appUi.feed
@@ -84,8 +97,23 @@ class WiringTest {
 
     @Test fun aStateSavesAndLoads() {
         core()
-        rule.runOnUiThread { m.select("choralroot") }
-        assertTrue(until(10_000) { m.engineStatus.optInt("booted") != 0 })
+        var key = m.catalog.firstOrNull { it.firmwareID != "amb" }?.id
+        if (key == null) {
+            val store = m.fw.store
+            store.refresh()
+            val entry = store.available.value.firstOrNull { it.id == "felucca" }
+                ?: store.available.value.firstOrNull { it.id == "melodee" }
+            if (entry != null) {
+                store.install(entry)?.let { installed ->
+                    m.refreshCatalog()
+                    key = installed.key
+                }
+            }
+        }
+        val activeKey = key ?: ensureImportedWasm()
+        rule.runOnUiThread { m.select(activeKey) }
+        assertTrue(until(15_000) { m.engineStatus.optInt("booted") != 0 })
+        assumeTrue("aStateSavesAndLoads requires a firmware with flash storage", m.engine.flashSize > 0)
         val data = rule.activity.appUi.data
         val name = "A3 test ${System.currentTimeMillis()}"
         rule.runOnUiThread { data.saveState(name) }

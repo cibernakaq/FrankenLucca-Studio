@@ -49,13 +49,20 @@ class RecompositionTest {
     }
 
     private fun quiet() {
+        val key = m.catalog.firstOrNull()?.id ?: run {
+            val imp = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets
+                .open("firmware/amb-1.3.rfm1").use { m.fw.library.import(it, "amb-1.3.rfm1") }
+            org.junit.Assert.assertNull(imp.error)
+            m.refreshCatalog()
+            imp.key
+        }
         rule.runOnUiThread {
             if (m.source != Source.TABLET) m.useSource(Source.TABLET)
-            if (m.selected != "fizz") m.select("fizz")
+            if (m.selected != key) m.select(key)
             if (m.mode != Mode.CORE) m.useMode(Mode.CORE)
         }
         run(4000)
-        assertTrue("FIZZ runs", m.coreRunning)
+        assertTrue("firmware runs", m.coreRunning)
         val a = (rule.activity as MainActivity).appUi
         rule.runOnUiThread { a.openSheet(SheetPageId.FIRMWARE) }
         run(2000)                                                   // (opened, settled)

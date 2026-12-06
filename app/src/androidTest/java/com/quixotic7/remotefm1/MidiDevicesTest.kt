@@ -50,10 +50,19 @@ class MidiDevicesTest {
         return false
     }
 
-    private fun core() = ui {
-        if (m.source != Source.TABLET) m.useSource(Source.TABLET)
-        if (m.selected != "choralroot") m.select("choralroot")
-        if (m.mode != Mode.CORE) m.useMode(Mode.CORE)
+    private fun core() {
+        val key = m.catalog.firstOrNull()?.id ?: run {
+            val imp = InstrumentationRegistry.getInstrumentation().context.assets
+                .open("firmware/amb-1.3.rfm1").use { m.fw.library.import(it, "amb-1.3.rfm1") }
+            org.junit.Assert.assertNull(imp.error)
+            m.refreshCatalog()
+            imp.key
+        }
+        ui {
+            if (m.source != Source.TABLET) m.useSource(Source.TABLET)
+            if (m.selected != key) m.select(key)
+            if (m.mode != Mode.CORE) m.useMode(Mode.CORE)
+        }
     }
 
     private fun panel(): IntArray { m.engine.panel(p); return p }

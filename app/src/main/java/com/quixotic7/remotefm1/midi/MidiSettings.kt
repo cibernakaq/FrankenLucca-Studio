@@ -47,6 +47,7 @@ data class MidiSettings(
     val keyTouch: Boolean = true,                  // TOUCH (RemoteFM1 0.3.1+): the FM-1's keys' velocity and pressure
     val touchMode: TouchMode = TouchMode.RELATIVE, // knob drag mode: Relative (detents from touch) or Direct (angular/sweep)
     val expressiveVelocity: Boolean = true,        // Y-position velocity on the on-screen touch keybed (36..127)
+    val launchkeyAutoMap: Boolean = true,          // Plug & Play Novation Launchkey MK4 auto-mapping (CC 21..28 -> Macros CC 56..63)
 ) {
     /** rfmc_set_key_touch's flags (RFMC_TOUCH_VEL | RFMC_TOUCH_PRESS) */
     val keyTouchFlags: Int get() = if (keyTouch) 3 else 0
@@ -59,6 +60,7 @@ data class MidiSettings(
         .put("keyChannel", keyChannel.engineValue).put("notesPlayKeys", notesPlayKeys).put("transpose", transpose)
         .put("keyNotesToFirmware", keyNotesToFirmware).put("useLearnedMap", useLearnedMap).put("keyTouch", keyTouch)
         .put("touchMode", touchMode.raw).put("expressiveVelocity", expressiveVelocity)
+        .put("launchkeyAutoMap", launchkeyAutoMap)
         .toString()
 
     companion object {
@@ -80,6 +82,7 @@ data class MidiSettings(
                 d.optBoolean("keyTouch", true),
                 tm,
                 d.optBoolean("expressiveVelocity", true),
+                d.optBoolean("launchkeyAutoMap", true),
             )
         }
     }

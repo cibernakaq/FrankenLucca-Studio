@@ -20,6 +20,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,7 +31,7 @@ class TestCore(val id: String) : AutoCloseable {
     val e = RfmEngine()
 
     init {
-        val err = e.load(id)
+        val err = if (id.endsWith(".rfm1")) e.loadWasm(id) else e.load(id)
         if (err != null) {
             e.close()
             throw AssertionError("load $id: $err")
@@ -74,10 +75,32 @@ class CoresTest {
     private val r = JSONObject()
     private var name = ""
     private lateinit var flashDir: File
+    private var nativeCoreIds: Set<String> = emptySet()
+    private lateinit var ambPath: String
 
     @Before fun setUp() {
-        assertEquals("cores in the APK", IDS.size, RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir))
+        RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
+        val arr = RfmEngine.cores().optJSONArray("cores")
+        val ids = HashSet<String>()
+        if (arr != null) {
+            for (i in 0 until arr.length()) ids += arr.getJSONObject(i).getString("id")
+        }
+        nativeCoreIds = ids
+        val amb = File(ctx.cacheDir, "corestest-amb-1.3.rfm1")
+        if (!amb.isFile || amb.length() != 214_629L) {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
+                amb.outputStream().use { i.copyTo(it) }
+            }
+        }
+        ambPath = amb.path
         flashDir = File(ctx.cacheDir, "test-cores").also { it.deleteRecursively(); it.mkdirs() }
+    }
+
+    private fun activeTargets(): List<Pair<String, String>> =
+        if (nativeCoreIds.containsAll(IDS)) IDS.map { it to it } else listOf("amb" to ambPath)
+
+    private fun requireNative(id: String) {
+        assumeTrue("built-in C++ core '$id' not bundled in emulator-only 0.5.0 build", id in nativeCoreIds)
     }
 
     @After fun done() {
@@ -88,7 +111,7 @@ class CoresTest {
     /** each core: a fresh flash, 3 device seconds, the screen drawn; a held D4 sounds (iOS testEachCoreBootsAndPlays) */
     @Test fun eachCoreBootsAndPlays() {
         name = "each_core"
-        for (id in IDS) TestCore(id).use { c ->
+        for ((id, target) in activeTargets()) TestCore(target).use { c ->
             val t0 = SystemClock.elapsedRealtimeNanos()
             c.boot()
             val bootMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
@@ -123,7 +146,7 @@ class CoresTest {
     /** each core through the render-ahead ring at 48 kHz in 192-frame renders (the core thread), a key held: its load */
     @Test fun eachCoreRenderLoad() {
         name = "render_load"
-        for (id in IDS) TestCore(id).use { c ->
+        for ((id, target) in activeTargets()) TestCore(target).use { c ->
             assertTrue(c.e.boot())
             c.e.renderOffline(48000, 48000.0, 192)                         // (1 s: the boot)
             for (k in STEP_PRELUDE[id].orEmpty()) {
@@ -152,6 +175,7 @@ class CoresTest {
 
     /** FIZZ: its screen draws; nothing before PLAY; PLAY starts the demo project's pattern (iOS testFizz) */
     @Test fun fizzDemo() {
+        requireNative("fizz")
         name = "fizz"
         TestCore("fizz").use { c ->
             c.boot()
@@ -172,6 +196,7 @@ class CoresTest {
 
     /** Saadet draws its page (iOS testSaadet) */
     @Test fun saadetDraws() {
+        requireNative("saadet")
         name = "saadet"
         TestCore("saadet").use { c ->
             c.boot()
@@ -185,6 +210,7 @@ class CoresTest {
 
     /** Boardwalk: its attract tune with no key; PLAY steps into the cabinet, HOME back out (iOS testBoardwalk) */
     @Test fun boardwalkAttract() {
+        requireNative("boardwalk")
         name = "boardwalk"
         TestCore("boardwalk").use { c ->
             c.boot()
@@ -205,6 +231,7 @@ class CoresTest {
 
     /** LOOM-8: four kicks written on T1's steps, PLAY plays them (iOS testLoom) */
     @Test fun loomKicks() {
+        requireNative("loom")
         name = "loom"
         TestCore("loom").use { c ->
             c.boot()
@@ -225,6 +252,7 @@ class CoresTest {
     /** ChoralRoot's tempo one detent up and SAVE held, written as the app writes it (CoreFlash, files/cores/<id>.bin),
      *  read back into a new engine: the tempo kept (iOS testFlashRoundTrip, through the app's flash files) */
     @Test fun choralRootTempoSurvivesThroughTheFlashFile() {
+        requireNative("choralroot")
         name = "choralroot_flash"
         TestCore("choralroot").use { c ->
             val f = CoreFlash(c.e, flashDir) { "0.26.1" }
@@ -277,6 +305,7 @@ class CoresTest {
 
     /** Felucca's palette from its menu, saved through CoreFlash: a reboot's screen is not a fresh one's */
     @Test fun feluccaPaletteSurvivesThroughTheFlashFile() {
+        requireNative("felucca")
         name = "felucca_flash"
         TestCore("felucca").use { c ->
             val f = CoreFlash(c.e, flashDir)
@@ -305,6 +334,7 @@ class CoresTest {
     /** ChoralRoot's own reboot (OCT- OCT+ HOME held: exit(0)): the app's tick (CoreFlash.refresh) powers it on again
      *  from its flash and writes the image; the tempo kept (iOS testHaltedCoreIsPowerCycled) */
     @Test fun haltedCoreIsPowerCycled() {
+        requireNative("choralroot")
         name = "power_cycle"
         TestCore("choralroot").use { c ->
             val f = CoreFlash(c.e, flashDir) { "0.26.1" }
@@ -366,15 +396,18 @@ class CoresTest {
     }
 
     /** sound off and on: the core on the timer clock, then the audio's, then the timer's again; its state kept (no
-     *  reboot: device time goes on, the tempo set before stays) */
+     *  reboot: device time goes on, and Tempo stays on ChoralRoot when bundled) */
     @Test fun soundOffAndOnKeepsTheCore() {
         name = "sound_switch"
-        TestCore("choralroot").use { c ->
+        val useNative = "choralroot" in nativeCoreIds
+        TestCore(if (useNative) "choralroot" else ambPath).use { c ->
             c.boot()
             c.run(600)
-            c.knob(RfmEngine.E_SELECT, 1)
-            c.run(300)
-            assertEquals(121, c.param("Tempo"))
+            if (useNative) {
+                c.knob(RfmEngine.E_SELECT, 1)
+                c.run(300)
+                assertEquals(121, c.param("Tempo"))
+            }
             c.e.setClock(RfmEngine.CLOCK_TIMER)
             SystemClock.sleep(500)
             val t1 = c.status.getInt("dev_ms")
@@ -392,7 +425,7 @@ class CoresTest {
             r.put("dev_ms_timer", t1).put("dev_ms_end", s.getInt("dev_ms"))
             assertEquals(RfmEngine.CLOCK_TIMER, s.getInt("clock"))
             assertTrue("device time did not go on: $t1 -> ${s.getInt("dev_ms")}", s.getInt("dev_ms") > t1 + 500)
-            assertEquals("the switch rebooted the core", 121, c.e.param("Tempo", anyClock = true))
+            if (useNative) assertEquals("the switch rebooted the core", 121, c.e.param("Tempo", anyClock = true))
             assertEquals(1, s.getInt("booted"))
         }
         r.put("pass", true)
@@ -403,7 +436,8 @@ class CoresTest {
      *  remove an audio device, so the disconnect is the test hook's (RFMOboe rfmo_test_disconnect) */
     @Test fun oboeReopensAfterADisconnect() {
         name = "oboe_reopen"
-        TestCore("choralroot").use { c ->
+        val target = if ("choralroot" in nativeCoreIds) "choralroot" else ambPath
+        TestCore(target).use { c ->
             assertTrue(c.e.boot())
             val dev = speakerId(ctx)
             val err = c.e.startAudio(dev)

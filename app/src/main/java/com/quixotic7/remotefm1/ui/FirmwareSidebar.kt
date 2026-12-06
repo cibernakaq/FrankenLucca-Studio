@@ -117,7 +117,7 @@ fun FirmwareSidebar(a: AppUi) {
                                                                       RoundedCornerShape(10.dp)))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(c.name, style = ui(15, 700, if (on) Palette.sheetAccent else Palette.sheetText), maxLines = 1)
-                                Text(c.version + if (c.imported) "" else " · built in", style = ui(12, 500, Palette.sheetMuted2), maxLines = 1)
+                                Text(c.version, style = ui(12, 500, Palette.sheetMuted2), maxLines = 1)
                             }
                             if (on) Box(Modifier.size(20.dp).clip14(50).background(Palette.sheetAccent), contentAlignment = Alignment.Center) {
                                 Glyph("check", Palette.sheetBackground, 11)

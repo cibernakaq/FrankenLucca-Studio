@@ -18,13 +18,17 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.quixotic7.remotefm1.ui.faceplate.ButtonNames
+import com.quixotic7.remotefm1.ui.faceplate.DisplayScaleStore
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateView
+import com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore
 import com.quixotic7.remotefm1.ui.faceplate.PanelChip
 import com.quixotic7.remotefm1.ui.faceplate.PanelEngine
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
@@ -42,6 +46,7 @@ import java.nio.ByteBuffer
 /** records what the faceplate sends; btn_id = label + 100, encoder id = role + 200 */
 class RecordingEngine : PanelEngine {
     val events = mutableListOf<Triple<Int, Int, Int>>()
+    val midiEvents = mutableListOf<Pair<ByteArray, Boolean>>()
     var names = ButtonNames.STANDARD
     var gen = 1
     override fun event(type: Int, index: Int, value: Int): Boolean { events.add(Triple(type, index, value)); return true }
@@ -51,12 +56,18 @@ class RecordingEngine : PanelEngine {
     override fun preview(have: Int, buf: ByteBuffer) = have
     override val buttonNamesGen get() = gen
     override fun buttonNames() = names
+    override fun midiIn(bytes: ByteArray, toFirmware: Boolean) { midiEvents.add(bytes.copyOf() to toFirmware) }
     fun of(type: Int) = events.filter { it.first == type }
 }
 
 @RunWith(AndroidJUnit4::class)
 class FaceplateUiTest {
     @get:Rule val rule = createComposeRule()
+
+    @org.junit.Before fun resetStores() {
+        DisplayScaleStore.resetForTest()
+        KeybedSettingsStore.resetForTest(isTablet = true)
+    }
 
     private fun tick() = rule.mainClock.advanceTimeBy(300)
 
@@ -166,16 +177,37 @@ class FaceplateUiTest {
     }
 }
 
-/** the whole app, the real engine running ChoralRoot on this device ("This tablet") */
+/** the whole app, the real engine running imported .rfm1 firmware in Emulator-Only 0.5.0 */
 @RunWith(AndroidJUnit4::class)
 class AppScreenTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
     private fun tick() = rule.mainClock.advanceTimeBy(400)
 
-    @org.junit.Before fun manualClock() { rule.mainClock.autoAdvance = false }
+    @org.junit.Before fun manualClock() {
+        DisplayScaleStore.resetForTest()
+        KeybedSettingsStore.resetForTest(isTablet = true)
+        rule.mainClock.autoAdvance = false
+    }
+
+    private fun ensureImportedWasm(m: AppModel): String {
+        m.catalog.firstOrNull()?.let { return it.id }
+        val imp = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("firmware/amb-1.3.rfm1").use { m.fw.library.import(it, "amb-1.3.rfm1") }
+        org.junit.Assert.assertNull(imp.error)
+        m.refreshCatalog()
+        return imp.key
+    }
 
     @Test fun sheetOpensAndThemeSwitches() {
+        val m = AppModel.peek()!!
+        val key = ensureImportedWasm(m)
+        rule.runOnUiThread {
+            if (m.source != Source.TABLET) m.useSource(Source.TABLET)
+            if (m.selected != key) m.select(key)
+            if (m.mode != Mode.CORE) m.useMode(Mode.CORE)
+        }
+        tick()
         rule.onNodeWithTag("grabber").performClick()
         tick()
         rule.onNodeWithTag("sheet").assertIsDisplayed()
@@ -193,19 +225,21 @@ class AppScreenTest {
         tick()
         assertEquals(com.quixotic7.remotefm1.ui.SheetPageId.FIRMWARE, rule.activity.appUi.page)
         assertTrue(rule.activity.appUi.ui.sheetOpen)
-        rule.onNodeWithTag("firmware-card", useUnmergedTree = true).assertExists()
+        assertTrue(rule.onAllNodesWithTag("firmware-card", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test fun aTouchKeyReachesTheCore() {
         val m = AppModel.peek()!!
+        val key = ensureImportedWasm(m)
         rule.onNodeWithTag("dot-full").performClick()
         rule.runOnUiThread {
             if (m.source != Source.TABLET) m.useSource(Source.TABLET)
+            if (m.selected != key) m.select(key)
             if (m.mode != Mode.CORE) m.useMode(Mode.CORE)
         }
         repeat(50) { if (m.engine.status().optInt("booted") == 0) { tick(); Thread.sleep(100) } }
         val before = m.engine.status().optInt("keys_pressed")
-        rule.onNodeWithTag("keybed").performTouchInput { down(Offset(width * 0.5f, height * 0.9f)) }
+        rule.onNodeWithTag("keybed").performTouchInput { down(Offset(width * 0.5f, height * 0.5f)) }
         var n = before
         repeat(50) { if (n <= before) { tick(); Thread.sleep(100); n = m.engine.status().optInt("keys_pressed") } }
         assertTrue("keys_pressed $before then $n", n > before)

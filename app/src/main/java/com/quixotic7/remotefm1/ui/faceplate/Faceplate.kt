@@ -12,6 +12,7 @@
 package com.quixotic7.remotefm1.ui.faceplate
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,8 +88,34 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                   modifier: Modifier = Modifier, kind: FaceplateLayout.Kind? = null, chrome: Boolean = true,
                   poll: Boolean = true, onWord: (() -> Unit)? = null, openSheet: () -> Unit = {}, skin: Skin? = null) {
     val ctx = LocalContext.current
+    val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     LaunchedEffect(feed) {
-        feed.syncSettingsFromPrefs(ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE))
+        feed.syncSettingsFromPrefs(prefs)
+        DisplayScaleStore.ensureLoaded(prefs)
+    }
+    DisposableEffect(ctx, ui) {
+        if (prefs.contains(DisplayScalePrefs.KEY)) {
+            ui.displayScale = DisplayScalePrefs.read(prefs)
+        }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+            when (key) {
+                DisplayScalePrefs.KEY -> ui.displayScale = DisplayScalePrefs.read(p)
+                HostKeybedMode.PREF_KEY, KeybedZoomPrefs.KEY -> {
+                    val tablet = ctx.resources.configuration.smallestScreenWidthDp >= 600
+                    KeybedSettingsStore.reload(p, isTablet = tablet)
+                }
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val storeScale = DisplayScaleStore.current.factor
+    var lastStoreScale by remember { mutableStateOf(storeScale) }
+    LaunchedEffect(storeScale) {
+        if (storeScale != lastStoreScale) {
+            lastStoreScale = storeScale
+            ui.displayScale = storeScale
+        }
     }
     if (poll) {
         LaunchedEffect(feed) {
@@ -99,23 +128,21 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
     }
     val coreWide = feed.displayWidth > 240 || feed.displayHeight > 240
     val is43 = (feed.displayWidth == 480 && feed.displayHeight > 280) || ((feed.fbCaps?.getOrNull(1) ?: 0) >= 360)
-    var lastCoreWide by remember { mutableStateOf(coreWide) }
-    LaunchedEffect(coreWide) {
-        if (coreWide != lastCoreWide) {
-            lastCoreWide = coreWide
-            ui.expandedDisplay = coreWide
-        }
-    }
-    LaunchedEffect(feed.supportsFb1, ui.expandedDisplay, is43) {
-        if (feed.supportsFb1 && !coreWide && (ui.expandedDisplay || is43)) {
+    LaunchedEffect(feed.supportsFb1, coreWide, is43) {
+        if (feed.supportsFb1 && !coreWide) {
+            val w = (feed.fbCaps?.getOrNull(0) ?: RfmEngine.FB1_WIDE_W).coerceAtMost(RfmEngine.FB1_MAX_W)
             val h = if (is43) RfmEngine.FB1_WIDE_H else (feed.fbCaps?.getOrNull(1)?.coerceAtMost(272) ?: 272)
-            feed.fbResize(RfmEngine.FB1_WIDE_W, h)
+            feed.fbResize(w, h)
         }
     }
     BoxWithConstraints(modifier.fillMaxSize().background(theme.body.color)) {
         val w = maxWidth.value
         val h = maxHeight.value
         val k = kind ?: FaceplateLayout.Kind.pick(w, h)
+        val isTablet = k == FaceplateLayout.Kind.PAD_LANDSCAPE || k == FaceplateLayout.Kind.PAD_PORTRAIT
+        LaunchedEffect(prefs, isTablet) {
+            KeybedSettingsStore.ensureLoaded(prefs, isTablet = isTablet)
+        }
         if (skin != null) SkinBackground(skin, theme.body.color, wide = w > h)
         // the background: sideways swipes change the view (controls on top take their own touches)
         Box(Modifier.fillMaxSize().swipe { ui.move(it) })
@@ -352,7 +379,7 @@ private fun PageDots(theme: Theme, ui: FaceplateUi, scale: Float, cx: Float, cy:
             val on = ui.page == p
             val dw by animateFloatAsState(if (on) 22f else 8f, tween(250), label = "dot")
             Box(Modifier.size(44.dp).clickable(remember { MutableInteractionSource() }, null) { ui.page = p }
-                .semantics { contentDescription = when (p) { FaceplateUi.Page.FULL -> "Full view"; FaceplateUi.Page.CONTROLS -> "Controls view"; else -> "Screen view" } }
+                .semantics { contentDescription = when (p) { FaceplateUi.Page.FULL -> "Workstation view"; FaceplateUi.Page.CONTROLS -> "Controls view"; else -> "Screen view" } }
                 .testTag("dot-${p.raw}"),
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.size((dw * scale).dp, (8 * scale).dp).clip(RoundedCornerShape(50))
@@ -362,15 +389,16 @@ private fun PageDots(theme: Theme, ui: FaceplateUi, scale: Float, cx: Float, cy:
     }
 }
 
-// ---------------------------------------------------------------- Full
+// ---------------------------------------------------------------- Workstation Desktop (Full)
 
 @Composable
 private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, protector: ScreenProtector,
                      kind: FaceplateLayout.Kind, w: Float, h: Float, chrome: Boolean, onWord: (() -> Unit)?,
                      openSheet: () -> Unit) {
-    val expanded = ui.expandedDisplay
-    val is43 = (feed.displayWidth == 480 && feed.displayHeight > 280) || ((feed.fbCaps?.getOrNull(1) ?: 0) >= 360)
-    val L = FaceplateLayout.full(kind, expanded = expanded, aspect43 = is43)
+    val animatedScale by animateFloatAsState(DisplayScalePrefs.sanitize(ui.displayScale), tween(160), label = "displayScale")
+    val srcW = feed.displayWidth.coerceAtLeast(1)
+    val srcH = feed.displayHeight.coerceAtLeast(1)
+    val L = FaceplateLayout.workstation(kind, displayScale = animatedScale, srcW = srcW, srcH = srcH)
     val m = FaceplateLayout.Mapper(kind.ref, PSize(w, h))
     val s = m.s
     Box(Modifier.fillMaxSize()) {
@@ -381,34 +409,49 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
             Grabber(theme, gr.w * s, 40 * s, gr.h * s, openSheet,
                     Modifier.centredAt(w / 2, max(22f, m.y(gr.midY)), max(gr.w * s, 88f), max(gr.h * s, 44f)))
         }
-        if (L.mainRow != null) {
-            KnRow(m, L.mainRow, theme, feed, PanelKnob.MAIN)
-        } else {
-            KnobGrid(PanelKnob.MAIN, L.main, m, theme, feed)
-        }
-        val o = L.oct
+        WorkstationBankPill(theme, ui, s, Modifier.place(m.rect(L.bankSwitch)))
+        WorkstationQuickNavBar(theme, feed, s, Modifier.place(m.rect(L.quickNav)))
+        WorkstationKnobDeck(
+            panelKnobs = PanelKnob.MAIN,
+            macroSpecs = WORKSTATION_MACROS.subList(0, 4),
+            rects = L.leftKnobs,
+            knobSize = L.knobSize,
+            m = m,
+            theme = theme,
+            feed = feed,
+            ui = ui,
+        )
+        WorkstationKnobDeck(
+            panelKnobs = PanelKnob.KN,
+            macroSpecs = WORKSTATION_MACROS.subList(4, 8),
+            rects = L.rightKnobs,
+            knobSize = L.knobSize,
+            m = m,
+            theme = theme,
+            feed = feed,
+            ui = ui,
+        )
+        val dr = m.rect(L.display)
+        ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h)
+        WorkstationConsoleStrip(L.consoleButtons, m, theme, feed)
+        val o = L.octWell
         OctWell(theme, feed, o.width * m.sx, o.height * m.sy, o.pad * s, o.gap * s, o.radius * s, o.buttonRadius * s,
                 o.font * s, Modifier.place(m.rect(o.x, o.y, o.width, o.height)))
-        val dr = if (!expanded && !is43) {
-            val ds = L.displaySize * s
-            PRect(m.x(L.displayX) + L.displaySize * m.sx / 2 - ds / 2, m.y(L.displayY), ds, ds)
-        } else {
-            val dw = L.displayWidth * m.sx
-            val dh = L.displayHeight * m.sy
-            PRect(m.x(L.displayX), m.y(L.displayY), dw, dh)
-        }
-        ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h)
-        when (val kn = L.kn) {
-            is FaceplateLayout.KnRow.Row -> KnRow(m, kn, theme, feed)
-            is FaceplateLayout.KnRow.Grid -> KnobGrid(PanelKnob.KN, kn.c, m, theme, feed)
-        }
-        val b = L.buttons
-        ButtonGrid(theme, feed, b.bw * m.sx, b.bh * m.sy, b.gap * s,
-                   Modifier.place(PRect(m.x(b.x), m.y(b.y), 6 * b.bw * m.sx + 5 * b.gap * s + 20, 2 * b.bh * m.sy + b.gap * s + 20)))
+        val ctx = LocalContext.current
+        val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
+        WorkstationWheelBay(theme, m.rect(L.wheels), s, feed)
         val kr = m.rect(L.keybed)
-        KeybedView(theme, feed, kr.w, kr.h,
-                   L.keyWidth?.let { KeybedGeometry.Layout.Scroll(it * m.sx) } ?: KeybedGeometry.Layout.Row,
-                   ui.stepNumbers, ui.fullOffset, { ui.fullOffset = it }, Modifier.place(kr))
+        DualKeybedView(
+            theme = theme,
+            feed = feed,
+            w = kr.w,
+            h = kr.h,
+            stepNumbers = ui.stepNumbers,
+            mode = KeybedSettingsStore.mode,
+            visibleNaturalsPerRow = KeybedSettingsStore.visibleNaturalsPerRow,
+            onZoomChange = { KeybedSettingsStore.setZoom(prefs, it) },
+            modifier = Modifier.place(kr),
+        )
         if (chrome && L.pageDots) PageDots(theme, ui, s, w / 2, h - 18 * m.sy - 12)
         // the screen protector: its film over the display, its red tab beside the screen (the wide layouts only)
         if (kind.landscape) {
@@ -419,39 +462,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
     }
 }
 
-/** knobs in a 2 x 2 grid of cells width/2 wide (the canvas's grid, items centred) */
-@Composable
-private fun KnobGrid(knobs: List<PanelKnob>, c: FaceplateLayout.Cluster, m: FaceplateLayout.Mapper, theme: Theme, feed: PanelFeed) {
-    val size = c.knob * m.s
-    val cell = FaceplateLayout.knobCell(size)
-    val colW = c.width * m.sx / 2
-    knobs.forEachIndexed { i, k ->
-        val col = i % 2
-        val row = i / 2
-        KnobView(k, size, theme, feed, labelWidth = colW,
-                 modifier = Modifier.centredAt(m.x(c.x) + colW * (col + 0.5f),
-                                               m.y(c.y) + row * (cell.h + c.rowGap * m.sy) + cell.h / 2, cell.w, cell.h))
-    }
-}
-
-/** KN1-4 spread across a width (its first slot, led wide, left empty: the FM-1's red square there is the screen
- *  protector's tab, ScreenFilm) */
-@Composable
-private fun KnRow(m: FaceplateLayout.Mapper, r: FaceplateLayout.KnRow.Row, theme: Theme, feed: PanelFeed,
-                  knobs: List<PanelKnob> = PanelKnob.KN) {
-    val size = r.knob * m.s
-    val cell = FaceplateLayout.knobCell(size)
-    val w = r.width * m.sx
-    val ledW = r.led * m.s
-    val gap = (w - ledW - 4 * cell.w) / 4
-    val cy = m.y(r.y) + cell.h / 2
-    knobs.forEachIndexed { i, k ->
-        KnobView(k, size, theme, feed, labelWidth = cell.w + gap,
-                 modifier = Modifier.centredAt(m.x(r.x) + ledW + gap * (i + 1) + cell.w * (i + 0.5f), cy, cell.w, cell.h))
-    }
-}
-
-// ---------------------------------------------------------------- Controls
+// ---------------------------------------------------------------- Controls (Phone Workstation Stack)
 
 @Composable
 private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, w: Float, h: Float,
@@ -462,7 +473,17 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
     val L = FaceplateLayout.controls(landscape, expanded = expanded, aspect43 = is43)
     val m = FaceplateLayout.Mapper(L.ref, PSize(w, h), uniform = w > 600)
     val s = m.s
-    fun toggleSet() { ui.knobSet = if (ui.knobSet == FaceplateUi.KnobSet.MAIN) FaceplateUi.KnobSet.KN else FaceplateUi.KnobSet.MAIN }
+    val animatedScale by animateFloatAsState(DisplayScalePrefs.sanitize(ui.displayScale), tween(160), label = "ctrlScale")
+    fun cycleSet(dir: Int) {
+        val modes = listOf(0, 1, 2) // 0=MAIN, 1=KN, 2=MACROS
+        val cur = if (ui.knobBank == FaceplateUi.KnobBank.MACROS) 2 else if (ui.knobSet == FaceplateUi.KnobSet.MAIN) 0 else 1
+        val next = modes[(cur + dir + modes.size) % modes.size]
+        when (next) {
+            0 -> { ui.knobBank = FaceplateUi.KnobBank.PANEL; ui.knobSet = FaceplateUi.KnobSet.MAIN }
+            1 -> { ui.knobBank = FaceplateUi.KnobBank.PANEL; ui.knobSet = FaceplateUi.KnobSet.KN }
+            else -> ui.knobBank = FaceplateUi.KnobBank.MACROS
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         if (chrome && L.status != null) {
             StatusRow(theme, chip, L.status, m, ui.word, feed, onWord, openSheet)
@@ -471,27 +492,47 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
             Grabber(theme, gr.w * s, 40 * s, gr.h * s, openSheet,
                     Modifier.centredAt(w / 2, max(22f, m.y(gr.midY)), max(gr.w * s, 88f), max(gr.h * s, 44f)))
         }
-        val dr = if (!expanded && !is43) {
+        val boxBay = if (!expanded && !is43) {
             val ds = L.displaySize * s
             PRect(m.x(L.displayX) + L.displaySize * m.sx / 2 - ds / 2, m.y(L.displayY), ds, ds)
         } else {
             PRect(m.x(L.displayX), m.y(L.displayY), L.displayWidth * m.sx, L.displayHeight * m.sy)
         }
+        val scaleFactor = (animatedScale / DisplayScalePrefs.DEFAULT).coerceIn(0.68f, 1.0f)
+        val dr = PRect(
+            boxBay.x + boxBay.w * (1f - scaleFactor) / 2f,
+            boxBay.y + boxBay.h * (1f - scaleFactor) / 2f,
+            boxBay.w * scaleFactor,
+            boxBay.h * scaleFactor,
+        )
         ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h)
         // the deck's background: a sideways swipe here changes the deck
         Box(Modifier.place(m.rect(L.deck)).swipe { d -> ui.deck = if (d > 0) FaceplateUi.Deck.KEYS else FaceplateUi.Deck.BUTTONS })
         // the knob row (its gaps swipe the set too)
-        Box(Modifier.place(m.rect(L.knobRow)).swipe { toggleSet() })
+        Box(Modifier.place(m.rect(L.knobRow)).swipe { d -> cycleSet(d) })
         val size = L.knob * s
         val cell = FaceplateLayout.knobCell(size)
         val rw = L.knobRow.w * m.sx
         val gap = (rw - 4 * cell.w) / 3
-        Crossfade(ui.knobSet, animationSpec = tween(200), label = "knobs") { set ->
+        val setKey = if (ui.knobBank == FaceplateUi.KnobBank.MACROS) "macros" else ui.knobSet.raw
+        Crossfade(setKey, animationSpec = tween(200), label = "knobs") { key ->
             Box(Modifier.fillMaxSize()) {
-                (if (set == FaceplateUi.KnobSet.MAIN) PanelKnob.MAIN else PanelKnob.KN).forEachIndexed { i, k ->
-                    KnobView(k, size, theme, feed, onSwipe = { toggleSet() },
-                             modifier = Modifier.centredAt(m.x(L.knobRow.x) + i * (cell.w + gap) + cell.w / 2,
-                                                           m.y(L.knobRow.y) + cell.h / 2, cell.w, cell.h))
+                if (key == "macros") {
+                    val mSize = (L.knob * 0.78f) * s
+                    val mCell = FaceplateLayout.knobCell(mSize)
+                    val mGap = (rw - 4 * mCell.w) / 3
+                    WORKSTATION_MACROS.subList(0, 4).forEachIndexed { i, spec ->
+                        MacroKnobView(spec, mSize, theme, feed, ui,
+                            modifier = Modifier.centredAt(m.x(L.knobRow.x) + i * (mCell.w + mGap) + mCell.w / 2,
+                                m.y(L.knobRow.y) + mCell.h / 2, mCell.w, mCell.h))
+                    }
+                } else {
+                    val knobs = if (key == FaceplateUi.KnobSet.MAIN.raw) PanelKnob.MAIN else PanelKnob.KN
+                    knobs.forEachIndexed { i, k ->
+                        KnobView(k, size, theme, feed, onSwipe = { d -> cycleSet(d) },
+                                 modifier = Modifier.centredAt(m.x(L.knobRow.x) + i * (cell.w + gap) + cell.w / 2,
+                                                               m.y(L.knobRow.y) + cell.h / 2, cell.w, cell.h))
+                    }
                 }
             }
         }
@@ -501,8 +542,46 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
             Box(Modifier.fillMaxSize()) {
                 if (deck == FaceplateUi.Deck.BUTTONS) {
                     val b = L.buttons
-                    ButtonGrid(theme, feed, b.bw * m.sx, b.bh * m.sy, b.gap * s,
-                               Modifier.place(PRect(m.x(b.x), m.y(b.y), 6 * b.bw * m.sx + 5 * b.gap * s + 20, 2 * b.bh * m.sy + b.gap * s + 20)))
+                    val totalW = 6 * b.bw * m.sx + 5 * b.gap * s + 20
+                    val totalH = 2 * b.bh * m.sy + b.gap * s + 20
+                    val bx = m.x(b.x)
+                    val by = m.y(b.y)
+                    val gapPx = max(4f, b.gap * s * 0.7f)
+                    val cols = 7
+                    val bw = (totalW - 16f - (cols - 1) * gapPx) / cols
+                    val bh = (totalH - 16f - gapPx) / 2f
+                    val gridTargets = listOf(
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.EDIT),
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.ENV),
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.LFO),
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.FX),
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.ARP),
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.SEQ),
+                        FaceplateLayout.ConsoleTarget.Action(FaceplateLayout.ConsoleAction.HELP),
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.SEL),
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.SAVE),
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.GLO),
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.HOME),
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.PLAY),
+                        FaceplateLayout.ConsoleTarget.Label(PanelLabel.REC),
+                        FaceplateLayout.ConsoleTarget.Action(FaceplateLayout.ConsoleAction.PANIC),
+                    )
+                    val radius = Math.round(bh * 0.24f).toFloat()
+                    val font = max(9f, Math.round(bh * 0.24f).toFloat())
+                    Box(Modifier.place(PRect(bx, by, totalW, totalH))) {
+                        gridTargets.forEachIndexed { idx, target ->
+                            val c = idx % cols
+                            val r = idx / cols
+                            val px = 8f + c * (bw + gapPx)
+                            val py = 8f + r * (bh + gapPx)
+                            when (target) {
+                                is FaceplateLayout.ConsoleTarget.Label ->
+                                    PanelButton(target.label, theme, feed, bw, bh, radius, font, modifier = Modifier.offset(px.dp, py.dp))
+                                is FaceplateLayout.ConsoleTarget.Action ->
+                                    WorkstationActionButton(target.action, theme, feed, bw, bh, radius, font, modifier = Modifier.offset(px.dp, py.dp))
+                            }
+                        }
+                    }
                     val o = L.oct
                     OctWell(theme, feed, o.width * m.sx, o.height * m.sy, o.pad * s, o.gap * s, o.radius * s, o.buttonRadius * s,
                             o.font * s, Modifier.place(m.rect(o.x, o.y, o.width, o.height)))
@@ -517,20 +596,37 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
     }
 }
 
-/** MAIN | KN 1-4 */
+/** MAIN | KN 1-4 | MACROS */
 @Composable
 private fun SetSwitch(theme: Theme, ui: FaceplateUi, scale: Float, modifier: Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy((6 * scale).dp, Alignment.CenterHorizontally),
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy((4 * scale).dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
-        for ((t, set) in listOf("MAIN" to FaceplateUi.KnobSet.MAIN, "KN 1–4" to FaceplateUi.KnobSet.KN)) {
-            val on = ui.knobSet == set
-            val f = 10 * scale
-            Box(Modifier.height(44.dp).clickable(remember { MutableInteractionSource() }, null) { ui.knobSet = set }
-                .testTag("set-${set.raw}"), contentAlignment = Alignment.Center) {
-                BasicText(t, Modifier.height((32 * scale).dp).clip(RoundedCornerShape(50))
+        val items = listOf(
+            Triple("MAIN", "main") {
+                ui.knobBank = FaceplateUi.KnobBank.PANEL
+                ui.knobSet = FaceplateUi.KnobSet.MAIN
+            },
+            Triple("KN 1–4", "kn") {
+                ui.knobBank = FaceplateUi.KnobBank.PANEL
+                ui.knobSet = FaceplateUi.KnobSet.KN
+            },
+            Triple("MACROS", "macros") {
+                ui.knobBank = FaceplateUi.KnobBank.MACROS
+            },
+        )
+        for ((t, tag, act) in items) {
+            val on = when (tag) {
+                "main" -> ui.knobBank == FaceplateUi.KnobBank.PANEL && ui.knobSet == FaceplateUi.KnobSet.MAIN
+                "kn" -> ui.knobBank == FaceplateUi.KnobBank.PANEL && ui.knobSet == FaceplateUi.KnobSet.KN
+                else -> ui.knobBank == FaceplateUi.KnobBank.MACROS
+            }
+            val f = 9.5f * scale
+            Box(Modifier.height(44.dp).clickable(remember { MutableInteractionSource() }, null) { act() }
+                .testTag("set-$tag"), contentAlignment = Alignment.Center) {
+                BasicText(t, Modifier.height((30 * scale).dp).clip(RoundedCornerShape(50))
                     .background(if (on) Color.Black.copy(alpha = 0.18f) else Color.Transparent)
-                    .padding(horizontal = f.dp).wrapContentSize(Alignment.Center),
-                          style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(f), letterSpacing = dsp(f * 0.12f),
+                    .padding(horizontal = (8 * scale).dp).wrapContentSize(Alignment.Center),
+                          style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(f), letterSpacing = dsp(f * 0.10f),
                                             color = theme.label.color))
             }
         }

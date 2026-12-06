@@ -228,4 +228,30 @@ class FirmwareLibraryTest {
         // a built-in core: nothing to adopt
         assertFalse(FirmwareCenter.adoptBuiltInFlash(CoreInfo("felucca"), flash, emptyList()))
     }
+
+    @Test fun emulatorOnlyEmptyCatalogAndImportFlow() {
+        val lib = library()
+        val store = FirmwareStore(lib, transport = FakeTransport(), cacheFile = File(root, "cache/feeds.json"),
+            tmpDir = File(root, "tmp"))
+        val thumbs = FirmwareThumbs(File(root, "Thumbs"), { null })
+        val center = FirmwareCenter(lib, store, thumbs, File(root, "cores"))
+
+        center.start(emptyList())
+        assertTrue(center.catalog.value.isEmpty())
+        assertNull(center.resolveSelection(null, null, null))
+        assertNull(center.resolveSelection(null, CoreRef("native", "choralroot"), "choralroot"))
+        assertNull(center.loadTarget("choralroot"))
+
+        val amb = lib.import(FakeRfm1.amb)
+        assertNull(amb.error)
+        center.rescan()
+        assertEquals(listOf(amb.key), center.catalog.value.map { it.id })
+        assertTrue(center.catalog.value.all { it.imported })
+        assertEquals(amb.key, center.resolveSelection(null, CoreRef("native", "choralroot"), "choralroot")?.key)
+        assertTrue(center.loadTarget(amb.key) is FirmwareCenter.LoadTarget.Wasm)
+
+        center.delete(amb.key, amb.key, select = {})
+        assertTrue(center.catalog.value.isEmpty())
+        assertNull(center.resolveSelection(null, null, null))
+    }
 }

@@ -1,0 +1,663 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 RemoteFM1 contributors
+// Workstation Desktop Mode controls (Lote 2B):
+//   - 8 simultaneous rotary knobs (Panel Bank: MASTER/SELECT/PRESETS/ALGO + KN1..KN4; Macros Bank: CC 56..63)
+//   - Slim MASTER / SEL / VAL quick-access bar so core navigation stays accessible in every bank
+//   - Direct Workstation Console Strip (Mode bar + 1-tap HELP [GLO+EDIT], PLAY, REC, PANIC CC 123, OCT-/OCT+)
+//   - Left-side Pitch/Mod wheel bay reservation for Lote 4
+package com.quixotic7.remotefm1.ui.faceplate
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.quixotic7.remotefm1.midi.TouchMode
+import com.quixotic7.remotefm1.ui.theme.Palette
+import com.quixotic7.remotefm1.ui.theme.RfmFonts
+import com.quixotic7.remotefm1.ui.theme.Theme
+import com.quixotic7.remotefm1.ui.theme.color
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Triggers Felucca Unleashed's [GLO + EDIT] Help Overlay cleanly with guaranteed button release. */
+suspend fun triggerHelpChord(feed: PanelFeed) {
+    feed.button(PanelLabel.GLO, true)
+    try {
+        delay(35L)
+        feed.button(PanelLabel.EDIT, true)
+        try {
+            delay(60L)
+        } finally {
+            feed.button(PanelLabel.EDIT, false)
+        }
+        delay(35L)
+    } finally {
+        feed.button(PanelLabel.GLO, false)
+    }
+}
+
+/** Sends MIDI CC 123 (All Notes Off) across all 16 channels to the firmware and releases held screen touches. */
+fun triggerMidiPanic(feed: PanelFeed) {
+    feed.releaseAll()
+    for (ch in 0 until 16) {
+        feed.midiToFirmware(byteArrayOf((0xB0 or ch).toByte(), 123.toByte(), 0.toByte()))
+    }
+    feed.toast.show("MIDI Panic · All Notes Off (CC 123)", ToastCenter.Tone.NEUTRAL, 1.8)
+}
+
+/** Sends a 0..127 Macro CC (CC 56..63) directly to the firmware MIDI input. */
+fun sendMacroCc(feed: PanelFeed, spec: MacroSpec, value: Int): Int {
+    val clamped = value.coerceIn(0, 127)
+    feed.midiToFirmware(byteArrayOf(0xB0.toByte(), spec.cc.toByte(), clamped.toByte()))
+    return clamped
+}
+
+/** Hardware-style bank pill toggling the 8 simultaneous rotary knobs between PANEL 8 and MACROS 1-8. */
+@Composable
+fun WorkstationBankPill(theme: Theme, ui: FaceplateUi, scale: Float, modifier: Modifier = Modifier) {
+    val pad = max(2f, 2.5f * scale)
+    val fontSize = max(8.5f, 10.5f * scale)
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.22f))
+            .border(1.dp, theme.label.color.copy(alpha = 0.16f), RoundedCornerShape(50))
+            .padding(pad.dp),
+        horizontalArrangement = Arrangement.spacedBy((2f * scale).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for ((title, bank) in listOf("PANEL 8" to FaceplateUi.KnobBank.PANEL, "MACROS 1–8" to FaceplateUi.KnobBank.MACROS)) {
+            val active = ui.knobBank == bank
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(50))
+                    .background(if (active) theme.key.color else Color.Transparent)
+                    .clickable(remember { MutableInteractionSource() }, null) { ui.knobBank = bank }
+                    .testTag("bank-${bank.raw}")
+                    .semantics { contentDescription = "$title knob bank"; role = Role.Tab },
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    title,
+                    Modifier.padding(horizontal = 4.dp),
+                    style = TextStyle(
+                        fontFamily = RfmFonts.hardware,
+                        fontSize = dsp(fontSize),
+                        letterSpacing = dsp(fontSize * 0.08f),
+                        color = if (active) theme.keyText.color else theme.label.color.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = dsp(7f), maxFontSize = dsp(fontSize)),
+                )
+            }
+        }
+    }
+}
+
+/** Slim quick-access strip for MASTER, SELECT, and VALUE (PRESETS) regardless of active knob bank. */
+@Composable
+fun WorkstationQuickNavBar(theme: Theme, feed: PanelFeed, scale: Float, modifier: Modifier = Modifier) {
+    val fontSize = max(8f, 9.5f * scale)
+    val corner = RoundedCornerShape(50)
+    Row(
+        modifier
+            .clip(corner)
+            .background(Color.Black.copy(alpha = 0.16f))
+            .border(1.dp, theme.label.color.copy(alpha = 0.14f), corner)
+            .padding(horizontal = max(3f, 4f * scale).dp, vertical = max(2f, 2f * scale).dp),
+        horizontalArrangement = Arrangement.spacedBy(max(3f, 4f * scale).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        QuickEncoderPill(
+            label = "SEL",
+            knob = PanelKnob.SELECT,
+            theme = theme,
+            feed = feed,
+            fontSize = fontSize,
+            tag = "quick-select",
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
+        QuickEncoderPill(
+            label = "VAL",
+            knob = PanelKnob.PRESETS,
+            theme = theme,
+            feed = feed,
+            fontSize = fontSize,
+            tag = "quick-presets",
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
+        QuickMasterPill(
+            theme = theme,
+            feed = feed,
+            fontSize = fontSize,
+            modifier = Modifier.weight(1.1f).fillMaxHeight(),
+        )
+    }
+}
+
+@Composable
+private fun QuickEncoderPill(
+    label: String,
+    knob: PanelKnob,
+    theme: Theme,
+    feed: PanelFeed,
+    fontSize: Float,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(theme.bed.color.copy(alpha = 0.55f))
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .weight(0.32f)
+                .fillMaxHeight()
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    feed.turn(knob, -1)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText("−", style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(fontSize), color = theme.label.color))
+        }
+        BasicText(
+            label,
+            Modifier.weight(0.36f),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(fontSize),
+                letterSpacing = dsp(fontSize * 0.05f),
+                color = theme.keyText.color,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(fontSize)),
+        )
+        Box(
+            Modifier
+                .weight(0.32f)
+                .fillMaxHeight()
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    feed.turn(knob, 1)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText("+", style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(fontSize), color = theme.label.color))
+        }
+    }
+}
+
+@Composable
+private fun QuickMasterPill(
+    theme: Theme,
+    feed: PanelFeed,
+    fontSize: Float,
+    modifier: Modifier = Modifier,
+) {
+    feed.knobs.version
+    val pct = (feed.knobs.master.coerceIn(0, 1023) / 1023f * 100f).roundToInt()
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(theme.bed.color.copy(alpha = 0.55f))
+            .testTag("quick-master")
+            .pointerInput(feed) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val startMaster = feed.knobs.master
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        c.consume()
+                        val dx = (c.position.x - down.position.x) / density
+                        val dy = (c.position.y - down.position.y) / density
+                        val delta = dx - dy
+                        val next = (startMaster + (delta * feed.effectivePrecision.scale / 140f * 1023f).roundToInt())
+                            .coerceIn(0, 1023)
+                        feed.master(next)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            "MST $pct%",
+            Modifier.padding(horizontal = 4.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(fontSize),
+                letterSpacing = dsp(fontSize * 0.04f),
+                color = theme.led.color,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(fontSize)),
+        )
+    }
+}
+
+/**
+ * Macro rotary encoder (TIMB, ENV, FILT, CHAR, MOTN, SPAC, DRIV, PTCH -> MIDI CC 56..63)
+ * with glowing bipolar LED ring arc around the cap.
+ */
+@Composable
+fun MacroKnobView(
+    spec: MacroSpec,
+    size: Float,
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    modifier: Modifier = Modifier,
+    labelWidth: Float? = null,
+) {
+    val lf = max(9f, Math.round(size * 0.17f).toFloat())
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current.density
+    var dragging by remember(spec.index) { mutableStateOf(false) }
+    val value = ui.macroValues[spec.index]
+
+    Column(
+        modifier
+            .size((size + 28).dp, (lf + 6 + size + 6).dp)
+            .testTag("knob-macro-${spec.label}")
+            .semantics { contentDescription = "${spec.label} macro CC ${spec.cc} value $value" }
+            .pointerInput(spec, feed, ui) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val centerX = this.size.width / 2f
+                    val centerY = (lf + 6f + size / 2f) * density
+                    var activePrecision = feed.knobPrecision
+                    var anchorPos = down.position
+                    var startVal = ui.macroValues[spec.index]
+                    var lastSent = startVal
+                    var accumAngleDeg = 0f
+                    var prevAngleDeg: Float? = null
+                    var axis = 0 // 0=undecided, 1=vertical, 3=direct angular
+                    dragging = true
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            val twoFinger = ev.changes.count { it.pressed } >= 2
+                            val nextPrec = if (twoFinger) {
+                                if (feed.knobPrecision == KnobPrecision.NORMAL) KnobPrecision.FINE else KnobPrecision.SUPER_FINE
+                            } else {
+                                feed.knobPrecision
+                            }
+                            if (nextPrec != activePrecision) {
+                                activePrecision = nextPrec
+                                anchorPos = c.position
+                                startVal = ui.macroValues[spec.index]
+                                accumAngleDeg = 0f
+                                prevAngleDeg = KnobSpec.pointerAngleDeg(
+                                    (c.position.x - centerX) / density,
+                                    (c.position.y - centerY) / density,
+                                )
+                            }
+                            feed.activeModifierPrecision = if (twoFinger) nextPrec else null
+
+                            val dy = (c.position.y - anchorPos.y) / density
+                            val totalDx = (c.position.x - down.position.x) / density
+                            val totalDy = (c.position.y - down.position.y) / density
+                            if (!c.pressed) break
+                            c.consume()
+
+                            val mode = feed.touchMode
+                            if (axis == 0) {
+                                if (max(abs(totalDx), abs(totalDy)) <= 5f) continue
+                                if (mode == TouchMode.DIRECT) {
+                                    val curDxC = (c.position.x - centerX) / density
+                                    val curDyC = (c.position.y - centerY) / density
+                                    if (hypot(curDxC, curDyC) >= size * 0.18f) {
+                                        axis = 3
+                                        prevAngleDeg = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                                    } else {
+                                        axis = 1
+                                    }
+                                } else {
+                                    axis = 1
+                                }
+                            }
+
+                            val next = if (axis == 3) {
+                                val curDxC = (c.position.x - centerX) / density
+                                val curDyC = (c.position.y - centerY) / density
+                                if (activePrecision == KnobPrecision.NORMAL) {
+                                    KnobSpec.directAngleCc(curDxC, curDyC)
+                                } else {
+                                    val curA = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                                    val prevA = prevAngleDeg ?: curA
+                                    accumAngleDeg += KnobSpec.shortestAngleDelta(prevA, curA)
+                                    prevAngleDeg = curA
+                                    KnobSpec.ccFromAngleDelta(startVal, accumAngleDeg, activePrecision)
+                                }
+                            } else {
+                                KnobSpec.ccValue(startVal, dy, activePrecision, mode)
+                            }
+                            if (next != lastSent) {
+                                lastSent = next
+                                ui.setMacroValue(spec.index, next)
+                                sendMacroCc(feed, spec, next)
+                                if (next == 64 || next == 0 || next == 127) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                }
+                            }
+                        }
+                    } finally {
+                        dragging = false
+                        feed.activeModifierPrecision = null
+                    }
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val lw = max(size, min(size + 28, labelWidth ?: (size + 28)) - 2)
+        BasicText(
+            spec.label,
+            Modifier.width(lw.dp).height(lf.dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(lf),
+                letterSpacing = dsp(lf * 0.08f),
+                color = theme.label.color,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(lf * 0.5f), maxFontSize = dsp(lf)),
+        )
+        Spacer(Modifier.height(6.dp))
+        Box(contentAlignment = Alignment.BottomCenter) {
+            Canvas(Modifier.size(size.dp)) {
+                val deg = KnobSpec.ccAngle(value)
+                // Bipolar glowing LED ring centered at 12 o'clock (Canvas 270 deg)
+                val sweep = (value.coerceIn(0, 127) - 64) / 63.5f * 135f
+                drawRotaryKnobCap(
+                    sizeDp = size,
+                    theme = theme,
+                    pointerDeg = deg,
+                    arcStartDeg = 270f,
+                    arcSweepDeg = if (abs(sweep) < 2f) 3f else sweep,
+                    directRing = feed.touchMode == TouchMode.DIRECT,
+                )
+            }
+            if (dragging) {
+                val signed = value - 64
+                val txt = if (signed > 0) "+$signed" else "$signed"
+                Box(
+                    Modifier
+                        .offset(y = 3.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Palette.sheetBackground.copy(alpha = 0.92f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                        .testTag("macro-value-badge"),
+                ) {
+                    BasicText(
+                        txt,
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontSize = dsp(max(7f, Math.round(size * 0.15f).toFloat())),
+                            color = theme.led.color,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Places a bank of 4 Workstation knobs (either PanelKnob or MacroSpec) into pre-mapped [PRect] cells. */
+@Composable
+fun WorkstationKnobDeck(
+    panelKnobs: List<PanelKnob>,
+    macroSpecs: List<MacroSpec>,
+    rects: List<PRect>,
+    knobSize: Float,
+    m: FaceplateLayout.Mapper,
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+) {
+    val scaledSize = knobSize * m.s
+    val cell = FaceplateLayout.knobCell(scaledSize)
+    if (ui.knobBank == FaceplateUi.KnobBank.PANEL) {
+        panelKnobs.forEachIndexed { idx, knob ->
+            val r = rects.getOrNull(idx) ?: return@forEachIndexed
+            val mapped = m.rect(r)
+            KnobView(
+                knob = knob,
+                size = scaledSize,
+                theme = theme,
+                feed = feed,
+                labelWidth = mapped.w,
+                modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
+            )
+        }
+    } else {
+        macroSpecs.forEachIndexed { idx, spec ->
+            val r = rects.getOrNull(idx) ?: return@forEachIndexed
+            val mapped = m.rect(r)
+            MacroKnobView(
+                spec = spec,
+                size = scaledSize,
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                labelWidth = mapped.w,
+                modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
+            )
+        }
+    }
+}
+
+/** Renders the Workstation Console Strip: direct PanelLabel buttons + 1-tap HELP [GLO+EDIT] & PANIC (CC 123). */
+@Composable
+fun WorkstationConsoleStrip(
+    slots: List<FaceplateLayout.ConsoleButtonSlot>,
+    m: FaceplateLayout.Mapper,
+    theme: Theme,
+    feed: PanelFeed,
+) {
+    for (slot in slots) {
+        val r = m.rect(slot.rect)
+        val radius = slot.radius * m.s
+        val font = slot.font * m.s
+        when (val target = slot.target) {
+            is FaceplateLayout.ConsoleTarget.Label -> {
+                PanelButton(
+                    label = target.label,
+                    theme = theme,
+                    feed = feed,
+                    w = r.w,
+                    h = r.h,
+                    radius = radius,
+                    font = font,
+                    drop = 3.5f * m.s,
+                    modifier = Modifier.place(r),
+                )
+            }
+            is FaceplateLayout.ConsoleTarget.Action -> {
+                WorkstationActionButton(
+                    action = target.action,
+                    theme = theme,
+                    feed = feed,
+                    w = r.w,
+                    h = r.h,
+                    radius = radius,
+                    font = font,
+                    drop = 3.5f * m.s,
+                    modifier = Modifier.place(r),
+                )
+            }
+        }
+    }
+}
+
+/** Dedicated 1-tap Workstation Action Button (HELP [GLO+EDIT], PANIC CC 123). */
+@Composable
+fun WorkstationActionButton(
+    action: FaceplateLayout.ConsoleAction,
+    theme: Theme,
+    feed: PanelFeed,
+    w: Float,
+    h: Float,
+    radius: Float,
+    font: Float,
+    drop: Float = 3.5f,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    var pressed by remember(action) { mutableStateOf(false) }
+    val faceColor = when (action) {
+        FaceplateLayout.ConsoleAction.PANIC -> lerp(theme.key.color, Palette.recGlyph, if (pressed) 0.42f else 0.16f)
+        FaceplateLayout.ConsoleAction.HELP -> lerp(theme.key.color, theme.hi.color, if (pressed) 0.8f else 0.25f)
+    }
+    Box(
+        modifier
+            .size(w.dp, h.dp)
+            .testTag("button-${action.legend}")
+            .semantics { contentDescription = action.spoken; role = Role.Button }
+            .pointerInput(action, feed) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    pressed = true
+                    var inside = true
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Main)
+                        val c = ev.changes.firstOrNull { it.id == down.id }
+                        if (c == null || !c.pressed) break
+                        inside = c.position.x in 0f..this.size.width.toFloat() && c.position.y in 0f..this.size.height.toFloat()
+                        c.consume()
+                    }
+                    pressed = false
+                    if (inside) {
+                        when (action) {
+                            FaceplateLayout.ConsoleAction.HELP -> scope.launch { triggerHelpChord(feed) }
+                            FaceplateLayout.ConsoleAction.PANIC -> triggerMidiPanic(feed)
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            capFace(
+                face = faceColor,
+                hi = theme.hi.color,
+                lo = theme.lo.color,
+                radius = radius * density,
+                drop = drop * density,
+                dy = if (pressed) density else 0f,
+            )
+        }
+        Row(
+            Modifier.offset(y = if (pressed) 1.dp else 0.dp).padding(horizontal = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            if (action == FaceplateLayout.ConsoleAction.PANIC) {
+                Canvas(Modifier.size(max(5f, h * 0.13f).dp)) {
+                    drawCircle(Palette.recGlyph)
+                }
+            }
+            BasicText(
+                action.legend,
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontSize = dsp(font),
+                    letterSpacing = dsp(font * 0.06f),
+                    color = if (action == FaceplateLayout.ConsoleAction.HELP) theme.led.color else theme.keyText.color,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = dsp(max(6.5f, font * 0.5f)), maxFontSize = dsp(font)),
+            )
+        }
+    }
+}
+
+/** Workstation left-side Pitch Bend & Modulation wheel bay (Lote 4). */
+@Composable
+fun WorkstationWheelBay(
+    theme: Theme,
+    r: PRect,
+    scale: Float,
+    feed: PanelFeed? = null,
+    modifier: Modifier = Modifier,
+) {
+    PitchModWheelsContent(
+        theme = theme,
+        scale = scale,
+        feed = feed,
+        modifier = modifier
+            .place(r)
+            .testTag("wheel-bay"),
+    )
+}

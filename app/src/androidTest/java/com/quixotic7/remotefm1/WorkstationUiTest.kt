@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 RemoteFM1 contributors
+package com.quixotic7.remotefm1
+
+import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.quixotic7.remotefm1.ui.SheetPageId
+import com.quixotic7.remotefm1.ui.faceplate.DisplayScale
+import com.quixotic7.remotefm1.ui.faceplate.DisplayScaleStore
+import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
+import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
+import com.quixotic7.remotefm1.ui.faceplate.FaceplateView
+import com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode
+import com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore
+import com.quixotic7.remotefm1.ui.faceplate.KeybedZoomPrefs
+import com.quixotic7.remotefm1.ui.faceplate.PanelChip
+import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
+import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
+import com.quixotic7.remotefm1.ui.faceplate.PitchModSpec
+import com.quixotic7.remotefm1.ui.faceplate.ScreenProtector
+import com.quixotic7.remotefm1.ui.faceplate.WORKSTATION_MACROS
+import com.quixotic7.remotefm1.ui.theme.ThemeTokens
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Compose instrumentation tests for Workstation Desktop controls, wheels, and double-tap no-op behavior. */
+@RunWith(AndroidJUnit4::class)
+class WorkstationFaceplateUiTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val tokens by lazy {
+        ThemeTokens(
+            InstrumentationRegistry.getInstrumentation().targetContext.assets
+                .open("tokens.json").bufferedReader().readText(),
+        )
+    }
+
+    @Before
+    fun resetStores() {
+        DisplayScaleStore.resetForTest()
+        KeybedSettingsStore.resetForTest(isTablet = true)
+    }
+
+    private fun tick(ms: Long = 300) = rule.mainClock.advanceTimeBy(ms)
+
+    private fun showPadWorkstation(ui: FaceplateUi = FaceplateUi()): Pair<RecordingEngine, PanelFeed> {
+        val e = RecordingEngine()
+        val feed = PanelFeed(e)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            Box(Modifier.size(1194.dp, 834.dp)) {
+                FaceplateView(
+                    feed = feed,
+                    ui = remember { ui },
+                    theme = tokens.presets[0],
+                    chip = PanelChip.EMULATOR,
+                    protector = remember { ScreenProtector(null) },
+                    kind = FaceplateLayout.Kind.PAD_LANDSCAPE,
+                )
+            }
+        }
+        tick()
+        return e to feed
+    }
+
+    @Test
+    fun eightKnobsToggleBetweenPanel8AndMacros1To8() {
+        val ui = FaceplateUi()
+        val (e, _) = showPadWorkstation(ui)
+
+        rule.onNodeWithTag("bank-panel").assertIsDisplayed()
+        rule.onNodeWithTag("bank-macros").assertIsDisplayed()
+        for (lbl in listOf("Master", "Select", "Presets", "Algorithm", "KN1", "KN2", "KN3", "KN4")) {
+            rule.onNodeWithTag("knob-$lbl").assertIsDisplayed()
+        }
+
+        rule.onNodeWithTag("bank-macros").performClick()
+        tick()
+        assertEquals(FaceplateUi.KnobBank.MACROS, ui.knobBank)
+        for (spec in WORKSTATION_MACROS) {
+            rule.onNodeWithTag("knob-macro-${spec.label}").assertIsDisplayed()
+        }
+
+        // Drag TIMB macro knob upward -> updates macroValues[0] and sends CC 56
+        rule.onNodeWithTag("knob-macro-TIMB").performTouchInput {
+            val d = 1.dp.toPx()
+            down(center)
+            for (i in 1..10) moveTo(center + Offset(0f, -4f * d * i))
+            up()
+        }
+        tick()
+        assertTrue("TIMB macro increased above 64 (was ${ui.macroValues[0]})", ui.macroValues[0] > 64)
+        assertTrue(
+            "Expected CC 56 emitted by TIMB macro",
+            e.midiEvents.any { (bytes, toFw) ->
+                toFw && bytes.size >= 3 && (bytes[0].toInt() and 0xF0) == 0xB0 && (bytes[1].toInt() and 0xFF) == 56
+            },
+        )
+
+        rule.onNodeWithTag("bank-panel").performClick()
+        tick()
+        assertEquals(FaceplateUi.KnobBank.PANEL, ui.knobBank)
+        rule.onNodeWithTag("knob-KN1").assertIsDisplayed()
+    }
+
+    @Test
+    fun helpButtonPanicButtonAndPitchModWheelsWork() {
+        val (e, feed) = showPadWorkstation()
+
+        rule.onNodeWithTag("button-HELP").assertIsDisplayed()
+        rule.onNodeWithTag("button-PANIC").assertIsDisplayed()
+        rule.onNodeWithTag("wheel-pitch").assertIsDisplayed()
+        rule.onNodeWithTag("wheel-mod").assertIsDisplayed()
+
+        // HELP sends [GLO + EDIT] chord
+        rule.onNodeWithTag("button-HELP").performTouchInput {
+            down(center)
+            up()
+        }
+        tick(250)
+        val btnEvents = e.of(RfmEngine.EV_BUTTON)
+        val gloId = PanelLabel.GLO.ordinal + 100
+        val editId = PanelLabel.EDIT.ordinal + 100
+        assertTrue("HELP pressed GLO", btnEvents.any { it.second == gloId && it.third == 1 })
+        assertTrue("HELP pressed EDIT", btnEvents.any { it.second == editId && it.third == 1 })
+        assertTrue("HELP released EDIT", btnEvents.any { it.second == editId && it.third == 0 })
+        assertTrue("HELP released GLO", btnEvents.any { it.second == gloId && it.third == 0 })
+
+        // PANIC sends CC 123 across all 16 MIDI channels
+        rule.onNodeWithTag("button-PANIC").performTouchInput {
+            down(center)
+            up()
+        }
+        tick()
+        val panicChannels = e.midiEvents
+            .filter { (b, toFw) -> toFw && b.size >= 3 && (b[0].toInt() and 0xF0) == 0xB0 && (b[1].toInt() and 0xFF) == 123 }
+            .map { (b, _) -> b[0].toInt() and 0x0F }
+            .toSet()
+        assertEquals((0 until 16).toSet(), panicChannels)
+        assertTrue(feed.toast.current?.text?.contains("CC 123") == true)
+
+        // Pitch wheel bends up and spring-returns to 0x2000 on release
+        e.midiEvents.clear()
+        rule.onNodeWithTag("wheel-pitch").performTouchInput {
+            down(center)
+            moveTo(Offset(centerX, height * 0.15f))
+            up()
+        }
+        tick(2000)
+        val pitchEvents = e.midiEvents.filter { (b, toFw) -> toFw && b.size >= 3 && (b[0].toInt() and 0xF0) == 0xE0 }
+        assertTrue("Pitch wheel emitted bend events", pitchEvents.isNotEmpty())
+        val lastPitch = pitchEvents.last().first
+        val last14 = (lastPitch[1].toInt() and 0x7F) or ((lastPitch[2].toInt() and 0x7F) shl 7)
+        assertEquals("Pitch wheel returned to center 0x2000", PitchModSpec.PITCH_CENTER, last14)
+
+        // Mod wheel latches CC#1 > 64 when dragged upward
+        rule.onNodeWithTag("wheel-mod").performTouchInput {
+            down(center)
+            moveTo(Offset(centerX, height * 0.15f))
+            up()
+        }
+        tick()
+        val modEvents = e.midiEvents.filter { (b, toFw) ->
+            toFw && b.size >= 3 && (b[0].toInt() and 0xF0) == 0xB0 && (b[1].toInt() and 0xFF) == 1
+        }
+        assertTrue("Mod wheel emitted CC#1", modEvents.isNotEmpty())
+        assertTrue("Mod wheel latched high", (modEvents.last().first[2].toInt() and 0x7F) > 64)
+    }
+
+    @Test
+    fun doubleTapOnDisplayDoesNotToggleExpandedDisplay() {
+        val ui = FaceplateUi()
+        val (_, feed) = showPadWorkstation(ui)
+        assertTrue(ui.expandedDisplay)
+        val scaleBefore = ui.displayScale
+
+        rule.onNodeWithTag("display").performTouchInput { doubleClick() }
+        tick()
+        assertTrue(ui.expandedDisplay)
+        assertEquals(scaleBefore, ui.displayScale, 0.0001f)
+
+        ui.toggleExpandedDisplay(feed)
+        assertTrue(ui.expandedDisplay)
+    }
+}
+
+/** End-to-end MainActivity Compose UI checks for Emulator-Only 0.5.0, Display Scale, Themes, and Keybed settings. */
+@RunWith(AndroidJUnit4::class)
+class WorkstationAppUiTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private fun tick(ms: Long = 400) = rule.mainClock.advanceTimeBy(ms)
+
+    @Before
+    fun setup() {
+        DisplayScaleStore.resetForTest()
+        KeybedSettingsStore.resetForTest(isTablet = true)
+        rule.activity.getSharedPreferences("rfm1", Context.MODE_PRIVATE).edit()
+            .remove(DisplayScale.PREF_KEY)
+            .remove(HostKeybedMode.PREF_KEY)
+            .remove(KeybedZoomPrefs.KEY)
+            .apply()
+        rule.mainClock.autoAdvance = false
+    }
+
+    @Test
+    fun emulatorOnlyStartupHasNoFm1SourceOrBuiltInSection() {
+        val m = AppModel.peek()!!
+        assertEquals(Source.TABLET, m.source)
+
+        rule.onNodeWithTag("grabber").performClick()
+        tick()
+        tick()
+        rule.onNodeWithTag("sheet").assertIsDisplayed()
+
+        assertTrue(rule.onAllNodesWithTag("source-fm1").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("source-tablet").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("Sound source", substring = true).fetchSemanticsNodes().isEmpty())
+
+        rule.onNodeWithTag("row-firmware").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        tick()
+        assertEquals(SheetPageId.FIRMWARE, rule.activity.appUi.page)
+        assertTrue(rule.onAllNodesWithText("Built in", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun workstationThemesAreSelectable() {
+        val prefs = rule.activity.getSharedPreferences("rfm1", Context.MODE_PRIVATE)
+        rule.onNodeWithTag("grabber").performClick()
+        tick()
+        rule.onNodeWithTag("sheet").assertIsDisplayed()
+
+        for (themeName in listOf("Studio Gray", "High Contrast Dark", "High Contrast Light")) {
+            rule.onNodeWithTag("swatch-$themeName")
+                .performSemanticsAction(SemanticsActions.OnClick)
+            tick()
+            assertEquals(themeName, prefs.getString("rfm1.theme", null))
+        }
+
+        rule.onNodeWithTag("swatch-Tangerine")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+    }
+
+    @Test
+    fun settingsDisplayScaleAndKeybedModeZoomPersistAndApply() {
+        val prefs = rule.activity.getSharedPreferences("rfm1", Context.MODE_PRIVATE)
+        rule.onNodeWithTag("grabber").performClick()
+        tick()
+        tick()
+        rule.onNodeWithTag("row-settings").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        tick()
+        assertEquals(SheetPageId.SETTINGS, rule.activity.appUi.page)
+
+        // Display scale 1x..2x, default 1.50x
+        assertEquals(DisplayScale.X1_50, DisplayScaleStore.current)
+        for (i in DisplayScale.entries.indices) {
+            rule.onNodeWithTag("screen-scale-$i").assertExists()
+        }
+        rule.onNodeWithTag("screen-scale-0").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(DisplayScale.X1_00, DisplayScaleStore.current)
+        assertEquals("1.00", prefs.getString(DisplayScale.PREF_KEY, null))
+
+        rule.onNodeWithTag("screen-scale-4").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(DisplayScale.X2_00, DisplayScaleStore.current)
+        assertEquals("2.00", prefs.getString(DisplayScale.PREF_KEY, null))
+
+        rule.onNodeWithTag("screen-scale-2").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(DisplayScale.X1_50, DisplayScaleStore.current)
+
+        // Keybed mode: Compact Test vs 2-Row 8-Oct + horizontal zoom
+        rule.onNodeWithTag("keybed-mode-0").assertExists()
+        rule.onNodeWithTag("keybed-mode-1").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(HostKeybedMode.DUAL_ROW_8OCT, KeybedSettingsStore.mode)
+        assertEquals(HostKeybedMode.DUAL_ROW_8OCT.raw, prefs.getString(HostKeybedMode.PREF_KEY, null))
+
+        val zoomBefore = KeybedSettingsStore.visibleNaturalsPerRow
+        rule.onNodeWithTag("keybed-zoom", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("keybed-zoom-plus", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        val expectedPlus = KeybedZoomPrefs.stepBy(zoomBefore, KeybedZoomPrefs.STEP)
+        assertEquals(expectedPlus, KeybedSettingsStore.visibleNaturalsPerRow)
+        assertEquals(expectedPlus, KeybedZoomPrefs.read(prefs))
+
+        rule.onNodeWithTag("keybed-zoom-minus", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(zoomBefore, KeybedSettingsStore.visibleNaturalsPerRow)
+
+        // Close sheet and confirm Dual-Row 8-Octave bar is rendered on the faceplate
+        rule.onNodeWithTag("sheet-grabber").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        tick()
+        rule.onNodeWithTag("dual-keybed-bar", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("dual-range-strip", useUnmergedTree = true).assertIsDisplayed()
+
+        // Switch back to Compact Test and confirm compact bar returns
+        rule.onNodeWithTag("grabber").performClick()
+        tick()
+        tick()
+        rule.onNodeWithTag("row-settings").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        tick()
+        rule.onNodeWithTag("keybed-mode-0").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(HostKeybedMode.COMPACT_TEST, KeybedSettingsStore.mode)
+        rule.onNodeWithTag("sheet-grabber").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        tick()
+        rule.onNodeWithTag("compact-keybed-bar", useUnmergedTree = true).assertIsDisplayed()
+    }
+}

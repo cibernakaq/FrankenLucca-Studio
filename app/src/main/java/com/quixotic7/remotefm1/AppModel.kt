@@ -108,11 +108,11 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     private val mirrorQueued = java.util.concurrent.atomic.AtomicBoolean(false)
 
     // ---- what the UI shows (Compose state, written on the main thread)
-    var source by mutableStateOf(Source.FM1)
+    var source by mutableStateOf(Source.TABLET)
         private set
     var mode by mutableStateOf(Mode.PATTERN)
         private set
-    var selected by mutableStateOf("choralroot")
+    var selected by mutableStateOf("")
         private set
     var soundOn by mutableStateOf(false)
         private set
@@ -227,9 +227,17 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
         val a = RfmEngine.cores().getJSONArray("cores")
         cores = (0 until a.length()).map { a.getJSONObject(it) }.sortedBy { ORDER.indexOf(it.getString("id")).let { i -> if (i < 0) 99 else i } }
-        fw.start(CoreInfo.builtInList(RfmEngine.cores()))
+        fw.start(emptyList())
         catalog = fw.catalog.value
-        fw.wireStore(changed = { main.post { catalog = fw.catalog.value } }, replace = { old, new ->
+        fw.wireStore(changed = {
+            main.post {
+                catalog = fw.catalog.value
+                if (selected.isEmpty() && catalog.isNotEmpty()) {
+                    select(catalog.first().id)
+                    if (mode != Mode.CORE) useMode(Mode.CORE)
+                }
+            }
+        }, replace = { old, new ->
             // (an update replaces older files: a safety copy first; the selection follows to the new key)
             old.forEach { o -> runCatching { safety.safetyCopy(o.key, FlashHistory.Reason.BeforeUpdate(o.version, new.version)) } }
             main.post {
@@ -245,21 +253,20 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         com.quixotic7.remotefm1.folder.RemoteFolderNative.start()       // (the native file API follows the folder)
         com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(ctx)     // (a Fantasy CFW's RemoteFM1 folder)
         val r = fw.resolveSelection(options.core, CoreRef.fromJson(prefs.getString(KEY_CORE_REF, null)), prefs.getString(KEY_CORE, null))
-        selected = r?.key ?: pick(options.core, cores.map { it.getString("id") }) ?: "choralroot"
+        selected = r?.key ?: ""
         fallbackNote = r?.note ?: ""
         saveSelection()
         outputList = outputs.list
         outputPick = prefs.getString(KEY_OUTPUT, AudioRoute.AUTO)?.takeIf { it != AudioRoute.USB } ?: AudioRoute.AUTO
         usbAudio = prefs.getBoolean(KEY_USB_AUDIO, false)
         enableVirtual(options.virtual)                      // (listed to other apps only when asked for)
-        RfmMidi.start(ctx, link.let { if (options.virtual) Fm1Candidate.VIRTUAL_NAME else "" })
-        RfmMidi.addListener { main.post { if (!linkPaused) link.rescan(); refreshMidi() } }
-        Log.i(TAG, "backend $backend, cores ${cores.map { it.getString("id") }}, last Bluetooth unit ${reconnect.address}")
-        val src = when (options.source) {
-            "tablet" -> Source.TABLET
-            "fm1" -> Source.FM1
-            else -> if (prefs.getString(KEY_SOURCE, "fm1") == "tablet") Source.TABLET else Source.FM1
+        RfmMidi.initContext(ctx)
+        val src = if (options.source == "fm1" && BuildConfig.DEBUG) Source.FM1 else Source.TABLET
+        if (src == Source.FM1 || options.virtual || options.fake || options.fakeBle) {
+            RfmMidi.start(ctx, link.let { if (options.virtual) Fm1Candidate.VIRTUAL_NAME else "" })
+            RfmMidi.addListener { main.post { if (!linkPaused) link.rescan(); refreshMidi() } }
         }
+        Log.i(TAG, "backend $backend, source $src, cores ${cores.map { it.getString("id") }}")
         useSource(src)
         val m = when (options.mode) {
             "core" -> Mode.CORE
@@ -275,11 +282,17 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
 
     // ---------------------------------------------------------------- control (the main thread)
     fun useSource(s: Source) {
-        if (s != source) Log.i(TAG, "user: Sound source ${if (s == Source.FM1) "FM-1" else "this tablet (the link stops)"}")
-        source = s
-        prefs.edit().putString(KEY_SOURCE, if (s == Source.FM1) "fm1" else "tablet").apply()
-        if (s == Source.FM1) link.start() else link.stop()
-        if (mode == Mode.CORE) engine.attach(s == Source.FM1)
+        val effective = if (s == Source.FM1 && !BuildConfig.DEBUG && !options.fake && !options.virtual) Source.TABLET else s
+        if (effective != source) Log.i(TAG, "user: Sound source ${if (effective == Source.FM1) "FM-1" else "this tablet (the link stops)"}")
+        source = effective
+        prefs.edit().putString(KEY_SOURCE, if (effective == Source.FM1) "fm1" else "tablet").apply()
+        if (effective == Source.FM1) {
+            RfmMidi.start(ctx, link.let { if (options.virtual) Fm1Candidate.VIRTUAL_NAME else "" })
+            link.start()
+        } else {
+            link.stop()
+        }
+        if (mode == Mode.CORE) engine.attach(effective == Source.FM1)
         playingChanged()
     }
 
@@ -288,6 +301,11 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         if (m == Mode.CORE) {
             if (!bootSelected()) {
                 mode = Mode.PATTERN
+                pushAudio()
+                engine.setClock(RfmEngine.CLOCK_NONE)
+                flash.saveStopped()
+                engine.attach(false)
+                playingChanged()
                 return
             }
             mode = m
@@ -512,6 +530,14 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     }
 
     private fun bootSelected(): Boolean {
+        if (fw.catalog.value.isEmpty() || selected.isEmpty()) {
+            if (booted != null) {
+                flash.unload()
+                booted = null
+            }
+            message = NO_FIRMWARE_MESSAGE
+            return false
+        }
         if (booted == selected) return true
         if (booted != null) {                                   // (another core: its flash saved, let go)
             flash.unload()
@@ -663,6 +689,20 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     fun refreshCatalog() {
         fw.rescan()
         catalog = fw.catalog.value
+        if (selected.isNotEmpty() && fw.core(selected) == null) {
+            selected = fw.catalog.value.firstOrNull()?.id ?: ""
+            saveSelection()
+            if (selected.isEmpty()) {
+                if (booted != null) {
+                    flash.unload()
+                    booted = null
+                }
+                if (mode == Mode.CORE) useMode(Mode.PATTERN)
+                else message = NO_FIRMWARE_MESSAGE
+            } else if (mode == Mode.CORE) {
+                select(selected)
+            }
+        }
     }
 
     /** (A4) an .rfm1 added (Add firmware…, Open with): copied in and checked off the main thread; played when good */
@@ -692,8 +732,9 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
 
     /** what the notification says: "RemoteFM1 is playing ChoralRoot" */
     val playingText: String
-        get() = if (mode == Mode.CORE) "RemoteFM1 is playing ${nameOf(selected)}"
-        else "RemoteFM1: the test pattern on the FM-1"
+        get() = if (mode == Mode.CORE && selected.isNotEmpty()) "RemoteFM1 is playing ${nameOf(selected)}"
+        else if (source == Source.FM1) "RemoteFM1: the test pattern on the FM-1"
+        else "RemoteFM1: no firmware loaded"
 
     /** the engine or the link is running: the foreground service keeps them in the background */
     val playing: Boolean get() = source == Source.FM1 || (mode == Mode.CORE && soundOn)
@@ -733,6 +774,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     // the remembered unit reopened at launch and after it dropped (ReconnectPolicy)
     private var wasOpen = false
     private fun reconnectTick(now: Long) {
+        if (source != Source.FM1) return
         val addr = reconnect.address ?: return
         if (linkPaused) return                                  // (A7: an install or a cartridge has the FM-1)
         if (backend.isFake || !mayConnectBluetooth()) return
@@ -790,8 +832,10 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         }
         // the screen being sent: the core's in Core mode, the link's pattern otherwise (only while Diagnostics shows it)
         if (!previewWanted) {
-            if (midiEntries.size != RfmMidi.entries().size) refreshMidi()
-            reconnectTick(SystemClock.elapsedRealtime())
+            if (source == Source.FM1) {
+                if (midiEntries.size != RfmMidi.entries().size) refreshMidi()
+                reconnectTick(SystemClock.elapsedRealtime())
+            }
             return
         }
         val seq: Int
@@ -806,8 +850,10 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
             preview.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
             previewFrame.intValue = seq
         }
-        if (midiEntries.size != RfmMidi.entries().size) refreshMidi()
-        reconnectTick(SystemClock.elapsedRealtime())
+        if (source == Source.FM1) {
+            if (midiEntries.size != RfmMidi.entries().size) refreshMidi()
+            reconnectTick(SystemClock.elapsedRealtime())
+        }
     }
 
     private fun enableVirtual(on: Boolean) {
@@ -837,6 +883,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         const val TAG = "RFMApp"
         const val PKG = "com.quixotic7.remotefm1"
         const val MAX_EVENTS = 12
+        const val NO_FIRMWARE_MESSAGE = "Import a .rfm1 firmware (e.g. Felucca Unleashed) in Firmware"
         private const val KEY_CORE = "core"
         private const val KEY_CORE_REF = "coreRef"
         private const val KEY_SOURCE = "source"

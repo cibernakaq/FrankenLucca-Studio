@@ -287,8 +287,8 @@ class FirmwareTest {
 
     // ---- the library, the catalog, Get firmware
 
-    /** the library with the real loader: a valid file kept, a bad one refused with its reason and not kept; the
-     *  imported Felucca next to the built-in one, both playing (iOS testImportedFeluccaNextToTheNativeOne) */
+    /** the library with the real loader: a valid file kept, a bad one refused with its reason and not kept;
+     *  multiple imported .rfm1 firmwares listed and playing in Emulator-Only 0.5.0 */
     @Test fun libraryWithTheRealLoader() {
         name = "library"
         val dir = File(ctx.cacheDir, "test-library").also { it.deleteRecursively() }
@@ -301,45 +301,42 @@ class FirmwareTest {
         assertTrue(bad.error!!, bad.error!!.startsWith("not a WebAssembly module"))
         assertFalse(bad.error!!.contains(".import-"))
         assertEquals(1, lib.files.value.size)
-        val f = lib.import(rfm1("felucca"))
-        assertEquals("felucca", f.coreID)
-        assertEquals(5, lib.details(AMB_SHA).licenses.size)
-
-        assertTrue(RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir) >= 6)
-        val cat = CorePicker.catalog(CoreInfo.builtInList(RfmEngine.cores()), lib.cores())
-        val native = cat.first { it.id == "felucca" }
-        val wasm = cat.first { it.imported && it.firmwareID == "felucca" }
-        assertEquals("native", native.kind)
-        assertEquals("wasm", wasm.kind)
-        assertEquals("rfm1:" + wasm.sha256, wasm.id)
-        // (the fixture's own version: the built-in Felucca may be newer than the .rfm1 fixture, 1.8.0 since A3)
-        assertEquals(f.version, wasm.version)
-        assertTrue(native.version.isNotEmpty())
-        assertEquals(cat.size, cat.map { it.id }.toSet().size)
-        assertEquals("choralroot", CorePicker.pick(null, cat))
-        assertEquals(CoreRef.Resolved(wasm.id, "", true), CoreRef(wasm).resolve(cat))
-        assertEquals(CoreRef.Resolved("felucca", "", true), CoreRef(native).resolve(cat))
-        val out = JSONObject()
-        for (c in listOf(native, wasm)) {
-            RfmEngine().use { e ->
-                assertEquals(null, if (c.imported) e.loadWasm(c.path) else e.load(c.id))
-                assertTrue(e.boot())
-                e.setClock(RfmEngine.CLOCK_CALLER)
-                e.run(1500)
-                e.event(RfmEngine.EV_KEY, WasmCoreUnderTest.KEY_D4, 1)
-                val au = e.run(1000)
-                assertEquals(c.kind, e.status().getString("kind"))
-                assertTrue("${c.title} is silent", au.rms > 0.0005)
-                out.put(c.kind, au.rms)
+        val labelsFile = File(ctx.cacheDir, "test-labels-core.rfm1").apply {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/labels_core.rfm1").use { i ->
+                outputStream().use { i.copyTo(it) }
             }
         }
-        r.put("felucca_rms", out).put("pass", true)
+        val lc = lib.import(labelsFile)
+        assertEquals(null, lc.error)
+        assertEquals(5, lib.details(AMB_SHA).licenses.size)
+
+        assertEquals(0, RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir))
+        val cat = CorePicker.catalog(emptyList(), lib.cores())
+        val wasmAmb = cat.first { it.imported && it.firmwareID == "amb" }
+        assertEquals("wasm", wasmAmb.kind)
+        assertEquals("rfm1:" + wasmAmb.sha256, wasmAmb.id)
+        assertEquals(a.version, wasmAmb.version)
+        assertEquals(cat.size, cat.map { it.id }.toSet().size)
+        assertEquals(cat.first().id, CorePicker.pick(null, cat))
+        assertEquals(CoreRef.Resolved(wasmAmb.id, "", true), CoreRef(wasmAmb).resolve(cat))
+        val out = JSONObject()
+        RfmEngine().use { e ->
+            assertEquals(null, e.loadWasm(wasmAmb.path))
+            assertTrue(e.boot())
+            e.setClock(RfmEngine.CLOCK_CALLER)
+            e.run(1500)
+            e.event(RfmEngine.EV_KEY, WasmCoreUnderTest.KEY_D4, 1)
+            val au = e.run(1000)
+            assertEquals("wasm", e.status().getString("kind"))
+            assertTrue("${wasmAmb.title} is silent", au.rms > 0.0005)
+            out.put("wasm", au.rms)
+        }
+        r.put("amb_rms", out).put("pass", true)
         dir.deleteRecursively()
     }
 
     /** A4's "done when": the real feeds read, Melodee and Felucca installed from them (size, SHA-256 and the loader
-     *  checked), both playing next to the built-in cores; Melodee is listed (no built-in one), the built-in Felucca of
-     *  the same version hides the catalog's from the list */
+     *  checked) and playing in Emulator-Only 0.5.0 (zero built-in cores) */
     @Test fun catalogInstallsMelodeeAndFelucca() {
         name = "catalog_install"
         val dir = File(ctx.cacheDir, "test-catalog").also { it.deleteRecursively() }
@@ -351,16 +348,13 @@ class FirmwareTest {
         assumeTrue("no network: ${store.problem.value}", store.available.value.isNotEmpty())
         r.put("check_ms", SystemClock.elapsedRealtime() - t0).put("report", store.report.value.joinToString(" | "))
             .put("problem", store.problem.value).put("available", store.available.value.size)
-        assertTrue(RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir) >= 6)
-        val builtIn = CoreInfo.builtInList(RfmEngine.cores())
+        assertEquals(0, RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir))
+        val builtIn = emptyList<CoreInfo>()
         val listed = store.list(builtIn).map { it.id }
         assertTrue("melodee not listed: $listed", "melodee" in listed)
-        // the built-in Felucca hides the catalog's of its version or older; a newer one is offered
+        assertTrue("felucca not listed: $listed", "felucca" in listed)
         val fel = store.available.value.first { it.id == "felucca" }
-        val felBuiltIn = builtIn.first { it.id == "felucca" }
-        assertEquals("felucca ${fel.version} vs built in ${felBuiltIn.version}",
-            FirmwareVersion.less(felBuiltIn.version, fel.version), "felucca" in listed)
-        r.put("felucca_listed", "felucca" in listed).put("felucca_catalog", fel.version).put("felucca_built_in", felBuiltIn.version)
+        r.put("felucca_listed", "felucca" in listed).put("felucca_catalog", fel.version)
         for (id in listOf("melodee", "felucca")) {
             val e = store.available.value.first { it.id == id }
             assertEquals(InstallState.NotInstalled, store.state(e))
@@ -373,7 +367,7 @@ class FirmwareTest {
                 .put("from", e.downloads.first().url))
         }
         val cat = CorePicker.catalog(builtIn, lib.cores())
-        assertEquals(builtIn.size + 2, cat.size)
+        assertEquals(2, cat.size)
         for (c in cat.filter { it.imported }) {
             RfmEngine().use { e ->
                 assertEquals(null, e.loadWasm(c.path))

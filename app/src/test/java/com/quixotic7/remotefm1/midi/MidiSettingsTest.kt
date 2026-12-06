@@ -39,4 +39,20 @@ class MidiSettingsTest {
         assertEquals("Channel 16", KeyChannel.of(16).longLabel)
         assertEquals(18, KeyChannel.groups.flatten().size)
     }
+
+    @Test fun launchkeyAutoMapDefaultsOnAndBackwardCompat() {
+        assertTrue(MidiSettings().launchkeyAutoMap)
+        assertTrue(MidiSettings.fromJson(null).launchkeyAutoMap)
+        assertTrue(MidiSettings.fromJson("{}").launchkeyAutoMap)
+        // Legacy JSON produced before launchkeyAutoMap existed must default to true
+        val legacyJson = """{"keyChannel":0,"notesPlayKeys":true,"transpose":-1,"keyNotesToFirmware":false,"useLearnedMap":true,"keyTouch":true,"touchMode":"relative","expressiveVelocity":true}"""
+        val legacy = MidiSettings.fromJson(legacyJson)
+        assertTrue(legacy.launchkeyAutoMap)
+        assertEquals(-1, legacy.transpose)
+
+        val disabled = MidiSettings().copy(launchkeyAutoMap = false)
+        assertFalse(MidiSettings.fromJson(disabled.toJson()).launchkeyAutoMap)
+        val reenabled = MidiSettings.fromJson(disabled.toJson()).copy(launchkeyAutoMap = true)
+        assertTrue(MidiSettings.fromJson(reenabled.toJson()).launchkeyAutoMap)
+    }
 }

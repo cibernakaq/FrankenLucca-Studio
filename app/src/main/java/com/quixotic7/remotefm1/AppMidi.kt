@@ -18,8 +18,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.quixotic7.remotefm1.managers.UsbMidiDecoder
 import com.quixotic7.remotefm1.midi.ControllerInput
+import com.quixotic7.remotefm1.midi.LaunchkeyProfile
 import com.quixotic7.remotefm1.midi.LearnEngine
 import com.quixotic7.remotefm1.midi.MidiMapStore
+import com.quixotic7.remotefm1.midi.MidiMessage
 import com.quixotic7.remotefm1.midi.MidiMode
 import com.quixotic7.remotefm1.midi.MidiSettings
 import com.quixotic7.remotefm1.omx.OmxAndroidMidi
@@ -30,6 +32,7 @@ import com.quixotic7.remotefm1.omx.OmxScreen
 import com.quixotic7.remotefm1.omx.PanelOmxTarget
 import com.quixotic7.remotefm1.ui.faceplate.EnginePanel
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
+import com.quixotic7.remotefm1.ui.faceplate.LedLevel
 import com.quixotic7.remotefm1.ui.faceplate.MidiLearnMode
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.ToastCenter
@@ -40,9 +43,18 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
     val store = MidiMapStore(MidiMapStore.defaultFile(ctx.filesDir))
     var settings by mutableStateOf(MidiSettings.fromJson(prefs.getString(MidiSettings.PREFS_KEY, null)))
         private set
+    @Volatile private var currentSettings = settings
+    @Volatile private var learnedSources: Set<String> = emptySet()
+    @Volatile private var learnArmed = false
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    /** Optional main-thread mirror callback when a hardware macro CC (CC 56..63) arrives from a controller. */
+    var onMacroCc: ((index: Int, value: Int) -> Unit)? = null
     val input = ControllerInput(ctx, prefs) { b, n -> engine.midiIn(b, 0, n) }
     private val learnEngine = object : LearnEngine {
-        override fun learn(armed: Boolean) = engine.learn(armed)
+        override fun learn(armed: Boolean) {
+            learnArmed = armed
+            engine.learn(armed)
+        }
         override fun learnTake(msg: ByteArray) = engine.learnTake(msg)
     }
     val learn = MidiLearnMode(feed, learnEngine, store)
@@ -51,7 +63,11 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
     val move: com.quixotic7.remotefm1.move.MoveLink
 
     init {
-        store.follow { e, sp -> engine.setMidiMap(e, sp) }
+        store.follow { e, sp ->
+            engine.setMidiMap(e, sp)
+            learnedSources = store.mappings.mapTo(HashSet()) { it.src }
+        }
+        input.onMidiBytes = { desc, bytes, len -> routeControllerMidi(desc, bytes, len) }
         applySettings()
         val omxPrefs = object : OmxPrefs {
             override fun string(key: String) = prefs.getString(key, null)
@@ -75,8 +91,41 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
     fun update(s: MidiSettings) {
         if (s == settings) return
         settings = s
+        currentSettings = s
         prefs.edit().putString(MidiSettings.PREFS_KEY, s.toJson()).apply()
         applySettings()
+    }
+
+    private fun routeControllerMidi(desc: MidiDesc, bytes: ByteArray, len: Int) {
+        if (len <= 0) return
+        val msg = bytes.copyOf(len)
+        val ms = currentSettings
+        val isLk = LaunchkeyProfile.isLaunchkey(desc)
+        val rawLearned = ms.useLearnedMap && MidiMessage.of(msg)?.source?.let { it in learnedSources } == true
+        val autoMap = ms.launchkeyAutoMap && !learnArmed && !rawLearned
+
+        LaunchkeyProfile.panelButtonFor(msg, enabled = autoMap, isLaunchkeySource = isLk)?.let { ev ->
+            mainHandler.post {
+                if (ev.transport != LaunchkeyProfile.TransportAction.STOP ||
+                    !ev.down ||
+                    LedLevel.lit(feed.lights.playGreen)
+                ) {
+                    feed.button(ev.label, ev.down)
+                }
+            }
+        }
+
+        val routed = LaunchkeyProfile.translate(msg, enabled = autoMap, isLaunchkeySource = isLk)
+        for (out in routed) {
+            engine.midiIn(out, 0, out.size)
+            if (out.size >= 3 && (out[0].toInt() and 0xF0) == 0xB0) {
+                val macroIdx = LaunchkeyProfile.macroIndexForMacroCc(out[1].toInt() and 0x7F)
+                if (macroIdx != null) {
+                    val value = out[2].toInt() and 0x7F
+                    onMacroCc?.let { cb -> mainHandler.post { cb(macroIdx, value) } }
+                }
+            }
+        }
     }
 
     private fun applySettings() {

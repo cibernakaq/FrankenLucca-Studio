@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 RemoteFM1 contributors
+package com.quixotic7.remotefm1.ui
+
+import com.quixotic7.remotefm1.ui.faceplate.DualKeybedGeometry
+import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
+import com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode
+import com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore
+import com.quixotic7.remotefm1.ui.faceplate.KeybedZoomPrefs
+import com.quixotic7.remotefm1.ui.faceplate.MidiNoteUtil
+import com.quixotic7.remotefm1.ui.faceplate.PRect
+import com.quixotic7.remotefm1.ui.faceplate.PSize
+import com.quixotic7.remotefm1.ui.faceplate.PitchModSpec
+import com.quixotic7.remotefm1.ui.theme.MemPrefs
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.min
+
+class DualKeybedTest {
+
+    private fun overlaps(a: PRect, b: PRect, eps: Float = 0.01f): Boolean {
+        val ox = min(a.maxX, b.maxX) - maxOf(a.minX, b.minX)
+        val oy = min(a.maxY, b.maxY) - maxOf(a.minY, b.minY)
+        return ox > eps && oy > eps
+    }
+
+    @Test
+    fun eightOctaveBoundsC0ToC8AndMidiBytes() {
+        assertEquals(12, MidiNoteUtil.naturalIndexToMidi(0))
+        assertEquals("C0", MidiNoteUtil.noteName(12))
+        assertEquals(48, MidiNoteUtil.naturalIndexToMidi(21))
+        assertEquals("C3", MidiNoteUtil.noteName(48))
+        assertEquals(60, MidiNoteUtil.naturalIndexToMidi(28))
+        assertEquals("C4", MidiNoteUtil.noteName(60))
+        assertEquals(108, MidiNoteUtil.naturalIndexToMidi(56))
+        assertEquals("C8", MidiNoteUtil.noteName(108))
+
+        // Panning 0 -> C0 at bottom-left; panning max -> C8 at top-right
+        for (zoom in listOf(8, 10, 15, 21, 28)) {
+            val gMin = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = zoom, panNaturalOffset = 0f)
+            assertEquals("zoom=$zoom pan=0 bottom starts at C0", 12, gMin.rows[1].baseMidi)
+            assertTrue("zoom=$zoom pan=0 all keys >= 12", gMin.keys.all { it.midiNote in 12..108 })
+
+            val gMax = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = zoom, panNaturalOffset = gMin.maxPanOffset)
+            assertEquals("zoom=$zoom pan=max top ends at C8", 108, gMax.rows[0].endMidi)
+            assertTrue("zoom=$zoom pan=max all keys <= 108", gMax.keys.all { it.midiNote in 12..108 })
+        }
+
+        // Default rowBaseMidi = C4 (60) top / C3 (48) bottom for default tablet & phone zooms
+        val defTablet = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 15)
+        assertEquals(listOf(60, 48), defTablet.rowBaseMidis)
+        val defPhone = DualKeybedGeometry(PSize(740f, 142f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 10)
+        assertEquals(listOf(60, 48), defPhone.rowBaseMidis)
+
+        // Note On / Off MIDI bytes
+        assertArrayEquals(byteArrayOf(0x90.toByte(), 60, 110), MidiNoteUtil.noteOnBytes(60, 110))
+        assertArrayEquals(byteArrayOf(0x80.toByte(), 60, 0), MidiNoteUtil.noteOffBytes(60))
+    }
+
+    @Test
+    fun horizontalZoomRange8To28AndSharpAlignment() {
+        val lowClamped = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 2)
+        assertEquals(8, lowClamped.visibleNaturals)
+        val highClamped = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 50)
+        assertEquals(28, highClamped.visibleNaturals)
+
+        for (zoom in 8..28 step 2) {
+            val g = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = zoom)
+            assertEquals(zoom, g.visibleNaturals)
+            for (rowIdx in 0..1) {
+                val rowKeys = g.keys.filter { it.row == rowIdx }
+                val nats = rowKeys.filter { it.natural }
+                val sharps = rowKeys.filter { !it.natural }
+                assertEquals("zoom=$zoom row=$rowIdx naturals", zoom, nats.size)
+                for (s in sharps) {
+                    val below = nats.first { it.midiNote == s.midiNote - 1 }
+                    val above = nats.first { it.midiNote == s.midiNote + 1 }
+                    assertEquals(
+                        "zoom=$zoom sharp ${MidiNoteUtil.noteName(s.midiNote)} centered on gap",
+                        (below.rect.maxX + above.rect.minX) / 2f,
+                        s.rect.midX,
+                        0.02f,
+                    )
+                    assertTrue("sharp above natural", s.rect.maxY < below.rect.minY)
+                }
+                // Never place a sharp after E or B
+                for (n in nats) {
+                    val pc = n.midiNote % 12
+                    if (pc == 4 || pc == 11) {
+                        assertFalse("no sharp after E/B", sharps.any { it.midiNote == n.midiNote + 1 })
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun dualRowNonOverlapAndWithin40PercentViewportBudget() {
+        for (kind in FaceplateLayout.Kind.entries) {
+            val w = FaceplateLayout.workstation(kind)
+            val keybedRatio = w.keybed.h / kind.ref.h
+            val wheelRatio = w.wheels.h / kind.ref.h
+            assertTrue("${kind.name} keybed <= 40%", keybedRatio <= FaceplateLayout.MAX_KEYBED_HEIGHT_RATIO + 0.0001f)
+            assertTrue("${kind.name} wheels <= 40%", wheelRatio <= FaceplateLayout.MAX_KEYBED_HEIGHT_RATIO + 0.0001f)
+
+            // Compact Test mode keeps visual key stage <= 25% of viewport height
+            val compact = DualKeybedGeometry(PSize(w.keybed.w, w.keybed.h), HostKeybedMode.COMPACT_TEST)
+            val compactStageRatio = compact.touchStage.h / kind.ref.h
+            assertTrue(
+                "${kind.name} compact stage ratio $compactStageRatio <= 0.25",
+                compactStageRatio <= 0.255f,
+            )
+            assertFalse("${kind.name} compact header vs stage", overlaps(compact.headerRect, compact.touchStage))
+            assertTrue("${kind.name} compact stage inside keybed", compact.touchStage.maxY <= w.keybed.h + 0.01f)
+
+            // Dual-Row 8-Octave mode: 2 stacked rows strictly separated & zero key collisions
+            val dual = DualKeybedGeometry(PSize(w.keybed.w, w.keybed.h), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 15)
+            val r0 = dual.rows[0].stage
+            val r1 = dual.rows[1].stage
+            assertFalse("${kind.name} header vs row0", overlaps(dual.headerRect, r0))
+            assertFalse("${kind.name} row0 vs row1", overlaps(r0, r1))
+            assertTrue("${kind.name} row0 above row1", r0.maxY <= r1.minY + 0.01f)
+            assertTrue("${kind.name} row1 inside container", r1.maxY <= w.keybed.h + 0.01f)
+
+            for (i in dual.keys.indices) {
+                val ki = dual.keys[i]
+                val st = dual.rows[ki.row].stage
+                assertTrue("${kind.name} key inside row stage", ki.rect.minX >= st.minX - 0.1f && ki.rect.maxX <= st.maxX + 0.1f)
+                assertTrue("${kind.name} key vertical inside row stage", ki.rect.minY >= st.minY - 0.1f && ki.rect.maxY <= st.maxY + 0.1f)
+                for (j in i + 1 until dual.keys.size) {
+                    assertFalse("${kind.name} key collision", overlaps(ki.rect, dual.keys[j].rect))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun hitTestCompactAndDualRows() {
+        val compact = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.COMPACT_TEST)
+        // First natural F3 (hwKeyIndex 0), second natural G3 (hwKeyIndex 2), last natural G5 (hwKeyIndex 26)
+        val nats = compact.keys.filter { it.natural }
+        assertEquals(16, nats.size)
+        val f3 = nats.first()
+        val g5 = nats.last()
+        assertEquals(0, f3.hwKeyIndex)
+        assertEquals(26, g5.hwKeyIndex)
+        assertNotNull(compact.keyAt(f3.rect.midX, f3.rect.midY))
+        assertEquals(f3.midiNote, compact.keyAt(f3.rect.midX, f3.rect.midY)?.midiNote)
+        assertEquals(g5.midiNote, compact.keyAt(g5.rect.midX, g5.rect.midY)?.midiNote)
+
+        val dual = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 15)
+        val topC4 = dual.keys.first { it.row == 0 && it.natural }
+        val botC3 = dual.keys.first { it.row == 1 && it.natural }
+        assertEquals(60, dual.keyAt(topC4.rect.midX, topC4.rect.midY)?.midiNote)
+        assertEquals(48, dual.keyAt(botC3.rect.midX, botC3.rect.midY)?.midiNote)
+    }
+
+    @Test
+    fun pitchBend0x2000SpringBackAndModWheelMidiMath() {
+        // Center 0x2000 (8192) -> [0xE0, 0x00, 0x40]
+        assertEquals(0x2000, PitchModSpec.normalizedToPitch14(0.5f))
+        assertEquals(0.5f, PitchModSpec.pitch14ToNormalized(0x2000), 0.0001f)
+        assertArrayEquals(byteArrayOf(0xE0.toByte(), 0x00, 0x40), PitchModSpec.pitchBendBytes(PitchModSpec.PITCH_CENTER))
+        assertEquals("0", PitchModSpec.formatPitchBadge(0x2000))
+
+        // Extremes 0 and 0x3FFF
+        assertEquals(0, PitchModSpec.normalizedToPitch14(0f))
+        assertEquals(0x3FFF, PitchModSpec.normalizedToPitch14(1f))
+        assertArrayEquals(byteArrayOf(0xE0.toByte(), 0x00, 0x00), PitchModSpec.pitchBendBytes(0))
+        assertArrayEquals(byteArrayOf(0xE0.toByte(), 0x7F, 0x7F), PitchModSpec.pitchBendBytes(0x3FFF))
+
+        // Vertical Y mapping (top = 1f, center = 0.5f, bottom = 0f)
+        assertEquals(1f, PitchModSpec.yToNormalized(10f, 200f, 10f), 0.001f)
+        assertEquals(0.5f, PitchModSpec.yToNormalized(100f, 200f, 10f), 0.001f)
+        assertEquals(0f, PitchModSpec.yToNormalized(190f, 200f, 10f), 0.001f)
+
+        // Mod wheel CC#1 (0..127)
+        assertEquals(0, PitchModSpec.normalizedToMod7(0f))
+        assertEquals(127, PitchModSpec.normalizedToMod7(1f))
+        assertArrayEquals(byteArrayOf(0xB0.toByte(), 0x01, 0x00), PitchModSpec.modWheelBytes(0))
+        assertArrayEquals(byteArrayOf(0xB0.toByte(), 0x01, 0x7F), PitchModSpec.modWheelBytes(127))
+    }
+
+    @Test
+    fun keybedSettingsPersistenceAndDefaults() {
+        KeybedSettingsStore.resetForTest(isTablet = true)
+        assertEquals(HostKeybedMode.COMPACT_TEST, KeybedSettingsStore.mode)
+        assertEquals(15, KeybedSettingsStore.visibleNaturalsPerRow)
+
+        val prefs = MemPrefs()
+        assertEquals(HostKeybedMode.COMPACT_TEST, HostKeybedMode.load(prefs))
+        assertEquals(15, KeybedZoomPrefs.read(prefs, tablet = true))
+        assertEquals(10, KeybedZoomPrefs.read(prefs, tablet = false))
+
+        KeybedSettingsStore.selectMode(prefs, HostKeybedMode.DUAL_ROW_8OCT)
+        KeybedSettingsStore.setZoom(prefs, 22)
+        assertEquals("dual8", prefs.getString(HostKeybedMode.PREF_KEY, null))
+        assertEquals(22, prefs.getInt(KeybedZoomPrefs.KEY, -1))
+
+        KeybedSettingsStore.resetForTest(isTablet = false)
+        KeybedSettingsStore.ensureLoaded(prefs, isTablet = false)
+        assertEquals(HostKeybedMode.DUAL_ROW_8OCT, KeybedSettingsStore.mode)
+        assertEquals(22, KeybedSettingsStore.visibleNaturalsPerRow)
+
+        // Zoom step clamping 8..28
+        assertEquals(28, KeybedZoomPrefs.stepBy(28, 2))
+        assertEquals(8, KeybedZoomPrefs.stepBy(8, -2))
+        KeybedSettingsStore.resetForTest(isTablet = true)
+    }
+}

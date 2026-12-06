@@ -15,17 +15,28 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * A0's core test (A2's per-core cases are CoresTest): ChoralRoot from the APK's native library folder boots through the engine, plays after a key goes
- * down (3 s rendered offline through the render-ahead ring), and the Oboe stream is tried. Every number goes into
- * files/coretest.json under "a0" (scripts/emu_coretest.sh prints it) and the log (tag RFMCoreTest).
+ * A0's core test (A2's per-core cases are CoresTest): AMB-1 (.rfm1) from the test APK's assets boots through the
+ * wasm3 engine (zero built-in C++ cores in 0.5.0), plays after a key goes down (3 s rendered offline through the
+ * render-ahead ring), and the Oboe stream is tried. Every number goes into files/coretest.json under "a0"
+ * (scripts/emu_coretest.sh prints it) and the log (tag RFMCoreTest).
  */
 @RunWith(AndroidJUnit4::class)
 class CoreTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val result = JSONObject()
 
+    private fun ambFile(): java.io.File {
+        val f = java.io.File(ctx.cacheDir, "coretest-amb-1.3.rfm1")
+        if (!f.isFile || f.length() != 214_629L) {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
+                f.outputStream().use { i.copyTo(it) }
+            }
+        }
+        return f
+    }
+
     @Test
-    fun choralRootBootsAndPlays() {
+    fun ambWasmBootsAndPlays() {
         try {
             run()
         } finally {
@@ -44,13 +55,15 @@ class CoreTest {
             "${c.getString("id")} ${c.getString("version")}"
         }))
         result.put("scan_errors", cores.getString("errors"))
+        assertEquals("emulator-only build bundles zero native cores", 0, n)
 
+        val ambPath = ambFile().path
         RfmEngine().use { e ->
             val t0 = SystemClock.elapsedRealtimeNanos()
-            val err = e.load(CORE)
+            val err = e.loadWasm(ambPath)
             val t1 = SystemClock.elapsedRealtimeNanos()
             result.put("load_error", err ?: "")
-            assertNull("load: $err", err)
+            assertNull("loadWasm: $err", err)
             assertTrue(e.boot())
             val t2 = SystemClock.elapsedRealtimeNanos()
             result.put("load_ms", (t1 - t0) / 1e6)
@@ -130,7 +143,7 @@ class CoreTest {
             result.put("oboe", audio)
 
             // a second load: the old copy unloaded (did its image leave memory?), a fresh one boots and plays
-            val reloadErr = e.load(CORE)
+            val reloadErr = e.loadWasm(ambPath)
             result.put("reload_error", reloadErr ?: "")
             assertNull("reload: $reloadErr", reloadErr)
             assertTrue(e.boot())
@@ -139,21 +152,14 @@ class CoreTest {
             val again = e.renderOffline(rate.toInt() / 2, rate, buffer)
             e.key(KEY, false)
             result.put("reload_rms", Levels.rms(again!!))
-            val info = RfmEngine.cores().getJSONArray("cores")
-            for (i in 0 until info.length()) {
-                val c = info.getJSONObject(i)
-                if (c.getString("id") == CORE) {
-                    result.put("copies_in_use", c.getInt("in_use"))
-                    result.put("copies_retired", c.getInt("retired"))
-                }
-            }
+            assertTrue("reload RMS ${Levels.rms(again)}", Levels.rms(again) > 0.0)
             result.put("pass", true)
         }
     }
 
     companion object {
         const val TAG = "RFMCoreTest"
-        const val CORE = "choralroot"
-        const val KEY = 7
+        const val CORE = "amb"
+        const val KEY = 9
     }
 }

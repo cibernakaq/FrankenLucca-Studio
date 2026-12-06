@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -229,9 +230,14 @@ object KnobSpec {
     const val DIRECT_POINTS_PER_DETENT = 4.5f
     const val MASTER_SWEEP_POINTS = 220f
     const val DIRECT_MASTER_SWEEP_POINTS = 110f
+    const val CC_SWEEP_POINTS = 160f
+    const val DIRECT_CC_SWEEP_POINTS = 80f
 
     fun angle(k: PanelKnob, f: KnobFeed): Float =
         if (k == PanelKnob.MASTER) -135f + f.master / 1023f * 270f else f.turns[k.ordinal] * DEGREES_PER_DETENT
+
+    /** pointer angle in degrees (-135..+135) for a 0..127 MIDI CC value */
+    fun ccAngle(value: Int): Float = -135f + (value.coerceIn(0, 127) / 127f) * 270f
 
     /** the detents a vertical drag of [dy] dp has turned (up = clockwise), toward zero */
     fun detents(dy: Float): Int = (-dy / POINTS_PER_DETENT).toInt()
@@ -246,9 +252,17 @@ object KnobSpec {
     fun master(start: Int, dy: Float): Int = start + (-dy / MASTER_SWEEP_POINTS * 1023).toInt()
 
     /** MASTER after a drag of [dy] from [start], scaled by [precision] and [touchMode], clamped to 0..1023 */
-    fun master(start: Int, dy: Float, precision: KnobPrecision, touchMode: TouchMode = TouchMode.RELATIVE): Int {
-        val sweep = if (touchMode == TouchMode.DIRECT) DIRECT_MASTER_SWEEP_POINTS else MASTER_SWEEP_POINTS
-        return (start + (-dy * precision.scale / sweep * 1023f).toInt()).coerceIn(0, 1023)
+    fun master(start: Int, dy: Float, precision: KnobPrecision, touchMode: TouchMode = TouchMode.RELATIVE): Int =
+        scaledSweep(start, dy, 1023, MASTER_SWEEP_POINTS, DIRECT_MASTER_SWEEP_POINTS, precision, touchMode)
+
+    /** 0..127 MIDI CC value after a drag of [dy] from [start], scaled by [precision] and [touchMode] */
+    fun ccValue(start: Int, dy: Float, precision: KnobPrecision = KnobPrecision.NORMAL, touchMode: TouchMode = TouchMode.RELATIVE): Int =
+        scaledSweep(start, dy, 127, CC_SWEEP_POINTS, DIRECT_CC_SWEEP_POINTS, precision, touchMode)
+
+    private fun scaledSweep(start: Int, dy: Float, maxVal: Int, relPts: Float, dirPts: Float,
+                            precision: KnobPrecision, touchMode: TouchMode): Int {
+        val sweep = if (touchMode == TouchMode.DIRECT) dirPts else relPts
+        return (start + (-dy * precision.scale / sweep * maxVal.toFloat()).toInt()).coerceIn(0, maxVal)
     }
 
     /** angle in degrees around the knob center (0 = 12 o'clock, +90 = 3 o'clock, -90 = 9 o'clock) */
@@ -264,14 +278,25 @@ object KnobSpec {
     }
 
     /** Direct-mode absolute MASTER value (0..1023) from touch coordinates relative to knob center */
-    fun directAngleMaster(dxFromCenter: Float, dyFromCenter: Float): Int {
+    fun directAngleMaster(dxFromCenter: Float, dyFromCenter: Float): Int =
+        directAngleScaled(dxFromCenter, dyFromCenter, 1023)
+
+    /** Direct-mode absolute 0..127 MIDI CC value from touch coordinates relative to knob center */
+    fun directAngleCc(dxFromCenter: Float, dyFromCenter: Float): Int =
+        directAngleScaled(dxFromCenter, dyFromCenter, 127)
+
+    private fun directAngleScaled(dxFromCenter: Float, dyFromCenter: Float, maxVal: Int): Int {
         val deg = pointerAngleDeg(dxFromCenter, dyFromCenter).coerceIn(-135f, 135f)
-        return ((deg + 135f) / 270f * 1023f).roundToInt().coerceIn(0, 1023)
+        return ((deg + 135f) / 270f * maxVal.toFloat()).roundToInt().coerceIn(0, maxVal)
     }
 
     /** Direct-mode precision MASTER value from cumulative angular delta around the knob */
     fun masterFromAngleDelta(start: Int, accumDeg: Float, precision: KnobPrecision): Int =
         (start + (accumDeg * precision.scale / 270f * 1023f).roundToInt()).coerceIn(0, 1023)
+
+    /** Direct-mode precision 0..127 CC value from cumulative angular delta around the knob */
+    fun ccFromAngleDelta(start: Int, accumDeg: Float, precision: KnobPrecision): Int =
+        (start + (accumDeg * precision.scale / 270f * 127f).roundToInt()).coerceIn(0, 127)
 
     /** detents from cumulative angular drag around the knob center */
     fun angularDetents(accumDeg: Float, precision: KnobPrecision = KnobPrecision.NORMAL): Int =
@@ -457,35 +482,109 @@ fun KnobBody(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed) {
     }
 }
 
+/** Shared rotary knob cap + glowing LED ring arc renderer used by both Panel knobs and Workstation Macro knobs. */
+fun DrawScope.drawRotaryKnobCap(
+    sizeDp: Float,
+    theme: Theme,
+    pointerDeg: Float,
+    arcStartDeg: Float? = null,
+    arcSweepDeg: Float? = null,
+    directRing: Boolean = false,
+) {
+    val px = this.size.width
+    val u = px / 100f
+    val ringPad = 4.5f * u
+    val arcBox = Offset(ringPad, ringPad)
+    val arcSize = Size(px - 2f * ringPad, px - 2f * ringPad)
+    val trackStroke = Stroke(3.6f * u, cap = StrokeCap.Round)
+    // Subtle outer LED track (-135..+135 in pointer space = 135..405 in Canvas degrees)
+    drawArc(
+        color = theme.ledOff.color.copy(alpha = 0.45f),
+        startAngle = 135f,
+        sweepAngle = 270f,
+        useCenter = false,
+        topLeft = arcBox,
+        size = arcSize,
+        style = trackStroke,
+    )
+    if (arcStartDeg != null && arcSweepDeg != null && abs(arcSweepDeg) > 0.5f) {
+        drawArc(
+            color = theme.led.color.copy(alpha = 0.28f),
+            startAngle = arcStartDeg,
+            sweepAngle = arcSweepDeg,
+            useCenter = false,
+            topLeft = arcBox,
+            size = arcSize,
+            style = Stroke(7.2f * u, cap = StrokeCap.Round),
+        )
+        drawArc(
+            color = theme.led.color,
+            startAngle = arcStartDeg,
+            sweepAngle = arcSweepDeg,
+            useCenter = false,
+            topLeft = arcBox,
+            size = arcSize,
+            style = trackStroke,
+        )
+    }
+    val bodyInset = 7f * u
+    val r = px / 2f - bodyInset
+    val c = Offset(px / 2f, px / 2f)
+    drawCircle(Color.Black.copy(alpha = 0.30f), r, c + Offset(0f, max(2.5f, rnd(sizeDp * 0.055f)) * density))
+    drawCircle(theme.knob.color, r, c)
+    drawCircle(
+        Color.White.copy(alpha = 0.16f),
+        r - 4.5f * u,
+        c,
+        style = Stroke(7f * u, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.0f * u, 3.7f * u))),
+    )
+    drawCircle(theme.knob.color, r - 12.5f * u, c)
+    drawCircle(Color.White.copy(alpha = 0.07f), r - 12.5f * u, c)
+    if (directRing) {
+        drawArc(
+            theme.mark.color.copy(alpha = 0.24f),
+            startAngle = 135f,
+            sweepAngle = 270f,
+            useCenter = false,
+            topLeft = Offset(bodyInset + 2.5f * u, bodyInset + 2.5f * u),
+            size = Size((r - 2.5f * u) * 2f, (r - 2.5f * u) * 2f),
+            style = Stroke(2.0f * u),
+        )
+    }
+    rotate(pointerDeg, c) {
+        drawRoundRect(
+            theme.mark.color,
+            Offset(c.x - 3.2f * u, c.y - r + 8f * u),
+            Size(6.4f * u, max(10f * u, r * 0.48f)),
+            CornerRadius(3.2f * u),
+        )
+    }
+}
+
 @Composable
 private fun KnobFace(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed) {
     Canvas(Modifier.size(size.dp)) {
-        val px = this.size.width
-        val u = px / 100
-        val r = px / 2
-        val c = Offset(r, r)
-        drawCircle(Color.Black.copy(alpha = 0.28f), r, c + Offset(0f, max(3f, rnd(size * 0.06f)) * density))
-        drawCircle(theme.knob.color, r, c)
-        drawCircle(Color.White.copy(alpha = 0.16f), r - 5 * u, c,
-                   style = Stroke(8 * u, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.2f * u, 3.9f * u))))
-        drawCircle(theme.knob.color, r - 14 * u, c)
-        drawCircle(Color.White.copy(alpha = 0.07f), r - 14 * u, c)
-        if (knob == PanelKnob.MASTER && feed.touchMode == TouchMode.DIRECT) {
-            drawArc(
-                theme.mark.color.copy(alpha = 0.24f),
-                startAngle = 135f,
-                sweepAngle = 270f,
-                useCenter = false,
-                topLeft = Offset(3 * u, 3 * u),
-                size = Size(px - 6 * u, px - 6 * u),
-                style = Stroke(2.2f * u),
-            )
-        }
         feed.knobs.version
-        rotate(KnobSpec.angle(knob, feed.knobs), c) {
-            drawRoundRect(theme.mark.color, Offset(r - 3.5f * u, r - 30 * u - 13.5f * u), Size(7 * u, 27 * u),
-                          CornerRadius(3.5f * u))
+        val deg = KnobSpec.angle(knob, feed.knobs)
+        val arcStart: Float?
+        val arcSweep: Float?
+        if (knob == PanelKnob.MASTER) {
+            arcStart = 135f
+            arcSweep = (feed.knobs.master.coerceIn(0, 1023) / 1023f) * 270f
+        } else {
+            val wrapped = ((deg % 360f) + 360f) % 360f
+            val canvasAngle = (wrapped + 270f) % 360f
+            arcStart = canvasAngle - 16f
+            arcSweep = 32f
         }
+        drawRotaryKnobCap(
+            sizeDp = size,
+            theme = theme,
+            pointerDeg = deg,
+            arcStartDeg = arcStart,
+            arcSweepDeg = arcSweep,
+            directRing = knob == PanelKnob.MASTER && feed.touchMode == TouchMode.DIRECT,
+        )
     }
 }
 
