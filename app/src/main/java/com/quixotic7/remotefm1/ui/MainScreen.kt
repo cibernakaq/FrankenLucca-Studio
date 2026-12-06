@@ -64,7 +64,10 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
     // (G, iOS dc771c8) RemoteFM1 running in the app is a cartridge target while it runs
     LaunchedEffect(a) {
         snapshotFlow { a.current?.firmwareId == com.quixotic7.remotefm1.cart.CoreCartTransport.FIRMWARE_ID && a.model.mode == com.quixotic7.remotefm1.Mode.CORE }
-            .collect { com.quixotic7.remotefm1.cart.CoreCartTransport.running = it }
+            .collect {
+                com.quixotic7.remotefm1.cart.CoreCartTransport.running = it
+                a.model.midi.onCoreCartRunningChanged(it)
+            }
     }
     // (A6) MIDI learn ends when the sheet or the theme editor opens (iOS: the host stops it when its sheet opens)
     LaunchedEffect(a) {

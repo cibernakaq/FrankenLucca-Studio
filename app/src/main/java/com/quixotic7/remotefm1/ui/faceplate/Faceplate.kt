@@ -119,6 +119,13 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
         }
     }
     if (poll) {
+        DisposableEffect(feed, ui) {
+            feed.telemUi = ui
+            onDispose { if (feed.telemUi === ui) feed.telemUi = null }
+        }
+        LaunchedEffect(feed, ui.editorOpen) {
+            feed.telemPaused = ui.editorOpen
+        }
         LaunchedEffect(feed) {
             try {
                 while (true) withFrameNanos { feed.poll() }
@@ -427,7 +434,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
                     Modifier.centredAt(w / 2, max(22f, m.y(gr.midY)), max(gr.w * s, 88f), max(gr.h * s, 44f)))
         }
         WorkstationBankPill(theme, ui, s, Modifier.place(m.rect(L.bankSwitch)))
-        WorkstationQuickNavBar(theme, feed, s, Modifier.place(m.rect(L.quickNav)))
+        WorkstationQuickNavBar(theme, feed, ui, s, Modifier.place(m.rect(L.quickNav)))
         WorkstationNavKnobDeck(L.navKnobs, L.navKnobSize, m, theme, feed)
         WorkstationParamDeck(L.paramKnobs, L.paramKnobSize, m, theme, feed, ui)
         WorkstationEngineSwitcher(theme, feed, ui, s, Modifier.place(m.rect(L.engineSwitcher)))
@@ -442,13 +449,20 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         val ctx = LocalContext.current
         val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
         WorkstationWheelBay(theme, m.rect(L.wheels), s, feed)
-        val kr = m.rect(L.keybed)
-        DualKeybedView(
+        WorkstationRibbonStrip(
             theme = theme,
             feed = feed,
+            scale = s,
+            keybedTheme = KeybedThemeStore.current,
+            modifier = Modifier.place(m.rect(L.ribbonStrip)),
+        )
+        val kr = m.rect(L.keybed)
+        WorkstationBottomSurface(
+            theme = theme,
+            feed = feed,
+            ui = ui,
             w = kr.w,
             h = kr.h,
-            stepNumbers = ui.stepNumbers,
             mode = KeybedSettingsStore.mode,
             visibleNaturalsPerRow = KeybedSettingsStore.visibleNaturalsPerRow,
             onZoomChange = { KeybedSettingsStore.setZoom(prefs, it) },
@@ -535,9 +549,14 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
                                 m.y(L.knobRow.y) + mCell.h / 2, mCell.w, mCell.h))
                     }
                 } else {
+                    val isKn = key == FaceplateUi.KnobSet.KN.raw
                     val knobs = if (key == FaceplateUi.KnobSet.MAIN.raw) PanelKnob.MAIN else PanelKnob.KN
                     knobs.forEachIndexed { i, k ->
+                        val telem = if (isKn) ui.slotTelem.getOrNull(i) else null
+                        val liveLabel = telem?.label?.takeIf { it.isNotBlank() }
+                        val liveNorm = if (liveLabel != null && telem.normVal in 0..127) telem.normVal else null
                         KnobView(k, size, theme, feed, onSwipe = { d -> cycleSet(d) },
+                                 labelOverride = liveLabel, syncedNormVal = liveNorm,
                                  modifier = Modifier.centredAt(m.x(L.knobRow.x) + i * (cell.w + gap) + cell.w / 2,
                                                                m.y(L.knobRow.y) + cell.h / 2, cell.w, cell.h))
                     }

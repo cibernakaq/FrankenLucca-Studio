@@ -34,7 +34,7 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     fun setMidi(keyChannel: Int = 0, transpose: Int = 0, keyNotesToFirmware: Boolean = false, useMap: Boolean = true) =
         nativeSetMidi(handle, keyChannel, transpose, keyNotesToFirmware, useMap)
 
-    /** The core's MIDI out kept for [renderBlocks] (1), or counted and dropped (0). */
+    /** The core's MIDI out mode: [MIDI_OUT_OFF] (0), [MIDI_OUT_RENDER] (1, kept for [renderBlocks]), or [MIDI_OUT_CLOCK] (2, kept on every clock for web managers & host telemetry). */
     fun midiOutEnable(on: Int) = nativeMidiOutEnable(handle, on)
 
     fun setOffline(on: Boolean) = nativeSetOffline(handle, on)
@@ -310,6 +310,9 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         const val TOUCH_MOVE = 1
         const val TOUCH_UP = 2
         const val TOUCH_CANCEL = 3
+        const val MIDI_OUT_OFF = 0
+        const val MIDI_OUT_RENDER = 1
+        const val MIDI_OUT_CLOCK = 2
 
         init {
             System.loadLibrary("rfmcore")

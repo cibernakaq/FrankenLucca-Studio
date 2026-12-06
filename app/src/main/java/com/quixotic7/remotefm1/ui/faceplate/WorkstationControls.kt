@@ -8,9 +8,11 @@
 package com.quixotic7.remotefm1.ui.faceplate
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,6 +40,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,12 +108,72 @@ fun triggerMidiPanic(feed: PanelFeed) {
     feed.toast.show("MIDI Panic · All Notes Off (CC 123)", ToastCenter.Tone.NEUTRAL, 1.8)
 }
 
-/** Sends a 0..127 Macro CC (CC 56..63) directly to the firmware MIDI input. */
-fun sendMacroCc(feed: PanelFeed, spec: MacroSpec, value: Int): Int {
+/** Sends a 0..127 Macro CC (CC 56..63) through [sendMidi]. */
+fun sendMacroCc(sendMidi: (ByteArray) -> Unit, spec: MacroSpec, value: Int): Int {
     val clamped = value.coerceIn(0, 127)
-    feed.midiToFirmware(byteArrayOf(0xB0.toByte(), spec.cc.toByte(), clamped.toByte()))
+    sendMidi(byteArrayOf(0xB0.toByte(), spec.cc.toByte(), clamped.toByte()))
     return clamped
 }
+
+/** Sends a 0..127 Macro CC (CC 56..63) directly to the firmware MIDI input. */
+fun sendMacroCc(feed: PanelFeed, spec: MacroSpec, value: Int): Int =
+    sendMacroCc({ feed.midiToFirmware(it) }, spec, value)
+
+/** Toggles macro [spec] action latch (`0` <-> `127` on CC 56..63), updating [ui] and sending MIDI CC. */
+fun toggleMacroAction(sendMidi: (ByteArray) -> Unit, ui: FaceplateUi, spec: MacroSpec): Int {
+    val idx = spec.index
+    val wasLatched = ui.macroLatched.getOrElse(idx) { ui.macroValues.getOrElse(idx) { 64 } >= 127 }
+    val target = if (wasLatched) 0 else 127
+    ui.setMacroValue(idx, target)
+    return sendMacroCc(sendMidi, spec, target)
+}
+
+/** Toggles macro [spec] action latch (`0` <-> `127` on CC 56..63), updating [ui] and sending MIDI CC. */
+fun toggleMacroAction(feed: PanelFeed, ui: FaceplateUi, spec: MacroSpec): Int =
+    toggleMacroAction({ feed.midiToFirmware(it) }, ui, spec)
+
+/**
+ * Handles a tap on the `CMP` / `CMP A|B` button:
+ * - When no Snapshot A exists (`!ui.compareHasA`), saves Snapshot A (`ED_CRV op 114` mode 1).
+ * - Otherwise toggles A <-> B (`ED_CRV op 114` mode 2).
+ */
+fun triggerCompareTap(
+    ui: FaceplateUi,
+    sendSysEx: (ByteArray) -> Boolean,
+    refreshTelem: () -> Unit = {},
+): ByteArray {
+    val frame = if (!ui.compareHasA) {
+        ui.compareHasA = true
+        ui.compareShowingA = false
+        WorkstationSysEx.compareSnapshot()
+    } else {
+        ui.compareShowingA = !ui.compareShowingA
+        WorkstationSysEx.compareToggle()
+    }
+    sendSysEx(frame)
+    refreshTelem()
+    return frame
+}
+
+fun triggerCompareTap(feed: PanelFeed, ui: FaceplateUi): ByteArray =
+    triggerCompareTap(ui, { feed.sysexToFirmware(it) }, { feed.requestTelemRefresh(immediate = true) })
+
+/** Handles a long-press on `CMP`: always saves a fresh Snapshot A via `ED_CRV op 114` mode 1. */
+fun triggerCompareLongPress(
+    ui: FaceplateUi,
+    sendSysEx: (ByteArray) -> Boolean,
+    refreshTelem: () -> Unit = {},
+): ByteArray {
+    ui.compareHasA = true
+    ui.compareShowingA = false
+    val frame = WorkstationSysEx.compareSnapshot()
+    sendSysEx(frame)
+    refreshTelem()
+    return frame
+}
+
+fun triggerCompareLongPress(feed: PanelFeed, ui: FaceplateUi): ByteArray =
+    triggerCompareLongPress(ui, { feed.sysexToFirmware(it) }, { feed.requestTelemRefresh(immediate = true) })
 
 /** Hardware-style bank pill toggling the 8 under-LCD rotary knobs between PARAM 8 and MACROS 1-8. */
 @Composable
@@ -157,18 +220,24 @@ fun WorkstationBankPill(theme: Theme, ui: FaceplateUi, scale: Float, modifier: M
     }
 }
 
-/** Slim quick-access strip for MASTER, SELECT, and VALUE (PRESETS) regardless of active knob bank. */
+/** Slim quick-access strip for MASTER, SELECT, VALUE (PRESETS), CMP A/B, and SMAT 40 MOD GRID regardless of active knob bank. */
 @Composable
-fun WorkstationQuickNavBar(theme: Theme, feed: PanelFeed, scale: Float, modifier: Modifier = Modifier) {
-    val fontSize = max(8f, 9.5f * scale)
+fun WorkstationQuickNavBar(
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    scale: Float,
+    modifier: Modifier = Modifier,
+) {
+    val fontSize = max(7.5f, 9.5f * scale)
     val corner = RoundedCornerShape(50)
     Row(
         modifier
             .clip(corner)
             .background(Color.Black.copy(alpha = 0.16f))
             .border(1.dp, theme.label.color.copy(alpha = 0.14f), corner)
-            .padding(horizontal = max(3f, 4f * scale).dp, vertical = max(2f, 2f * scale).dp),
-        horizontalArrangement = Arrangement.spacedBy(max(3f, 4f * scale).dp),
+            .padding(horizontal = max(2.5f, 3.5f * scale).dp, vertical = max(2f, 2f * scale).dp),
+        horizontalArrangement = Arrangement.spacedBy(max(2f, 3f * scale).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         QuickEncoderPill(
@@ -178,7 +247,7 @@ fun WorkstationQuickNavBar(theme: Theme, feed: PanelFeed, scale: Float, modifier
             feed = feed,
             fontSize = fontSize,
             tag = "quick-select",
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = Modifier.weight(0.92f).fillMaxHeight(),
         )
         QuickEncoderPill(
             label = "VAL",
@@ -187,13 +256,159 @@ fun WorkstationQuickNavBar(theme: Theme, feed: PanelFeed, scale: Float, modifier
             feed = feed,
             fontSize = fontSize,
             tag = "quick-presets",
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = Modifier.weight(0.92f).fillMaxHeight(),
         )
         QuickMasterPill(
             theme = theme,
             feed = feed,
             fontSize = fontSize,
-            modifier = Modifier.weight(1.1f).fillMaxHeight(),
+            modifier = Modifier.weight(0.98f).fillMaxHeight(),
+        )
+        QuickComparePill(
+            theme = theme,
+            feed = feed,
+            ui = ui,
+            fontSize = fontSize,
+            modifier = Modifier.weight(0.78f).fillMaxHeight(),
+        )
+        QuickModGridPill(
+            theme = theme,
+            feed = feed,
+            ui = ui,
+            fontSize = fontSize,
+            modifier = Modifier.weight(0.78f).fillMaxHeight(),
+        )
+    }
+    if (ui.modGridOpen) {
+        ModMatrixOverlay(
+            theme = theme,
+            feed = feed,
+            ui = ui,
+            onDismiss = { ui.modGridOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun QuickModGridPill(
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    fontSize: Float,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val hasActive = ui.modSlots.any { it.isActive }
+    val open = ui.modGridOpen
+    val bg = when {
+        open -> lerp(theme.bed.color, theme.hi.color, 0.72f)
+        hasActive -> theme.bed.color.copy(alpha = 0.78f)
+        else -> theme.bed.color.copy(alpha = 0.55f)
+    }
+    val borderColor = when {
+        open -> theme.led.color.copy(alpha = 0.80f)
+        hasActive -> Palette.sheetAccent.copy(alpha = 0.65f)
+        else -> Color.Transparent
+    }
+    val textColor = when {
+        open -> theme.led.color
+        hasActive -> Palette.sheetAccent
+        else -> theme.label.color.copy(alpha = 0.88f)
+    }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(50))
+            .clickable(remember { MutableInteractionSource() }, null) {
+                triggerModGridOpen(feed, ui)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }
+            .testTag("quick-mod")
+            .semantics { contentDescription = "Modulation Matrix 40 slots"; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            "MOD",
+            Modifier.padding(horizontal = 2.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(fontSize * 0.92f),
+                letterSpacing = dsp(fontSize * 0.04f),
+                color = textColor,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize * 0.95f)),
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QuickComparePill(
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    fontSize: Float,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val hasA = ui.compareHasA
+    val showingA = ui.compareShowingA
+    val label = when {
+        !hasA -> "CMP"
+        showingA -> "CMP A"
+        else -> "CMP B"
+    }
+    val bg = when {
+        hasA && showingA -> lerp(theme.bed.color, theme.hi.color, 0.72f)
+        hasA -> theme.bed.color.copy(alpha = 0.78f)
+        else -> theme.bed.color.copy(alpha = 0.55f)
+    }
+    val borderColor = when {
+        hasA && showingA -> theme.led.color.copy(alpha = 0.75f)
+        hasA -> Palette.sheetAccent.copy(alpha = 0.65f)
+        else -> Color.Transparent
+    }
+    val textColor = when {
+        hasA && showingA -> theme.led.color
+        hasA -> theme.keyText.color
+        else -> theme.label.color.copy(alpha = 0.85f)
+    }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(50))
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                    triggerCompareTap(feed, ui)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                },
+                onLongClick = {
+                    triggerCompareLongPress(feed, ui)
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+            )
+            .testTag("quick-compare")
+            .semantics { contentDescription = "Compare A B"; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            label,
+            Modifier.padding(horizontal = 3.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(fontSize * 0.92f),
+                letterSpacing = dsp(fontSize * 0.04f),
+                color = textColor,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize * 0.95f)),
         )
     }
 }
@@ -239,7 +454,7 @@ private fun QuickEncoderPill(
                 textAlign = TextAlign.Center,
             ),
             maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(fontSize)),
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
         )
         Box(
             Modifier
@@ -302,14 +517,14 @@ private fun QuickMasterPill(
                 textAlign = TextAlign.Center,
             ),
             maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(fontSize)),
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
         )
     }
 }
 
 /**
  * Macro rotary encoder (TIMB, ENV, FILT, CHAR, MOTN, SPAC, DRIV, PTCH -> MIDI CC 56..63)
- * with glowing bipolar LED ring arc around the cap.
+ * with glowing bipolar LED ring arc around the cap and slim latching `M1..M8` action button.
  */
 @Composable
 fun MacroKnobView(
@@ -326,155 +541,255 @@ fun MacroKnobView(
     val density = LocalDensity.current.density
     var dragging by remember(spec.index) { mutableStateOf(false) }
     val value = ui.macroValues[spec.index]
+    val stacked = size >= 34f
+    val capSize = if (stacked) size * 0.68f else size
+    val cellW = if (stacked) size + 28f else size + 44f
+    val cellH = lf + 6f + size + 6f
+    val knobTopOffset = if (stacked) lf + 2f else lf + 4f
 
-    Column(
-        modifier
-            .size((size + 28).dp, (lf + 6 + size + 6).dp)
-            .testTag("knob-macro-${spec.label}")
-            .semantics { contentDescription = "${spec.label} macro CC ${spec.cc} value $value" }
-            .pointerInput(spec, feed, ui) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    val centerX = this.size.width / 2f
-                    val centerY = (lf + 6f + size / 2f) * density
-                    var activePrecision = feed.knobPrecision
-                    var anchorPos = down.position
-                    var startVal = ui.macroValues[spec.index]
-                    var lastSent = startVal
-                    var accumAngleDeg = 0f
-                    var prevAngleDeg: Float? = null
-                    var axis = 0 // 0=undecided, 1=vertical, 3=direct angular
-                    dragging = true
-                    try {
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            val twoFinger = ev.changes.count { it.pressed } >= 2
-                            val nextPrec = if (twoFinger) {
-                                if (feed.knobPrecision == KnobPrecision.NORMAL) KnobPrecision.FINE else KnobPrecision.SUPER_FINE
+    val dragModifier = Modifier.pointerInput(spec, feed, ui, capSize, knobTopOffset) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            down.consume()
+            val centerX = this.size.width / 2f
+            val centerY = (knobTopOffset + capSize / 2f) * density
+            var activePrecision = feed.knobPrecision
+            var anchorPos = down.position
+            var startVal = ui.macroValues[spec.index]
+            var lastSent = startVal
+            var accumAngleDeg = 0f
+            var prevAngleDeg: Float? = null
+            var axis = 0 // 0=undecided, 1=vertical, 3=direct angular
+            dragging = true
+            try {
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    val twoFinger = ev.changes.count { it.pressed } >= 2
+                    val nextPrec = if (twoFinger) {
+                        if (feed.knobPrecision == KnobPrecision.NORMAL) KnobPrecision.FINE else KnobPrecision.SUPER_FINE
+                    } else {
+                        feed.knobPrecision
+                    }
+                    if (nextPrec != activePrecision) {
+                        activePrecision = nextPrec
+                        anchorPos = c.position
+                        startVal = ui.macroValues[spec.index]
+                        accumAngleDeg = 0f
+                        prevAngleDeg = KnobSpec.pointerAngleDeg(
+                            (c.position.x - centerX) / density,
+                            (c.position.y - centerY) / density,
+                        )
+                    }
+                    feed.activeModifierPrecision = if (twoFinger) nextPrec else null
+
+                    val dy = (c.position.y - anchorPos.y) / density
+                    val totalDx = (c.position.x - down.position.x) / density
+                    val totalDy = (c.position.y - down.position.y) / density
+                    if (!c.pressed) break
+                    c.consume()
+
+                    val mode = feed.touchMode
+                    if (axis == 0) {
+                        if (max(abs(totalDx), abs(totalDy)) <= 5f) continue
+                        if (mode == TouchMode.DIRECT) {
+                            val curDxC = (c.position.x - centerX) / density
+                            val curDyC = (c.position.y - centerY) / density
+                            if (hypot(curDxC, curDyC) >= capSize * 0.18f) {
+                                axis = 3
+                                prevAngleDeg = KnobSpec.pointerAngleDeg(curDxC, curDyC)
                             } else {
-                                feed.knobPrecision
+                                axis = 1
                             }
-                            if (nextPrec != activePrecision) {
-                                activePrecision = nextPrec
-                                anchorPos = c.position
-                                startVal = ui.macroValues[spec.index]
-                                accumAngleDeg = 0f
-                                prevAngleDeg = KnobSpec.pointerAngleDeg(
-                                    (c.position.x - centerX) / density,
-                                    (c.position.y - centerY) / density,
-                                )
-                            }
-                            feed.activeModifierPrecision = if (twoFinger) nextPrec else null
-
-                            val dy = (c.position.y - anchorPos.y) / density
-                            val totalDx = (c.position.x - down.position.x) / density
-                            val totalDy = (c.position.y - down.position.y) / density
-                            if (!c.pressed) break
-                            c.consume()
-
-                            val mode = feed.touchMode
-                            if (axis == 0) {
-                                if (max(abs(totalDx), abs(totalDy)) <= 5f) continue
-                                if (mode == TouchMode.DIRECT) {
-                                    val curDxC = (c.position.x - centerX) / density
-                                    val curDyC = (c.position.y - centerY) / density
-                                    if (hypot(curDxC, curDyC) >= size * 0.18f) {
-                                        axis = 3
-                                        prevAngleDeg = KnobSpec.pointerAngleDeg(curDxC, curDyC)
-                                    } else {
-                                        axis = 1
-                                    }
-                                } else {
-                                    axis = 1
-                                }
-                            }
-
-                            val next = if (axis == 3) {
-                                val curDxC = (c.position.x - centerX) / density
-                                val curDyC = (c.position.y - centerY) / density
-                                if (activePrecision == KnobPrecision.NORMAL) {
-                                    KnobSpec.directAngleCc(curDxC, curDyC)
-                                } else {
-                                    val curA = KnobSpec.pointerAngleDeg(curDxC, curDyC)
-                                    val prevA = prevAngleDeg ?: curA
-                                    accumAngleDeg += KnobSpec.shortestAngleDelta(prevA, curA)
-                                    prevAngleDeg = curA
-                                    KnobSpec.ccFromAngleDelta(startVal, accumAngleDeg, activePrecision)
-                                }
-                            } else {
-                                KnobSpec.ccValue(startVal, dy, activePrecision, mode)
-                            }
-                            if (next != lastSent) {
-                                lastSent = next
-                                ui.setMacroValue(spec.index, next)
-                                sendMacroCc(feed, spec, next)
-                                if (next == 64 || next == 0 || next == 127) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                }
-                            }
+                        } else {
+                            axis = 1
                         }
-                    } finally {
-                        dragging = false
-                        feed.activeModifierPrecision = null
+                    }
+
+                    val next = if (axis == 3) {
+                        val curDxC = (c.position.x - centerX) / density
+                        val curDyC = (c.position.y - centerY) / density
+                        if (activePrecision == KnobPrecision.NORMAL) {
+                            KnobSpec.directAngleCc(curDxC, curDyC)
+                        } else {
+                            val curA = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                            val prevA = prevAngleDeg ?: curA
+                            accumAngleDeg += KnobSpec.shortestAngleDelta(prevA, curA)
+                            prevAngleDeg = curA
+                            KnobSpec.ccFromAngleDelta(startVal, accumAngleDeg, activePrecision)
+                        }
+                    } else {
+                        KnobSpec.ccValue(startVal, dy, activePrecision, mode)
+                    }
+                    if (next != lastSent) {
+                        lastSent = next
+                        ui.setMacroValue(spec.index, next)
+                        sendMacroCc(feed, spec, next)
+                        if (next == 64 || next == 0 || next == 127) {
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
                     }
                 }
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val lw = max(size, min(size + 28, labelWidth ?: (size + 28)) - 2)
-        BasicText(
-            spec.label,
-            Modifier.width(lw.dp).height(lf.dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
-            style = TextStyle(
-                fontFamily = RfmFonts.hardware,
-                fontSize = dsp(lf),
-                letterSpacing = dsp(lf * 0.08f),
-                color = theme.label.color,
-                textAlign = TextAlign.Center,
-            ),
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = dsp(lf * 0.5f), maxFontSize = dsp(lf)),
-        )
-        Spacer(Modifier.height(6.dp))
-        Box(contentAlignment = Alignment.BottomCenter) {
-            Canvas(Modifier.size(size.dp)) {
-                val deg = KnobSpec.ccAngle(value)
-                // Bipolar glowing LED ring centered at 12 o'clock (Canvas 270 deg)
-                val sweep = (value.coerceIn(0, 127) - 64) / 63.5f * 135f
-                drawRotaryKnobCap(
-                    sizeDp = size,
-                    theme = theme,
-                    pointerDeg = deg,
-                    arcStartDeg = 270f,
-                    arcSweepDeg = if (abs(sweep) < 2f) 3f else sweep,
-                    directRing = feed.touchMode == TouchMode.DIRECT,
-                )
+            } finally {
+                dragging = false
+                feed.activeModifierPrecision = null
             }
-            if (dragging) {
-                val signed = value - 64
-                val txt = if (signed > 0) "+$signed" else "$signed"
-                Box(
-                    Modifier
-                        .offset(y = 3.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Palette.sheetBackground.copy(alpha = 0.92f))
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                        .testTag("macro-value-badge"),
-                ) {
-                    BasicText(
-                        txt,
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontSize = dsp(max(7f, Math.round(size * 0.15f).toFloat())),
-                            color = theme.led.color,
-                        ),
-                        maxLines = 1,
+        }
+    }
+
+    @Composable
+    fun KnobBodySection(lw: Float, spacerH: Float, sectionModifier: Modifier) {
+        Column(sectionModifier, horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText(
+                spec.label,
+                Modifier.width(lw.dp).height(lf.dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontSize = dsp(lf),
+                    letterSpacing = dsp(lf * 0.08f),
+                    color = theme.label.color,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = dsp(lf * 0.5f), maxFontSize = dsp(lf)),
+            )
+            Spacer(Modifier.height(spacerH.dp))
+            Box(contentAlignment = Alignment.BottomCenter) {
+                Canvas(Modifier.size(capSize.dp)) {
+                    val deg = KnobSpec.ccAngle(value)
+                    // Bipolar glowing LED ring centered at 12 o'clock (Canvas 270 deg)
+                    val sweep = (value.coerceIn(0, 127) - 64) / 63.5f * 135f
+                    drawRotaryKnobCap(
+                        sizeDp = capSize,
+                        theme = theme,
+                        pointerDeg = deg,
+                        arcStartDeg = 270f,
+                        arcSweepDeg = if (abs(sweep) < 2f) 3f else sweep,
+                        directRing = feed.touchMode == TouchMode.DIRECT,
                     )
+                }
+                if (dragging) {
+                    val signed = value - 64
+                    val txt = if (signed > 0) "+$signed" else "$signed"
+                    Box(
+                        Modifier
+                            .offset(y = 3.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Palette.sheetBackground.copy(alpha = 0.92f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                            .testTag("macro-value-badge"),
+                    ) {
+                        BasicText(
+                            txt,
+                            style = TextStyle(
+                                fontFamily = RfmFonts.hardware,
+                                fontSize = dsp(max(7f, Math.round(capSize * 0.16f).toFloat())),
+                                color = theme.led.color,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (stacked) {
+        val lw = max(capSize, min(size + 28, labelWidth ?: (size + 28)) - 2)
+        val btnH = min(16f, max(13f, cellH - (lf + 2f + capSize + 4f)))
+        Column(
+            modifier
+                .size(cellW.dp, cellH.dp)
+                .testTag("knob-macro-${spec.label}")
+                .semantics { contentDescription = "${spec.label} macro CC ${spec.cc} value $value" },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            KnobBodySection(lw = lw, spacerH = 2f, sectionModifier = Modifier.fillMaxWidth().weight(1f).then(dragModifier))
+            Spacer(Modifier.height(2.dp))
+            MacroActionButton(
+                spec = spec,
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                width = max(34f, size * 0.86f),
+                height = btnH,
+                fontSize = max(7.5f, min(9.5f, size * 0.19f)),
+            )
+        }
+    } else {
+        val lw = max(capSize, min(size + 16, labelWidth ?: (size + 16)) - 2)
+        Row(
+            modifier
+                .size(cellW.dp, cellH.dp)
+                .testTag("knob-macro-${spec.label}")
+                .semantics { contentDescription = "${spec.label} macro CC ${spec.cc} value $value" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            KnobBodySection(
+                lw = lw,
+                spacerH = 4f,
+                sectionModifier = Modifier.width((size + 16f).dp).fillMaxHeight().then(dragModifier),
+            )
+            MacroActionButton(
+                spec = spec,
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                width = 24f,
+                height = 20f,
+                fontSize = 8f,
+            )
+        }
+    }
+}
+
+/** Slim `M1..M8` latching toggle button (`0` <-> `127` on CC 56..63) aligned to its Macro knob. */
+@Composable
+private fun MacroActionButton(
+    spec: MacroSpec,
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    width: Float,
+    height: Float,
+    fontSize: Float,
+) {
+    val haptic = LocalHapticFeedback.current
+    val latched = ui.macroLatched.getOrElse(spec.index) { false }
+    val faceColor = if (latched) lerp(theme.key.color, theme.hi.color, 0.72f) else theme.key.color
+    val borderColor = if (latched) theme.led.color.copy(alpha = 0.85f) else theme.label.color.copy(alpha = 0.20f)
+    val textColor = if (latched) theme.led.color else theme.keyText.color
+    Box(
+        Modifier
+            .size(width.dp, height.dp)
+            .clip(RoundedCornerShape(50))
+            .background(faceColor)
+            .border(1.dp, borderColor, RoundedCornerShape(50))
+            .clickable(remember { MutableInteractionSource() }, null) {
+                toggleMacroAction(feed, ui, spec)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }
+            .testTag("macro-btn-${spec.index + 1}")
+            .semantics {
+                contentDescription = "M${spec.index + 1} ${spec.label} macro toggle"
+                role = Role.Button
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            "M${spec.index + 1}",
+            Modifier.padding(horizontal = 2.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(fontSize),
+                letterSpacing = dsp(fontSize * 0.05f),
+                color = textColor,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(fontSize)),
+        )
     }
 }
 
@@ -517,18 +832,34 @@ fun Row2ParamKnobView(
     ui: FaceplateUi,
     modifier: Modifier = Modifier,
     labelWidth: Float? = null,
+    labelOverride: String? = null,
+    syncedNormVal: Int? = null,
 ) {
     val lf = max(9f, Math.round(size * 0.17f).toFloat())
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
     var dragging by remember(slotIndex) { mutableStateOf(false) }
+    var holdLocal by remember(slotIndex) { mutableStateOf(false) }
+    LaunchedEffect(dragging) {
+        if (dragging) {
+            holdLocal = true
+        } else if (holdLocal) {
+            delay(180L)
+            holdLocal = false
+        }
+    }
+    LaunchedEffect(feed.telemSeq) {
+        if (!dragging) holdLocal = false
+    }
     val turns = ui.row2Turns.getOrElse(slotIndex) { 0 }
+    val shownLabel = labelOverride?.takeIf { it.isNotBlank() } ?: label
+    val useSyncedRing = syncedNormVal != null && syncedNormVal in 0..127 && !dragging && !holdLocal
 
     Column(
         modifier
             .size((size + 28).dp, (lf + 6 + size + 6).dp)
             .testTag("knob-$label")
-            .semantics { contentDescription = "$label Row 2 parameter knob" }
+            .semantics { contentDescription = "$shownLabel Row 2 parameter knob" }
             .pointerInput(slotIndex, feed, ui) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -618,7 +949,7 @@ fun Row2ParamKnobView(
     ) {
         val lw = max(size, min(size + 28, labelWidth ?: (size + 28)) - 2)
         BasicText(
-            label,
+            shownLabel,
             Modifier.width(lw.dp).height(lf.dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
@@ -632,18 +963,31 @@ fun Row2ParamKnobView(
         )
         Spacer(Modifier.height(6.dp))
         Box(contentAlignment = Alignment.BottomCenter) {
+            val syncedDisplay = if (useSyncedRing) syncedNormVal else null
             Canvas(Modifier.size(size.dp)) {
-                val deg = turns * KnobSpec.DEGREES_PER_DETENT
-                val wrapped = ((deg % 360f) + 360f) % 360f
-                val canvasAngle = (wrapped + 270f) % 360f
-                drawRotaryKnobCap(
-                    sizeDp = size,
-                    theme = theme,
-                    pointerDeg = deg,
-                    arcStartDeg = canvasAngle - 16f,
-                    arcSweepDeg = 32f,
-                    directRing = false,
-                )
+                if (syncedDisplay != null) {
+                    val clamped = syncedDisplay.coerceIn(0, 127)
+                    drawRotaryKnobCap(
+                        sizeDp = size,
+                        theme = theme,
+                        pointerDeg = KnobSpec.ccAngle(clamped),
+                        arcStartDeg = 135f,
+                        arcSweepDeg = max(3f, (clamped / 127f) * 270f),
+                        directRing = false,
+                    )
+                } else {
+                    val deg = turns * KnobSpec.DEGREES_PER_DETENT
+                    val wrapped = ((deg % 360f) + 360f) % 360f
+                    val canvasAngle = (wrapped + 270f) % 360f
+                    drawRotaryKnobCap(
+                        sizeDp = size,
+                        theme = theme,
+                        pointerDeg = deg,
+                        arcStartDeg = canvasAngle - 16f,
+                        arcSweepDeg = 32f,
+                        directRing = false,
+                    )
+                }
             }
             val eff = feed.effectivePrecision
             if (dragging && eff != KnobPrecision.NORMAL) {
@@ -691,21 +1035,31 @@ fun WorkstationParamDeck(
         PanelKnob.KN.forEachIndexed { idx, knob ->
             val r = rects.getOrNull(idx) ?: return@forEachIndexed
             val mapped = m.rect(r)
+            val telem = ui.slotTelem.getOrNull(idx)
+            val liveLabel = telem?.label?.takeIf { it.isNotBlank() }
+            val liveNorm = if (liveLabel != null && telem.normVal in 0..127) telem.normVal else null
             KnobView(
                 knob = knob,
                 size = scaledSize,
                 theme = theme,
                 feed = feed,
                 labelWidth = mapped.w,
+                labelOverride = liveLabel,
+                syncedNormVal = liveNorm,
                 modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
             )
         }
         for (slot in 0 until 4) {
             val r = rects.getOrNull(4 + slot) ?: continue
             val mapped = m.rect(r)
+            val telem = ui.slotTelem.getOrNull(4 + slot)
+            val liveLabel = telem?.label?.takeIf { it.isNotBlank() }
+            val liveNorm = if (liveLabel != null && telem.normVal in 0..127) telem.normVal else null
             Row2ParamKnobView(
                 slotIndex = slot,
                 label = "K${5 + slot}",
+                labelOverride = liveLabel,
+                syncedNormVal = liveNorm,
                 size = scaledSize,
                 theme = theme,
                 feed = feed,

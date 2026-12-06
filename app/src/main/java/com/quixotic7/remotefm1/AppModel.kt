@@ -318,6 +318,8 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
             engine.setClock(RfmEngine.CLOCK_NONE)               // (now: a stream still open plays silence)
             flash.saveStopped()
             engine.attach(false)
+            midi.feed.resetWorkstationTelemetry()
+            midi.onCoreCartRunningChanged(false)
         }
         prefs.edit().putString(KEY_MODE, if (mode == Mode.CORE) "core" else "pattern").apply()
         playingChanged()
@@ -564,6 +566,10 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
             return false
         }
         booted = selected
+        val isRemoteCart = fw.core(selected)?.firmwareID == com.quixotic7.remotefm1.cart.CoreCartTransport.FIRMWARE_ID
+        com.quixotic7.remotefm1.cart.CoreCartTransport.running = isRemoteCart
+        midi.onCoreCartRunningChanged(isRemoteCart)
+        midi.feed.resetWorkstationTelemetry()
         message = listOf(fallbackNote, note).filter { it.isNotEmpty() }.joinToString(" ")
         return true
     }

@@ -13,10 +13,15 @@ import com.quixotic7.remotefm1.ui.theme.Theme
 import kotlin.math.hypot
 import kotlin.math.min
 
-/** Workstation keybed mode: Compact Test (default for external controller use) vs Dual-Row 8-Octave keyboard. */
+/** Workstation bottom surface mode: Compact Test (default), Dual-Row 8-Octave, 4×4 RGB Pads, or 16-Step Skiff. */
 enum class HostKeybedMode(val raw: String, val label: String) {
     COMPACT_TEST("compact", "Compact Test"),
-    DUAL_ROW_8OCT("dual8", "2-Row 8-Oct");
+    DUAL_ROW_8OCT("dual8", "2-Row 8-Oct"),
+    PERF_PADS_4X4("pads4x4", "4×4 RGB Pads"),
+    STEP_STRIP_16("skiff16", "16-Step Skiff");
+
+    val isKeyboard: Boolean
+        get() = this == COMPACT_TEST || this == DUAL_ROW_8OCT
 
     companion object {
         const val PREF_KEY = "rfm1.keybedMode"

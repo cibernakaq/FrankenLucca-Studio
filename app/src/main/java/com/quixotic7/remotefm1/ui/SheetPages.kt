@@ -625,14 +625,10 @@ private fun SettingsPage(a: AppUi) {
         SheetNote("Scales the 480×360 display from 1× to 2× (default 1.50×), clamped proportionally to fit the available screen space.")
         SheetSectionTitle("Keys")
         SheetList {
-            SheetSegmented(
-                "Workstation keyboard",
-                HostKeybedMode.entries.map { it.label },
-                HostKeybedMode.entries.indexOf(KeybedSettingsStore.mode).coerceAtLeast(0),
-                tag = "keybed-mode",
-            ) { idx ->
-                KeybedSettingsStore.selectMode(prefs, HostKeybedMode.entries[idx])
-            }
+            WorkstationSurfacePickerRow(
+                selected = KeybedSettingsStore.mode,
+                onSelect = { KeybedSettingsStore.selectMode(prefs, it) },
+            )
             KeybedZoomStepperRow(
                 value = KeybedSettingsStore.visibleNaturalsPerRow,
                 onChange = { KeybedSettingsStore.setZoom(prefs, it) },
@@ -647,7 +643,7 @@ private fun SettingsPage(a: AppUi) {
                 a.feed.updateExpressiveVelocity(it)
             }
         }
-        SheetNote("Compact Test keeps a slim audition strip for external MIDI keyboards. 2-Row 8-Oct gives two stacked rows across C0–C8 with adjustable horizontal zoom (8–28 keys/row). Step numbers show 1–16 on F3–G5.")
+        SheetNote("Compact Test keeps a slim audition strip for external MIDI keyboards. 2-Row 8-Oct gives two stacked rows across C0–C8 with adjustable horizontal zoom (8–28 keys/row). 4×4 RGB Pads switches the bay to Scale/Chords, GM Drums, Arp Snapshots, or Waypoints Favs. 16-Step Skiff offers 16 illuminated sequencer step pads. Step numbers show 1–16 on F3–G5.")
         SheetSectionTitle("Knobs")
         SheetList {
             SheetSegmented(
@@ -761,6 +757,38 @@ private fun KeybedZoomStepperRow(
             ) {
                 Glyph("plus", if (canPlus) Palette.sheetText else Palette.sheetDim, 13)
             }
+        }
+    }
+}
+
+@Composable
+private fun WorkstationSurfacePickerRow(
+    selected: HostKeybedMode,
+    onSelect: (HostKeybedMode) -> Unit,
+) {
+    val selectedIdx = HostKeybedMode.entries.indexOf(selected).coerceAtLeast(0)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .divider(true)
+            .testTag("keybed-mode")
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Workstation keyboard", Modifier.weight(1f), style = ui(15, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(selected.label, style = ui(13, 500, Palette.sheetMuted2), maxLines = 1)
+        }
+        ChipPicker(
+            options = HostKeybedMode.entries.mapIndexed { idx, mode -> idx to mode.label },
+            selected = selectedIdx,
+            tag = "keybed-mode",
+        ) { idx ->
+            onSelect(HostKeybedMode.entries[idx])
         }
     }
 }

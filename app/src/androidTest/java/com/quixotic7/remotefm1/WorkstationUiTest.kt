@@ -404,12 +404,44 @@ class WorkstationAppUiTest {
         tick()
         assertEquals(zoomBefore, KeybedSettingsStore.visibleNaturalsPerRow)
 
-        // Close sheet and confirm Dual-Row 8-Octave bar is rendered on the faceplate
+        // Close sheet and confirm Dual-Row 8-Octave bar + RibbonStrip are rendered on the faceplate
         rule.onNodeWithTag("sheet-grabber").performSemanticsAction(SemanticsActions.OnClick)
         tick()
         tick()
         rule.onNodeWithTag("dual-keybed-bar", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("dual-range-strip", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("ribbon-strip", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("quick-mod", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("quick-compare", useUnmergedTree = true).assertIsDisplayed()
+
+        // Switch to 4x4 RGB Pads and 16-Step Skiff, then return to Compact Test
+        rule.onNodeWithTag("grabber").performClick()
+        tick()
+        tick()
+        rule.onNodeWithTag("row-settings").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        tick()
+        rule.onNodeWithTag("keybed-mode-2").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(HostKeybedMode.PERF_PADS_4X4, KeybedSettingsStore.mode)
+        rule.onNodeWithTag("sheet-grabber").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        tick()
+        rule.onNodeWithTag("pads-4x4", useUnmergedTree = true).assertIsDisplayed()
+
+        rule.onNodeWithTag("grabber").performClick()
+        tick()
+        tick()
+        rule.onNodeWithTag("row-settings").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        tick()
+        rule.onNodeWithTag("keybed-mode-3").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(HostKeybedMode.STEP_STRIP_16, KeybedSettingsStore.mode)
+        rule.onNodeWithTag("sheet-grabber").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        tick()
+        rule.onNodeWithTag("step-strip-16", useUnmergedTree = true).assertIsDisplayed()
 
         // Switch back to Compact Test and confirm compact bar returns
         rule.onNodeWithTag("grabber").performClick()

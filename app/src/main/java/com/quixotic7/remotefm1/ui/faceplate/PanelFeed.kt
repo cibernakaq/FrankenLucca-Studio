@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.quixotic7.remotefm1.RfmEngine
+import com.quixotic7.remotefm1.cart.CoreCartTransport
 import com.quixotic7.remotefm1.midi.MidiSettings
 import com.quixotic7.remotefm1.midi.TouchMode
 import java.nio.ByteBuffer
@@ -65,10 +66,21 @@ interface PanelEngine {
     fun midiIn(bytes: ByteArray, toFirmware: Boolean) {}
     /** (A6/Workstation) one whole SysEx (F0 .. F7) straight to the firmware's MIDI in */
     fun sysexIn(bytes: ByteArray): Boolean = false
+    /** True when host SysEx telemetry polling is allowed (no Web Manager or Cart transfer owns MIDI out). */
+    fun canPollTelem(): Boolean = true
+    /** Enables or disables engine MIDI-out capture for host telemetry. */
+    fun setTelemEnabled(on: Boolean) {}
+    /** Drains incoming whole SysEx frames from the firmware when telemetry owns MIDI out. */
+    fun takeSysEx(): List<ByteArray> = emptyList()
 }
 
 /** the app's engine as the faceplate sees it */
-class EnginePanel(private val e: RfmEngine) : PanelEngine {
+class EnginePanel(
+    private val e: RfmEngine,
+    private val telemAllowed: () -> Boolean = { true },
+    private val setTelemOut: (Boolean) -> Unit = {},
+    private val drainSysEx: () -> List<ByteArray> = { emptyList() },
+) : PanelEngine {
     override fun event(type: Int, index: Int, value: Int) = e.event(type, index, value)
     override fun key(index: Int, down: Boolean, vel: Int) = e.key(index, down, vel)
     override fun matrixButton(label: Int) = e.matrixButtonId(label)
@@ -85,6 +97,102 @@ class EnginePanel(private val e: RfmEngine) : PanelEngine {
     override fun buttonNames(): ButtonNames = PanelFeed.parseNames(e.buttonNamesText())
     override fun midiIn(bytes: ByteArray, toFirmware: Boolean) { e.midiIn(bytes, toFirmware = toFirmware) }
     override fun sysexIn(bytes: ByteArray): Boolean = e.sysexIn(bytes)
+    override fun canPollTelem(): Boolean = telemAllowed()
+    override fun setTelemEnabled(on: Boolean) = setTelemOut(on)
+    override fun takeSysEx(): List<ByteArray> = drainSysEx()
+}
+
+/**
+ * Pure Kotlin (JVM-testable) Workstation SysEx telemetry poller (`ED_CRV` ops 112/113/114).
+ * Manages core-boot / page-tap / knob-change throttled `requestTelem()` scheduling, incoming SysEx
+ * decoding into [telemUi], and priority yielding whenever a Web Manager or Cart transport owns MIDI out.
+ */
+class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THROTTLE_MS) {
+    var telemUi: FaceplateUi? = null
+    var telemPaused: Boolean = false
+    var onReply: ((WorkstationSysExReply) -> Unit)? = null
+    var telemUpdates: Int = 0
+        private set
+
+    private var telemEnabled = false
+    private var lastBooted = false
+    private var lastNamesGen = -1
+    private var dirty = false
+    private var lastReqMs = -1L
+
+    fun requestRefresh(immediate: Boolean = false) {
+        dirty = true
+        if (immediate) lastReqMs = -1L
+    }
+
+    fun reset() {
+        dirty = false
+        lastReqMs = -1L
+        lastBooted = false
+        lastNamesGen = -1
+        telemEnabled = false
+        telemUi?.clearWorkstationTelemetry()
+    }
+
+    fun poll(
+        booted: Boolean,
+        namesGen: Int,
+        nowMs: Long,
+        canPollHost: Boolean,
+        setTelemEnabled: (Boolean) -> Unit,
+        sendSysEx: (ByteArray) -> Boolean,
+        takeSysEx: () -> List<ByteArray>,
+    ): Boolean {
+        if (booted && (!lastBooted || namesGen != lastNamesGen)) {
+            lastBooted = true
+            lastNamesGen = namesGen
+            telemUi?.clearWorkstationTelemetry()
+            dirty = true
+            lastReqMs = -1L
+        } else if (!booted && lastBooted) {
+            lastBooted = false
+            lastNamesGen = -1
+            dirty = false
+            telemUi?.clearWorkstationTelemetry()
+        }
+
+        val allowed = booted && !telemPaused && !CoreCartTransport.running && canPollHost
+        if (allowed != telemEnabled) {
+            telemEnabled = allowed
+            setTelemEnabled(allowed)
+            if (allowed) {
+                dirty = true
+                lastReqMs = -1L
+            }
+        }
+        if (!allowed) return false
+
+        if (dirty && (lastReqMs < 0L || nowMs - lastReqMs >= throttleMs)) {
+            dirty = false
+            lastReqMs = nowMs
+            sendSysEx(WorkstationSysEx.requestTelem(arm = true))
+        }
+
+        var gotTelem = false
+        val msgs = takeSysEx()
+        for (msg in msgs) {
+            val reply = parseWorkstationSysExReply(msg) ?: continue
+            telemUi?.applyWorkstationReply(reply)
+            when (reply) {
+                is WorkstationSysExReply.Telemetry -> {
+                    telemUpdates++
+                    gotTelem = true
+                }
+                is WorkstationSysExReply.Compare -> if (reply.ok) dirty = true
+                is WorkstationSysExReply.Control -> {}
+                is WorkstationSysExReply.ModMatrixRange,
+                is WorkstationSysExReply.ModMatrixSlotUpdated,
+                is WorkstationSysExReply.ModMatrixCleared -> {}
+            }
+            onReply?.invoke(reply)
+        }
+        return gotTelem
+    }
 }
 
 /** LED brightness (fm1core.h FM1P_LED_*) as the faceplate draws it */
@@ -157,7 +265,10 @@ class KnobFeed {
     internal fun changed() { version++ }
 }
 
-class PanelFeed(host: PanelEngine?) {
+class PanelFeed(
+    host: PanelEngine?,
+    private val clockMs: () -> Long = { SystemClock.uptimeMillis() },
+) {
     var host: PanelEngine? = host
         private set
 
@@ -204,6 +315,22 @@ class PanelFeed(host: PanelEngine?) {
     var onFrame: ((ByteBuffer) -> Unit)? = null
     /** a knob turned (or MASTER moved) by a touch on this screen */
     var onKnobTouched: ((PanelKnob) -> Unit)? = null
+    /** increments whenever an `ED_CRV op 113` live telemetry packet is decoded */
+    var telemSeq by mutableIntStateOf(0)
+        private set
+    val telemPoller = WorkstationTelemPoller(TELEM_THROTTLE_MS)
+    /** Workstation UI state updated automatically by [poll] when SysEx replies arrive */
+    var telemUi: FaceplateUi?
+        get() = telemPoller.telemUi
+        set(value) { telemPoller.telemUi = value }
+    /** pauses telemetry polling while ThemeEditor or another modal blocks faceplate interaction */
+    var telemPaused: Boolean
+        get() = telemPoller.telemPaused
+        set(value) { telemPoller.telemPaused = value }
+    /** optional listener invoked on every decoded `ED_CRV` 112/113/114 reply */
+    var onWorkstationReply: ((WorkstationSysExReply) -> Unit)?
+        get() = telemPoller.onReply
+        set(value) { telemPoller.onReply = value }
 
     private val rgba: ByteBuffer = ByteBuffer.allocateDirect(RfmEngine.FB1_MAX_W * RfmEngine.FB1_MAX_H * 4).order(ByteOrder.nativeOrder())
     private val previewDims = IntArray(2) { 240 }
@@ -232,6 +359,7 @@ class PanelFeed(host: PanelEngine?) {
         previewSeq = 0
         namesGen = -1
         pickupSeq = null
+        telemPoller.reset()
     }
 
     fun updateTouchMode(mode: TouchMode) {
@@ -258,7 +386,10 @@ class PanelFeed(host: PanelEngine?) {
 
     /** (touch1) forward a direct screen touch in core framebuffer pixel coordinates */
     fun touch(kind: Int, x: Int, y: Int, pointerId: Int = 0) {
-        if (hasTouch1) host?.touch(kind, x, y, pointerId)
+        if (hasTouch1) {
+            host?.touch(kind, x, y, pointerId)
+            if (kind == RfmEngine.TOUCH_DOWN || kind == RfmEngine.TOUCH_UP) requestTelemRefresh()
+        }
     }
 
     // ---- in (the same path as the FM-1's events)
@@ -332,6 +463,7 @@ class PanelFeed(host: PanelEngine?) {
         lights.changed()
         val id = host?.matrixButton(l.ordinal) ?: -1
         event(RfmEngine.EV_BUTTON, id, if (held) 1 else 0)
+        requestTelemRefresh()
     }
 
     /** detents of an encoder (+ clockwise), by its knob role */
@@ -346,7 +478,8 @@ class PanelFeed(host: PanelEngine?) {
         }
         knobs.turns[k.ordinal] += detents                       // (drawn at once; the snapshots confirm it)
         knobs.changed()
-        localUntil[k.ordinal] = SystemClock.uptimeMillis() + LOCAL_HOLD_MS
+        localUntil[k.ordinal] = clockMs() + LOCAL_HOLD_MS
+        requestTelemRefresh()
         if (source == Source.SCREEN) onKnobTouched?.invoke(k)
     }
 
@@ -356,7 +489,7 @@ class PanelFeed(host: PanelEngine?) {
         knobs.master = c
         knobs.masterKnown = true
         knobs.changed()
-        localUntil[PanelKnob.MASTER.ordinal] = SystemClock.uptimeMillis() + LOCAL_HOLD_MS
+        localUntil[PanelKnob.MASTER.ordinal] = clockMs() + LOCAL_HOLD_MS
         event(EV_MASTER, 0, c)
         if (source == Source.SCREEN) onKnobTouched?.invoke(PanelKnob.MASTER)
     }
@@ -379,12 +512,26 @@ class PanelFeed(host: PanelEngine?) {
     /** one whole SysEx frame (F0 .. F7) straight to the firmware's MIDI in */
     fun sysexToFirmware(bytes: ByteArray): Boolean {
         if (bytes.size < 2 || bytes[0] != 0xF0.toByte() || bytes.last() != 0xF7.toByte()) return false
-        return host?.sysexIn(bytes) == true
+        val ok = host?.sysexIn(bytes) == true
+        if (ok && bytes.size >= 7 && bytes[4] == WorkstationSysEx.CMD_C && bytes[5] == WorkstationSysEx.CMD_P) {
+            requestTelemRefresh()
+        }
+        return ok
+    }
+
+    /** Schedules a throttled `WorkstationSysEx.requestTelem()` on the next [poll] cycle. */
+    fun requestTelemRefresh(immediate: Boolean = false) {
+        telemPoller.requestRefresh(immediate)
+    }
+
+    /** Clears live Workstation telemetry state (e.g. on core unload or switch). */
+    fun resetWorkstationTelemetry() {
+        telemPoller.reset()
     }
 
     /** MASTER's pickup mark: a pot (0..1023) waiting to reach MASTER; first: say so (the OMX-27's K5) */
     fun pickupAt(pot: Int, at: Int, first: Boolean) {
-        pickup.show(pot, SystemClock.uptimeMillis())
+        pickup.show(pot, clockMs())
         if (first) toast.show(PickupFeed.text(at), seconds = 3.0)
     }
 
@@ -395,7 +542,7 @@ class PanelFeed(host: PanelEngine?) {
         val h = host ?: return
         pollPanel(h)
         telemetry.update(h.telemetry(telemetryBuf), telemetryBuf)
-        val now = SystemClock.uptimeMillis()
+        val now = clockMs()
         pickup.expire(now)
         toast.expire(now)
         val g = h.buttonNamesGen
@@ -407,6 +554,7 @@ class PanelFeed(host: PanelEngine?) {
             if (n != names) names = n
         }
         onTick?.invoke()
+        pollWorkstationTelem(h, g, now)
         rgba.clear()
         val s = h.previewEx(previewSeq, rgba, previewDims)
         if (s != previewSeq && s != 0) {
@@ -431,14 +579,27 @@ class PanelFeed(host: PanelEngine?) {
         }
     }
 
+    private fun pollWorkstationTelem(h: PanelEngine, namesGenNow: Int, now: Long) {
+        val got = telemPoller.poll(
+            booted = lights.booted,
+            namesGen = namesGenNow,
+            nowMs = now,
+            canPollHost = h.canPollTelem(),
+            setTelemEnabled = { h.setTelemEnabled(it) },
+            sendSysEx = { h.sysexIn(it) },
+            takeSysEx = { h.takeSysEx() },
+        )
+        if (got) telemSeq++
+    }
+
     private fun pollPanel(h: PanelEngine) {
-        lastPanelPoll = SystemClock.uptimeMillis()
+        lastPanelPoll = clockMs()
         val seq = h.panel(panelBuf)
         if (seq != panelSeq) {
             panelSeq = seq
-            apply(panelBuf)
+            apply(panelBuf, lastPanelPoll)
         } else if (lights.booted && panelBuf[I_BOOTED] == 0) {
-            apply(panelBuf)
+            apply(panelBuf, lastPanelPoll)
         }
     }
 
@@ -446,11 +607,11 @@ class PanelFeed(host: PanelEngine?) {
      *  OMX-27 reads the LEDs with no faceplate on screen) */
     fun pollPanel(ageMs: Long) {
         val h = host ?: return
-        if (SystemClock.uptimeMillis() - lastPanelPoll >= ageMs) pollPanel(h)
+        if (clockMs() - lastPanelPoll >= ageMs) pollPanel(h)
     }
 
     /** a panel snapshot (RfmEngine.panel's 56 ints) applied (tests call it directly; [now] in ms) */
-    fun apply(p: IntArray, now: Long = SystemClock.uptimeMillis()) {
+    fun apply(p: IntArray, now: Long = clockMs()) {
         // a learned MASTER pot waiting: its mark, and a word each time one starts waiting
         if (p[I_MASTER_POT] != masterPot) {
             masterPot = p[I_MASTER_POT]
@@ -475,7 +636,7 @@ class PanelFeed(host: PanelEngine?) {
         if (p[I_LABELS] != lights.heldLabels) { lights.heldLabels = p[I_LABELS]; changed = true }
         if (changed) lights.changed()
         if (!booted) return
-        val t = SystemClock.uptimeMillis()
+        val t = now
         var kc = false
         for (r in 0 until 7) {
             if (localUntil[r] > t) continue                   // (a turn here not applied yet)
@@ -492,6 +653,7 @@ class PanelFeed(host: PanelEngine?) {
     companion object {
         const val EV_MASTER = 4                     // RFMC_EV_MASTER
         const val LOCAL_HOLD_MS = 250L
+        const val TELEM_THROTTLE_MS = 120L
         // RfmEngine.panel's layout
         const val I_SEQ = 0
         const val I_KEYS = 1

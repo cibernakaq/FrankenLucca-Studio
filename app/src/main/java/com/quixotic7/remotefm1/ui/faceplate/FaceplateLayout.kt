@@ -354,7 +354,7 @@ object FaceplateLayout {
      * - Always-accessible Master/Nav knobs ([navKnobs]: MASTER, SELECT, PRESETS, ALGORITHM) + [quickNav]
      * - Quick engine switcher ([engineSwitcher]), direct part buttons ([partButtons]: T1..T4),
      *   performance controls ([perfButtons]: LATCH, TAP, MUTATE, UNDO), complete console strip, OCT well,
-     *   left wheel bay, and <= 40% vertical height keybed.
+     *   left wheel bay, horizontal [ribbonStrip] directly above [keybed], and <= 40% vertical height keybed.
      */
     data class Workstation(
         val kind: Kind,
@@ -375,11 +375,54 @@ object FaceplateLayout {
         val consoleButtons: List<ConsoleButtonSlot>,
         val octWell: Well,
         val wheels: PRect,
+        val ribbonStrip: PRect,
         val keybed: PRect,
         val keyWidth: Float?,
         val pageDots: Boolean,
     ) {
         val octRect: PRect get() = PRect(octWell.x, octWell.y, octWell.width, octWell.height)
+        val bottomGroupTop: Float get() = min(ribbonStrip.minY, min(wheels.minY, keybed.minY))
+        val bottomGroupBottom: Float get() = max(keybed.maxY, max(wheels.maxY, ribbonStrip.maxY))
+        val bottomGroupHeight: Float get() = bottomGroupBottom - bottomGroupTop
+
+        /** Named control bounding rectangles for pure-Kotlin collision and bounds verification. */
+        fun namedControlRects(): List<Pair<String, PRect>> {
+            val out = ArrayList<Pair<String, PRect>>(40)
+            navKnobs.forEachIndexed { i, r -> out.add("navKnob-$i" to r) }
+            paramKnobs.forEachIndexed { i, r -> out.add("paramKnob-$i" to r) }
+            partButtons.forEachIndexed { i, r -> out.add("part-$i" to r) }
+            perfButtons.forEachIndexed { i, r -> out.add("perf-$i" to r) }
+            consoleButtons.forEachIndexed { i, b -> out.add("console-$i" to b.rect) }
+            out.add("bankSwitch" to bankSwitch)
+            out.add("quickNav" to quickNav)
+            out.add("engineSwitcher" to engineSwitcher)
+            out.add("octWell" to octRect)
+            out.add("displayBay" to displayBay)
+            out.add("wheels" to wheels)
+            out.add("ribbonStrip" to ribbonStrip)
+            out.add("keybed" to keybed)
+            return out
+        }
+
+        /** True when every control sits inside [kind].ref and no two controls overlap. */
+        fun hasValidNonOverlappingLayout(eps: Float = 0.01f): Boolean {
+            val rects = namedControlRects()
+            for ((_, r) in rects) {
+                if (r.minX < -eps || r.minY < -eps || r.maxX > kind.ref.w + eps || r.maxY > kind.ref.h + eps) {
+                    return false
+                }
+            }
+            for (i in rects.indices) {
+                for (j in i + 1 until rects.size) {
+                    val a = rects[i].second
+                    val b = rects[j].second
+                    val ox = min(a.maxX, b.maxX) - max(a.minX, b.minX)
+                    val oy = min(a.maxY, b.maxY) - max(a.minY, b.minY)
+                    if (ox > eps && oy > eps) return false
+                }
+            }
+            return true
+        }
     }
 
     /** Computes the scaled LCD rectangle centered inside [bay], preserving [srcW]:[srcH] (default 480:360) and never exceeding [bay]. */
@@ -493,7 +536,8 @@ object FaceplateLayout {
                     consoleButtons = console,
                     octWell = Well(24f, 486f, 224f, 68f, 5f, 6f, 14f, 10f, 14f),
                     wheels = PRect(24f, 574f, 108f, 216f),
-                    keybed = PRect(144f, 574f, 1026f, 216f),
+                    ribbonStrip = PRect(144f, 572f, 1026f, 26f),
+                    keybed = PRect(144f, 603f, 1026f, 187f),
                     keyWidth = null,
                     pageDots = true,
                 )
@@ -544,7 +588,8 @@ object FaceplateLayout {
                     consoleButtons = console,
                     octWell = Well(28f, 788f, 202f, 48f, 5f, 6f, 14f, 10f, 14f),
                     wheels = PRect(28f, 846f, 88f, 304f),
-                    keybed = PRect(126f, 846f, 680f, 304f),
+                    ribbonStrip = PRect(126f, 842f, 680f, 28f),
+                    keybed = PRect(126f, 876f, 680f, 274f),
                     keyWidth = null,
                     pageDots = true,
                 )
@@ -595,8 +640,9 @@ object FaceplateLayout {
                     perfButtons = perfButtons,
                     consoleButtons = console,
                     octWell = Well(12f, 126f, 114f, 36f, 3f, 4f, 10f, 7f, 10f),
-                    wheels = PRect(12f, 248f, 64f, 134f),
-                    keybed = PRect(84f, 248f, 748f, 134f),
+                    wheels = PRect(12f, 248f, 64f, 136f),
+                    ribbonStrip = PRect(84f, 245f, 748f, 20f),
+                    keybed = PRect(84f, 268f, 748f, 116f),
                     keyWidth = null,
                     pageDots = false,
                 )
@@ -658,7 +704,8 @@ object FaceplateLayout {
                     consoleButtons = console,
                     octWell = Well(292f, 559f, 86f, 38f, 3f, 3f, 10f, 7f, 10f),
                     wheels = PRect(12f, 606f, 48f, 198f),
-                    keybed = PRect(66f, 606f, 312f, 198f),
+                    ribbonStrip = PRect(66f, 602f, 312f, 22f),
+                    keybed = PRect(66f, 628f, 312f, 176f),
                     keyWidth = 38f,
                     pageDots = true,
                 )

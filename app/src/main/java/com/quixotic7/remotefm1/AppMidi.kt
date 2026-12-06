@@ -39,7 +39,14 @@ import com.quixotic7.remotefm1.ui.faceplate.ToastCenter
 import kotlinx.coroutines.delay
 
 class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: RfmLink, private val prefs: SharedPreferences) {
-    val feed = PanelFeed(EnginePanel(engine))
+    val feed: PanelFeed = PanelFeed(
+        EnginePanel(
+            engine,
+            telemAllowed = { !managerOpen && !com.quixotic7.remotefm1.cart.CoreCartTransport.running },
+            setTelemOut = { setTelemEnabled(it) },
+            drainSysEx = { telemTake() },
+        )
+    )
     val store = MidiMapStore(MidiMapStore.defaultFile(ctx.filesDir))
     var settings by mutableStateOf(MidiSettings.fromJson(prefs.getString(MidiSettings.PREFS_KEY, null)))
         private set
@@ -185,18 +192,66 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         store.bind("note:10:36", "PLAY")
     }
 
-    // ---------------------------------------------------------------- a web manager (iOS section 18 step 5)
+    // ---------------------------------------------------------------- a web manager (iOS section 18 step 5) & host telemetry
     private var decoder = UsbMidiDecoder()
+    private var telemDecoder = UsbMidiDecoder()
     private val packets = IntArray(256)
     var managerOpen = false
         private set
+    @Volatile private var telemWanted = false
 
     /** a web manager open: the firmware's MIDI out kept on every clock (and handed to managerTake), or not */
     fun managerAttach(on: Boolean) {
         managerOpen = on
-        engine.midiOutEnable(if (on) 2 else 0)
-        decoder = UsbMidiDecoder()
-        if (on) while (engine.midiOutTake(packets) > 0) {}      // (nothing old)
+        if (on) {
+            engine.midiOutEnable(RfmEngine.MIDI_OUT_CLOCK)
+            decoder = UsbMidiDecoder()
+            while (engine.midiOutTake(packets) > 0) {}      // (nothing old)
+        } else {
+            val keepTelem = telemWanted && !com.quixotic7.remotefm1.cart.CoreCartTransport.running
+            engine.midiOutEnable(if (keepTelem) RfmEngine.MIDI_OUT_CLOCK else RfmEngine.MIDI_OUT_OFF)
+            decoder = UsbMidiDecoder()
+            telemDecoder = UsbMidiDecoder()
+        }
+    }
+
+    /** Host Workstation telemetry attachment; ignored whenever a Web Manager or CoreCartTransport owns MIDI out. */
+    fun setTelemEnabled(on: Boolean) {
+        telemWanted = on
+        if (managerOpen || com.quixotic7.remotefm1.cart.CoreCartTransport.running) return
+        engine.midiOutEnable(if (on) RfmEngine.MIDI_OUT_CLOCK else RfmEngine.MIDI_OUT_OFF)
+        telemDecoder = UsbMidiDecoder()
+    }
+
+    /** Syncs MIDI-out capture when RemoteFM1 in-app cartridge mode starts or stops. */
+    fun onCoreCartRunningChanged(running: Boolean) {
+        if (managerOpen) return
+        if (running) {
+            engine.midiOutEnable(RfmEngine.MIDI_OUT_OFF)
+            telemDecoder = UsbMidiDecoder()
+        } else if (telemWanted) {
+            engine.midiOutEnable(RfmEngine.MIDI_OUT_CLOCK)
+            telemDecoder = UsbMidiDecoder()
+        }
+    }
+
+    /** Drains incoming whole SysEx telemetry messages when neither Web Manager nor Cart transfer owns MIDI out. */
+    fun telemTake(): List<ByteArray> {
+        if (managerOpen || !telemWanted || com.quixotic7.remotefm1.cart.CoreCartTransport.running) return emptyList()
+        var out: ArrayList<ByteArray>? = null
+        while (true) {
+            val n = engine.midiOutTake(packets)
+            if (n == 0) break
+            for (i in 0 until n) {
+                telemDecoder.feed(packets[i])?.let { msg ->
+                    if (msg.isNotEmpty() && msg[0] == 0xF0.toByte()) {
+                        (out ?: ArrayList<ByteArray>().also { o -> out = o }).add(msg)
+                    }
+                }
+            }
+            if (n < packets.size) break
+        }
+        return out ?: emptyList()
     }
 
     /** one message from the page to the firmware's MIDI in: SysEx whole (retried while the queue is full), else as the

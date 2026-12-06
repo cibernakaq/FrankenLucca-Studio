@@ -25,12 +25,13 @@ import java.nio.ByteBuffer
 import kotlin.math.sqrt
 
 /**
- * Real JNI + wasm3 + Oboe stress test for FrankenLucca Unleashed (`frankenlucca_unleashed-0.60.rfm1`).
+ * Real JNI + wasm3 + Oboe stress test for FrankenLucca Unleashed (`frankenlucca_unleashed-0.70.rfm1`).
  * Stresses multi-note chords, rapid sequence playback, and Workstation SysEx controls across:
  *   - FM6 PAD (preset 4 on engine 12)
  *   - VA PRO (engine 56)
  *   - SURGE (engine 53)
  *   - HYPER8 (engine 55)
+ *   - SEEDS (engine 57)
  * verifying audio RMS > 0.005, 0 NaNs/Infinities, 0 native halts/crashes, and 0 Oboe underruns.
  */
 @RunWith(AndroidJUnit4::class)
@@ -105,13 +106,18 @@ class FrankenLuccaStressTest {
                 }
                 e.renderOffline(4800, 48000.0, 192)
 
-                // Exercise Row-2 knobs, Tap Tempo, Arp Latch, Mutate, and Undo
+                // Exercise Row-2 knobs, Tap Tempo, Arp Latch, Mutate, Undo, and v0.70 ED_CRV 113/114/115
                 sendSysEx(e, WorkstationSysEx.knobRow2(idx % 4, 2))
                 sendSysEx(e, WorkstationSysEx.knobRow2(idx % 4, -1))
                 sendSysEx(e, WorkstationSysEx.tapTempo())
                 sendSysEx(e, WorkstationSysEx.arpLatch(true))
+                sendSysEx(e, WorkstationSysEx.requestTelem(arm = false))
+                sendSysEx(e, WorkstationSysEx.compareSnapshot())
                 sendSysEx(e, WorkstationSysEx.mutate())
                 e.renderOffline(2400, 48000.0, 192)
+                sendSysEx(e, WorkstationSysEx.compareToggle())
+                sendSysEx(e, WorkstationSysEx.compareDiscard())
+                sendSysEx(e, WorkstationSysEx.smatReadRange(0, 0, 8))
                 sendSysEx(e, WorkstationSysEx.undo())
                 sendSysEx(e, WorkstationSysEx.arpLatch(false))
                 e.renderOffline(2400, 48000.0, 192)
@@ -292,6 +298,7 @@ class FrankenLuccaStressTest {
             EngineTarget("VA PRO", engineId = 56),
             EngineTarget("SURGE", engineId = 53),
             EngineTarget("HYPER8", engineId = 55),
+            EngineTarget("SEEDS", engineId = 57),
         )
         private val CHORD_KEYS = listOf(5, 9, 12, 16)
         private val SEQ_KEYS = listOf(0, 4, 7, 9, 12, 16, 19, 24)

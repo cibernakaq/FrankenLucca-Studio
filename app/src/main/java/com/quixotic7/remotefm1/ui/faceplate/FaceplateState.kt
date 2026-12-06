@@ -50,15 +50,138 @@ val WORKSTATION_MACROS: List<MacroSpec> = listOf(
     MacroSpec(7, "PTCH", 63, 64),
 )
 
+/** Live firmware telemetry for one Workstation parameter slot (`KN1..K4` = 0..3, `K5..K8` = 4..7). */
+data class SlotTelem(val label: String = "", val normVal: Int = -1) {
+    val isPopulated: Boolean get() = label.isNotBlank() && normVal in 0..127
+}
+
+/** One slot of Felucca Unleashed's 40-slot per-track Super-Matrix (`ul_smat[NTRK][40]`). */
+data class ModMatrixSlot(
+    val slotIndex: Int,
+    val src: Int = 0,
+    val dst: Int = 0,
+    val amt: Int = 0,
+    val curve: Int = 0,
+    val pol: Int = 0,
+    val bypass: Boolean = false,
+) {
+    val isConfigured: Boolean get() = src != 0 || dst != 0
+    val isActive: Boolean get() = src != 0 && dst != 0 && !bypass
+}
+
+/** Super-Matrix curve names aligned 1:1 with `ul_smat_state.h` (`SM_CRV_LIN..SM_CRV_STEP`). */
+val SMAT_CURVES: List<String> = listOf("LIN", "EXP", "LOG", "S-CRV", "STEP")
+
+/** Super-Matrix polarity names aligned 1:1 with `ul_smat_state.h` (`SM_POL_BI..SM_POL_GATE`). */
+val SMAT_POLS: List<String> = listOf("BI", "UNI", "ABS", "GATE")
+
+/** Super-Matrix modulation sources aligned bit-for-bit with `ul_smat_state.h` (`SM_SRC_OFF..SM_SRC_FLAV`). */
+val SMAT_SOURCES: List<String> = listOf(
+    "OFF", "LFO1", "ENV1", "VEL", "KEY", "RAND",
+    "MODW", "AFTT", "EXPR", "S&H", "SLEW",
+    "LFO2", "S&H2", "SLEW2", "CYC", "ENV2",
+    "POLY", "SLID",
+    "DRFT", "TID1", "TID2", "TID3",
+    "SWM1", "SWM2", "SWM3", "SWM4", "SWM5", "SWM6", "SWM7", "SWM8",
+    "EOC", "ENRG", "BUSA", "BUSB",
+    "MAC1", "MAC2", "MAC3", "MAC4", "MAC5",
+    "GATE", "NOTE", "CV",
+    "MSEG", "ML1", "ML2", "ML3", "ML4",
+    "PADX", "PADY", "PADZ",
+    "ENVF", "ALT",
+    "VMOD", "SLFO",
+    "MAC6", "MAC7", "MAC8",
+    "KMPX1", "KMPX2", "FLAV",
+)
+
+/** Super-Matrix modulation destinations aligned bit-for-bit with `ul_smat_state.h` (`SM_DST_OFF..SM_DST_FLAV`). */
+val SMAT_DESTS: List<String> = listOf(
+    "OFF", "PITCH", "CUT", "SHAPE", "AMP",
+    "PAN", "LEVEL", "DIST", "CHOR", "DLY", "REV",
+    "L1RTE", "L1VIB", "L1DEP", "L2RTE", "L2DEP",
+    "ATK", "DEC", "SUS", "REL",
+    "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8",
+    "CUT2", "RES2", "BLND2",
+    "SUBLV", "SUBHM", "DRIFT",
+    "CYCRS", "CYCFL", "MORPH",
+    "IN1 A", "IN1 B", "IN1 C", "IN1 M",
+    "IN2 A", "IN2 B", "IN2 C", "IN2 M",
+    "VEL",
+) + (1..24).map { "M$it A" } + listOf(
+    "FMAMT", "FOLD", "RING", "T2SHP", "T2SMT",
+    "SPICE", "MSGRT",
+    "EBMIX", "EBSHP", "EBXMD", "EBCOA",
+    "VCMIX", "VCFRM", "VCREL",
+    "IN3 A", "IN3 B", "IN3 C", "IN3 M",
+    "ARPENT", "ARPOFF", "SLFORT", "SCDUCK",
+) + (25..40).map { "M$it A" } + listOf(
+    "KMPX M", "KMPX E", "FLAVR",
+)
+
+fun smatSourceLabel(index: Int): String = SMAT_SOURCES.getOrElse(index) { "SRC $index" }
+fun smatDestLabel(index: Int): String = SMAT_DESTS.getOrElse(index) { "DST $index" }
+fun smatCurveLabel(index: Int): String = SMAT_CURVES.getOrElse(index) { "CRV $index" }
+fun smatPolLabel(index: Int): String = SMAT_POLS.getOrElse(index) { "POL $index" }
+
+/** Decoded Workstation SysEx replies from FrankenLucca Unleashed (`ED_CRV` ops 112..115). */
+sealed class WorkstationSysExReply {
+    /** `ED_CRV op 113` (`0x71`): live 8-slot parameter labels/values + active track/engine/arp/compare state. */
+    data class Telemetry(
+        val trk: Int,
+        val engineId: Int,
+        val arpLatch: Boolean,
+        val compareHasA: Boolean,
+        val compareShowingA: Boolean,
+        val slots: List<SlotTelem>,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 114` (`0x72`): Compare A/B snapshot & toggle state. */
+    data class Compare(
+        val trk: Int,
+        val hasA: Boolean,
+        val showingA: Boolean,
+        val ok: Boolean,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 112` (`0x70`): Workstation control-panel action reply. */
+    data class Control(
+        val subop: Int,
+        val trk: Int,
+        val engineId: Int,
+        val ok: Boolean,
+        val arpLatch: Boolean,
+        val bpm: Int,
+        val undoAvail: Boolean,
+        val mutateCount: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 115 subop 0` (`0x73 0x00`): bulk range of Mod Matrix slots for [trk]. */
+    data class ModMatrixRange(
+        val trk: Int,
+        val start: Int,
+        val slots: List<ModMatrixSlot>,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 115 subop 1` (`0x73 0x01`): single Mod Matrix slot write acknowledgement. */
+    data class ModMatrixSlotUpdated(
+        val trk: Int,
+        val slot: ModMatrixSlot,
+        val ok: Boolean,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 115 subop 2` (`0x73 0x02`): track Mod Matrix cleared acknowledgement. */
+    data class ModMatrixCleared(
+        val trk: Int,
+        val ok: Boolean,
+    ) : WorkstationSysExReply()
+}
+
 /**
- * Workstation control-panel SysEx builder (`F0 7D 46 4C 63 70 <subop> ... F7`) matching Carril 2A:
- *   0 = Row 2 knob (K5..K8 -> [ARP]+K1..4): `<k 0..3> <delta+64>`
- *   1 = Engine prev/next: `<dir+64>` (63 = prev -1, 65 = next +1)
- *   2 = Engine set by id: `<engineId 0..56>`
- *   3 = Part select T1..T4: `<part 0..3>`
- *   4 = Arp Latch: `<mode>` (0 = off, 1 = on, 2 = toggle)
- *   5 = Mutate / Undo: `<op>` (0 = mutate, 1 = undo)
- *   6 = Tap Tempo: `<arg>` (1)
+ * Workstation control-panel, telemetry & Compare A/B SysEx builder (`F0 7D 46 4C 63 <op> ... F7`):
+ * - `op 112` (`0x70`): control-panel subops 0..6 (Row 2 knob, engine step/set, part select, arp latch, mutate/undo, tap)
+ * - `op 113` (`0x71`): live telemetry (`0` = arm auto-push + reply, `1` = one-shot snapshot, `2` = disarm)
+ * - `op 114` (`0x72`): Compare A/B (`0` = query, `1` = snapshot A, `2` = toggle A/B, `3` = discard A)
+ * - `op 115` (`0x73`): SMAT 40 Mod Matrix bulk (`0` = read range, `1` = write slot, `2` = clear track)
  */
 object WorkstationSysEx {
     const val SYSEX_START: Byte = 0xF0.toByte()
@@ -66,8 +189,11 @@ object WorkstationSysEx {
     const val ID_NON_COMMERCIAL: Byte = 0x7D
     const val HDR_F: Byte = 0x46 // 'F'
     const val HDR_L: Byte = 0x4C // 'L'
-    const val CMD_C: Byte = 0x63 // 'c'
-    const val CMD_P: Byte = 0x70 // 'p'
+    const val CMD_C: Byte = 0x63 // 'c' (ED_CRV = 99)
+    const val CMD_P: Byte = 0x70 // 'p' (op 112)
+    const val CMD_TELEM: Byte = 0x71 // 'q' (op 113)
+    const val CMD_COMPARE: Byte = 0x72 // 'r' (op 114)
+    const val CMD_SMAT: Byte = 0x73 // 's' (op 115)
 
     const val SUBOP_KNOB_ROW2 = 0
     const val SUBOP_ENGINE_STEP = 1
@@ -77,21 +203,42 @@ object WorkstationSysEx {
     const val SUBOP_MUTATE_UNDO = 5
     const val SUBOP_TAP_TEMPO = 6
 
-    private fun frame(subop: Int, vararg args: Int): ByteArray {
-        val out = ByteArray(8 + args.size)
+    const val SUBOP_SMAT_READ_RANGE = 0
+    const val SUBOP_SMAT_WRITE_SLOT = 1
+    const val SUBOP_SMAT_CLEAR_TRK = 2
+    const val SMAT_SLOT_COUNT = 40
+
+    const val TELEM_MODE_ARM = 0
+    const val TELEM_MODE_SNAPSHOT = 1
+    const val TELEM_MODE_DISARM = 2
+
+    const val COMPARE_MODE_QUERY = 0
+    const val COMPARE_MODE_SNAPSHOT = 1
+    const val COMPARE_MODE_TOGGLE = 2
+    const val COMPARE_MODE_DISCARD = 3
+
+    const val SLOT_COUNT = 8
+    const val TELEM_REPLY_BYTES = 67
+    const val COMPARE_REPLY_BYTES = 11
+    const val CONTROL_REPLY_BYTES = 16
+
+    private fun cmdFrame(op: Byte, vararg args: Int): ByteArray {
+        val out = ByteArray(7 + args.size)
         out[0] = SYSEX_START
         out[1] = ID_NON_COMMERCIAL
         out[2] = HDR_F
         out[3] = HDR_L
         out[4] = CMD_C
-        out[5] = CMD_P
-        out[6] = (subop and 0x7F).toByte()
+        out[5] = op
         for (i in args.indices) {
-            out[7 + i] = (args[i] and 0x7F).toByte()
+            out[6 + i] = (args[i] and 0x7F).toByte()
         }
         out[out.lastIndex] = SYSEX_END
         return out
     }
+
+    private fun frame(subop: Int, vararg args: Int): ByteArray =
+        cmdFrame(CMD_P, subop, *args)
 
     /** Subop 0: Row 2 parameter knob [k] (0..3 for K5..K8) turned by signed [delta] detents. */
     fun knobRow2(k: Int, delta: Int): ByteArray =
@@ -106,7 +253,7 @@ object WorkstationSysEx {
     fun enginePrev(): ByteArray = engineStep(-1)
     fun engineNext(): ByteArray = engineStep(1)
 
-    /** Subop 2: Set active track engine by FrankenLucca engine ID (0..56). */
+    /** Subop 2: Set active track engine by FrankenLucca engine ID (0..57). */
     fun engineSet(engineId: Int): ByteArray =
         frame(SUBOP_ENGINE_SET, engineId.coerceIn(0, 127))
 
@@ -124,6 +271,234 @@ object WorkstationSysEx {
 
     /** Subop 6: Tap Tempo pulse. */
     fun tapTempo(): ByteArray = frame(SUBOP_TAP_TEMPO, 1)
+
+    /** Op 113 (`0x71`): Request live Workstation telemetry (`arm = true` -> mode 0 arm+snapshot, `false` -> mode 1 one-shot). */
+    fun requestTelem(arm: Boolean = true): ByteArray =
+        cmdFrame(CMD_TELEM, if (arm) TELEM_MODE_ARM else TELEM_MODE_SNAPSHOT)
+
+    /** Op 113 (`0x71`, mode 2): Disarm auto-push telemetry. */
+    fun disarmTelem(): ByteArray =
+        cmdFrame(CMD_TELEM, TELEM_MODE_DISARM)
+
+    /** Op 114 (`0x72`, mode 0): Query Compare A/B state. */
+    fun compareQuery(): ByteArray =
+        cmdFrame(CMD_COMPARE, COMPARE_MODE_QUERY)
+
+    /** Op 114 (`0x72`, mode 1): Save Snapshot A of active track. */
+    fun compareSnapshot(): ByteArray =
+        cmdFrame(CMD_COMPARE, COMPARE_MODE_SNAPSHOT)
+
+    /** Op 114 (`0x72`, mode 2): Toggle Compare A <-> B on active track. */
+    fun compareToggle(): ByteArray =
+        cmdFrame(CMD_COMPARE, COMPARE_MODE_TOGGLE)
+
+    /** Op 114 (`0x72`, mode 3): Discard/revert Snapshot A on active track. */
+    fun compareDiscard(): ByteArray =
+        cmdFrame(CMD_COMPARE, COMPARE_MODE_DISCARD)
+
+    /** Op 115 (`0x73`, subop 0): Read Mod Matrix slots `[start .. start + count - 1]` for track [trk] (`0..3`). */
+    fun smatReadRange(trk: Int, start: Int = 0, count: Int = 20): ByteArray =
+        cmdFrame(
+            CMD_SMAT,
+            SUBOP_SMAT_READ_RANGE,
+            trk.coerceIn(0, 3),
+            start.coerceIn(0, SMAT_SLOT_COUNT - 1),
+            count.coerceIn(1, SMAT_SLOT_COUNT),
+        )
+
+    /** Op 115 (`0x73`, subop 1): Write one Mod Matrix slot on track [trk] (`0..3`). */
+    fun smatWriteSlot(
+        trk: Int,
+        slot: Int,
+        src: Int,
+        dst: Int,
+        curve: Int,
+        pol: Int,
+        amt: Int,
+        bypass: Boolean,
+    ): ByteArray {
+        val clampedAmt = amt.coerceIn(-100, 100)
+        val amtMag = kotlin.math.abs(clampedAmt)
+        val amtNeg = if (clampedAmt < 0) 1 else 0
+        return cmdFrame(
+            CMD_SMAT,
+            SUBOP_SMAT_WRITE_SLOT,
+            trk.coerceIn(0, 3),
+            slot.coerceIn(0, SMAT_SLOT_COUNT - 1),
+            src.coerceIn(0, 127),
+            dst.coerceIn(0, 127),
+            curve.coerceIn(0, SMAT_CURVES.lastIndex),
+            pol.coerceIn(0, SMAT_POLS.lastIndex),
+            amtMag,
+            amtNeg,
+            if (bypass) 1 else 0,
+        )
+    }
+
+    /** Op 115 (`0x73`, subop 1): Write [slot] on track [trk] (`0..3`). */
+    fun smatWriteSlot(trk: Int, slot: ModMatrixSlot): ByteArray =
+        smatWriteSlot(trk, slot.slotIndex, slot.src, slot.dst, slot.curve, slot.pol, slot.amt, slot.bypass)
+
+    /** Op 115 (`0x73`, subop 2): Clear all 40 Mod Matrix slots on track [trk] (`0..3`). */
+    fun smatClearTrack(trk: Int): ByteArray =
+        cmdFrame(CMD_SMAT, SUBOP_SMAT_CLEAR_TRK, trk.coerceIn(0, 3))
+
+    fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
+}
+
+/** Pure Kotlin decoder for `ED_CRV` ops 112 (`0x70`), 113 (`0x71`), 114 (`0x72`), and 115 (`0x73`) SysEx replies. */
+fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
+    if (msg.size < 8) return null
+    if (msg[0] != WorkstationSysEx.SYSEX_START || msg[msg.lastIndex] != WorkstationSysEx.SYSEX_END) return null
+    if (msg[1] != WorkstationSysEx.ID_NON_COMMERCIAL ||
+        msg[2] != WorkstationSysEx.HDR_F ||
+        msg[3] != WorkstationSysEx.HDR_L ||
+        msg[4] != WorkstationSysEx.CMD_C
+    ) return null
+    for (i in 1 until msg.lastIndex) {
+        if ((msg[i].toInt() and 0x80) != 0) return null
+    }
+    return when (msg[5]) {
+        WorkstationSysEx.CMD_TELEM -> {
+            if (msg.size < WorkstationSysEx.TELEM_REPLY_BYTES) return null
+            val trk = (msg[6].toInt() and 0x7F).coerceIn(0, 3)
+            val engId = msg[7].toInt() and 0x7F
+            val arpLatch = (msg[8].toInt() and 0x7F) != 0
+            val cmpState = msg[9].toInt() and 0x7F
+            val hasA = (cmpState and 0x01) != 0
+            val showingA = (cmpState and 0x02) != 0
+            val slots = ArrayList<SlotTelem>(WorkstationSysEx.SLOT_COUNT)
+            for (k in 0 until WorkstationSysEx.SLOT_COUNT) {
+                val base = 10 + k * 7
+                val normVal = (msg[base].toInt() and 0x7F).coerceIn(0, 127)
+                val chars = CharArray(6)
+                var len = 0
+                for (j in 0 until 6) {
+                    val b = msg[base + 1 + j].toInt() and 0x7F
+                    if (b == 0) break
+                    chars[len++] = if (b in 0x20..0x7E) b.toChar() else ' '
+                }
+                val label = String(chars, 0, len).trimEnd(' ')
+                slots.add(SlotTelem(label = label, normVal = normVal))
+            }
+            WorkstationSysExReply.Telemetry(
+                trk = trk,
+                engineId = engId,
+                arpLatch = arpLatch,
+                compareHasA = hasA,
+                compareShowingA = showingA,
+                slots = slots,
+            )
+        }
+        WorkstationSysEx.CMD_COMPARE -> {
+            if (msg.size < WorkstationSysEx.COMPARE_REPLY_BYTES) return null
+            val trk = (msg[6].toInt() and 0x7F).coerceIn(0, 3)
+            val hasA = (msg[7].toInt() and 0x7F) != 0
+            val showingA = (msg[8].toInt() and 0x7F) != 0
+            val ok = (msg[9].toInt() and 0x7F) == 0
+            WorkstationSysExReply.Compare(
+                trk = trk,
+                hasA = hasA,
+                showingA = showingA,
+                ok = ok,
+            )
+        }
+        WorkstationSysEx.CMD_P -> {
+            if (msg.size < WorkstationSysEx.CONTROL_REPLY_BYTES) return null
+            val sub = msg[6].toInt() and 0x7F
+            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+            val engId = msg[8].toInt() and 0x7F
+            val ok = (msg[9].toInt() and 0x7F) == 0
+            val arpLatch = (msg[10].toInt() and 0x7F) != 0
+            val bpm = (msg[11].toInt() and 0x7F) or ((msg[12].toInt() and 0x7F) shl 7)
+            val undoAvail = (msg[13].toInt() and 0x7F) != 0
+            val mutateCount = msg[14].toInt() and 0x7F
+            WorkstationSysExReply.Control(
+                subop = sub,
+                trk = trk,
+                engineId = engId,
+                ok = ok,
+                arpLatch = arpLatch,
+                bpm = bpm,
+                undoAvail = undoAvail,
+                mutateCount = mutateCount,
+            )
+        }
+        WorkstationSysEx.CMD_SMAT -> {
+            when (msg[6].toInt() and 0x7F) {
+                WorkstationSysEx.SUBOP_SMAT_READ_RANGE -> {
+                    if (msg.size < 11) return null
+                    val trk = msg[7].toInt() and 0x7F
+                    val start = msg[8].toInt() and 0x7F
+                    val actualCount = msg[9].toInt() and 0x7F
+                    if (trk !in 0..3 || start >= WorkstationSysEx.SMAT_SLOT_COUNT) return null
+                    if (actualCount > WorkstationSysEx.SMAT_SLOT_COUNT || start + actualCount > WorkstationSysEx.SMAT_SLOT_COUNT) return null
+                    if (msg.size < 11 + actualCount * 7) return null
+                    val slots = ArrayList<ModMatrixSlot>(actualCount)
+                    for (i in 0 until actualCount) {
+                        val base = 10 + i * 7
+                        val src = msg[base].toInt() and 0x7F
+                        val dst = msg[base + 1].toInt() and 0x7F
+                        val curve = (msg[base + 2].toInt() and 0x7F).coerceIn(0, SMAT_CURVES.lastIndex)
+                        val pol = (msg[base + 3].toInt() and 0x7F).coerceIn(0, SMAT_POLS.lastIndex)
+                        val amtMag = (msg[base + 4].toInt() and 0x7F).coerceIn(0, 100)
+                        val amtNeg = (msg[base + 5].toInt() and 0x7F) != 0
+                        val bypass = (msg[base + 6].toInt() and 0x7F) != 0
+                        val amt = if (amtNeg && amtMag > 0) -amtMag else amtMag
+                        slots.add(
+                            ModMatrixSlot(
+                                slotIndex = start + i,
+                                src = src,
+                                dst = dst,
+                                amt = amt,
+                                curve = curve,
+                                pol = pol,
+                                bypass = bypass,
+                            )
+                        )
+                    }
+                    WorkstationSysExReply.ModMatrixRange(trk = trk, start = start, slots = slots)
+                }
+                WorkstationSysEx.SUBOP_SMAT_WRITE_SLOT -> {
+                    if (msg.size < 18) return null
+                    val trk = msg[7].toInt() and 0x7F
+                    val slotIdx = msg[8].toInt() and 0x7F
+                    if (trk !in 0..3 || slotIdx !in 0 until WorkstationSysEx.SMAT_SLOT_COUNT) return null
+                    val src = msg[9].toInt() and 0x7F
+                    val dst = msg[10].toInt() and 0x7F
+                    val curve = (msg[11].toInt() and 0x7F).coerceIn(0, SMAT_CURVES.lastIndex)
+                    val pol = (msg[12].toInt() and 0x7F).coerceIn(0, SMAT_POLS.lastIndex)
+                    val amtMag = (msg[13].toInt() and 0x7F).coerceIn(0, 100)
+                    val amtNeg = (msg[14].toInt() and 0x7F) != 0
+                    val bypass = (msg[15].toInt() and 0x7F) != 0
+                    val ok = (msg[16].toInt() and 0x7F) == 0
+                    val amt = if (amtNeg && amtMag > 0) -amtMag else amtMag
+                    WorkstationSysExReply.ModMatrixSlotUpdated(
+                        trk = trk,
+                        slot = ModMatrixSlot(
+                            slotIndex = slotIdx,
+                            src = src,
+                            dst = dst,
+                            amt = amt,
+                            curve = curve,
+                            pol = pol,
+                            bypass = bypass,
+                        ),
+                        ok = ok,
+                    )
+                }
+                WorkstationSysEx.SUBOP_SMAT_CLEAR_TRK -> {
+                    if (msg.size < 10) return null
+                    val trk = msg[7].toInt() and 0x7F
+                    if (trk !in 0..3) return null
+                    val ok = (msg[8].toInt() and 0x7F) == 0
+                    WorkstationSysExReply.ModMatrixCleared(trk = trk, ok = ok)
+                }
+                else -> null
+            }
+        }
+        else -> null
+    }
 }
 
 /** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..56, skipping retired DIGITAL=1). */
@@ -170,6 +545,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(29, "WAVE", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(49, "DWAVE", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(53, "SURGE", "Wavetable, Hybrid & Ensemble"),
+            FrankenLuccaEngine(57, "SEEDS", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(47, "HYBRID", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(17, "WSEQ", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(22, "VECTOR", "Wavetable, Hybrid & Ensemble"),
@@ -249,11 +625,29 @@ class FaceplateUi {
     var knobBank by mutableStateOf(KnobBank.PANEL)
     var displayScale by mutableFloatStateOf(DisplayScalePrefs.DEFAULT)
     val macroValues = mutableStateListOf(64, 64, 64, 64, 64, 64, 64, 64)
+    val macroLatched = mutableStateListOf(false, false, false, false, false, false, false, false)
     val row2Turns = mutableStateListOf(0, 0, 0, 0)
-    var selectedPart by mutableIntStateOf(0)
+    val slotTelem = mutableStateListOf(
+        SlotTelem(), SlotTelem(), SlotTelem(), SlotTelem(),
+        SlotTelem(), SlotTelem(), SlotTelem(), SlotTelem(),
+    )
+    var activePart by mutableIntStateOf(0)
     var arpLatchActive by mutableStateOf(false)
-    var selectedEngineId by mutableStateOf<Int?>(null)
+    var liveEngineId by mutableStateOf<Int?>(null)
+    var compareHasA by mutableStateOf(false)
+    var compareShowingA by mutableStateOf(false)
+    var telemArmed by mutableStateOf(false)
+    var selectedPart: Int
+        get() = activePart
+        set(value) { activePart = value.coerceIn(0, 3) }
+    var selectedEngineId: Int?
+        get() = liveEngineId
+        set(value) { liveEngineId = value }
     var enginePickerOpen by mutableStateOf(false)
+    var modGridOpen by mutableStateOf(false)
+    val modSlots = mutableStateListOf<ModMatrixSlot>().apply {
+        repeat(WorkstationSysEx.SMAT_SLOT_COUNT) { add(ModMatrixSlot(slotIndex = it)) }
+    }
     var fullOffset by mutableFloatStateOf(-1f)     // the Full keybed's scroll (-1: its default)
     var deckOffset by mutableFloatStateOf(-1f)
     var stepNumbers by mutableStateOf(false)        // step numbers 1-16 on the naturals (Settings)
@@ -272,8 +666,80 @@ class FaceplateUi {
 
     fun setMacroValue(index: Int, value: Int) {
         if (index in 0 until macroValues.size) {
-            macroValues[index] = value.coerceIn(0, 127)
+            val clamped = value.coerceIn(0, 127)
+            macroValues[index] = clamped
+            macroLatched[index] = clamped >= 127
         }
+    }
+
+    fun setMacroLatched(index: Int, latched: Boolean) {
+        if (index in 0 until macroLatched.size) {
+            macroLatched[index] = latched
+        }
+    }
+
+    /** Applies a decoded `ED_CRV` 112/113/114/115 reply from the running firmware. */
+    fun applyWorkstationReply(reply: WorkstationSysExReply) {
+        when (reply) {
+            is WorkstationSysExReply.Telemetry -> {
+                activePart = reply.trk.coerceIn(0, 3)
+                liveEngineId = reply.engineId
+                arpLatchActive = reply.arpLatch
+                compareHasA = reply.compareHasA
+                compareShowingA = reply.compareShowingA
+                telemArmed = true
+                for (i in 0 until WorkstationSysEx.SLOT_COUNT) {
+                    slotTelem[i] = reply.slots.getOrElse(i) { SlotTelem() }
+                }
+            }
+            is WorkstationSysExReply.Compare -> {
+                activePart = reply.trk.coerceIn(0, 3)
+                compareHasA = reply.hasA
+                compareShowingA = reply.showingA
+            }
+            is WorkstationSysExReply.Control -> {
+                if (reply.ok) {
+                    activePart = reply.trk.coerceIn(0, 3)
+                    liveEngineId = reply.engineId
+                    arpLatchActive = reply.arpLatch
+                }
+            }
+            is WorkstationSysExReply.ModMatrixRange -> {
+                activePart = reply.trk.coerceIn(0, 3)
+                for (slot in reply.slots) {
+                    if (slot.slotIndex in 0 until modSlots.size) {
+                        modSlots[slot.slotIndex] = slot
+                    }
+                }
+            }
+            is WorkstationSysExReply.ModMatrixSlotUpdated -> {
+                if (reply.ok && reply.slot.slotIndex in 0 until modSlots.size) {
+                    activePart = reply.trk.coerceIn(0, 3)
+                    modSlots[reply.slot.slotIndex] = reply.slot
+                }
+            }
+            is WorkstationSysExReply.ModMatrixCleared -> {
+                if (reply.ok) {
+                    activePart = reply.trk.coerceIn(0, 3)
+                    for (i in 0 until modSlots.size) {
+                        modSlots[i] = ModMatrixSlot(slotIndex = i)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Clears live firmware telemetry when a core unloads or switches. */
+    fun clearWorkstationTelemetry() {
+        for (i in 0 until slotTelem.size) {
+            slotTelem[i] = SlotTelem()
+        }
+        for (i in 0 until modSlots.size) {
+            modSlots[i] = ModMatrixSlot(slotIndex = i)
+        }
+        compareHasA = false
+        compareShowingA = false
+        telemArmed = false
     }
 
     /** the next or previous view (a sideways swipe: +1 / -1) */

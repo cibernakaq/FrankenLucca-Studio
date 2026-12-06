@@ -137,19 +137,20 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun frankenLucca56EnginesIn6FamiliesCompleteAndUnique() {
+    fun frankenLucca57EnginesIn6FamiliesCompleteAndUnique() {
         assertEquals(6, FRANKENLUCCA_ENGINE_FAMILIES.size)
-        assertEquals(56, FRANKENLUCCA_ENGINES.size)
+        assertEquals(57, FRANKENLUCCA_ENGINES.size)
         val ids = FRANKENLUCCA_ENGINES.map { it.id }.toSet()
-        assertEquals(56, ids.size)
-        // Expected IDs: 0 and 2..56 (1 = retired DIGITAL)
-        val expected = (setOf(0) + (2..56).toSet())
+        assertEquals(57, ids.size)
+        // Expected IDs: 0 and 2..57 (1 = retired DIGITAL)
+        val expected = (setOf(0) + (2..57).toSet())
         assertEquals(expected, ids)
         assertNull(frankenLuccaEngineById(1))
         assertEquals("ANALOG", frankenLuccaEngineById(0)?.name)
         assertEquals("VA PRO", frankenLuccaEngineById(56)?.name)
+        assertEquals("SEEDS", frankenLuccaEngineById(57)?.name)
 
-        // Wrap-around stepping covers all 56 engines
+        // Wrap-around stepping covers all 57 engines
         assertEquals(56, stepFrankenLuccaEngineId(0, 1))
         assertEquals(40, stepFrankenLuccaEngineId(0, -1))
         assertEquals(0, stepFrankenLuccaEngineId(40, 1))

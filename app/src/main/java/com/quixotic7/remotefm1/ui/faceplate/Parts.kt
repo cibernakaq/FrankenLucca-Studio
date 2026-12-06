@@ -25,10 +25,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -308,16 +310,31 @@ object KnobSpec {
 /** a knob: its label above, the body; vertical drag (or Direct angular drag) turns it, a sideways swipe goes to [onSwipe] */
 @Composable
 fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifier: Modifier = Modifier,
-             labelWidth: Float? = null, onSwipe: ((Int) -> Unit)? = null) {
+             labelWidth: Float? = null, onSwipe: ((Int) -> Unit)? = null,
+             labelOverride: String? = null, syncedNormVal: Int? = null) {
     val lf = max(9f, rnd(size * 0.17f))
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
     var dragging by remember(knob) { mutableStateOf(false) }
+    var holdLocal by remember(knob) { mutableStateOf(false) }
+    LaunchedEffect(dragging) {
+        if (dragging) {
+            holdLocal = true
+        } else if (holdLocal) {
+            delay(180L)
+            holdLocal = false
+        }
+    }
+    LaunchedEffect(feed.telemSeq) {
+        if (!dragging) holdLocal = false
+    }
+    val shownLabel = labelOverride?.takeIf { it.isNotBlank() } ?: knob.label.uppercase()
+    val useSyncedRing = syncedNormVal != null && syncedNormVal in 0..127 && !dragging && !holdLocal
     Column(
         modifier
             .size((size + 28).dp, (lf + 6 + size + 6).dp)
             .testTag("knob-${knob.label}")
-            .semantics { contentDescription = "${knob.label} knob" }
+            .semantics { contentDescription = "$shownLabel knob" }
             .pointerInput(knob, feed, onSwipe != null) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -439,7 +456,7 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
     ) {
         val lw = max(size, min(size + 28, labelWidth ?: (size + 28)) - 2)
         BasicText(
-            knob.label.uppercase(),
+            shownLabel,
             Modifier.width(lw.dp).height(lf.dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
             style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(lf), letterSpacing = dsp(lf * 0.08f),
                               color = theme.label.color, textAlign = TextAlign.Center),
@@ -448,7 +465,7 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
         )
         Spacer(Modifier.height(6.dp))
         Box(contentAlignment = Alignment.BottomCenter) {
-            KnobBody(knob, size, theme, feed)
+            KnobBody(knob, size, theme, feed, syncedNormVal = if (useSyncedRing) syncedNormVal else null)
             val eff = feed.effectivePrecision
             if (dragging && eff != KnobPrecision.NORMAL) {
                 Box(
@@ -476,9 +493,9 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
 }
 
 @Composable
-fun KnobBody(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed) {
+fun KnobBody(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, syncedNormVal: Int? = null) {
     Box(Modifier.size(size.dp)) {
-        KnobFace(knob, size, theme, feed)
+        KnobFace(knob, size, theme, feed, syncedNormVal)
         LearnRing(MidiTarget.knob(knob).id, size, theme, feed.learn)
         if (knob == PanelKnob.MASTER) PotMark(size, theme, feed.pickup)
     }
@@ -564,20 +581,28 @@ fun DrawScope.drawRotaryKnobCap(
 }
 
 @Composable
-private fun KnobFace(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed) {
+private fun KnobFace(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, syncedNormVal: Int? = null) {
     Canvas(Modifier.size(size.dp)) {
         feed.knobs.version
-        val deg = KnobSpec.angle(knob, feed.knobs)
+        val deg: Float
         val arcStart: Float?
         val arcSweep: Float?
-        if (knob == PanelKnob.MASTER) {
+        if (syncedNormVal != null && knob != PanelKnob.MASTER) {
+            val clamped = syncedNormVal.coerceIn(0, 127)
+            deg = KnobSpec.ccAngle(clamped)
             arcStart = 135f
-            arcSweep = (feed.knobs.master.coerceIn(0, 1023) / 1023f) * 270f
+            arcSweep = max(3f, (clamped / 127f) * 270f)
         } else {
-            val wrapped = ((deg % 360f) + 360f) % 360f
-            val canvasAngle = (wrapped + 270f) % 360f
-            arcStart = canvasAngle - 16f
-            arcSweep = 32f
+            deg = KnobSpec.angle(knob, feed.knobs)
+            if (knob == PanelKnob.MASTER) {
+                arcStart = 135f
+                arcSweep = (feed.knobs.master.coerceIn(0, 1023) / 1023f) * 270f
+            } else {
+                val wrapped = ((deg % 360f) + 360f) % 360f
+                val canvasAngle = (wrapped + 270f) % 360f
+                arcStart = canvasAngle - 16f
+                arcSweep = 32f
+            }
         }
         drawRotaryKnobCap(
             sizeDp = size,

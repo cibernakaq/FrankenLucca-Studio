@@ -4,66 +4,61 @@
 
 # FrankenLucca Studio
 
-[![Version: v0.6.0](https://img.shields.io/badge/version-v0.6.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.6.0)
-[![Paired Core: FrankenLucca Unleashed v0.60](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v0.60-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.60)
+[![Version: v0.7.0](https://img.shields.io/badge/version-v0.7.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.7.0)
+[![Paired Core: FrankenLucca Unleashed v0.70](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v0.70-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.70)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
 **FrankenLucca Studio** is an Android phone and **tablet-first** Emulator Workstation host for **Fantasy `.rfm1` Workstation CFWs** (WebAssembly), built upon the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) (itself the Android port of `RemoteFM1IOS`). See [PLAN.md](PLAN.md) for the upstream architecture and milestones.
 
-Starting in **`0.6.0`**, FrankenLucca Studio adopts an independent **`applicationId = "org.frankenlucca.studio"`**, minimalist dual-project branding, and the standalone release artifact **`FrankenLuccaStudio-0.6.0.apk`** so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions or affecting the upstream developer.
+Starting in `0.6.0` and continuing in **`0.7.0`**, FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`**, minimalist dual-project branding, and the standalone release artifact **`FrankenLuccaStudio-0.7.0.apk`** so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions or affecting the upstream developer.
 
 ---
 
 ## Why This Fork Exists & Goals
 
-While upstream `RemoteFM1Android` targets stock 240×240 M-VAVE FM-1 firmware compatibility and physical FM-1 hardware linking, **FrankenLucca Studio** (`cibernakaq/RemoteFM1Android`) is a **pure Emulator-Only widescreen synthesizer workstation** tailored specifically for **[FrankenLucca Unleashed (`v0.60+`)](https://github.com/cibernakaq/Felucca-Unleashed)** on **Android tablets** and modern smartphones — dropping bundled C++ firmware cores (`ChoralRoot`, `Felucca`, `FIZZ`, `Saadet`, `Boardwalk`, `LOOM-8`) in favor of dynamic `.rfm1` WebAssembly loading and desktop-inspired workstation ergonomics.
+While upstream `RemoteFM1Android` targets stock 240×240 M-VAVE FM-1 firmware compatibility and physical FM-1 hardware linking, **FrankenLucca Studio** (`cibernakaq/RemoteFM1Android`) is a **pure Emulator-Only widescreen synthesizer workstation** tailored specifically for **[FrankenLucca Unleashed (`v0.70+`)](https://github.com/cibernakaq/Felucca-Unleashed)** (alongside its native **VST3 / CLAP / LV2** DAW plugins) on **Android tablets** and modern smartphones — dropping bundled C++ firmware cores (`ChoralRoot`, `Felucca`, `FIZZ`, `Saadet`, `Boardwalk`, `LOOM-8`) in favor of dynamic `.rfm1` WebAssembly loading and desktop-inspired workstation ergonomics.
 
 ### Core Objectives
-1. **Emulator-Only / Zero Built-in Firmwares Architecture (`0.5.0` → `0.6.0`):** Boots directly as a standalone Android synthesizer host (`Source.TABLET`, **`0` bundled `libfm1core_*.so` cores**, `fw.start(emptyList())`), removing built-in tile clutter so users import `.rfm1` firmwares cleanly from **Firmware**.
-2. **Workstation Desktop Ergonomics (MiniFreak 49 / Leviasynth Desktop / Iridium MK2 inspired):** Dedicated **8 parameter knobs directly below the LCD** (`WorkstationParamDeck`: `KN1..KN4` Row 1 + `K5..K8` Row 2 via `ED_CRV 112`, switching cleanly with `MACROS 1–8` `CC 56..63`), **always-visible navigation knobs** (`WorkstationNavKnobDeck`: `MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`) + `SEL` / `VAL` / `MST %` quick-nav bar, **56-engine switcher** (`< ENG | ENGINE | ENG >` + 6-family picker), direct `T1..T4` part buttons, `ARP LATCH`, `TAP TEMPO`, `MUTATE` / `UNDO`, 1-tap `HELP` (`[GLO + EDIT]`), `PLAY`/`REC`, `PANIC` (CC 123), left-side **Pitch Bend & Modulation** touch wheels, and **sculpted synthesizer keys** with **5 independent `KeybedTheme`s** across `Compact Test` and `2-Row 8-Oct` (`C0..C8` zoom, `<= 40%` viewport height budget).
+1. **Emulator-Only / Zero Built-in Firmwares Architecture (`0.5.0` → `0.7.0`):** Boots directly as a standalone Android synthesizer host (`Source.TABLET`, **`0` bundled `libfm1core_*.so` cores**, `fw.start(emptyList())`), removing built-in tile clutter so users import `.rfm1` firmwares cleanly from **Firmware**.
+2. **Workstation Desktop Ergonomics (MiniFreak 49 / Leviasynth Desktop / Iridium MK2 inspired):** Dedicated **8 parameter knobs directly below the LCD** (`WorkstationParamDeck`: `KN1..KN4` Row 1 + `K5..K8` Row 2 via `ED_CRV 112`, with two-way live firmware telemetry via `ED_CRV op 113` and switching cleanly with `MACROS 1–8` `CC 56..63` + latching `M1..M8` toggles), **always-visible navigation knobs** (`WorkstationNavKnobDeck`: `MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`) + `SEL` / `VAL` / `MST %` / `CMP` / `MOD` quick-nav bar, **visual `SMAT 40` Mod Matrix Grid** (`ED_CRV op 115`), **57-engine switcher** (`< ENG | ENGINE | ENG >` + 6-family picker with `#57 SEEDS`), direct `T1..T4` part buttons, `ARP LATCH`, `TAP TEMPO`, `MUTATE` / `UNDO`, 1-tap `HELP` (`[GLO + EDIT]`), `PLAY`/`REC`, `PANIC` (CC 123), left-side **Pitch Bend & Modulation** touch wheels, horizontal **`RibbonStrip`** (`PITCH`, `MOD`, `XYZ`, `SPICE / DICE`), and expanded bottom performance surfaces (**`Compact Test`**, **`2-Row 8-Oct`**, **`4×4 RGB Pads`**, and **`16-Step Skiff`**) within the `<= 40%` viewport height budget.
 3. **True `4:3` (`480×360`) `1.50×` Native Canvas from Initial Boot:** Initializes the LCD in true `4:3` (`480×360`) at `1.50×` default scale from boot (`FaceplateLayout`, `Faceplate`, `Parts`), with `touch1` direct canvas drag/scrubbing and Settings-controlled **Screen scale** (`1×`, `1.25×`, `1.50×`, `1.75×`, `2×`).
-4. **Headroom, Plug & Play MIDI, & Coordinated Versioning:** Precomputed 64K RGB565→RGBA8888 LUT blitting, lock-free stereo VU/CPU telemetry, adaptive `PerfGuard`, **Novation Launchkey 49 MK4** Plug & Play auto-mapping, and monotonic `versions.lock.json` build verification (`0.6.0` ↔ `FrankenLucca Unleashed v0.60`).
+4. **Headroom, Plug & Play MIDI, & Coordinated Versioning:** Precomputed 64K RGB565→RGBA8888 LUT blitting, lock-free stereo VU/CPU telemetry, adaptive `PerfGuard`, **Novation Launchkey 49 MK4** Plug & Play auto-mapping, and monotonic `versions.lock.json` build verification (`0.7.0` ↔ `FrankenLucca Unleashed v0.70`).
 
 ---
 
-## What's New in `0.6.0`
+## What's New in `0.7.0`
 
-### 1. Minimalist Dual-Project Icons & Standalone Branding (`org.frankenlucca.studio`, `mipmap-*`, `app/build.gradle.kts`)
-- **Independent Package & Release Artifact:** Switched `applicationId` to **`org.frankenlucca.studio`** (`versionCode = 12`, `versionName = "0.6.0"`), rebranded `app_name` to **FrankenLucca Studio**, and renamed the signed release artifact to **`FrankenLuccaStudio-0.6.0.apk`** so it coexists cleanly alongside upstream `Quixotic7/RemoteFM1Android`.
-- **Minimalist Dual-Project Launcher Icons:** Added [docs/assets/frankenlucca-studio-icon.svg](docs/assets/frankenlucca-studio-icon.svg) and matching `mipmap-*` adaptive foreground, background, and monochrome launcher icons.
+### 1. Two-Way Live Hardware Sync (`ED_CRV op 113/114`) & Latching `M1..M8` Macros (`WorkstationControls`, `FaceplateState`, `PanelFeed`)
+- **Live Firmware Parameter Labels & Ring Tracking (`ED_CRV op 113`, `0x71`):** `WorkstationTelemPoller` and `WorkstationParamDeck` receive real-time firmware parameter labels (`CUT`, `RES`, `ATK`, `1 LVL`, etc.) and normalized `0..127` values, updating `KN1..KN4` and `K5..K8` rotary rings and labels dynamically while holding local drag priority during active gestures (`SlotTelem`, `WorkstationSysExReply.Telemetry`). Also syncs active track (`T1..T4`), active engine ID, `ARP LATCH`, and Compare A/B status.
+- **Hardware `CMP A/B` Snapshot / Toggle / Revert Pill (`ED_CRV op 114`, `0x72`):** `QuickComparePill` in `WorkstationQuickNavBar` shows `CMP`, `CMP A`, or `CMP B` — tap to capture Snapshot A (`mode 1`) or toggle `A <-> B` (`mode 2`), and long-press to capture a fresh Snapshot A (`mode 1`), backed by `WorkstationSysEx` modes `0..3` (`compareQuery`, `compareSnapshot`, `compareToggle`, `compareDiscard`).
+- **Latching `M1..M8` Macro Action Buttons (`CC 56..63`):** `MacroActionButton` adds dedicated latching `M1..M8` toggles (`0` <-> `127` on MIDI `CC 56..63`) aligned to each macro rotary encoder (`TIMB`, `ENV`, `FILT`, `CHAR`, `MOTN`, `SPAC`, `DRIV`, `PTCH`).
 
-### 2. True `4:3` (`480×360`) `1.50×` Screen from Initial Boot (`FaceplateLayout`, `Faceplate`, `Parts`)
-- **Empty-State Aspect Fix:** `resolveWorkstationSourceDims`, `workstationDisplayRect`, and `DisplayView` now lock initial boot and empty states to true **`4:3` (`480×360`)** instead of falling back to a square `240×240` or `320×320` frame.
-- **Clean Viewport Scaling:** Scales smoothly across `1×`, `1.25×`, `1.50×` *(default)*, `1.75×`, and `2×` inside tablet and phone display bays without overlapping surrounding controls.
+### 2. Visual `SMAT 40` Mod Matrix Grid (`MOD GRID`, `ED_CRV op 115`) (`ModMatrixOverlay`)
+- **Full Interactive `40`-Slot Grid:** Opened from the `MOD` pill (`QuickModGridPill`) in `WorkstationQuickNavBar`, reading all `40` slots (`0..19` and `20..39`) via `WorkstationSysEx.smatReadRange`.
+- **Deep Routing & Live Editing:** Browse and assign **`60` sources** (`SMAT_SOURCES`) and **`111` destinations** (`SMAT_DESTS`, grouped across `ALL`, `VOICE/ENV`, `ENGINE`, `FX/INS`, and `M1-40`), choose **`5` curves** (`LIN`, `EXP`, `LOG`, `S-CRV`, `STEP`) and **`4` polarities** (`BI`, `UNI`, `ABS`, `GATE`), dial in bipolar depth via the **`-100..+100` slider** (with quick-zero tap), toggle per-slot **`BYPASS` (`ON`/`BYP`)** or **`CLR`**, filter **`ALL 40` / `ACTIVE ONLY`**, **`REFRESH`**, **`CLEAR TRACK`**, and switch directly between **`T1..T4`**.
 
-### 3. Dedicated 8 Parameter Knobs Under LCD + Always-Visible Nav Knobs (`WorkstationParamDeck`, `WorkstationNavKnobDeck`)
-- **8 Simultaneous Parameter Knobs Under the Screen (`WorkstationParamDeck`):**
-  - **`PARAM 8` (default):** Simultaneous **`KN1..KN4`** (Row 1) and **`K5..K8`** (Row 2 via `ED_CRV 112` / `WorkstationSysEx.knobRow2`) directly beneath the `4:3` LCD.
-  - **`MACROS 1–8` (`CC 56..63`):** Instant bank switch via `WorkstationBankPill` to `TIMB`, `ENV`, `FILT`, `CHAR`, `MOTN`, `SPAC`, `DRIV`, `PTCH` with bipolar LED rings and Launchkey MK4 encoder sync.
-- **Always-Visible Navigation Knobs (`WorkstationNavKnobDeck`):** Keeps **`MASTER`**, **`SELECT`**, **`PRESETS`**, and **`ALGORITHM`** permanently dedicated beside the screen alongside `WorkstationQuickNavBar` (`SEL` / `VAL` / `MST %`).
+### 3. 57-Engine Workstation Switcher (`FRANKENLUCCA_ENGINES`)
+- **Expanded 6-Family Engine Roster:** Updated `< ENG | ENGINE | ENG >` (`WorkstationEngineSwitcher`) and the 6-family modal picker (`WorkstationEnginePickerOverlay`) to **`57` selectable engines**, adding **`#57 SEEDS`** inside **Wavetable, Hybrid & Ensemble**.
 
-### 4. Quick 56-Engine Switcher & Flagship Controls (`WorkstationControls`, `FaceplateState`)
-- **Quick 56-Engine Switcher (`WorkstationEngineSwitcher` + `WorkstationEnginePickerOverlay`):** `< ENG | ENGINE | ENG >` quick-stepping paired with a 6-family **56-engine** modal picker (`Analog & Bass`, `FM, PD & Organ`, `Wavetable, Hybrid & Ensemble`, `Mutable & Physical`, `Sample, Granular & Vocal`, `Drums & Percussion`).
-- **Flagship Part, Performance & Console Controls:** Direct **`T1..T4`** part select buttons (`WorkstationPartStrip`), **`ARP LATCH`** (`LATCH`), **`TAP TEMPO`** (`TAP`), **`MUTATE`** / **`UNDO`** (`WorkstationPerformanceStrip`), **`HELP`** (`[GLO + EDIT]`), **`PLAY`** / **`REC`**, and **`PANIC`** (`CC 123` All Notes Off across channels 1–16).
+### 4. Expanded Tactile Performance Surfaces (`Settings › Keys` — `PerformanceSurfaces`, `KeybedSettings`)
+- **`4×4 RGB Pads` (`HostKeybedMode.PERF_PADS_4X4`):** Multi-touch velocity-sensitive (`56..127`) pad matrix with four sub-modes:
+  - **`Scale/Chords`:** diatonic triads (`I..VIII`) + single scale notes across 8 scales, configurable root (`C..B`) and octave (`1..5`).
+  - **`Drums 36..51`:** 16 GM drum pads (`KICK`..`RIDE`, MIDI notes `36..51`) routable to Active Track (`ACT`) or `CH 10`.
+  - **`Arp Snaps`:** 8 Arp Snapshots (`CC 90`) + 8 Waypoints Favs (`ED_CRV op 108` + `CC 80..87`) with `SAVE` arming.
+  - **`Waypoints Favs`:** 8 Waypoints Favs, 4 Corner capture/morph triggers (`CRN A..D`), and Orbit LFO modes (`ORB OFF`, `CIRCLE`, `FIG 8`, `WANDER`).
+- **`16-Step Skiff` (`HostKeybedMode.STEP_STRIP_16`):** 16 illuminated sequencer step pads across 4 pages (`PG 1..4`, steps `1..64`), live playhead LED sync, and selectable `STEP` / `TOUCH` (`rfm1_touch`) / `MIDI` trigger modes.
+- **Preserved Keybeds:** Continues to include **`Compact Test`** *(default)* and **`2-Row 8-Oct`** (`C0..C8`, `8–28` keys/row zoom) with 5 independent `KeybedTheme`s.
 
-### 5. Sculpted Synthesizer Keys & 5 Independent `KeybedTheme`s (`DualKeybed`, `KeybedSettings`)
-- **Sculpted Physical-Inspired Keys:** Recessed rail, beveled sharp keys, bottom key lip, and active press glow across both **`Compact Test`** (`COMPACT_TEST`, default) and **`2-Row 8-Oct`** (`DUAL_ROW_8OCT`, `C0..C8` zoom `8–28` naturals/row, `<= 40%` viewport height).
-- **5 Independent `KeybedTheme`s:** **`Classic Ivory`** *(default)*, **`Match Chassis`**, **`Dark Obsidian`**, **`Warm Amber`**, and **`High Contrast`** (`rfm1.keybedTheme`), decoupled from the chassis theme (`Studio Gray`, `High Contrast Dark`, `High Contrast Light`, `Tangerine`, `Midnight`, `Mint`, `Lilac`, `Cream`).
+### 5. Horizontal `RibbonStrip` (`PITCH`, `MOD`, `XYZ`, `SPICE / DICE`) (`RibbonStrip`)
+- **Ergonomic Above-Surface Placement:** `WorkstationRibbonStrip` sits directly above the bottom performance surface (`24–30 dp` on tablets, `18–22 dp` on phones, aligned to the surface width), keeping `(keybed.h + ribbonStrip.h) / ref.h <= 40%` (`MAX_KEYBED_HEIGHT_RATIO = 0.40f`) with zero overlap across all device layouts and display scales.
+- **4 Performance Modes (`RibbonMode`):** spring-return 14-bit **`PITCH`** (`-8192..+8191`, center detent `0x2000`), sticky **`MOD`** (`CC 1`), dual-axis **`XYZ`** (`CC 74` Brightness + `CC 71` Resonance + optional Channel Aftertouch), and **`SPICE / DICE`** (`CC 16` Spice bar + tap `DICE` mutate / long-press undo via `WorkstationSysEx`).
 
-### 6. Zero Legacy Built-in / External Fixtures & PC-First + Android CLI Testing
-- **Zero Bundled Native Cores & Clean Fixture Migration:** `0` bundled `libfm1core_*.so` cores in the APK (`RfmEngine.scan` reports `0`); `androidTest` migrated 100% from legacy `amb-1.3.rfm1` fixtures to **`frankenlucca_unleashed-0.60.rfm1`** (`FirmwareTestFiles`).
-- **Verified PC-First + Android CLI + `OPD2514` Oboe Stress Suite:**
-  - **PC-First JVM Gate:** **`350` JVM unit tests (`0` failures)** via `.\gradlew.bat verifyVersions testDebugUnitTest --no-daemon`.
-  - **Android CLI (`android.exe`) & Real-Device `OPD2514` (`Android 17`):**
-    - **`CoreTest`:** **`6.267×`** offline real-time render speed on `frankenlucca_unleashed-0.60.rfm1`.
-    - **`PerfTest`:** **`4.147×`** offline real-time speed, **`0` xruns**.
-    - **`FrankenLuccaStressTest`:** **`0` underruns** across **`3,921` callbacks / `531,360` frames** under real-time Oboe + `PerfGuard` + SysEx/chord/sequence stress on **`FM6 PAD`**, **`VA PRO`**, **`SURGE`**, and **`HYPER8`**.
-
-### Preserved Foundations (`v0.4.0`–`v0.5.0` Capabilities)
-- **`480×360` (4:3) `fb1` + `touch1` + `ain1` + `fs1` (`/data/` SAF)** `.rfm1` WebAssembly runtime (`wasm3`, `32 MiB`).
+### Preserved Foundations (`v0.4.0`–`v0.6.0` Capabilities)
+- **`org.frankenlucca.studio` Side-by-Side Coexistence & Minimalist Dual-Project Icons** ([frankenlucca-studio-icon.svg](docs/assets/frankenlucca-studio-icon.svg)).
+- **True `4:3` (`480×360`) `1.50×` Boot LCD + `touch1` + `ain1` + `fs1` (`/data/` SAF)** `.rfm1` WebAssembly runtime (`wasm3`, `32 MiB`).
+- **Dedicated `8` Under-LCD Knobs + `4` Always-Visible Nav Knobs + `T1..T4` / `ARP LATCH` / `TAP TEMPO` / `MUTATE` / `UNDO` / `HELP` / `PANIC`**.
 - **Novation Launchkey 49 MK4 Plug & Play** (`LaunchkeyProfile`: encoders `CC 21–28 → CC 56–63`, transport `CC 115–117`, Arp Snapshots `CC 104–107 → CC 90`).
-- **64K RGB565 → RGBA8888 LUT Blitter**, lock-free stereo VU/CPU telemetry (`VuHealthPill`), and adaptive `PerfGuard`.
-- **Expressive Touch Velocity (`36..127`)** and **Knob Touch Mode (`Relative` / `Direct`) & Precision (`1×`, `FINE`, `SFINE`)**.
+- **64K RGB565 → RGBA8888 LUT Blitter**, lock-free stereo VU/CPU telemetry (`VuHealthPill`), adaptive `PerfGuard`, **Expressive Touch Velocity (`36..127`)**, and **Knob Touch Mode (`Relative` / `Direct`) & Precision (`1×`, `FINE`, `SFINE`)**.
 
 ---
 
@@ -71,7 +66,8 @@ While upstream `RemoteFM1Android` targets stock 240×240 M-VAVE FM-1 firmware co
 
 | FrankenLucca Studio | Key Host Capabilities Added | Recommended Core |
 | --- | --- | --- |
-| **`0.6.0`** *(latest)* | Standalone `org.frankenlucca.studio` branding & minimalist dual-project icons, true `4:3` (`480×360`) `1.50×` boot LCD, 8 under-LCD param knobs (`KN1..KN4` + `K5..K8` via `ED_CRV 112`) + dedicated nav knobs, 56-engine switcher, `T1..T4` / `ARP LATCH` / `TAP TEMPO` / `MUTATE` / `UNDO`, sculpted keys & 5 `KeybedTheme`s, 100% `frankenlucca_unleashed-0.60.rfm1` test migration & `OPD2514` Oboe stress verification | **[`v0.60`](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.60)** |
+| **`0.7.0`** *(latest)* | Two-way live parameter telemetry & `CMP A/B` (`ED_CRV op 113/114`), latching `M1..M8` macro buttons (`CC 56..63`), visual `SMAT 40` Mod Matrix Grid (`MOD GRID`, `ED_CRV op 115`: `60` sources / `111` dests / `5` curves / `4` pols / `-100..+100` / `BYPASS` / `T1..T4`), `57`-engine switcher with `#57 SEEDS`, `4×4 RGB Pads` & `16-Step Skiff` (`Settings › Keys`), horizontal `RibbonStrip` (`PITCH`, `MOD`, `XYZ`, `SPICE / DICE`) | **[`v0.70`](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.70)** *(+ native `VST3 / CLAP / LV2` DAW plugins)* |
+| `0.6.0` | Standalone `org.frankenlucca.studio` branding & minimalist dual-project icons, true `4:3` (`480×360`) `1.50×` boot LCD, 8 under-LCD param knobs (`KN1..KN4` + `K5..K8` via `ED_CRV 112`) + dedicated nav knobs, 56-engine switcher, `T1..T4` / `ARP LATCH` / `TAP TEMPO` / `MUTATE` / `UNDO`, sculpted keys & 5 `KeybedTheme`s, `frankenlucca_unleashed-0.60.rfm1` test migration & `OPD2514` Oboe stress verification | [`v0.60`](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.60) |
 | `0.5.0` | Emulator-Only (zero built-in cores), Workstation Desktop (`8` knobs `PANEL 8`/`MACROS 1–8`, `HELP`/`PANIC`, Pitch/Mod wheels), `Compact Test` vs `2-Row 8-Oct` Zoom (`<= 40%`), Display Scale (`1×..2×`, default `1.50×`), Studio Gray & High-Contrast themes, Launchkey 49 MK4 Plug & Play, `versions.lock.json` guard | [`v0.50`](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.50) |
 | `0.4.0` | `480×360` (4:3) `fb1` + `aspect43` layouts, 64K LUT blit, lock-free VU/CPU telemetry, `PerfGuard` recovery, `Relative`/`Direct` knobs, Expressive keybed velocity | [`v0.40`](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.40) |
 | `0.3.3-fb1` | `touch1` (`rfm1_touch`) direct touchscreen canvas control | `v0.39` (`touch1` & Scala `.kbm`) |
@@ -84,10 +80,10 @@ While upstream `RemoteFM1Android` targets stock 240×240 M-VAVE FM-1 firmware co
 
 FrankenLucca Studio for Android is distributed via GitHub Releases (not on the Play Store):
 
-1. On your Android 10+ (`arm64-v8a`) phone or tablet, download **`FrankenLuccaStudio-0.6.0.apk`** (and optionally `FrankenLuccaStudio-0.6.0.apk.sha256`) from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
+1. On your Android 10+ (`arm64-v8a`) phone or tablet, download **`FrankenLuccaStudio-0.7.0.apk`** (and optionally `FrankenLuccaStudio-0.7.0.apk.sha256`) from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
 2. Allow your browser or file manager to install unknown apps if prompted (**Settings › Apps › Special app access › Install unknown apps**).
 3. **Samsung:** temporarily turn off **Auto Blocker** while installing (**Settings › Security and privacy › Auto Blocker**), then turn it back on.
-4. Open **`FrankenLuccaStudio-0.6.0.apk`**, tap **Install**, and import **`frankenlucca_unleashed-0.60.rfm1`** via **Firmware › Add firmware file…** or **Get more firmware**.
+4. Open **`FrankenLuccaStudio-0.7.0.apk`**, tap **Install**, and import **`frankenlucca_unleashed-0.70.rfm1`** via **Firmware › Add firmware file…** or **Get more firmware**.
 
 > [!IMPORTANT]
 > **Side-by-Side Coexistence with Upstream `Quixotic7/RemoteFM1Android` & Upgrading from `0.5.0`:**
@@ -96,16 +92,13 @@ FrankenLucca Studio for Android is distributed via GitHub Releases (not on the P
 
 Check the download integrity and release signature (optional):
 
-    shasum -a 256 FrankenLuccaStudio-0.6.0.apk              # macOS / Linux; Windows: certutil -hashfile FrankenLuccaStudio-0.6.0.apk SHA256
-    apksigner verify --print-certs FrankenLuccaStudio-0.6.0.apk
-
-Expected APK SHA-256 checksum (`FrankenLuccaStudio-0.6.0.apk`):
-`2c6ac818c7aed2f13ce01399b038ca40ed227565fd1a6bf69a9a6308b8210136`
+    shasum -a 256 -c FrankenLuccaStudio-0.7.0.apk.sha256    # macOS / Linux; Windows: certutil -hashfile FrankenLuccaStudio-0.7.0.apk SHA256
+    apksigner verify --print-certs FrankenLuccaStudio-0.7.0.apk
 
 Expected fork release certificate digest:
 `Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`
 
-**Current Status (`v0.6.0`):** Standalone `org.frankenlucca.studio` Emulator Workstation host (`0` built-in C++ cores), minimalist dual-project icons, true `4:3` (`480×360`) `1.50×` boot LCD + `touch1`, dedicated 8 under-LCD parameter knobs (`KN1..KN4` + `K5..K8` via `ED_CRV 112` / `MACROS 1–8` `CC 56..63`), always-visible nav knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`) + quick nav, 56-engine switcher (`< ENG | ENGINE | ENG >` + 6-family modal picker), `T1..T4` part buttons, `ARP LATCH`, `TAP TEMPO`, `MUTATE` / `UNDO`, `HELP`/`PANIC`, Pitch/Mod touch wheels, sculpted synthesizer keys with 5 independent `KeybedTheme`s across `Compact Test` and `2-Row 8-Oct` (`<= 40%`), Novation Launchkey 49 MK4 Plug & Play profile, `wasm3` `32 MiB` `.rfm1` runtime (`fs1` SAF `/data/`, `ain1` audio-in), Oboe audio engine on `RFMAudioCtl`, custom background skins, MIDI Learn, OMX-27 remote support, Ableton Move (`rfm1cs-abletonmove`), lock-free VU/CPU telemetry, and `versions.lock.json` build guard. See [docs/RELEASE-NOTES-0.6.0.md](docs/RELEASE-NOTES-0.6.0.md), [docs/RELEASE-NOTES-0.5.0.md](docs/RELEASE-NOTES-0.5.0.md), and [docs/A1-DEVICE-TEST.md](docs/A1-DEVICE-TEST.md).
+**Current Status (`v0.7.0`):** Standalone `org.frankenlucca.studio` Emulator Workstation host (`0` built-in C++ cores) paired with **`FrankenLucca Unleashed v0.70`** (`.rfm1` + native **VST3 / CLAP / LV2** DAW plugins), minimalist dual-project icons, true `4:3` (`480×360`) `1.50×` boot LCD + `touch1`, two-way live parameter telemetry & `CMP A/B` (`ED_CRV op 113/114`), dedicated 8 under-LCD parameter knobs (`KN1..KN4` + `K5..K8` via `ED_CRV 112` / `MACROS 1–8` `CC 56..63` with latching `M1..M8` buttons), visual `SMAT 40` Mod Matrix Grid (`MOD GRID`, `ED_CRV op 115`), always-visible nav knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`) + quick nav, **57-engine** switcher (`< ENG | ENGINE | ENG >` + 6-family modal picker with `#57 SEEDS`), `T1..T4` part buttons, `ARP LATCH`, `TAP TEMPO`, `MUTATE` / `UNDO`, `HELP`/`PANIC`, Pitch/Mod touch wheels, horizontal `RibbonStrip` (`PITCH`, `MOD`, `XYZ`, `SPICE / DICE`), expanded bottom performance surfaces (`Compact Test`, `2-Row 8-Oct`, `4×4 RGB Pads`, `16-Step Skiff`) with 5 independent `KeybedTheme`s (`<= 40%` height budget), Novation Launchkey 49 MK4 Plug & Play profile, `wasm3` `32 MiB` `.rfm1` runtime (`fs1` SAF `/data/`, `ain1` audio-in), Oboe audio engine on `RFMAudioCtl`, custom background skins, MIDI Learn, OMX-27 remote support, Ableton Move (`rfm1cs-abletonmove`), lock-free VU/CPU telemetry, and `versions.lock.json` build guard. See [docs/RELEASE-NOTES-0.7.0.md](docs/RELEASE-NOTES-0.7.0.md), [docs/RELEASE-NOTES-0.6.0.md](docs/RELEASE-NOTES-0.6.0.md), [docs/RELEASE-NOTES-0.5.0.md](docs/RELEASE-NOTES-0.5.0.md), and [docs/A1-DEVICE-TEST.md](docs/A1-DEVICE-TEST.md).
 
 ---
 
@@ -155,9 +148,9 @@ Expected fork release certificate digest:
   v0.1.1 (2eff7f1), fm1-base (6c0b47e, Saadet's), Boardwalk v0.9 (cff737a, with its `base`) and LOOM-8 v0.9.3
   (92b4bf2, with its `base`). FM1VST's `cores/melodee` is not needed (Melodee comes as the catalog's `.rfm1`).
 
-### How `.rfm1` firmwares are loaded (`0.6.0`)
+### How `.rfm1` firmwares are loaded (`0.5.0`–`0.7.0`)
 
-As of `0.5.0`–`0.6.0`, FrankenLucca Studio ships as a **zero built-in firmware** Emulator host (`fw.start(emptyList())`): `app/build.gradle.kts` no longer packages `libfm1core_*.so` native cores into `jniLibs`. All firmwares are loaded dynamically at runtime as `.rfm1` WebAssembly modules via `wasm3` (`native/rfmcore/RFMWasmCore.cpp`), imported through **Firmware › Add firmware file…**, **Get more firmware**, or system `VIEW` intents.
+As of `0.5.0`–`0.7.0`, FrankenLucca Studio ships as a **zero built-in firmware** Emulator host (`fw.start(emptyList())`): `app/build.gradle.kts` no longer packages `libfm1core_*.so` native cores into `jniLibs`. All firmwares are loaded dynamically at runtime as `.rfm1` WebAssembly modules via `wasm3` (`native/rfmcore/RFMWasmCore.cpp`), imported through **Firmware › Add firmware file…**, **Get more firmware**, or system `VIEW` intents.
 
 The signed release APK (A8; the owner's key, kept outside the repo):
 
@@ -196,12 +189,11 @@ the virtual FM-1), `--es source fm1|tablet`, `--es mode pattern|core`, `--es cor
     .\gradlew.bat verifyVersions testDebugUnitTest --no-daemon --console=plain   # PC-first JVM + version lock checks
     .\gradlew.bat connectedDebugAndroidTest                                     # Connected tablet / emulator instrumentation
 
-In `0.6.0`, the verification suite covers:
-- **PC-First JVM Unit Tests (`350` total: `350` passed, `0` failed):** includes `VersionGuardTest`, `DisplayScaleTest`, `ThemeTest`, `WorkstationLayoutTest`, `DualKeybedTest`, `KeybedTheme` / `KeybedSettings` tests, `LaunchkeyProfileTest`, `FirmwareLibraryTest`, `MidiMapTest`, `MidiSettingsTest`, `OmxTest`, and `ManagerListTest`.
-- **Android CLI (`android.exe`) & Real-Device `OPD2514` (`Android 17`) Instrumentation (`100%` `frankenlucca_unleashed-0.60.rfm1`, `0` bundled `.so` cores):**
-  - **`CoreTest`:** **`6.267×`** offline real-time render speed on `frankenlucca_unleashed-0.60.rfm1` (`0` native cores verified).
-  - **`PerfTest` (`guard=1`, `seconds=12`):** **`4.147×`** offline real-time speed, **`0` xruns**.
-  - **`FrankenLuccaStressTest`:** **`0` underruns** across **`3,921` Oboe callbacks / `531,360` frames** under simultaneous SysEx, multi-note chord, and rapid sequence stress on **`FM6 PAD`**, **`VA PRO`**, **`SURGE`**, and **`HYPER8`**.
+In `0.7.0`, the verification suite covers:
+- **PC-First JVM Unit Test Suites (`app/src/test`):** `VersionGuardTest`, `WorkstationTelemetryTest`, `ModMatrixTest`, `WorkstationSysExTest`, `PerformanceSurfacesTest`, `RibbonStripTest`, `WorkstationLayoutTest`, `DualKeybedTest`, `DisplayScaleTest`, `LaunchkeyProfileTest`, `FirmwareLibraryTest`, `MidiMapTest`, `MidiSettingsTest`, `OmxTest`, and `ManagerListTest`.
+- **Android Instrumentation Suites (`app/src/androidTest`, targeting `frankenlucca_unleashed-0.70.rfm1` via `FirmwareTestFiles`, `0` bundled `.so` cores):**
+  - `WorkstationUiTest` (`WorkstationFaceplateUiTest` and `WorkstationAppUiTest`: 8-knob bank toggle, nav knobs, `4:3` display aspect, `Settings › Keys` surface switching across `Compact Test`, `2-Row 8-Oct`, `4×4 RGB Pads`, and `16-Step Skiff`, plus `RibbonStrip`, `MOD`, and `CMP` pill checks).
+  - `CoreTest`, `PerfTest`, `FrankenLuccaStressTest`, `AudioControlDeviceTest`, `LinkTest`, `MidiDevicesTest`, `PanelMidiTest`, `OmxScreenTest`, and `ManagerTest`.
 
 The core test on the headless emulator (historical upstream A0/A1 scripts for `RFM_Tablet` AVD; it boots the AVD `RFM_Tablet` with no window and no audio if no emulator
 runs it, and shuts down an emulator it booted; it only talks to `emulator-*` serials):

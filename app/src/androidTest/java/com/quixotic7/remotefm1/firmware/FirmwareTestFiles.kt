@@ -13,8 +13,8 @@ import java.io.File
 object FirmwareTestFiles {
     const val FRANKENLUCCA_ID = "frankenlucca_unleashed"
     const val FRANKENLUCCA_NAME = "FrankenLucca Unleashed"
-    const val FRANKENLUCCA_VERSION = "0.60"
-    const val FRANKENLUCCA_FILE = "frankenlucca_unleashed-0.60.rfm1"
+    const val FRANKENLUCCA_VERSION = "0.70"
+    const val FRANKENLUCCA_FILE = "frankenlucca_unleashed-0.70.rfm1"
     const val FRANKENLUCCA_ASSET = "firmware/$FRANKENLUCCA_FILE"
     const val LABELS_CORE_ASSET = "firmware/labels_core.rfm1"
     const val LABELS_CORE_FILE = "labels_core.rfm1"
