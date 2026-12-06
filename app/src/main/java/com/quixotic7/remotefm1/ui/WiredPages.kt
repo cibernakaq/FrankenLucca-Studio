@@ -135,7 +135,13 @@ class AppFirmwarePages(private val a: AppUi) : FirmwarePagesModel {
                 "${d.sourceURL.ifEmpty { "its author's site" }}." + FantasyAbout.text(d.fantasy) + (if (d.credits.isNotEmpty()) "\n\n${d.credits}" else "")
             return Pair(rows, text)
         }
-        val execLabel = if (c.id == "frankenlucca") "Native ARM64 · 2-Core (fl_cpu2)" else "Native ARM64"
+        val mcCores = m.engineStatus.optInt("mc_cores", 0)
+        val mcWorkers = m.engineStatus.optInt("mc_workers", 0)
+        val execLabel = when {
+            c.id == "frankenlucca" && mcCores >= 2 -> "Native ARM64 · ${mcCores}-Core MC (${mcWorkers} workers)"
+            c.id == "frankenlucca" -> "Native ARM64 · Multi-Core (NATIVE MC)"
+            else -> "Native ARM64"
+        }
         val rows = listOf("licence" to c.license.ifEmpty { "–" }, "execution" to execLabel, "family" to c.family.ifEmpty { "–" }, "core ABI" to "${c.abi}",
                           "flash" to "${c.flashSize / 1024} KiB")
         val text = gpl + "The firmware above is free software under ${c.license.ifEmpty { "its licence" }}; it runs as built " +

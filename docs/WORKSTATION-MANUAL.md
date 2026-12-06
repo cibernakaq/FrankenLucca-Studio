@@ -1,8 +1,8 @@
-# FrankenLucca Studio Workstation Manual (`0.9.0`)
+# FrankenLucca Studio Workstation Manual (`1.0.0`)
 
-**FrankenLucca Studio** transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v0.90`)**.
+**FrankenLucca Studio** transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.00`)**.
 
-This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface, MIDI controller profile, synthesis engine, Virtual Carts folder layout, core switching workflow, reset option, and stress benchmark in **FrankenLucca Studio `0.9.0`**.
+This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface, MIDI controller profile, synthesis engine, Virtual Carts folder layout, adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, and stress benchmark in **FrankenLucca Studio `1.0.0`**.
 
 ---
 
@@ -24,7 +24,7 @@ On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill sits directly ab
 ## 2. Faceplate Controls Reference
 
 ### Top Status Row
-- **Link / Mode Chip:** Displays the active host mode (`NATIVE 2C` when running dual-core native ARM64, `WASM` for imported `.rfm1`, or `FM-1 linked` / `FM-1 in use` over USB) with a live status dot.
+- **Link / Mode Chip:** Displays the active host mode (`NATIVE MC` or `NATIVE <N>C` when running adaptive multi-core native ARM64, `WASM` for imported `.rfm1`, or `FM-1 linked` / `FM-1 in use` over USB) with a live status dot.
 - **Stereo VU & CPU Health Pill (`VuHealthPill`):** Displays dual-channel real-time output meters, overall CPU/core load percentage (`cpu%`), and audio underrun alerts. Tap the pill to view a live readout of CPU load, underruns, and active knob touch mode.
 - **Sheet Grabber:** Tap or swipe down on the centered handle to open the pull-down **Controls / Firmware / MIDI & audio / Settings** sheet.
 - **Knob Precision Pill (`1×` / `FINE` / `SFINE`):** Tap to cycle rotary precision (`1×`, `FINE`, `SFINE`); long-press to toggle directly between `1×` and `SFINE`.
@@ -56,7 +56,7 @@ Positioned beside the LCD in `WS` view so core navigation remains available rega
 - **`RST` (`ED_CRV op 116`):**
   - **1-Tap `RST`:** Resets the active UI page's parameters (`Reset Page`).
   - **Long-Press `RST`:** Opens the **`RESET (TRACK T1..T4)`** modal with **`Reset Page`**, **`Reset Group`**, and **`Reset Track Sound`** options.
-- **`LAB` (`ED_CRV op 118`):** Opens **`Sound Lab`** for `MANUAL`, `Q1–Q4` Quick Recall, `JN-80 / VOICE` panel controls, and the `VITALIS` Visual Wavetable Editor.
+- **`LAB` (`ED_CRV op 118..124`):** Opens **`Sound Lab`** for `MANUAL`, `Q1–Q4` Quick Recall, `JN-80 / VOICE`, `VITALIS` (`WT` + `Dual-Warp`), `SCENES` (`4×4` Matrix), `MOD/EQ` (`LFO Chaos` + `DRAW FLT`), `MB/NN` (`MB-SPLT` + `CONVL` + `NN-TUBE` / `NN-TAPE`), and `DSP/AI` (`#63 USER DSP` `.wasm` + `Hexagon NPU / LiteRT AI`).
 
 ### 8 Under-LCD Knobs (`WorkstationParamDeck`) & `PARAM 8 | MACROS 1–8`
 Directly below the `4:3` display sit 8 simultaneous rotary knobs controlled by the **`PARAM 8 | MACROS 1–8`** bank pill:
@@ -105,11 +105,11 @@ Opened via **`MOD`** in the quick-nav bar (`ED_CRV op 115`):
 
 ---
 
-## 3. Sound Lab (`ED_CRV op 118`)
+## 3. Sound Lab (`ED_CRV op 118..124`)
 
-Tap **`LAB`** in the quick-nav bar (or open **Controls › Sound Lab** in the sheet) to launch **`Sound Lab`**, a dedicated tactile studio drawer for instant snapshots, Juno/voice shaping, and live `VITALIS` wavetable synthesis.
+Tap **`LAB`** in the quick-nav bar (or open **Controls › Sound Lab** in the sheet) to launch **`Sound Lab`**, a 6-tab tactile studio drawer for instant snapshots, Juno/voice shaping, `VITALIS` wavetable & dual-warp synthesis, 4×4 scene launching, chaotic 2D LFO paths & 16-band drawable EQ, multiband convolution & neural amp saturation, User DSP `.wasm` loading, and on-device AI accompaniment.
 
-| `Sound Lab` — `MANUAL`, `Q1–Q4` & `JN-80 / VOICE` | `VITALIS WT` — `Wave Lines`, `Harmonics` & `Audio → WT` |
+| `Sound Lab` — `MANUAL`, `Q1–Q4` & `JN-80` | `VITALIS WT` — `Wave Lines`, `Harmonics` & `Audio → WT` |
 | :---: | :---: |
 | ![Sound Lab JN-80 and Voice panel](images/tablet_sound_lab.png) | ![Vitalis Wavetable Editor in Sound Lab](images/tablet_vitalis_wt.png) |
 
@@ -117,23 +117,41 @@ Tap **`LAB`** in the quick-nav bar (or open **Controls › Sound Lab** in the sh
 - **`MANUAL`:** Syncs your current physical panel knob positions directly to the active track (`T1..T4`), ideal for turning a preset into a live "what you see is what you get" hardware patch.
 - **`Q1..Q4` Quick Recall:** Four instant engine + preset memory slots with active status dots. Tap **`Q1..Q4`** to recall immediately; long-press a slot (or toggle **`SAVE` / `SAVE ON`**) to store the active track's sound.
 
-### `JN-80 / VOICE` Panel
+### Tab 1 — `JN-80` (`VOICE & TAKEOVER` + `JN-80 ANALOG PANEL`)
 - **`Voice Alloc` (`STEAL` | `ACTIVE`):** Choose between classic voice stealing or active-priority voice allocation when polyphony saturates.
 - **`Takeover` (`JUMP` | `JOIN`):** Switch between immediate parameter `JUMP` or smooth **`JOIN`** soft-takeover (which displays amber `▲` / `▼` catch badges on `PARAM 8` knobs until you cross the stored value).
 - **`Voice Spread` (`0..100%`):** Widens per-voice stereo panning across the soundstage.
 - **`LCD Tone` (`Soft` | `Night` | `Vivid`):** Syncs LCD calibration directly between firmware state and **Settings › Display**.
-- **`JN-80 Analog Panel`:**
-  - **`Juno VCA` (`ENV` | `GATE`):** Switches between envelope-shaped VCA dynamics and punchy organ-style gate VCA.
-  - **`Juno VCF Invert`:** Inverts the filter envelope polarity for sweeping downward or inverted swells.
-  - **`Juno Chorus` (`OFF` | `I` | `II` | `I+II`):** Engages classic dual-mode analog BBD stereo chorus.
-  - **`LFO Delay` (`0..127`):** Sets delayed onset before LFO vibrato/filter modulation fades in after note-on.
+- **`JN-80 ANALOG PANEL`:** **`Juno VCA`** (`ENV` | `GATE`), **`Juno VCF Invert`**, **`Juno Chorus`** (`OFF` | `I` | `II` | `I+II`), and **`LFO Delay`** (`0..127`).
 
-### `VITALIS WT` — Visual Wavetable Editor (`#61 VITALIS`)
+### Tab 2 — `VITALIS` (`VITALIS WT` + `VITALIS DUAL-WARP & CUBIC`)
 - **Bank, Slot & Frame Selection:** Target factory **`FACT`** or custom **`USR1..USR4`** wavetable banks, choose your **`Edit Target`** (`USR1..USR4`), and pick any of the **8 morph frames (`F1..F8`)**.
 - **`FM / RM Osc` (`OFF` | `FM` | `RM`) & `Osc Mod Amt` (`0..127`):** Add phase/frequency or ring modulation directly inside the `VITALIS` oscillator stage.
 - **`Wave Lines` Touch Curve Painter:** Draw custom single-cycle waveforms with your finger across 32 interpolated control nodes (streamed as 256 signed 14-bit samples via `Op 118 subop 4`), or load starter curves (**`Sine`**, **`Saw`**, **`Square`**, **`Fold`**).
 - **`Harmonics` (`Harmonic Editor`):** Sculpt a 64-bar partial spectrum (`0..127` magnitudes streamed via `Op 118 subop 5`) or initialize from **`Sine`**, **`Saw`**, **`Square`**, and **`Fold`** harmonic profiles.
 - **`Audio → WT` Extraction:** Select an **`Extract Mode`** (**`Blend`**, **`Pitch Splice`**, or **`Vocode`**) and tap **`EXTRACT AUDIO -> USR1..4`** (`Op 118 subop 6`) to capture live audio into the selected user wavetable slot.
+- **`VITALIS DUAL-WARP & CUBIC` (`ED_CRV op 119`):** Step **`Warp B`** across 16 spectral warp algorithms (`OFF`, `SYNC`, `BEND`, `PINCH`, `FOLD`, `CHEB`, `QUANT`, `PWM`, `FM`, `RM`, `BIT`, `SKEW`, `MIRR`, `RECT`, `STEP`, `CHAOS`), dial **`Warp B Amt`** (`0..100%`), toggle **`Cubic Interpolation`**, and pick **`Chain Order`** (`A -> B` or `B -> A`).
+
+### Tab 3 — `SCENES` (`SCENE MATRIX 4×4` — `ED_CRV op 123`)
+- **4×4 Clip & Scene Grid:** Launch full rows (`S1..S4`) across all four tracks or tap individual track cells (`T1..T4`) to trigger pattern clips (`P1..P16`).
+- **Assign Patterns & Stop:** Long-press any cell to cycle its assigned pattern slot (`P1..P16`), tap per-track **`STOP`** buttons under `T1..T4`, or tap **`STOP ALL`** to halt all clips.
+- **Launch Quantization:** Select **`FREE`**, **`1/4`**, **`1 BAR`**, or **`4 BAR`** grid quantization.
+
+### Tab 4 — `MOD/EQ` (`LFO CHAOS & PATH 2D` + `DRAW FLT 16-BAND EQ`)
+- **`LFO CHAOS & PATH 2D` (`ED_CRV op 120`):** Select **`LFO 1`** or **`LFO 2`**, pick a preset trajectory (**`Lorenz`**, **`Rossler`**, **`Fig-8`**, **`Spiral`**), adjust **`Chaos Rate`** (`0..100%`), and drag any of the 16 nodes on the interactive XY canvas to sculpt custom 2D modulation orbits.
+- **`DRAW FLT 16-BAND EQ` (`ED_CRV op 121`):** Toggle the 16-band drawable filter on/off, swipe directly across the 16 frequency bars (`0..100`), adjust **`Filter Q`** (`0..100%`), or load instant **`Flat`**, **`Tilt+`**, **`Scoop`**, and **`Vocal`** response curves.
+
+### Tab 5 — `MB/NN` (`MB-SPLT`, `CONVOLUTION IR` & `NN-TUBE / NN-TAPE`)
+- **`MB-SPLT & CONVOLUTION IR` (`ED_CRV op 122`):** Switch the multiband splitter between **`OFF`**, **`2-BAND`**, and **`3-BAND`**, set **`X-Over Freq`** (`0..127`) and **`Low Band Bypass`**, and audition 8 convolution impulse responses (**`Plate`**, **`Hall`**, **`Spring`**, **`Room`**, **`Cabinet`**, **`Studio`**, **`Cath`**, **`Box`**) with **`IR Damp`** (`0..100%`).
+- **`NN-TUBE / NN-TAPE NEURAL AMP` (`RtNeuralInsert`):** Select **`OFF`**, **`NN-TUBE`** (triode asymmetric saturation), or **`NN-TAPE`** (reel-to-reel magnetic hysteresis) powered by an ARM64 NEON-accelerated 2-layer GRU + tanh MLP (`Drive` `0..100%`, `Bias` `0..100%`).
+
+### Tab 6 — `DSP/AI` (`#63 USER DSP` `.wasm` Sandbox & `HEXAGON NPU / LITERT AI`)
+- **`#63 USER DSP · WASM SANDBOX` (`ED_CRV op 124`):**
+  - Load user DSP `.wasm` modules exported from **Faust** or **Plugdata (`hvcc`)** via `tools/dsp2felucca.py` (drop files into `files/dsp/` or tap **`LOAD DEMO SINE .WASM`** to test the built-in generator).
+  - Switch between **`SYNTH`** and **`INSERT`** slot modes, toggle **`Bypass User DSP`**, and automate **`Param P1..P4`** (`0..127`). Every module is validated against the Felucca User DSP ABI (`memory`, `fl_dsp_init`, `fl_dsp_set_param`, `fl_dsp_process`) and executed inside an isolated `wasm3` sandbox.
+- **`HEXAGON NPU / LITERT AI` Accompaniment Companion:**
+  - Automatically probes Qualcomm **Hexagon NPU / LiteRT (`QnnDelegate`)** hardware acceleration on Snapdragon SoCs and seamlessly falls back to a zero-network on-device quantized int8 **Local Markov/LSTM** model (`LOCAL NN`).
+  - Pick from 5 styles (**`Ambient`**, **`Techno`**, **`Neo-Soul`**, **`Breakbeat`**, **`Ambient Fauna`**), **`Root / Scale`**, and **`Density`** (`10..100%`), tap **`GENERATE`** to preview a 16-step accompaniment across **`T2 BAS`**, **`T3 CHD`**, and **`T4 DRM`**, and tap **`PLAY AI`** to stream live MIDI accompaniment into the firmware.
 
 ---
 
@@ -247,12 +265,13 @@ FrankenLucca Studio maps Virtual Carts (`fs1`) to your shared Android Storage Ac
 
 ---
 
-## 8. Hybrid Execution: Native ARM64 Multi-Core vs `.rfm1` Wasm3
+## 8. Hybrid Execution: Adaptive `NATIVE MC` ARM64 + ADPF vs `.rfm1` Wasm3
 
 In the **Firmware** sheet (**Status Row Wordmark** or **Sheet › Firmware**):
 
-- **Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`):** Listed at the top of the catalog (`CorePicker.ORDER` places `"frankenlucca"` first). Runs natively on `arm64-v8a` with the dedicated `fl_cpu2` pthread worker (`C1_ON` / `C1_RUN` / `C1_WAIT`, `SCHED_FIFO` or nice `-19`) for maximum polyphony (`32+` voices across heavy engines and full FX chains with zero xruns).
+- **Adaptive Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`):** Listed at the top of the catalog (`CorePicker.ORDER` places `"frankenlucca"` first). Runs natively on `arm64-v8a` with adaptive worker scaling (`mc_cores`, `mc_workers`), Big/Prime cluster pinning (`mc_big_cores`, `mc_big_pinned`), and Android **ADPF `PerformanceHintManager`** (`APerformanceHint_createSession` / `APerformanceHint_reportActualWorkDuration` on Android 13+, plus core-internal ADPF telemetry `mc_adpf`) to hit sustained `32+` voice polyphony across heavy engines and full FX chains with zero xruns.
 - **Imported `.rfm1` WebAssembly (`wasm3`):** Listed under **Imported** with `(imported)` in its title. Add any `.rfm1` build via **Firmware › Add firmware file…**, **Get more firmware**, or opening a `.rfm1` file from a file manager. Long-press an imported tile to delete it.
+- **User DSP `.wasm` Modules (`files/dsp/`):** Drop custom Faust or Plugdata (`hvcc`) `.wasm` modules prepared with `tools/dsp2felucca.py` into the app's `dsp/` directory and load them from **Sound Lab › DSP/AI**.
 - **Switching Cores:** Tap any tile in **Firmware** to switch immediately between the native ARM64 core and an imported `.rfm1` core. Both share the same `rfm1-frankenlucca.bin` / `frankenlucca.bin` flash naming and **States / Safety copies** data model.
 
 ---

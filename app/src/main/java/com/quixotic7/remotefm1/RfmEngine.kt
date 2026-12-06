@@ -2,6 +2,10 @@
 // Copyright (C) 2026 RemoteFM1 contributors
 package com.quixotic7.remotefm1
 
+import android.content.Context
+import android.os.Build
+import android.os.PerformanceHintManager
+import android.os.Process
 import org.json.JSONObject
 
 /**
@@ -281,6 +285,22 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     fun renderMidiAt(count: Int, frames: Int = 512, rate: Double = 48000.0): IntArray =
         nativeRenderMidiAt(handle, count, frames, rate)
 
+    // ---- Wave 2B: User DSP .wasm runner + Neural Analog Insert
+    /** Loads a User DSP `.wasm` file at [path] into the engine's wasm3 sandbox; null on success, else error. */
+    fun userDspLoad(path: String): String? = nativeUserDspLoad(handle, path).ifEmpty { null }
+
+    /** Loads User DSP `.wasm` bytes into the engine's wasm3 sandbox; null on success, else error. */
+    fun userDspLoadBytes(bytes: ByteArray, label: String = "user.wasm"): String? =
+        nativeUserDspLoadBytes(handle, bytes, label).ifEmpty { null }
+
+    fun userDspUnload() = nativeUserDspUnload(handle)
+    fun userDspSetParam(idx: Int, v01: Float) = nativeUserDspSetParam(handle, idx, v01.coerceIn(0f, 1f))
+    fun userDspSetBypass(bypass: Boolean) = nativeUserDspSetBypass(handle, bypass)
+    fun userDspSetMode(mode: Int) = nativeUserDspSetMode(handle, mode)
+    fun userDspStatus(): JSONObject = JSONObject(nativeUserDspStatus(handle))
+    fun neuralSet(model: Int, drive01: Float, bias01: Float) =
+        nativeNeuralSet(handle, model, drive01.coerceIn(0f, 1f), bias01.coerceIn(0f, 1f))
+
     override fun close() {
         if (handle != 0L) {
             nativeDestroy(handle)
@@ -403,5 +423,81 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeAudioInOf(path: String): Int
         @JvmStatic private external fun nativeMoveAttach(h: Long, move: Long)
         @JvmStatic private external fun nativeRenderMidiAt(h: Long, count: Int, frames: Int, rate: Double): IntArray
+        @JvmStatic private external fun nativeUserDspLoad(h: Long, path: String): String
+        @JvmStatic private external fun nativeUserDspLoadBytes(h: Long, bytes: ByteArray, label: String): String
+        @JvmStatic private external fun nativeUserDspUnload(h: Long)
+        @JvmStatic private external fun nativeUserDspSetParam(h: Long, idx: Int, v01: Float)
+        @JvmStatic private external fun nativeUserDspSetBypass(h: Long, bypass: Boolean)
+        @JvmStatic private external fun nativeUserDspSetMode(h: Long, mode: Int)
+        @JvmStatic private external fun nativeUserDspStatus(h: Long): String
+        @JvmStatic private external fun nativeNeuralSet(h: Long, model: Int, drive01: Float, bias01: Float)
+    }
+}
+
+/**
+ * Android 12+ (API 31) ADPF [PerformanceHintManager] bridge for reporting host/engine render work duration cleanly
+ * when supported by the device (complements native API 33+ APerformanceHint_* sessions in libfm1core / librfmcore).
+ */
+internal class AdpfHintBridge(private val ctx: Context, private val sdkInt: Int = Build.VERSION.SDK_INT) {
+    private var probed = false
+    private var session: Any? = null
+    private var lastTargetNs = 0L
+
+    val active: Boolean get() = session != null
+
+    fun report(status: JSONObject) {
+        if (!supportsApi(sdkInt) || Build.VERSION.SDK_INT < 31) return
+        val booted = status.optInt("booted", 0) != 0
+        val audioClock = status.optInt("clock", 0) == RfmEngine.CLOCK_AUDIO
+        if (!booted || !audioClock) return
+
+        val targetNs = computeTargetNs(status.optInt("ring_target", 0), status.optDouble("rate", 48000.0))
+        val s = ensureSession(targetNs) ?: return
+        val avgUs = status.optInt("core_avg_us", 0).let { if (it > 0) it else status.optInt("render_avg_us", 0) }
+        val workNs = computeWorkNs(avgUs, targetNs)
+        if (workNs <= 0L) return
+        runCatching {
+            if (targetNs != lastTargetNs) {
+                s.updateTargetWorkDuration(targetNs)
+                lastTargetNs = targetNs
+            }
+            s.reportActualWorkDuration(workNs)
+        }
+    }
+
+    fun close() {
+        val s = session
+        if (s != null && Build.VERSION.SDK_INT >= 31) {
+            runCatching { (s as PerformanceHintManager.Session).close() }
+        }
+        session = null
+        lastTargetNs = 0L
+        probed = false
+    }
+
+    @androidx.annotation.RequiresApi(31)
+    private fun ensureSession(targetNs: Long): PerformanceHintManager.Session? {
+        (session as? PerformanceHintManager.Session)?.let { return it }
+        if (probed) return null
+        probed = true
+        val mgr = runCatching { ctx.getSystemService(PerformanceHintManager::class.java) }.getOrNull() ?: return null
+        val tids = intArrayOf(Process.myTid())
+        val created = runCatching { mgr.createHintSession(tids, targetNs) }.getOrNull() ?: return null
+        session = created
+        lastTargetNs = targetNs
+        return created
+    }
+
+    companion object {
+        fun supportsApi(sdkInt: Int): Boolean = sdkInt >= 31
+
+        fun computeTargetNs(ringTargetFrames: Int, rateHz: Double): Long {
+            val rate = if (rateHz >= 8000.0 && rateHz <= 384000.0) rateHz else 48000.0
+            val frames = if (ringTargetFrames > 0) ringTargetFrames else 256
+            return ((frames.toDouble() / rate) * 1_000_000_000.0).toLong().coerceIn(1_000_000L, 50_000_000L)
+        }
+
+        fun computeWorkNs(avgUs: Int, targetNs: Long): Long =
+            if (avgUs <= 0) 0L else (avgUs.toLong() * 1000L).coerceIn(100_000L, targetNs * 4L)
     }
 }

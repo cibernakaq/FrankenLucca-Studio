@@ -72,6 +72,14 @@ interface PanelEngine {
     fun setTelemEnabled(on: Boolean) {}
     /** Drains incoming whole SysEx frames from the firmware when telemetry owns MIDI out. */
     fun takeSysEx(): List<ByteArray> = emptyList()
+    /** Wave 2B: User DSP .wasm runtime hooks on the host engine. */
+    fun userDspLoad(path: String): String? = null
+    fun userDspLoadBytes(bytes: ByteArray, label: String): String? = null
+    fun userDspUnload() {}
+    fun userDspSetParam(idx: Int, v01: Float) {}
+    fun userDspSetBypass(bypass: Boolean) {}
+    fun userDspSetMode(mode: Int) {}
+    fun neuralSet(model: Int, drive01: Float, bias01: Float) {}
 }
 
 /** the app's engine as the faceplate sees it */
@@ -100,6 +108,13 @@ class EnginePanel(
     override fun canPollTelem(): Boolean = telemAllowed()
     override fun setTelemEnabled(on: Boolean) = setTelemOut(on)
     override fun takeSysEx(): List<ByteArray> = drainSysEx()
+    override fun userDspLoad(path: String) = e.userDspLoad(path)
+    override fun userDspLoadBytes(bytes: ByteArray, label: String) = e.userDspLoadBytes(bytes, label)
+    override fun userDspUnload() = e.userDspUnload()
+    override fun userDspSetParam(idx: Int, v01: Float) = e.userDspSetParam(idx, v01)
+    override fun userDspSetBypass(bypass: Boolean) = e.userDspSetBypass(bypass)
+    override fun userDspSetMode(mode: Int) = e.userDspSetMode(mode)
+    override fun neuralSet(model: Int, drive01: Float, bias01: Float) = e.neuralSet(model, drive01, bias01)
 }
 
 /**
@@ -250,7 +265,13 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.ModMatrixRange,
                 is WorkstationSysExReply.ModMatrixSlotUpdated,
                 is WorkstationSysExReply.ModMatrixCleared,
-                is WorkstationSysExReply.FxPadAck -> {}
+                is WorkstationSysExReply.FxPadAck,
+                is WorkstationSysExReply.VitalisDualState,
+                is WorkstationSysExReply.LfoChaosState,
+                is WorkstationSysExReply.DrawFltState,
+                is WorkstationSysExReply.MbNeuralState,
+                is WorkstationSysExReply.SceneMatrixState,
+                is WorkstationSysExReply.UserDspState -> {}
             }
             onReply?.invoke(reply)
         }
@@ -573,6 +594,15 @@ class PanelFeed(
         if (bytes.isEmpty()) return
         host?.midiIn(bytes, true)
     }
+
+    /** Wave 2B: User DSP `.wasm` + Neural Analog Insert host hooks. */
+    fun userDspLoad(path: String): String? = host?.userDspLoad(path)
+    fun userDspLoadBytes(bytes: ByteArray, label: String = "user.wasm"): String? = host?.userDspLoadBytes(bytes, label)
+    fun userDspUnload() { host?.userDspUnload() }
+    fun userDspSetParam(idx: Int, v01: Float) { host?.userDspSetParam(idx, v01) }
+    fun userDspSetBypass(bypass: Boolean) { host?.userDspSetBypass(bypass) }
+    fun userDspSetMode(mode: Int) { host?.userDspSetMode(mode) }
+    fun neuralSet(model: Int, drive01: Float, bias01: Float) { host?.neuralSet(model, drive01, bias01) }
 
     /** one whole SysEx frame (F0 .. F7) straight to the firmware's MIDI in */
     fun sysexToFirmware(bytes: ByteArray): Boolean {

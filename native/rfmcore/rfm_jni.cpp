@@ -474,6 +474,11 @@ JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeStatus(JN
     j.num("frames_deferred", s.frames_deferred);
     j.num("frame_ms", s.frame_ms);
     j.num("perf_hint", s.perf_hint);
+    j.num("mc_workers", s.mc_workers);
+    j.num("mc_cores", s.mc_cores);
+    j.num("mc_big_cores", s.mc_big_cores);
+    j.num("mc_big_pinned", s.mc_big_pinned);
+    j.num("mc_adpf", s.mc_adpf);
     j.num("vu_peak_lr", rfme_telemetry(h->e, nullptr, nullptr, nullptr));
     {
         Json ai;

@@ -109,7 +109,7 @@ fun ThemeEditor(store: ThemeStore, feed: PanelFeed, close: () -> Unit) {
                     Box(Modifier.size(inner.dp, (834 * k).dp).clip(RoundedCornerShape(16.dp)).clipToBounds()) {
                         Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(1194.dp, 834.dp)
                             .graphicsLayer { scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0f) }) {
-                            FaceplateView(feed, previewUi, draft, PanelChip.NATIVE_2C, noFilm, kind = FaceplateLayout.Kind.PAD_LANDSCAPE,
+                            FaceplateView(feed, previewUi, draft, PanelChip.NATIVE_MC, noFilm, kind = FaceplateLayout.Kind.PAD_LANDSCAPE,
                                           chrome = false, poll = false)
                         }
                         Box(Modifier.fillMaxSize().pointerInput(Unit) {

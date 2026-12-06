@@ -288,6 +288,11 @@ typedef struct {
     // (Android) frame() calls since the reset, their average time, calls deferred while the ring was low; the period
     uint32_t frames_drawn, frame_avg_us, frames_deferred, frame_ms;
     int32_t perf_hint;          // (Android 13+) the core thread reports its work to ADPF (1), or the device has none
+    int32_t mc_workers;         // persistent multi-core worker threads inside native core (0..6)
+    int32_t mc_cores;           // total active DSP render cores (1 = single-core, 1 + mc_workers = MC)
+    int32_t mc_big_cores;       // Big/Prime cluster CPUs detected by core
+    int32_t mc_big_pinned;      // workers pinned to Big/Prime cluster
+    int32_t mc_adpf;            // core-internal APerformanceHintSession active (0/1)
 } rfme_status_t;
 void rfme_status(rfme_t *e, rfme_status_t *st);
 void rfme_reset_render_stats(rfme_t *e);

@@ -97,7 +97,7 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
         val skin = a.skin                           // (iOS ca42bbc) its colours in place of the theme's
         FaceplateView(a.feed, ui, skin?.theme ?: a.themes.current, a.chip, a.protector,
                       onWord = { a.openSheet(SheetPageId.FIRMWARE) }, openSheet = { a.openSheet() },
-                      openSoundLab = { a.openSheet(SheetPageId.SOUND_LAB) }, skin = skin)
+                      openSoundLab = { a.openSheet(SheetPageId.SOUND_LAB) }, skin = skin, chipText = a.chipText)
         // (A7) the install prompt over the faceplate, as on iOS
         if (!ui.sheetOpen && !ui.editorOpen && !a.feed.learn.active) {
             val p by a.appFm1.prompter.prompt.collectAsState()

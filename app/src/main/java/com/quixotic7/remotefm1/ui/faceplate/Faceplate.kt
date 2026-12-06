@@ -88,7 +88,7 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                   @Suppress("UNUSED_PARAMETER") protector: ScreenProtector = ScreenProtector(null),
                   modifier: Modifier = Modifier, kind: FaceplateLayout.Kind? = null, chrome: Boolean = true,
                   poll: Boolean = true, onWord: (() -> Unit)? = null, openSheet: () -> Unit = {},
-                  openSoundLab: (() -> Unit)? = null, skin: Skin? = null) {
+                  openSoundLab: (() -> Unit)? = null, skin: Skin? = null, chipText: String = chip.text) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     LaunchedEffect(feed) {
@@ -196,8 +196,8 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
         Box(Modifier.fillMaxSize().swipe { ui.move(it) })
         Crossfade(ui.page, animationSpec = tween(250), label = "page") { page ->
             when (page) {
-                FaceplateUi.Page.FULL -> FullView(feed, ui, theme, chip, k, w, h, chrome, onWord, openSheet, openSoundLab)
-                FaceplateUi.Page.CONTROLS -> ControlsView(feed, ui, theme, chip, w, h, chrome, onWord, openSheet)
+                FaceplateUi.Page.FULL -> FullView(feed, ui, theme, chip, chipText, k, w, h, chrome, onWord, openSheet, openSoundLab)
+                FaceplateUi.Page.CONTROLS -> ControlsView(feed, ui, theme, chip, chipText, w, h, chrome, onWord, openSheet)
             }
         }
     }
@@ -224,7 +224,7 @@ fun Modifier.swipe(go: (Int) -> Unit): Modifier = pointerInput(Unit) {
 // ---------------------------------------------------------------- status row, grabber, page dots
 
 @Composable
-private fun StatusRow(theme: Theme, chip: PanelChip, spec: FaceplateLayout.Status, m: FaceplateLayout.Mapper,
+private fun StatusRow(theme: Theme, chip: PanelChip, chipText: String, spec: FaceplateLayout.Status, m: FaceplateLayout.Mapper,
                       word: String, feed: PanelFeed, onWord: (() -> Unit)?, openSheet: () -> Unit) {
     val y = m.y(spec.y)
     val h = m.len(32f)
@@ -234,7 +234,7 @@ private fun StatusRow(theme: Theme, chip: PanelChip, spec: FaceplateLayout.Statu
     Box(Modifier.place(PRect(x, y, rw, h))) {
         Grabber(theme, spec.grabberWidth * s, spec.barWidth * s, 44f, openSheet, Modifier.align(Alignment.Center))
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Chip(theme, chip, spec.chipHeight * s, spec.chipPad * s, spec.chipFont * s)
+            Chip(theme, chip, chipText, spec.chipHeight * s, spec.chipPad * s, spec.chipFont * s)
             Spacer(Modifier.width((6f * s).dp))
             VuHealthPill(theme, feed, spec.chipHeight * s, spec.chipFont * s, compact = rw < 500f)
             Spacer(Modifier.weight(1f))
@@ -375,9 +375,9 @@ private fun PrecisionPill(theme: Theme, feed: PanelFeed, height: Float, font: Fl
 }
 
 @Composable
-private fun Chip(theme: Theme, chip: PanelChip, height: Float, pad: Float, font: Float) {
+private fun Chip(theme: Theme, chip: PanelChip, chipText: String, height: Float, pad: Float, font: Float) {
     val dot = when (chip) {
-        PanelChip.NATIVE_2C, PanelChip.LINKED -> Palette.linkedDot
+        PanelChip.NATIVE_MC, PanelChip.LINKED -> Palette.linkedDot
         PanelChip.WASM, PanelChip.IN_USE -> Palette.sheetAccent
         else -> theme.label.color
     }
@@ -385,7 +385,7 @@ private fun Chip(theme: Theme, chip: PanelChip, height: Float, pad: Float, font:
             .padding(horizontal = pad.dp).testTag("chip"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(dot.copy(alpha = if (chip == PanelChip.SEARCHING) 0.5f else 1f)))
-        BasicText(chip.text, style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold,
+        BasicText(chipText, style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold,
                                                fontSize = dsp(font), color = theme.label.color), maxLines = 1)
     }
 }
@@ -545,7 +545,7 @@ internal fun resolveWorkstationSourceDims(feed: PanelFeed): Pair<Int, Int> =
     resolveWorkstationSourceDims(feed.displayWidth, feed.displayHeight, feed.frames)
 
 @Composable
-private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip,
+private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, chipText: String,
                      kind: FaceplateLayout.Kind, w: Float, h: Float, chrome: Boolean, onWord: (() -> Unit)?,
                      openSheet: () -> Unit, openSoundLab: (() -> Unit)? = null) {
     val animatedScale by animateFloatAsState(DisplayScalePrefs.sanitize(ui.displayScale), tween(160), label = "displayScale")
@@ -557,7 +557,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     Box(Modifier.fillMaxSize()) {
         if (chrome && L.status != null) {
-            StatusRow(theme, chip, L.status, m, ui.word, feed, onWord, openSheet)
+            StatusRow(theme, chip, chipText, L.status, m, ui.word, feed, onWord, openSheet)
         } else if (chrome && L.grabber != null) {
             val gr = L.grabber
             Grabber(theme, gr.w * s, 40 * s, gr.h * s, openSheet,
@@ -621,7 +621,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
 // ---------------------------------------------------------------- Controls (Phone Workstation Stack)
 
 @Composable
-private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, w: Float, h: Float,
+private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, chipText: String, w: Float, h: Float,
                          chrome: Boolean, onWord: (() -> Unit)?, openSheet: () -> Unit) {
     val landscape = w > h
     val expanded = ui.expandedDisplay
@@ -644,7 +644,7 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
     }
     Box(Modifier.fillMaxSize()) {
         if (chrome && L.status != null) {
-            StatusRow(theme, chip, L.status, m, ui.word, feed, onWord, openSheet)
+            StatusRow(theme, chip, chipText, L.status, m, ui.word, feed, onWord, openSheet)
         } else if (chrome && L.grabber != null) {
             val gr = L.grabber
             Grabber(theme, gr.w * s, 40 * s, gr.h * s, openSheet,

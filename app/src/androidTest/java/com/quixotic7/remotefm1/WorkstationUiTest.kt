@@ -97,7 +97,7 @@ class WorkstationFaceplateUiTest {
                     feed = feed,
                     ui = remember { ui },
                     theme = tokens.presets[0],
-                    chip = PanelChip.NATIVE_2C,
+                    chip = PanelChip.NATIVE_MC,
                     protector = remember { ScreenProtector(null) },
                     kind = FaceplateLayout.Kind.PAD_LANDSCAPE,
                 )
@@ -440,11 +440,16 @@ class WorkstationFaceplateUiTest {
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.setV090Config(6, 3)) })
 
         // Switch to Vitalis WT tab, stream Wave preset & Audio -> WT
-        rule.onNodeWithTag("soundlab-tab-vitalis").performClick()
+        rule.onNodeWithTag("soundlab-tab-vitalis", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
         tick()
-        rule.onNodeWithTag("vitalis-wave-canvas").assertIsDisplayed()
-        rule.onNodeWithTag("vitalis-wave-preset-saw").performClick()
-        rule.onNodeWithTag("vitalis-audiowt-trigger").performClick()
+        rule.onNodeWithTag("vitalis-wave-canvas", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        rule.onNodeWithTag("vitalis-wave-preset-saw", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("vitalis-audiowt-trigger", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
         tick()
         assertTrue(e.sysexEvents.any { b -> b.size == 43 && b[5] == WorkstationSysEx.CMD_V090 && b[6] == 4.toByte() })
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.vitalisAudioToWt(0, 0, 0)) })

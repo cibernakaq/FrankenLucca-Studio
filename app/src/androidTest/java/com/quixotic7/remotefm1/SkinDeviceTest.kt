@@ -144,7 +144,7 @@ class SkinDeviceTest {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             Box(Modifier.size(400.dp, 300.dp)) {
-                FaceplateView(feed, remember { FaceplateUi() }, theme, PanelChip.NATIVE_2C, remember { ScreenProtector(null) },
+                FaceplateView(feed, remember { FaceplateUi() }, theme, PanelChip.NATIVE_MC, remember { ScreenProtector(null) },
                               kind = FaceplateLayout.Kind.PAD_LANDSCAPE, chrome = false, skin = skin)
             }
         }

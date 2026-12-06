@@ -43,6 +43,14 @@ namespace rfm {
 
 class SlotLoader;
 
+struct CoreMcInfo {
+    int32_t workers = 0;        // persistent worker threads in core (0..6)
+    int32_t cores = 1;          // active render cores (1 = single-core, 1 + workers = MC)
+    int32_t big_cores = 0;      // detected Big/Prime cluster CPUs
+    int32_t big_pinned = 0;     // workers pinned to Big/Prime cluster
+    int32_t adpf_active = 0;    // core-internal ADPF session active (0/1)
+};
+
 // the descriptor's data, copied out once when the backend is made (strings never point into the firmware)
 struct CoreDesc {
     std::string id, name, version, source_url, family, license, gated, credits;
@@ -198,6 +206,7 @@ public:
     virtual int midi_out_take(uint32_t *pkt) = 0;                            // 0: none
     virtual bool stats(uint32_t *shed, uint32_t *cpu_pct) = 0;               // false: the core has no stats()
     virtual void ui_info(char *buf, uint32_t n) = 0;                         // "" when none
+    virtual CoreMcInfo mc_info() const { return {}; }
     virtual void dump() {}
     virtual void shutdown() = 0;                                             // idempotent
     virtual int halted() = 0;                                                // 0 running; 0x100 | exit code

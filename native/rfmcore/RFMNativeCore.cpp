@@ -78,6 +78,11 @@ public:
         audioInFn_ = reinterpret_cast<void (*)(const int16_t *, uint32_t)>(s->symbol("fm1core_audio_in"));
         setFsHostFn_ = reinterpret_cast<void (*)(void *, fm1_fs_req_fn, fm1_fs_poll_fn, fm1_fs_cancel_fn,
                                                  fm1_fs_changed_fn, fm1_fs_apply_fn)>(s->symbol("fm1core_set_fs_host"));
+        mcWorkersFn_ = reinterpret_cast<int32_t (*)(void)>(s->symbol("fm1core_mc_workers"));
+        mcCoresFn_ = reinterpret_cast<int32_t (*)(void)>(s->symbol("fm1core_mc_cores"));
+        mcBigCoresFn_ = reinterpret_cast<int32_t (*)(void)>(s->symbol("fm1core_mc_big_cores"));
+        mcBigPinnedFn_ = reinterpret_cast<int32_t (*)(void)>(s->symbol("fm1core_mc_big_pinned"));
+        mcAdpfFn_ = reinterpret_cast<int32_t (*)(void)>(s->symbol("fm1core_mc_adpf_active"));
         d_.id = str(c_->id);
         d_.name = str(c_->name);
         d_.version = str(c_->version);
@@ -241,6 +246,16 @@ public:
             c_->ui_info(buf, n);
         else if (buf && n)
             buf[0] = 0;
+    }
+    CoreMcInfo mc_info() const override
+    {
+        CoreMcInfo m;
+        m.workers = mcWorkersFn_ ? mcWorkersFn_() : 0;
+        m.cores = mcCoresFn_ ? mcCoresFn_() : (m.workers > 0 ? 1 + m.workers : 1);
+        m.big_cores = mcBigCoresFn_ ? mcBigCoresFn_() : 0;
+        m.big_pinned = mcBigPinnedFn_ ? mcBigPinnedFn_() : 0;
+        m.adpf_active = mcAdpfFn_ ? mcAdpfFn_() : 0;
+        return m;
     }
     void dump() override
     {
@@ -468,6 +483,11 @@ private:
     void (*audioInFn_)(const int16_t *, uint32_t) = nullptr;
     void (*setFsHostFn_)(void *, fm1_fs_req_fn, fm1_fs_poll_fn, fm1_fs_cancel_fn,
                          fm1_fs_changed_fn, fm1_fs_apply_fn) = nullptr;
+    int32_t (*mcWorkersFn_)(void) = nullptr;
+    int32_t (*mcCoresFn_)(void) = nullptr;
+    int32_t (*mcBigCoresFn_)(void) = nullptr;
+    int32_t (*mcBigPinnedFn_)(void) = nullptr;
+    int32_t (*mcAdpfFn_)(void) = nullptr;
     bool hasFb1_ = false;
     uint16_t fbMaxW_ = 0, fbMaxH_ = 0;
     AudioIn *audioIn_ = nullptr;
@@ -519,6 +539,7 @@ public:
     int midi_out_take(uint32_t *p) override { return in_->midi_out_take(p); }
     bool stats(uint32_t *s, uint32_t *c) override { return in_->stats(s, c); }
     void ui_info(char *b, uint32_t n) override { in_->ui_info(b, n); }
+    CoreMcInfo mc_info() const override { return in_->mc_info(); }
     void dump() override { in_->dump(); }
     void shutdown() override { in_->shutdown(); }
     int halted() override { return in_->halted(); }

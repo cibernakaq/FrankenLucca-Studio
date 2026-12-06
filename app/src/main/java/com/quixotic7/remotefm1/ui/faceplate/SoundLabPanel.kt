@@ -178,8 +178,12 @@ fun streamVitalisHarmonics(
 }
 
 private enum class SoundLabSection(val label: String, val tag: String) {
-    VOICE_JN80("JN-80 / VOICE", "soundlab-tab-voice"),
-    VITALIS_WT("VITALIS WT", "soundlab-tab-vitalis"),
+    VOICE_JN80("JN-80", "soundlab-tab-voice"),
+    VITALIS_WT("VITALIS", "soundlab-tab-vitalis"),
+    SCENES("SCENES", "soundlab-tab-scenes"),
+    MOD_EQ("MOD/EQ", "soundlab-tab-modeq"),
+    MB_NEURAL("MB/NN", "soundlab-tab-mbnn"),
+    DSP_AI("DSP/AI", "soundlab-tab-dspai"),
 }
 
 private enum class VitalisEditorMode(val label: String, val tag: String) {
@@ -212,7 +216,7 @@ fun SoundLabOverlayDialog(
                 Modifier
                     .widthIn(max = 760.dp)
                     .fillMaxWidth()
-                    .heightIn(max = minOf(maxHeight, 720.dp))
+                    .heightIn(max = minOf(maxHeight, 780.dp))
                     .clip(RoundedCornerShape(18.dp))
                     .background(Palette.sheetBackground)
                     .border(1.dp, Palette.sheetBorder, RoundedCornerShape(18.dp))
@@ -225,7 +229,7 @@ fun SoundLabOverlayDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BasicText(
-                        "SOUND LAB · v0.9.0",
+                        "SOUND LAB · v1.0.0",
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
@@ -281,12 +285,24 @@ fun SoundLabPanel(
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     val haptic = LocalHapticFeedback.current
-    var section by remember { mutableStateOf(SoundLabSection.VOICE_JN80) }
+    var section by remember {
+        mutableStateOf(SoundLabSection.entries.getOrElse(ui.soundLabStartTab) { SoundLabSection.VOICE_JN80 })
+    }
     var qrSaveMode by remember { mutableStateOf(false) }
 
+    LaunchedEffect(ui.soundLabStartTab) {
+        section = SoundLabSection.entries.getOrElse(ui.soundLabStartTab) { SoundLabSection.VOICE_JN80 }
+    }
+
     LaunchedEffect(feed) {
+        val trk = ui.activePart.coerceIn(0, 3)
         feed.sysexToFirmware(WorkstationSysEx.stateV090Query())
         feed.sysexToFirmware(WorkstationSysEx.quickRecall(WorkstationSysEx.V090_QR_QUERY, 0))
+        feed.sysexToFirmware(WorkstationSysEx.vitalisDualGet(trk))
+        feed.sysexToFirmware(WorkstationSysEx.drawFltGet(trk))
+        feed.sysexToFirmware(WorkstationSysEx.mbNeuralGet(trk))
+        feed.sysexToFirmware(WorkstationSysEx.sceneMatrixGet())
+        feed.sysexToFirmware(WorkstationSysEx.userDspGet(trk))
     }
 
     val v090 = ui.v090State
@@ -446,14 +462,17 @@ fun SoundLabPanel(
                 ) {
                     BasicText(
                         tab.label,
+                        Modifier.padding(horizontal = 3.dp),
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
-                            fontSize = dsp(11f),
-                            letterSpacing = dsp(0.5f),
+                            fontSize = dsp(10f),
+                            letterSpacing = dsp(0.3f),
                             color = if (active) Palette.sheetBackground else Palette.sheetMuted2,
+                            textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(7f), maxFontSize = dsp(10.5f)),
                     )
                 }
             }
@@ -462,6 +481,10 @@ fun SoundLabPanel(
         when (section) {
             SoundLabSection.VOICE_JN80 -> VoiceAndJunoPanel(ui = ui, feed = feed, prefs = prefs, state = v090)
             SoundLabSection.VITALIS_WT -> VitalisWavetablePanel(ui = ui, feed = feed, state = v090)
+            SoundLabSection.SCENES -> SceneMatrixPanel(ui = ui, feed = feed)
+            SoundLabSection.MOD_EQ -> ChaosAndDrawFilterPanel(ui = ui, feed = feed)
+            SoundLabSection.MB_NEURAL -> MbSplitterNeuralPanel(ui = ui, feed = feed)
+            SoundLabSection.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)
         }
     }
 }
@@ -997,6 +1020,8 @@ private fun VitalisWavetablePanel(
             )
         }
     }
+    Spacer(Modifier.height(12.dp))
+    VitalisDualWarpCard(ui = ui, feed = feed)
 }
 
 @Composable

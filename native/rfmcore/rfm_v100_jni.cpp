@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 RemoteFM1 contributors
+// JNI bridge for Wave 2B User DSP (.wasm) and Neural Analog Insert (NN-TUBE / NN-TAPE).
+#include <jni.h>
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "RFMV100.h"
+#include "RtNeuralInsert.h"
+#include "UserDspWasm.h"
+
+namespace {
+
+rfme_t *engineFromHandle(jlong hostHandle)
+{
+    if (!hostHandle) return nullptr;
+    // Host struct in rfm_jni.cpp always has rfme_t *e as its first member.
+    return *reinterpret_cast<rfme_t *const *>(hostHandle);
+}
+
+std::string jstr(JNIEnv *env, jstring s)
+{
+    if (!s) return "";
+    const char *c = env->GetStringUTFChars(s, nullptr);
+    std::string out = c ? c : "";
+    if (c) env->ReleaseStringUTFChars(s, c);
+    return out;
+}
+
+jstring utf(JNIEnv *env, const std::string &s)
+{
+    return env->NewStringUTF(s.c_str());
+}
+
+} // namespace
+
+extern "C" {
+
+JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspLoad(
+    JNIEnv *env, jclass, jlong p, jstring path)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return utf(env, "null engine");
+    char err[512] = {};
+    const int ok = rfme_user_dsp_load(e, jstr(env, path).c_str(), err, sizeof(err));
+    return utf(env, ok ? "" : (err[0] ? err : "failed to load user dsp"));
+}
+
+JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspLoadBytes(
+    JNIEnv *env, jclass, jlong p, jbyteArray bytes, jstring label)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return utf(env, "null engine");
+    if (!bytes) return utf(env, "null wasm bytes");
+    const jsize n = env->GetArrayLength(bytes);
+    std::vector<uint8_t> buf((size_t)n);
+    env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(buf.data()));
+    char err[512] = {};
+    const int ok = rfme_user_dsp_load_bytes(e, buf.data(), (uint32_t)buf.size(), jstr(env, label).c_str(), err, sizeof(err));
+    return utf(env, ok ? "" : (err[0] ? err : "failed to load user dsp bytes"));
+}
+
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspUnload(JNIEnv *, jclass, jlong p)
+{
+    if (rfme_t *e = engineFromHandle(p)) rfme_user_dsp_unload(e);
+}
+
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspSetParam(
+    JNIEnv *, jclass, jlong p, jint idx, jfloat v01)
+{
+    if (rfme_t *e = engineFromHandle(p)) rfme_user_dsp_set_param(e, idx, v01);
+}
+
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspSetBypass(
+    JNIEnv *, jclass, jlong p, jboolean bypass)
+{
+    if (rfme_t *e = engineFromHandle(p)) rfme_user_dsp_set_bypass(e, bypass ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspSetMode(
+    JNIEnv *, jclass, jlong p, jint mode)
+{
+    if (rfme_t *e = engineFromHandle(p)) rfme_user_dsp_set_mode(e, mode);
+}
+
+JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspStatus(JNIEnv *env, jclass, jlong p)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return utf(env, "{\"loaded\":false}");
+    char buf[512] = {};
+    rfme_user_dsp_status(e, buf, sizeof(buf));
+    return utf(env, buf[0] ? buf : "{\"loaded\":false}");
+}
+
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeNeuralSet(
+    JNIEnv *, jclass, jlong p, jint model, jfloat drive01, jfloat bias01)
+{
+    if (rfme_t *e = engineFromHandle(p)) rfme_neural_set(e, model, drive01, bias01);
+}
+
+// Standalone JNI test helper for UserDspWasm ABI validation + 64-frame execution
+JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_dsp_UserDspNative_nativeValidateAndTestWasm(
+    JNIEnv *env, jclass, jbyteArray bytes, jfloat param0, jfloat param1)
+{
+    if (!bytes) return utf(env, "{\"ok\":false,\"error\":\"null bytes\"}");
+    const jsize n = env->GetArrayLength(bytes);
+    std::vector<uint8_t> buf((size_t)n);
+    env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(buf.data()));
+
+    rfm::UserDspWasm dsp;
+    char err[512] = {};
+    if (!dsp.loadBytes(buf.data(), (uint32_t)buf.size(), "test.wasm", err, sizeof(err))) {
+        std::string msg = "{\"ok\":false,\"error\":\"";
+        msg += err;
+        msg += "\"}";
+        return utf(env, msg);
+    }
+    dsp.setSampleRate(48000);
+    dsp.setMode(rfm::UserDspWasm::kModeSynth);
+    dsp.setParam(0, param0);
+    dsp.setParam(1, param1);
+    float L[64] = {};
+    float R[64] = {};
+    const bool ran = dsp.process(L, R, 64);
+    double sumSq = 0.0;
+    for (int i = 0; i < 64; i++) {
+        sumSq += (double)L[i] * L[i] + (double)R[i] * R[i];
+    }
+    const double rms = std::sqrt(sumSq / 128.0);
+    char out[384];
+    std::snprintf(out, sizeof(out),
+                  "{\"ok\":%s,\"trapped\":%s,\"hash\":%u,\"rms\":%.6f}",
+                  (ran && !dsp.isTrapped()) ? "true" : "false",
+                  dsp.isTrapped() ? "true" : "false",
+                  dsp.moduleHash(),
+                  rms);
+    return utf(env, out);
+}
+
+// Standalone JNI test helper for RtNeuralInsert ARM64 NEON execution
+JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_dsp_UserDspNative_nativeNeuralProcessBlock(
+    JNIEnv *env, jclass, jint model, jfloat drive01, jfloat bias01, jfloatArray left, jfloatArray right)
+{
+    if (!left) return JNI_FALSE;
+    const jsize n = env->GetArrayLength(left);
+    if (n <= 0 || (right && env->GetArrayLength(right) < n)) return JNI_FALSE;
+    std::vector<float> L((size_t)n), R(right ? (size_t)n : 0);
+    env->GetFloatArrayRegion(left, 0, n, L.data());
+    if (right) env->GetFloatArrayRegion(right, 0, n, R.data());
+
+    rfm::RtNeuralInsert nn;
+    nn.init(48000.0);
+    nn.setParams(model, drive01, bias01);
+    nn.process(L.data(), right ? R.data() : nullptr, (uint32_t)n);
+
+    env->SetFloatArrayRegion(left, 0, n, L.data());
+    if (right) env->SetFloatArrayRegion(right, 0, n, R.data());
+    return rfm::RtNeuralInsert::neonAvailable() ? JNI_TRUE : JNI_FALSE;
+}
+
+} // extern "C"

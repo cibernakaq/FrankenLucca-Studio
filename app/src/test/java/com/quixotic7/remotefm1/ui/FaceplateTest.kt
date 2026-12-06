@@ -634,15 +634,31 @@ class KnobPrecisionAndTouchModeTest {
         val prefs = MemPrefs()
         assertFalse(ScreenProtector(prefs).on)
 
-        // PanelChip execution/link badge labels
-        assertEquals("NATIVE 2C", PanelChip.NATIVE_2C.text)
+        // PanelChip execution/link badge labels (dynamic MC + WASM + FM-1 states)
+        assertEquals("NATIVE MC", PanelChip.NATIVE_MC.text)
+        assertEquals("NATIVE MC", PanelChip.NATIVE_MC.label(0))
+        assertEquals("NATIVE MC", PanelChip.NATIVE_MC.label(1))
+        assertEquals("NATIVE 4C", PanelChip.NATIVE_MC.label(4))
+        assertEquals("NATIVE 6C", PanelChip.NATIVE_MC.label(6))
         assertEquals("WASM", PanelChip.WASM.text)
+        assertEquals("WASM", PanelChip.WASM.label(4))
         assertEquals("FM-1 linked", PanelChip.LINKED.text)
         assertEquals("FM-1 in use", PanelChip.IN_USE.text)
         assertEquals("FM-1 searching", PanelChip.SEARCHING.text)
-        assertEquals(PanelChip.NATIVE_2C, PanelChip.forLocalCore("native"))
+        assertEquals(PanelChip.NATIVE_MC, PanelChip.forLocalCore("native"))
+        assertEquals("NATIVE 4C", PanelChip.formatLocalCore("native", 4))
+        assertEquals("WASM", PanelChip.formatLocalCore("wasm", 4))
         assertEquals(PanelChip.WASM, PanelChip.forLocalCore("wasm"))
         assertEquals(PanelChip.WASM, PanelChip.forLocalCore(null))
+
+        // ADPF PerformanceHintManager helper API >= 31 & work duration clamping
+        assertFalse(com.quixotic7.remotefm1.AdpfHintBridge.supportsApi(30))
+        assertTrue(com.quixotic7.remotefm1.AdpfHintBridge.supportsApi(31))
+        assertTrue(com.quixotic7.remotefm1.AdpfHintBridge.supportsApi(36))
+        val targetNs = com.quixotic7.remotefm1.AdpfHintBridge.computeTargetNs(256, 48000.0)
+        assertEquals(5_333_333L, targetNs)
+        assertEquals(0L, com.quixotic7.remotefm1.AdpfHintBridge.computeWorkNs(0, targetNs))
+        assertEquals(1_250_000L, com.quixotic7.remotefm1.AdpfHintBridge.computeWorkNs(1250, targetNs))
     }
 
     @Test fun v090ContractFaunaAndVitalisWaveMath() {

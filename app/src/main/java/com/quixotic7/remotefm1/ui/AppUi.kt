@@ -194,6 +194,13 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
             else -> PanelChip.SEARCHING
         }
 
+    val chipText: String
+        get() {
+            val c = chip
+            val cores = if (c == PanelChip.NATIVE_MC) model.engineStatus.optInt("mc_cores", 0) else 0
+            return c.label(cores)
+        }
+
     // (G, iOS 391497e: no page reads what moves at every 66 ms poll) set by the model only on change
     val running: Boolean get() = model.coreRunning
 

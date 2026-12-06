@@ -63,6 +63,9 @@ target_sources(rfmcore PRIVATE ${R}/RFMFileApi.cpp ${R}/android/rfm_folder_jni.c
 # (ain1, RemoteFM1IOS c47ac4f) the audio input: an Oboe input stream into the engine's input ring
 target_sources(rfmcore PRIVATE ${R}/RFMOboeInput.cpp)
 
+# (Wave 2B) User DSP .wasm sandbox (UserDspWasm.cpp, wasm3) + ARM64 NEON neural preamp (RtNeuralInsert.cpp) + JNI
+target_sources(rfmcore PRIVATE ${R}/UserDspWasm.cpp ${R}/RtNeuralInsert.cpp ${R}/rfm_v100_jni.cpp)
+
 # (the Ableton Move) rfm1cs-abletonmove (vendor/rfm1cs-abletonmove, MPL-2.0, portable C99): the rfm_move core, the
 # Move Remote session (protocol, pings, retries, LED and screen pacing) and its non-blocking TCP; Move Remote's client
 # and graphics vendored inside it. In rfmcore: the socket thread and the engine hook (MoveLink.cpp), rfmm_*

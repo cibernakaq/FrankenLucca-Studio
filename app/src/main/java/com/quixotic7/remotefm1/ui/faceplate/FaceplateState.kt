@@ -425,7 +425,143 @@ sealed class WorkstationSysExReply {
         val slot: Int,
         val ok: Boolean,
     ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 119` (`0x77`): Vitalis Dual-Warp & Cubic Smooth state/ack. */
+    data class VitalisDualState(
+        val act: Int,
+        val trk: Int,
+        val warpBMode: Int,
+        val warpBAmt: Int,
+        val smoothCubic: Boolean,
+        val chainOrder: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 120` (`0x78`): LFO Chaos (LORENZ/ROSSLER) & PATH 2D node/preset/rate state/ack. */
+    data class LfoChaosState(
+        val act: Int,
+        val trk: Int,
+        val lfoIdx: Int,
+        val idx: Int,
+        val x: Int,
+        val y: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 121` (`0x79`): DRAW FLT 16-Band EQ state/ack. */
+    data class DrawFltState(
+        val act: Int,
+        val trk: Int,
+        val bandOrOn: Int,
+        val gainP50: Int,
+        val q: Int,
+        val all16: List<Int> = emptyList(),
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 122` (`0x7A`): MB-SPLT Splitter + CONVL IR + NN-TUBE/NN-TAPE Neural Amp state/ack. */
+    data class MbNeuralState(
+        val act: Int,
+        val trk: Int,
+        val spltMode: Int,
+        val spltFreq: Int,
+        val loByp: Boolean,
+        val convlIr: Int,
+        val convlDamp: Int,
+        val nnModel: Int,
+        val nnDrive: Int,
+        val nnBias: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 123` (`0x7B`): SCENE MATRIX 4x4 state/ack. */
+    data class SceneMatrixState(
+        val act: Int,
+        val trkOrScene: Int,
+        val colOrVal: Int,
+        val patSlot: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 124` (`0x7C`): `#63 USER DSP` Faust/Plugdata `.wasm` state/ack. */
+    data class UserDspState(
+        val act: Int,
+        val trk: Int,
+        val paramIdx: Int,
+        val value: Int,
+        val mode: Int,
+    ) : WorkstationSysExReply()
 }
+
+/** Live v1.0.0 Vitalis Dual-Warp & Cubic Smooth state (`ED_CRV op 119`). */
+data class VitalisDualUiState(
+    val warpBMode: Int = 0,
+    val warpBAmt: Int = 0,
+    val smoothCubic: Boolean = false,
+    val chainOrder: Int = 0,
+)
+
+/** Live LFO Chaos (`LORENZ`/`ROSSLER`) & 16-node PATH 2D state (`ED_CRV op 120`). */
+data class LfoChaosUiState(
+    val preset: Int = 0, // 0=Lorenz, 1=Rossler, 2=Figure-8, 3=Spiral
+    val rate: Int = 45,  // 0..100
+    val nodesX: List<Int> = defaultChaosNodesX(0),
+    val nodesY: List<Int> = defaultChaosNodesY(0),
+) {
+    companion object {
+        fun defaultChaosNodesX(preset: Int): List<Int> = List(16) { i ->
+            val t = i / 15.0 * 2.0 * PI
+            when (preset) {
+                1 -> (50.0 + 38.0 * kotlin.math.cos(t) + 8.0 * kotlin.math.sin(2.0 * t)).roundToInt().coerceIn(0, 100)
+                2 -> (50.0 + 42.0 * kotlin.math.sin(t)).roundToInt().coerceIn(0, 100)
+                3 -> (50.0 + (12.0 + 34.0 * (i / 15.0)) * kotlin.math.cos(t * 1.5)).roundToInt().coerceIn(0, 100)
+                else -> (50.0 + 36.0 * kotlin.math.sin(t) * kotlin.math.cos(t * 0.5)).roundToInt().coerceIn(0, 100)
+            }
+        }
+
+        fun defaultChaosNodesY(preset: Int): List<Int> = List(16) { i ->
+            val t = i / 15.0 * 2.0 * PI
+            when (preset) {
+                1 -> (50.0 + 36.0 * kotlin.math.sin(t)).roundToInt().coerceIn(0, 100)
+                2 -> (50.0 + 38.0 * kotlin.math.sin(2.0 * t)).roundToInt().coerceIn(0, 100)
+                3 -> (50.0 + (12.0 + 34.0 * (i / 15.0)) * kotlin.math.sin(t * 1.5)).roundToInt().coerceIn(0, 100)
+                else -> (50.0 + 38.0 * kotlin.math.cos(t) + 10.0 * kotlin.math.sin(3.0 * t)).roundToInt().coerceIn(0, 100)
+            }
+        }
+    }
+}
+
+/** Live 16-Band Drawable Filter (`DRAW FLT`) state (`ED_CRV op 121`). */
+data class DrawFltUiState(
+    val enabled: Boolean = false,
+    val q: Int = 50,
+    val bandsP50: List<Int> = List(16) { 50 },
+)
+
+/** Live `MB-SPLT` Splitter + `CONVL` IR + `NN-TUBE`/`NN-TAPE` Neural Amp state (`ED_CRV op 122`). */
+data class MbNeuralUiState(
+    val spltMode: Int = 0,     // 0=OFF, 1=2-BAND, 2=3-BAND
+    val spltFreq: Int = 48,    // 0..127
+    val loByp: Boolean = false,
+    val convlIr: Int = 0,      // 0..7
+    val convlDamp: Int = 35,   // 0..100
+    val nnModel: Int = 0,      // 0=OFF, 1=NN-TUBE, 2=NN-TAPE
+    val nnDrive: Int = 35,     // 0..100
+    val nnBias: Int = 50,      // 0..100
+)
+
+/** Live 4x4 Scene Matrix state (`ED_CRV op 123`). */
+data class SceneMatrixUiState(
+    val activeScene: Int = -1,
+    val activeClips: List<Int> = listOf(0, -1, -1, -1), // active column 0..3 per track T1..T4, -1 = stopped
+    val quant: Int = 2, // 0=FREE, 1=1/4, 2=1BAR, 3=4BAR
+    val patternSlots: List<Int> = List(16) { it }, // 4x4 grid pat_slot 0..127
+)
+
+/** Live `#63 USER DSP` `.wasm` state (`ED_CRV op 124`). */
+data class UserDspUiState(
+    val loadedName: String = "",
+    val bypass: Boolean = false,
+    val mode: Int = 1, // 0=SYNTH, 1=INSERT
+    val hash7: Int = 0,
+    val params: List<Int> = listOf(64, 45, 127, 64, 64, 64, 64, 64),
+    val error: String = "",
+)
 
 /** Live v0.90 Workstation configuration, PARAM 8 modulation deltas, JOIN takeover cues, and Vitalis bank state. */
 data class V090WorkstationState(
@@ -487,6 +623,12 @@ object WorkstationSysEx {
     const val CMD_RESET: Byte = 0x74 // 't' (op 116)
     const val CMD_FX_PAD: Byte = 0x75 // 'u' (op 117)
     const val CMD_V090: Byte = 0x76 // 'v' (op 118)
+    const val CMD_VITALIS_DUAL: Byte = 0x77 // (op 119)
+    const val CMD_LFO_CHAOS: Byte = 0x78 // (op 120)
+    const val CMD_DRAW_FLT: Byte = 0x79 // (op 121)
+    const val CMD_MB_NEURAL: Byte = 0x7A // (op 122)
+    const val CMD_SCENE_MATRIX: Byte = 0x7B // (op 123)
+    const val CMD_USER_DSP: Byte = 0x7C // (op 124)
 
     const val SUBOP_KNOB_ROW2 = 0
     const val SUBOP_ENGINE_STEP = 1
@@ -737,6 +879,152 @@ object WorkstationSysEx {
             act.coerceIn(0, 127),
         )
 
+    // ---- Wave 2B Locked SysEx Protocol (ops 119..124)
+
+    /** Op 119 (`0x77`): Query Vitalis Dual-Warp & Cubic Smooth for [trk]. */
+    fun vitalisDualGet(trk: Int): ByteArray =
+        cmdFrame(CMD_VITALIS_DUAL, 0, trk.coerceIn(0, 3), 0, 0, 0, 0)
+
+    /** Op 119 (`0x77`): Set Vitalis Dual-Warp & Cubic Smooth (`[119, 1, trk, warpBMode, warpBAmt, smoothCubic, chainOrder]`). */
+    fun vitalisDualSet(
+        trk: Int,
+        warpBMode: Int,
+        warpBAmt: Int,
+        smoothCubic: Boolean,
+        chainOrder: Int,
+    ): ByteArray = cmdFrame(
+        CMD_VITALIS_DUAL,
+        1,
+        trk.coerceIn(0, 3),
+        warpBMode.coerceIn(0, 15),
+        warpBAmt.coerceIn(0, 100),
+        if (smoothCubic) 1 else 0,
+        chainOrder.coerceIn(0, 1),
+    )
+
+    /** Op 120 (`0x78`): Query LFO Chaos / Path 2D (`[120, 0, trk, lfoIdx, 0, 0, 0]`). */
+    fun lfoChaosGet(trk: Int, lfoIdx: Int): ByteArray =
+        cmdFrame(CMD_LFO_CHAOS, 0, trk.coerceIn(0, 3), lfoIdx.coerceIn(0, 1), 0, 0, 0)
+
+    /** Op 120 (`0x78`, act=1): Set Path 2D node (`[120, 1, trk, lfoIdx, idx(0..15), x(0..100), y(0..100)]`). */
+    fun lfoChaosSetNode(trk: Int, lfoIdx: Int, idx: Int, x: Int, y: Int): ByteArray =
+        cmdFrame(
+            CMD_LFO_CHAOS,
+            1,
+            trk.coerceIn(0, 3),
+            lfoIdx.coerceIn(0, 1),
+            idx.coerceIn(0, 15),
+            x.coerceIn(0, 100),
+            y.coerceIn(0, 100),
+        )
+
+    /** Op 120 (`0x78`, act=2): Select LFO Chaos / Path preset (`[120, 2, trk, lfoIdx, presetId, 0, 0]`). */
+    fun lfoChaosSetPreset(trk: Int, lfoIdx: Int, presetId: Int): ByteArray =
+        cmdFrame(CMD_LFO_CHAOS, 2, trk.coerceIn(0, 3), lfoIdx.coerceIn(0, 1), presetId.coerceIn(0, 15), 0, 0)
+
+    /** Op 120 (`0x78`, act=3): Set LFO Chaos rate (`[120, 3, trk, lfoIdx, 0, rate(0..100), 0]`). */
+    fun lfoChaosSetRate(trk: Int, lfoIdx: Int, rate: Int): ByteArray =
+        cmdFrame(CMD_LFO_CHAOS, 3, trk.coerceIn(0, 3), lfoIdx.coerceIn(0, 1), 0, rate.coerceIn(0, 100), 0)
+
+    /** Op 121 (`0x79`, act=0): Query DRAW FLT 16-Band EQ (`[121, 0, trk, 0, 50, 50]`). */
+    fun drawFltGet(trk: Int): ByteArray =
+        cmdFrame(CMD_DRAW_FLT, 0, trk.coerceIn(0, 3), 0, 50, 50)
+
+    /** Op 121 (`0x79`, act=1): Set single DRAW FLT band (`[121, 1, trk, band(0..15), gainP50(0..100), q(0..100)]`). */
+    fun drawFltSetBand(trk: Int, band: Int, gainP50: Int, q: Int): ByteArray =
+        cmdFrame(
+            CMD_DRAW_FLT,
+            1,
+            trk.coerceIn(0, 3),
+            band.coerceIn(0, 15),
+            gainP50.coerceIn(0, 100),
+            q.coerceIn(0, 100),
+        )
+
+    /** Op 121 (`0x79`, act=2): Set all 16 DRAW FLT bands (`[121, 2, trk, on, g0, q, g0..g15]`). */
+    fun drawFltSetAll16(trk: Int, gainsP50: IntArray, q: Int, on: Boolean = true): ByteArray {
+        val clamped = IntArray(16) { i -> (if (i < gainsP50.size) gainsP50[i] else 50).coerceIn(0, 100) }
+        val args = IntArray(5 + 16)
+        args[0] = 2
+        args[1] = trk.coerceIn(0, 3)
+        args[2] = if (on) 1 else 0
+        args[3] = clamped[0]
+        args[4] = q.coerceIn(0, 100)
+        for (i in 0 until 16) args[5 + i] = clamped[i]
+        return cmdFrame(CMD_DRAW_FLT, *args)
+    }
+
+    /** Op 121 (`0x79`, act=3): Toggle DRAW FLT on/off (`[121, 3, trk, on(0/1), 50, q]`). */
+    fun drawFltToggleOn(trk: Int, on: Boolean, q: Int = 50): ByteArray =
+        cmdFrame(CMD_DRAW_FLT, 3, trk.coerceIn(0, 3), if (on) 1 else 0, 50, q.coerceIn(0, 100))
+
+    /** Op 122 (`0x7A`, act=0): Query MB-SPLT + CONVL + NN-TUBE/NN-TAPE state (`[122, 0, trk, ...]`). */
+    fun mbNeuralGet(trk: Int): ByteArray =
+        cmdFrame(CMD_MB_NEURAL, 0, trk.coerceIn(0, 3), 0, 0, 0, 0, 0, 0, 0, 0)
+
+    /** Op 122 (`0x7A`, act=1): Set MB-SPLT + CONVL + NN-TUBE/NN-TAPE (`[122, 1, trk, spltMode, spltFreq, loByp, convlIr, convlDamp, nnModel, nnDrive, nnBias]`). */
+    fun mbNeuralSet(
+        trk: Int,
+        spltMode: Int,
+        spltFreq: Int,
+        loByp: Boolean,
+        convlIr: Int,
+        convlDamp: Int,
+        nnModel: Int,
+        nnDrive: Int,
+        nnBias: Int,
+    ): ByteArray = cmdFrame(
+        CMD_MB_NEURAL,
+        1,
+        trk.coerceIn(0, 3),
+        spltMode.coerceIn(0, 2),
+        spltFreq.coerceIn(0, 127),
+        if (loByp) 1 else 0,
+        convlIr.coerceIn(0, 7),
+        convlDamp.coerceIn(0, 100),
+        nnModel.coerceIn(0, 2),
+        nnDrive.coerceIn(0, 100),
+        nnBias.coerceIn(0, 100),
+    )
+
+    /** Op 123 (`0x7B`, act=0): Query 4x4 Scene Matrix (`[123, 0, 0, 0, 0]`). */
+    fun sceneMatrixGet(): ByteArray = cmdFrame(CMD_SCENE_MATRIX, 0, 0, 0, 0)
+
+    /** Op 123 (`0x7B`, act=1): Launch scene row (`[123, 1, scene(0..3), 0, 0]`). */
+    fun sceneLaunch(scene: Int): ByteArray = cmdFrame(CMD_SCENE_MATRIX, 1, scene.coerceIn(0, 3), 0, 0)
+
+    /** Op 123 (`0x7B`, act=2): Launch clip cell (`[123, 2, trk(0..3), col(0..3), 0]`). */
+    fun clipLaunch(trk: Int, col: Int): ByteArray =
+        cmdFrame(CMD_SCENE_MATRIX, 2, trk.coerceIn(0, 3), col.coerceIn(0, 3), 0)
+
+    /** Op 123 (`0x7B`, act=3): Set launch quantize (`[123, 3, 0, quant(0..3), 0]`). */
+    fun sceneSetQuant(quant: Int): ByteArray =
+        cmdFrame(CMD_SCENE_MATRIX, 3, 0, quant.coerceIn(0, 3), 0)
+
+    /** Op 123 (`0x7B`, act=4): Stop track in Scene Matrix (`[123, 4, trk(0..3), 0, 0]`). */
+    fun sceneStopTrack(trk: Int): ByteArray =
+        cmdFrame(CMD_SCENE_MATRIX, 4, trk.coerceIn(0, 3), 0, 0)
+
+    /** Op 123 (`0x7B`, act=5): Assign pattern slot to Scene Matrix cell (`[123, 5, trk, col, patSlot]`). */
+    fun clipAssignPattern(trk: Int, col: Int, patSlot: Int): ByteArray =
+        cmdFrame(CMD_SCENE_MATRIX, 5, trk.coerceIn(0, 3), col.coerceIn(0, 3), patSlot.coerceIn(0, 127))
+
+    /** Op 124 (`0x7C`, act=0): Query `#63 USER DSP` state (`[124, 0, trk, 0, 0, 0]`). */
+    fun userDspGet(trk: Int): ByteArray =
+        cmdFrame(CMD_USER_DSP, 0, trk.coerceIn(0, 3), 0, 0, 0)
+
+    /** Op 124 (`0x7C`, act=1): Set User DSP parameter (`[124, 1, trk, paramIdx(0..7), val(0..127), mode(0/1)]`). */
+    fun userDspSetParam(trk: Int, paramIdx: Int, val0127: Int, mode: Int): ByteArray =
+        cmdFrame(CMD_USER_DSP, 1, trk.coerceIn(0, 3), paramIdx.coerceIn(0, 7), val0127.coerceIn(0, 127), mode.coerceIn(0, 1))
+
+    /** Op 124 (`0x7C`, act=2): Set User DSP bypass (`[124, 2, trk, 0, bypass(0/1), mode(0/1)]`). */
+    fun userDspSetBypass(trk: Int, bypass: Boolean, mode: Int): ByteArray =
+        cmdFrame(CMD_USER_DSP, 2, trk.coerceIn(0, 3), 0, if (bypass) 1 else 0, mode.coerceIn(0, 1))
+
+    /** Op 124 (`0x7C`, act=3): Set User DSP `.wasm` module hash (`[124, 3, trk, 0, hash7, mode(0/1)]`). */
+    fun userDspSetHash(trk: Int, hash7: Int, mode: Int): ByteArray =
+        cmdFrame(CMD_USER_DSP, 3, trk.coerceIn(0, 3), 0, hash7 and 0x7F, mode.coerceIn(0, 1))
+
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
 
@@ -980,6 +1268,76 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 }
                 else -> null
             }
+        }
+        WorkstationSysEx.CMD_VITALIS_DUAL -> {
+            if (msg.size < 13) return null
+            WorkstationSysExReply.VitalisDualState(
+                act = msg[6].toInt() and 0x7F,
+                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                warpBMode = (msg[8].toInt() and 0x7F).coerceIn(0, 15),
+                warpBAmt = (msg[9].toInt() and 0x7F).coerceIn(0, 100),
+                smoothCubic = (msg[10].toInt() and 0x7F) != 0,
+                chainOrder = (msg[11].toInt() and 0x7F).coerceIn(0, 1),
+            )
+        }
+        WorkstationSysEx.CMD_LFO_CHAOS -> {
+            if (msg.size < 13) return null
+            WorkstationSysExReply.LfoChaosState(
+                act = msg[6].toInt() and 0x7F,
+                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                lfoIdx = (msg[8].toInt() and 0x7F).coerceIn(0, 1),
+                idx = (msg[9].toInt() and 0x7F).coerceIn(0, 15),
+                x = (msg[10].toInt() and 0x7F).coerceIn(0, 100),
+                y = (msg[11].toInt() and 0x7F).coerceIn(0, 100),
+            )
+        }
+        WorkstationSysEx.CMD_DRAW_FLT -> {
+            if (msg.size < 12) return null
+            val act = msg[6].toInt() and 0x7F
+            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+            val bandOrOn = msg[8].toInt() and 0x7F
+            val gainP50 = (msg[9].toInt() and 0x7F).coerceIn(0, 100)
+            val q = (msg[10].toInt() and 0x7F).coerceIn(0, 100)
+            val all16 = if (act == 2 && msg.size >= 28) {
+                List(16) { i -> (msg[11 + i].toInt() and 0x7F).coerceIn(0, 100) }
+            } else {
+                emptyList()
+            }
+            WorkstationSysExReply.DrawFltState(act, trk, bandOrOn, gainP50, q, all16)
+        }
+        WorkstationSysEx.CMD_MB_NEURAL -> {
+            if (msg.size < 17) return null
+            WorkstationSysExReply.MbNeuralState(
+                act = msg[6].toInt() and 0x7F,
+                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                spltMode = (msg[8].toInt() and 0x7F).coerceIn(0, 2),
+                spltFreq = (msg[9].toInt() and 0x7F).coerceIn(0, 127),
+                loByp = (msg[10].toInt() and 0x7F) != 0,
+                convlIr = (msg[11].toInt() and 0x7F).coerceIn(0, 7),
+                convlDamp = (msg[12].toInt() and 0x7F).coerceIn(0, 100),
+                nnModel = (msg[13].toInt() and 0x7F).coerceIn(0, 2),
+                nnDrive = (msg[14].toInt() and 0x7F).coerceIn(0, 100),
+                nnBias = (msg[15].toInt() and 0x7F).coerceIn(0, 100),
+            )
+        }
+        WorkstationSysEx.CMD_SCENE_MATRIX -> {
+            if (msg.size < 11) return null
+            WorkstationSysExReply.SceneMatrixState(
+                act = msg[6].toInt() and 0x7F,
+                trkOrScene = msg[7].toInt() and 0x7F,
+                colOrVal = msg[8].toInt() and 0x7F,
+                patSlot = msg[9].toInt() and 0x7F,
+            )
+        }
+        WorkstationSysEx.CMD_USER_DSP -> {
+            if (msg.size < 12) return null
+            WorkstationSysExReply.UserDspState(
+                act = msg[6].toInt() and 0x7F,
+                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                paramIdx = (msg[8].toInt() and 0x7F).coerceIn(0, 7),
+                value = msg[9].toInt() and 0x7F,
+                mode = (msg[10].toInt() and 0x7F).coerceIn(0, 1),
+            )
         }
         else -> null
     }
@@ -1259,7 +1617,15 @@ class FaceplateUi {
     var enginePickerOpen by mutableStateOf(false)
     var modGridOpen by mutableStateOf(false)
     var soundLabOpen by mutableStateOf(false)
+    var soundLabStartTab by mutableIntStateOf(0)
     var v090State by mutableStateOf(V090WorkstationState())
+    var v100VitalisDual by mutableStateOf(VitalisDualUiState())
+    var v100LfoIdx by mutableIntStateOf(0)
+    val v100LfoPaths = mutableStateListOf(LfoChaosUiState(), LfoChaosUiState(preset = 1))
+    var v100DrawFlt by mutableStateOf(DrawFltUiState())
+    var v100MbNeural by mutableStateOf(MbNeuralUiState())
+    var v100SceneMatrix by mutableStateOf(SceneMatrixUiState())
+    var v100UserDsp by mutableStateOf(UserDspUiState())
     var vitalisEditSlot by mutableIntStateOf(0)
     var vitalisEditFrame by mutableIntStateOf(0)
     var vitalisAudioMode by mutableIntStateOf(0)
@@ -1390,6 +1756,99 @@ class FaceplateUi {
                 }
             }
             is WorkstationSysExReply.V090VitalisAck -> Unit
+            is WorkstationSysExReply.VitalisDualState -> {
+                v100VitalisDual = VitalisDualUiState(
+                    warpBMode = reply.warpBMode,
+                    warpBAmt = reply.warpBAmt,
+                    smoothCubic = reply.smoothCubic,
+                    chainOrder = reply.chainOrder,
+                )
+            }
+            is WorkstationSysExReply.LfoChaosState -> {
+                val li = reply.lfoIdx.coerceIn(0, 1)
+                val cur = v100LfoPaths[li]
+                v100LfoPaths[li] = when (reply.act) {
+                    1 -> {
+                        val nx = cur.nodesX.toMutableList().apply { set(reply.idx, reply.x) }
+                        val ny = cur.nodesY.toMutableList().apply { set(reply.idx, reply.y) }
+                        cur.copy(nodesX = nx, nodesY = ny)
+                    }
+                    2 -> cur.copy(
+                        preset = reply.idx,
+                        nodesX = LfoChaosUiState.defaultChaosNodesX(reply.idx),
+                        nodesY = LfoChaosUiState.defaultChaosNodesY(reply.idx),
+                    )
+                    3 -> cur.copy(rate = reply.x)
+                    else -> cur
+                }
+            }
+            is WorkstationSysExReply.DrawFltState -> {
+                v100DrawFlt = when (reply.act) {
+                    1 -> {
+                        val b = v100DrawFlt.bandsP50.toMutableList().apply {
+                            set(reply.bandOrOn.coerceIn(0, 15), reply.gainP50)
+                        }
+                        v100DrawFlt.copy(bandsP50 = b, q = reply.q)
+                    }
+                    2 -> v100DrawFlt.copy(
+                        enabled = reply.bandOrOn != 0,
+                        q = reply.q,
+                        bandsP50 = if (reply.all16.size == 16) reply.all16 else v100DrawFlt.bandsP50,
+                    )
+                    3 -> v100DrawFlt.copy(enabled = reply.bandOrOn != 0, q = reply.q)
+                    else -> v100DrawFlt
+                }
+            }
+            is WorkstationSysExReply.MbNeuralState -> {
+                v100MbNeural = MbNeuralUiState(
+                    spltMode = reply.spltMode,
+                    spltFreq = reply.spltFreq,
+                    loByp = reply.loByp,
+                    convlIr = reply.convlIr,
+                    convlDamp = reply.convlDamp,
+                    nnModel = reply.nnModel,
+                    nnDrive = reply.nnDrive,
+                    nnBias = reply.nnBias,
+                )
+            }
+            is WorkstationSysExReply.SceneMatrixState -> {
+                v100SceneMatrix = when (reply.act) {
+                    1 -> {
+                        val sc = reply.trkOrScene.coerceIn(0, 3)
+                        v100SceneMatrix.copy(activeScene = sc, activeClips = List(4) { sc })
+                    }
+                    2 -> {
+                        val trk = reply.trkOrScene.coerceIn(0, 3)
+                        val col = reply.colOrVal.coerceIn(0, 3)
+                        val next = v100SceneMatrix.activeClips.toMutableList().apply { set(trk, col) }
+                        v100SceneMatrix.copy(activeClips = next, activeScene = -1)
+                    }
+                    3 -> v100SceneMatrix.copy(quant = reply.colOrVal.coerceIn(0, 3))
+                    4 -> {
+                        val trk = reply.trkOrScene.coerceIn(0, 3)
+                        val next = v100SceneMatrix.activeClips.toMutableList().apply { set(trk, -1) }
+                        v100SceneMatrix.copy(activeClips = next)
+                    }
+                    5 -> {
+                        val trk = reply.trkOrScene.coerceIn(0, 3)
+                        val col = reply.colOrVal.coerceIn(0, 3)
+                        val next = v100SceneMatrix.patternSlots.toMutableList().apply { set(trk * 4 + col, reply.patSlot) }
+                        v100SceneMatrix.copy(patternSlots = next)
+                    }
+                    else -> v100SceneMatrix
+                }
+            }
+            is WorkstationSysExReply.UserDspState -> {
+                v100UserDsp = when (reply.act) {
+                    1 -> {
+                        val np = v100UserDsp.params.toMutableList().apply { set(reply.paramIdx.coerceIn(0, 7), reply.value.coerceIn(0, 127)) }
+                        v100UserDsp.copy(params = np, mode = reply.mode)
+                    }
+                    2 -> v100UserDsp.copy(bypass = reply.value != 0, mode = reply.mode)
+                    3 -> v100UserDsp.copy(hash7 = reply.value and 0x7F, mode = reply.mode)
+                    else -> v100UserDsp
+                }
+            }
         }
     }
 
@@ -1434,15 +1893,21 @@ enum class KnobPrecision(val raw: String, val badge: String, val label: String, 
 
 /** the status chip: execution backend on tablet/phone or FM-1 hardware link status */
 enum class PanelChip(val text: String) {
-    NATIVE_2C("NATIVE 2C"),
+    NATIVE_MC("NATIVE MC"),
     WASM("WASM"),
     LINKED("FM-1 linked"),
     IN_USE("FM-1 in use"),
     SEARCHING("FM-1 searching");
 
+    fun label(mcCores: Int = 0): String =
+        if (this == NATIVE_MC && mcCores >= 2) "NATIVE ${mcCores}C" else text
+
     companion object {
         fun forLocalCore(kind: String?): PanelChip =
-            if (kind.equals("native", ignoreCase = true)) NATIVE_2C else WASM
+            if (kind.equals("native", ignoreCase = true)) NATIVE_MC else WASM
+
+        fun formatLocalCore(kind: String?, mcCores: Int = 0): String =
+            forLocalCore(kind).label(mcCores)
     }
 }
 

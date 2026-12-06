@@ -38,7 +38,10 @@
 #include "MoveLink.h"
 #include "RFMMove.h"
 #include "RFMRealtime.h"
+#include "RFMV100.h"
 #include "RemoteLink.h"
+#include "RtNeuralInsert.h"
+#include "UserDspWasm.h"
 
 static_assert(RFME_B_OCTUP == FM1P_B_OCTUP && RFME_B_SAVE == FM1P_B_SAVE && RFME_E_K4 == FM1P_E_K4, "labels");
 static_assert(RFMC_EV_KEY == RFM_EV_KEY && RFMC_EV_BUTTON == RFM_EV_BUTTON && RFMC_EV_ENC == RFM_EV_ENC &&
@@ -308,6 +311,8 @@ struct rfme final : rfm::MoveTarget {
     std::atomic<double> hostRate{0};
     std::atomic<uint32_t> headroomUs{kDefaultHeadroomUs}, minBuffer{0};
     std::atomic<bool> offline{false}, retargetReq{false};
+    rfm::UserDspWasm userDsp;
+    rfm::RtNeuralInsert neuralInsert;
     uint32_t pEpoch = ~0u;                  // (the producer's) the epoch it renders
     // (the consumer's)
     uint32_t cEpoch = ~0u, cMaxN = 0;
@@ -1092,6 +1097,17 @@ struct rfme final : rfm::MoveTarget {
             const uint32_t i = (uint32_t)(w & (kRingFrames - 1));   // (chunks never wrap: kRingFrames % kChunk == 0)
             mv->coreAudio(w, bufL.get() + i, bufR.get() + i, n, (uint32_t)(rate + 0.5));
         }
+        {
+            const uint32_t idx = (uint32_t)(w & (kRingFrames - 1));
+            if (userDsp.isLoaded() && !userDsp.isBypassed()) {
+                userDsp.setSampleRate((int)(rate + 0.5));
+                userDsp.process(bufL.get() + idx, bufR.get() + idx, n);
+            }
+            if (neuralInsert.model() != rfm::RtNeuralInsert::MODEL_OFF) {
+                neuralInsert.init(rate);
+                neuralInsert.process(bufL.get() + idx, bufR.get() + idx, n);
+            }
+        }
         // (idle detection & stereo VU peak tracking) anything above a whisper (-60 dBFS) counts as sound
         float maxL = 0.f, maxR = 0.f;
         for (uint64_t f = w; f < end; f++) {
@@ -1730,6 +1746,12 @@ void rfme_status(rfme_t *e, rfme_status_t *st)
     if (e->core) {
         putErr(st->core_id, sizeof st->core_id, e->core->info().id);
         putErr(st->kind, sizeof st->kind, e->core->kind());
+        const rfm::CoreMcInfo mc = e->core->mc_info();
+        st->mc_workers = mc.workers;
+        st->mc_cores = mc.cores;
+        st->mc_big_cores = mc.big_cores;
+        st->mc_big_pinned = mc.big_pinned;
+        st->mc_adpf = mc.adpf_active;
     }
     st->dev_ms = e->devMs.load();
     st->lcd_writes = e->lcdWrites.load();
@@ -2058,6 +2080,49 @@ uint32_t rfme_telemetry(rfme_t *e, uint32_t *cpu_pct, uint32_t *underruns, uint3
     }
     const bool audio = e->clock.load(std::memory_order_relaxed) == RFME_CLOCK_AUDIO && e->booted;
     return audio ? (uint32_t)e->vuPeakLR.load(std::memory_order_relaxed) : 0u;
+}
+
+int rfme_user_dsp_load(rfme_t *e, const char *path, char *err, uint32_t err_cap)
+{
+    return (e && e->userDsp.loadFile(path, err, err_cap)) ? 1 : 0;
+}
+
+int rfme_user_dsp_load_bytes(rfme_t *e, const uint8_t *bytes, uint32_t len, const char *label, char *err, uint32_t err_cap)
+{
+    return (e && e->userDsp.loadBytes(bytes, len, label, err, err_cap)) ? 1 : 0;
+}
+
+void rfme_user_dsp_unload(rfme_t *e)
+{
+    if (e) e->userDsp.unload();
+}
+
+void rfme_user_dsp_set_param(rfme_t *e, int idx, float v01)
+{
+    if (e) e->userDsp.setParam(idx, v01);
+}
+
+void rfme_user_dsp_set_bypass(rfme_t *e, int bypass)
+{
+    if (e) e->userDsp.setBypass(bypass != 0);
+}
+
+void rfme_user_dsp_set_mode(rfme_t *e, int mode)
+{
+    if (e) e->userDsp.setMode(mode);
+}
+
+int rfme_user_dsp_status(rfme_t *e, char *json_out, uint32_t cap)
+{
+    if (!e || !json_out || !cap) return 0;
+    const std::string s = e->userDsp.statusJson();
+    std::snprintf(json_out, cap, "%s", s.c_str());
+    return 1;
+}
+
+void rfme_neural_set(rfme_t *e, int model, float drive01, float bias01)
+{
+    if (e) e->neuralInsert.setParams(model, drive01, bias01);
 }
 
 } // extern "C"

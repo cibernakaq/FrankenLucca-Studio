@@ -163,7 +163,7 @@ private fun MainSheet(a: AppUi) {
             SheetSectionTitle(a.current?.let { "${it.name} ${it.version}" } ?: "Firmware", top = 18)
             DataRows(a, from = null)
             SheetList(Modifier.padding(top = 12.dp)) {
-                SheetRow("Sound Lab", value = "MANUAL · Q1–Q4 · JN-80 · Vitalis", tag = "row-sound-lab") {
+                SheetRow("Sound Lab", value = "MANUAL · Q1–Q4 · Scenes · DSP · AI", tag = "row-sound-lab") {
                     a.page = SheetPageId.SOUND_LAB
                 }
                 SheetRow("Audio output", value = AudioRoute.kindTitle(m.pickable, m.outputPick), divider = false, tag = "row-output-main") {

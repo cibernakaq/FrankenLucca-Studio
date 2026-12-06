@@ -4,22 +4,22 @@
 
 # FrankenLucca Studio
 
-[![Version: v0.9.0](https://img.shields.io/badge/version-v0.9.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.9.0)
-[![Paired Core: FrankenLucca Unleashed v0.90](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v0.90-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.90)
+[![Version: v1.0.0](https://img.shields.io/badge/version-v1.0.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v1.0.0)
+[![Paired Core: FrankenLucca Unleashed v1.00](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v1.00-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v1.00)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v0.90`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, and native **VST3 / CLAP / LV2** DAW plugins).
+**FrankenLucca Studio** is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v1.00`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, and native **VST3 / CLAP / LV2** DAW plugins).
 
 Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning an everyday Android 10+ (`arm64-v8a`) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 4-part multi-timbral synthesizer studio.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-0.9.0.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-1.0.0.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 
 ## Core Architecture & Workstation Capabilities
 
-### 1. Hybrid Native ARM64 Multi-Core (`NATIVE 2C`) + `.rfm1` WebAssembly Runtime
-- **Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`):** Displays the **`NATIVE 2C`** status badge when running the paired **FrankenLucca Unleashed** core natively on ARM64 with a persistent high-priority `fl_cpu2` pthread worker (`C1_ON` / `C1_RUN` / `C1_WAIT`, `SCHED_FIFO` or nice `-19`), 16 KB ELF page alignment, native `fs1` storage hooks, `480×360` (`4:3`) `fb1` framebuffer, `touch1` screen input, and `ain1` stereo audio input.
+### 1. Adaptive ARM64 Multi-Core (`NATIVE MC`) + ADPF `PerformanceHintManager` + `.rfm1` WebAssembly
+- **Adaptive ARM64 Multi-Core (`libfm1core_frankenlucca.so`):** Displays **`NATIVE MC`** (or **`NATIVE <N>C`** with active DSP core count) when running **FrankenLucca Unleashed** natively on ARM64 with adaptive worker threads (`mc_workers`, `mc_cores`), Big/Prime cluster pinning (`mc_big_cores`, `mc_big_pinned`), and Android **ADPF `PerformanceHintManager`** (`APerformanceHint_createSession` / `APerformanceHint_reportActualWorkDuration` on Android 13+) for sustained low-latency polyphony, alongside 16 KB ELF page alignment, `fs1` storage hooks, `480×360` (`4:3`) `fb1` framebuffer, `touch1` screen input, and `ain1` stereo audio input.
 - **Dynamic `.rfm1` WebAssembly (`wasm3`):** Displays **`WASM`** and loads any `.rfm1` firmware dynamically (`32 MiB` linear memory) through **Firmware › Add firmware file…**, **Get more firmware**, or Android file `VIEW` intents.
 - **Instant Core Switching:** Switch cleanly between the bundled native ARM64 core and any imported `.rfm1` WebAssembly firmware inside the **Firmware** sheet while preserving per-core flash memory and safety copies.
 
@@ -34,10 +34,13 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 
 ### 3. `PARAM 8` Modulation Rings, `JOIN` Arrows, `Sound Lab`, `SMAT 40`, & `RST`
 - **Illuminated `PARAM 8` Knobs, Live Modulation Rings & `JOIN` Catch Arrows (`ED_CRV op 112 / 113 / 118`):** `KN1..KN4` (Row 1) and `K5..K8` (Row 2 via `ED_CRV op 112`) display real-time parameter labels inside bold `KnobLabelBadge` pills with LED halos, **outer cyan modulation arcs** reflecting live LFO/ENV offsets, and **amber `▲` / `▼` `JOIN` directional catch arrows** when soft-takeover `JOIN` mode is active.
-- **`Sound Lab` (`LAB` — `ED_CRV op 118`):** Interactive studio control & wavetable design panel featuring:
-  - **`MANUAL` Snapshot & `Q1..Q4` Quick Recall:** Sync physical knob positions to the active track or save/recall 4 instant engine+preset slots.
-  - **`JN-80 / VOICE` Panel:** Configure **`Voice Alloc`** (`STEAL` vs `ACTIVE`), **`Takeover`** (`JUMP` vs `JOIN`), **`Voice Spread`** (`0..100%`), **`LCD Tone`** sync (`Soft` / `Night` / `Vivid`), and **Juno** analog controls (`Juno VCA` `ENV`/`GATE`, `Juno VCF Invert`, `Juno Chorus` `OFF`/`I`/`II`/`I+II`, `LFO Delay`).
-  - **`VITALIS` Visual Wavetable Editor (`VITALIS WT`):** Edit `USR1..USR4` frames `F1..F8` with the touch-drawable **`Wave Lines`** curve painter (32 nodes interpolated to 256 samples, with `Sine`/`Saw`/`Square`/`Fold` presets), the 64-bar **`Harmonic Editor`**, **`FM / RM Osc`** modulation, and **`Audio → WT`** extraction (`Blend`, `Pitch Splice`, `Vocode`).
+- **`Sound Lab` (`LAB` — `ED_CRV op 118..124`):** Interactive studio control, wavetable, clip-launching, DSP, and AI companion suite featuring 6 dedicated tabs:
+  - **`JN-80` (`MANUAL` Snapshot, `Q1..Q4` & `JN-80 / VOICE`):** Sync physical knob positions to the active track, save/recall 4 instant engine+preset slots, configure `Voice Alloc` (`STEAL` vs `ACTIVE`), `Takeover` (`JUMP` vs `JOIN`), `Voice Spread` (`0..100%`), `LCD Tone` (`Soft` / `Night` / `Vivid`), and **Juno** analog controls (`Juno VCA`, `Juno VCF Invert`, `Juno Chorus`, `LFO Delay`).
+  - **`VITALIS` (`VITALIS WT` + `Dual-Warp & Cubic Smooth`):** Edit `USR1..USR4` frames `F1..F8` with the touch-drawable **`Wave Lines`** curve painter (32 nodes interpolated to 256 samples), 64-bar **`Harmonics`** editor, **`FM / RM Osc`**, **`Audio → WT`** extraction (`Blend`, `Pitch Splice`, `Vocode`), plus **`VITALIS Dual-Warp & Cubic Smooth`** (`Warp B` across 16 modes, `Warp B Amt`, `Cubic Interpolation`, and `A -> B` / `B -> A` chain order).
+  - **`SCENES` (`SCENE MATRIX 4×4`):** 4×4 clip and scene launcher across `T1..T4` (`S1..S4` scenes, `P1..P16` pattern slots, `FREE` / `1/4` / `1 BAR` / `4 BAR` quantize, per-track `STOP`, and `STOP ALL`).
+  - **`MOD/EQ` (`LFO Chaos & PATH 2D` + `DRAW FLT 16-Band EQ`):** Shape `LFO 1` / `LFO 2` with `Lorenz`, `Rossler`, `Fig-8`, and `Spiral` presets or drag nodes on the interactive 16-node **`PATH 2D`** XY canvas; sculpt tone on the touch-drawable 16-band **`DRAW FLT`** graphic EQ (`Filter Q` + `Flat` / `Tilt+` / `Scoop` / `Vocal` presets).
+  - **`MB/NN` (`MB-SPLT` + `CONVL` + `NN-TUBE` / `NN-TAPE`):** Configure `2-BAND` / `3-BAND` multiband crossover (`X-Over Freq`, `Low Band Bypass`), 8 convolution IRs (`Plate`, `Hall`, `Spring`, `Room`, `Cabinet`, `Studio`, `Cath`, `Box` + `IR Damp`), and `RtNeuralInsert` ARM64 NEON **`NN-TUBE`** / **`NN-TAPE`** neural analog preamp (`Drive`, `Bias`).
+  - **`DSP/AI` (`#63 USER DSP` `.wasm` Sandbox & `Hexagon NPU / LiteRT AI`):** Load compiled **Faust** or **Plugdata (`hvcc`)** `.wasm` modules compiled with `tools/dsp2felucca.py` (or the built-in `demo_sine.wasm`) inside a real-time safe `wasm3` sandbox (`SYNTH` / `INSERT` modes, `Bypass`, `Param P1..P4`), and generate scale-quantized 16-step accompaniment across **`Bass T2`**, **`Chords T3`**, and **`Drums T4`** using Qualcomm **Hexagon NPU / LiteRT (`QnnDelegate`)** or the zero-network quantized int8 **Local Markov/LSTM** engine (`Ambient`, `Techno`, `Neo-Soul`, `Breakbeat`, `Ambient Fauna`).
 - **`MACROS 1–8` (`CC 56..63`) & Latching `M1..M8` Buttons:** Toggles the 8 under-LCD knobs cleanly to `TIMB`, `ENV`, `FILT`, `CHAR`, `MOTN`, `SPAC`, `DRIV`, and `PTCH` with bipolar LED rings and latching `M1..M8` switches.
 - **Hardware Compare A/B (`CMP` — `ED_CRV op 114`) & 1-Tap `RST` Reset (`ED_CRV op 116`):**
   - Tap **`CMP`** to capture Snapshot A or toggle `A <-> B` (`CMP A` / `CMP B`); long-press to capture a fresh Snapshot A.
@@ -74,7 +77,7 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 
 ## Visual Tour (Live Android Tablet & Paired Firmware Views)
 
-| Workstation View (`WS` + `NATIVE 2C` + `PARAM 8` Rings) | `4×4 RGB Pads` Pro (`SCALE` / `DRUM` / `SMPL` / `FX`) | `Sound Lab` (`MANUAL` / `Q1–Q4` / `JN-80`) |
+| Workstation View (`WS` + `NATIVE MC` + `PARAM 8` Rings) | `4×4 RGB Pads` Pro (`SCALE` / `DRUM` / `SMPL` / `FX`) | `Sound Lab` (`MANUAL` / `Q1–Q4` / `JN-80`) |
 | :---: | :---: | :---: |
 | ![Workstation home view on tablet](docs/images/tablet_ws_home.png) | ![4x4 RGB Pads Pro view on tablet](docs/images/tablet_pads_4x4.png) | ![Sound Lab panel on tablet](docs/images/tablet_sound_lab.png) |
 
@@ -86,7 +89,7 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 | :---: | :---: | :---: | :---: |
 | ![Home screen](docs/images/fw_home.png) | ![Frodhes engine](docs/images/fw_frodhes.png) | ![BS-Mono engine](docs/images/fw_bsmono.png) | ![Grimm engine](docs/images/fw_grimm.png) |
 
-See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide and [docs/RELEASE-NOTES-0.9.0.md](docs/RELEASE-NOTES-0.9.0.md) for the `0.9.0` release notes.
+See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide and [docs/RELEASE-NOTES-v1.0.0.md](docs/RELEASE-NOTES-v1.0.0.md) for the `1.0.0` release notes.
 
 ---
 
@@ -94,10 +97,10 @@ See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete co
 
 FrankenLucca Studio for Android is distributed via GitHub Releases:
 
-1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-0.9.0.apk`** (and optionally `FrankenLuccaStudio-0.9.0.apk.sha256`) from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
+1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-1.0.0.apk`** from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
 2. Allow your browser or file manager to install unknown apps if prompted (**Settings › Apps › Special app access › Install unknown apps**).
 3. **Samsung devices:** temporarily turn off **Auto Blocker** while installing (**Settings › Security and privacy › Auto Blocker**), then turn it back on.
-4. Open **`FrankenLuccaStudio-0.9.0.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
+4. Open **`FrankenLuccaStudio-1.0.0.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
 
 > [!IMPORTANT]
 > **Side-by-Side Coexistence with Upstream `Quixotic7/RemoteFM1Android`:**
@@ -105,8 +108,12 @@ FrankenLucca Studio for Android is distributed via GitHub Releases:
 
 Verify download integrity and release signature (optional):
 
-    shasum -a 256 -c FrankenLuccaStudio-0.9.0.apk.sha256    # macOS / Linux; Windows: certutil -hashfile FrankenLuccaStudio-0.9.0.apk SHA256
-    apksigner verify --print-certs FrankenLuccaStudio-0.9.0.apk
+    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-1.0.0.apk
+    # Windows: certutil -hashfile FrankenLuccaStudio-1.0.0.apk SHA256
+    apksigner verify --print-certs FrankenLuccaStudio-1.0.0.apk
+
+`FrankenLuccaStudio-1.0.0.apk` SHA-256:
+`5daed662e5c5d0e8c2a47a3a854697678911b4ae22d03f933fbcbeec45f329fb`
 
 Expected fork release certificate digest:
 `Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`
@@ -129,13 +136,15 @@ FrankenLucca Studio maps Virtual Carts storage (`fs1` / SAF `RemoteFM1/` and `/s
 
 - `app/`: Android application (Kotlin + Jetpack Compose; `applicationId = "org.frankenlucca.studio"`, `namespace = "com.quixotic7.remotefm1"`, minSdk 29, targetSdk 36, `arm64-v8a`).
   - `RfmEngine.kt`, `RfmLink.kt`, `FakeUnit.kt`, `RfmMidi.kt`, `Fm1Candidate.kt`, `LinkModels.kt`, `BleScanner.kt`, `AppModel.kt`, `AppMidi.kt`, `PlaybackService.kt`, `AudioOutput.kt`, `AudioControl.kt`.
+  - `ai/`: `HexagonAiCompanion.kt` (Hexagon NPU / LiteRT `QnnDelegate` + local quantized int8 Markov/LSTM accompaniment companion).
+  - `dsp/`: `UserDspNative.kt` (Felucca User DSP `.wasm` ABI validator, built-in `demo_sine.wasm`, and JNI bridge).
   - `firmware/`: `Cores.kt`, `FirmwareCenter.kt`, `FirmwareLibrary.kt`, `FirmwareStore.kt`, `TabletStressBenchmark.kt`.
   - `midi/`: `MidiControllerProfiles.kt`, `MidiMap.kt`, `MidiLearn.kt`, `ControllerInput.kt`, `MidiSettings.kt`.
-  - `ui/faceplate/`: `Faceplate.kt`, `FaceplateLayout.kt`, `FaceplateState.kt`, `SoundLabPanel.kt`, `WorkstationControls.kt`, `ModMatrixOverlay.kt`, `PerformanceSurfaces.kt`, `DualKeybed.kt`, `PitchModWheels.kt`, `RibbonStrip.kt`, `Parts.kt`, `PanelFeed.kt`.
+  - `ui/faceplate/`: `Faceplate.kt`, `FaceplateLayout.kt`, `FaceplateState.kt`, `SoundLabPanel.kt`, `SoundLabV100Panels.kt`, `WorkstationControls.kt`, `ModMatrixOverlay.kt`, `PerformanceSurfaces.kt`, `DualKeybed.kt`, `PitchModWheels.kt`, `RibbonStrip.kt`, `Parts.kt`, `PanelFeed.kt`.
   - `ui/`: `MainScreen.kt`, `SheetPages.kt`, `DiagnosticsScreen.kt`, `FantasyViews.kt`, `MidiSheet.kt`.
-  - `src/test`: PC-first JVM unit test suites (`VersionGuardTest`, `MidiControllerProfilesTest`, `Pads4x4RgbModesTest`, `WorkstationTrackChannelTest`, `WorkstationTelemetryTest`, `ModMatrixTest`, `WorkstationSysExTest`, `PerformanceSurfacesTest`, `RibbonStripTest`, `WorkstationLayoutTest`, `DualKeybedTest`, `DisplayScaleTest`, `LaunchkeyProfileTest`, `FirmwareLibraryTest`, `MidiMapTest`, `MidiSettingsTest`, `OmxTest`, `ManagerListTest`).
-  - `src/androidTest`: Android instrumentation suites (`WorkstationUiTest`, `CoreTest`, `PerfTest`, `FrankenLuccaStressTest`, `AudioControlDeviceTest`, `LinkTest`, `MidiDevicesTest`, `PanelMidiTest`, `OmxScreenTest`, `ManagerTest`).
-- `native/`: `librfmcore.so` (`native/CMakeLists.txt`), `libfm1core_frankenlucca.so` (ARM64 multi-core native build of FrankenLucca Unleashed when the sibling `Felucca Unleashed` source tree is present), `librfmlzfse.so`, `wasm3`, Oboe output (`RFMOboe`), Oboe audio input (`RFMOboeInput`), `RFMFileApi`, `MoveLink`, and `android/rfm_android.*` (AMidi).
+  - `src/test`: PC-first JVM unit test suites (`Wave2BV100Test`, `VersionGuardTest`, `MidiControllerProfilesTest`, `Pads4x4RgbModesTest`, `WorkstationTrackChannelTest`, `WorkstationTelemetryTest`, `ModMatrixTest`, `WorkstationSysExTest`, `PerformanceSurfacesTest`, `RibbonStripTest`, `WorkstationLayoutTest`, `DualKeybedTest`, `DisplayScaleTest`, `LaunchkeyProfileTest`, `FirmwareLibraryTest`, `MidiMapTest`, `MidiSettingsTest`, `OmxTest`, `ManagerListTest`).
+  - `src/androidTest`: Android instrumentation suites (`WorkstationUiTest`, `UserDspAndNeuralInstrumentedTest`, `CoreTest`, `PerfTest`, `FrankenLuccaStressTest`, `AudioControlDeviceTest`, `LinkTest`, `MidiDevicesTest`, `PanelMidiTest`, `OmxScreenTest`, `ManagerTest`).
+- `native/`: `librfmcore.so` (`native/CMakeLists.txt`), `libfm1core_frankenlucca.so` (adaptive ARM64 multi-core native build of FrankenLucca Unleashed when the sibling `Felucca Unleashed` source tree is present), `librfmlzfse.so`, `wasm3`, `UserDspWasm.{h,cpp}`, `RtNeuralInsert.{h,cpp}` (ARM64 NEON neural preamp), `rfm_v100_jni.cpp`, Oboe output (`RFMOboe`), Oboe audio input (`RFMOboeInput`), `RFMFileApi`, `MoveLink`, and `android/rfm_android.*` (AMidi).
 - `docs/`: Documentation, release notes, device test logs, launcher assets, and `docs/images/fw_*.png` screenshots.
 
 ---
@@ -195,6 +204,7 @@ For physical FM-1 hardware linking (`1209:0001` USB or BLE-MIDI `03B80E5A-...`),
 ## Documentation & Release Notes
 
 - [Workstation User Manual (`docs/WORKSTATION-MANUAL.md`)](docs/WORKSTATION-MANUAL.md)
+- [Release Notes `1.0.0` (`docs/RELEASE-NOTES-v1.0.0.md`)](docs/RELEASE-NOTES-v1.0.0.md)
 - [Release Notes `0.9.0` (`docs/RELEASE-NOTES-0.9.0.md`)](docs/RELEASE-NOTES-0.9.0.md)
 - [Release Notes `0.8.0` (`docs/RELEASE-NOTES-0.8.0.md`)](docs/RELEASE-NOTES-0.8.0.md)
 - [Release Notes `0.7.0` (`docs/RELEASE-NOTES-0.7.0.md`)](docs/RELEASE-NOTES-0.7.0.md)

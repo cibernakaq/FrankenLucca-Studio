@@ -142,6 +142,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         private set
     // (E: iOS 836a983 / 3828820 / 14c9b96) a Wasm core's headroom, screen rate and thread priority per firmware
     private val perf = PerfGuard()
+    private val adpfHint = AdpfHintBridge(this.ctx)
     /** the running Wasm firmware can't keep up on this device ("" when it does) */
     var perfNote by mutableStateOf("")
         private set
@@ -208,6 +209,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         suspended = true
         pushAudio()
         engine.setClock(RfmEngine.CLOCK_NONE)
+        adpfHint.close()
         flash.saveStopped()
         Log.i(TAG, "battery: stopped in the background ($why)")
         playingChanged()
@@ -842,6 +844,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         if (mv != master) master = mv
         engineStatus = engine.status()
         perf.apply(engine, engineStatus, nameOf(selected)).let { if (it != perfNote) perfNote = it }
+        if (mode == Mode.CORE) adpfHint.report(engineStatus) else adpfHint.close()
         updateAudioIn()
         (mode == Mode.CORE && engineStatus.optInt("booted") != 0).let { if (it != coreRunning) coreRunning = it }
         if (mode == Mode.CORE && booted != null) {
@@ -889,6 +892,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         pushAudio()                                             // (closed on the audio thread)
         audioIn.want(AudioInput.Want(false))
         engine.setClock(RfmEngine.CLOCK_NONE)
+        adpfHint.close()
         flash.saveStopped()
         flash.flush()
         link.stop()

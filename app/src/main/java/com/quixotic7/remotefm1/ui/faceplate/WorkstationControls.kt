@@ -328,14 +328,27 @@ fun WorkstationQuickNavBar(
             feed = feed,
             fontSize = fontSize,
             onOpenDialog = { resetDialogOpen = true },
-            modifier = Modifier.weight(0.64f).fillMaxHeight(),
+            modifier = Modifier.weight(0.60f).fillMaxHeight(),
+        )
+        QuickSceneMatrixPill(
+            theme = theme,
+            ui = ui,
+            fontSize = fontSize,
+            onOpen = {
+                ui.soundLabStartTab = 2
+                onOpenSoundLab()
+            },
+            modifier = Modifier.weight(0.62f).fillMaxHeight(),
         )
         QuickSoundLabPill(
             theme = theme,
             ui = ui,
             fontSize = fontSize,
-            onOpen = onOpenSoundLab,
-            modifier = Modifier.weight(0.66f).fillMaxHeight(),
+            onOpen = {
+                ui.soundLabStartTab = 0
+                onOpenSoundLab()
+            },
+            modifier = Modifier.weight(0.62f).fillMaxHeight(),
         )
     }
     if (ui.modGridOpen) {
@@ -360,6 +373,49 @@ fun WorkstationQuickNavBar(
             feed = feed,
             ui = ui,
             onDismiss = { resetDialogOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun QuickSceneMatrixPill(
+    theme: Theme,
+    ui: FaceplateUi,
+    fontSize: Float,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val active = ui.v100SceneMatrix.activeClips.any { it >= 0 }
+    val bg = theme.bed.color.copy(alpha = 0.55f)
+    val border = if (active) theme.led.color.copy(alpha = 0.65f) else Color.Transparent
+    val fg = if (active) theme.led.color else theme.label.color.copy(alpha = 0.90f)
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(50))
+            .clickable(remember { MutableInteractionSource() }, null) {
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onOpen()
+            }
+            .testTag("quick-scenes")
+            .semantics { contentDescription = "Open 4x4 Scene Matrix"; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            "SCN",
+            Modifier.padding(horizontal = 2.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(fontSize * 0.90f),
+                letterSpacing = dsp(fontSize * 0.04f),
+                color = fg,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.0f), maxFontSize = dsp(fontSize * 0.92f)),
         )
     }
 }
