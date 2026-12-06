@@ -36,6 +36,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,12 +75,20 @@ import com.quixotic7.remotefm1.midi.MidiControllerRegistry
 import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScale
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScaleStore
+import com.quixotic7.remotefm1.ui.faceplate.DisplayTone
+import com.quixotic7.remotefm1.ui.faceplate.DisplayTonePrefs
+import com.quixotic7.remotefm1.ui.faceplate.DisplayTonePreset
+import com.quixotic7.remotefm1.ui.faceplate.DisplayToneStore
 import com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode
 import com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore
 import com.quixotic7.remotefm1.ui.faceplate.KeybedTheme
 import com.quixotic7.remotefm1.ui.faceplate.KeybedThemeStore
 import com.quixotic7.remotefm1.ui.faceplate.KeybedZoomPrefs
 import com.quixotic7.remotefm1.ui.faceplate.KnobPrecision
+import com.quixotic7.remotefm1.ui.faceplate.SoundLabPanel
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
+import com.quixotic7.remotefm1.ui.faceplate.commitV090Config
+import com.quixotic7.remotefm1.ui.faceplate.displayTonePresetToV090
 import com.quixotic7.remotefm1.ui.sheet.FirmwareEntry
 import com.quixotic7.remotefm1.ui.sheet.FirmwareThumb
 import com.quixotic7.remotefm1.ui.sheet.Glyph
@@ -99,8 +109,10 @@ import com.quixotic7.remotefm1.ui.sheet.ViewTiles
 import com.quixotic7.remotefm1.ui.sheet.divider
 import com.quixotic7.remotefm1.ui.sheet.ui
 import com.quixotic7.remotefm1.ui.theme.Palette
+import com.quixotic7.remotefm1.ui.theme.color
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 /** the sheet's content: its main page or a sub-page */
 @Composable
@@ -121,6 +133,7 @@ fun SheetContent(a: AppUi) {
                 SheetPageId.KEY_CHANNEL -> KeyChannelPage(a)
                 SheetPageId.MIDI_MODE -> MidiModePage(a)
                 SheetPageId.TRANSFER -> TransferPage(a)
+                SheetPageId.SOUND_LAB -> SoundLabSheetPage(a)
                 SheetPageId.SETTINGS -> SettingsPage(a)
                 SheetPageId.MOVE -> MovePage(a)
                 SheetPageId.INSTALL -> a.fm1.installPage?.invoke { a.page = SheetPageId.SETTINGS }
@@ -150,6 +163,9 @@ private fun MainSheet(a: AppUi) {
             SheetSectionTitle(a.current?.let { "${it.name} ${it.version}" } ?: "Firmware", top = 18)
             DataRows(a, from = null)
             SheetList(Modifier.padding(top = 12.dp)) {
+                SheetRow("Sound Lab", value = "MANUAL · Q1–Q4 · JN-80 · Vitalis", tag = "row-sound-lab") {
+                    a.page = SheetPageId.SOUND_LAB
+                }
                 SheetRow("Audio output", value = AudioRoute.kindTitle(m.pickable, m.outputPick), divider = false, tag = "row-output-main") {
                     a.page = SheetPageId.AUDIO_OUTPUT
                 }
@@ -158,7 +174,9 @@ private fun MainSheet(a: AppUi) {
             ViewTiles(a.ui)
             SheetList(Modifier.padding(top = 12.dp)) {
                 SheetToggle("Firmware's button names", a.buttonNames, tag = "toggle-names") { a.useButtonNames(it) }
-                SheetToggle("Screen protector", a.protector.on, divider = false, tag = "toggle-protector") { a.protector.set(it) }
+                SheetRow("Display tone", value = a.ui.displayTone.displayLabel, divider = false, tag = "row-display-tone") {
+                    a.page = SheetPageId.SETTINGS
+                }
             }
             SheetSectionTitle("Theme")
             ThemeSwatches(a.themes) { a.ui.editorOpen = true }
@@ -613,6 +631,7 @@ private fun SettingsPage(a: AppUi) {
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     val isTablet = a.deviceWord == "tablet"
     remember(prefs) { DisplayScaleStore.ensureLoaded(prefs) }
+    remember(prefs) { DisplayToneStore.ensureLoaded(prefs) }
     remember(prefs, isTablet) { KeybedSettingsStore.ensureLoaded(prefs, isTablet = isTablet) }
     remember(prefs) { KeybedThemeStore.ensureLoaded(prefs) }
     SheetPage("Settings", back = { a.page = null }) {
@@ -623,13 +642,22 @@ private fun SettingsPage(a: AppUi) {
                 "Screen scale (480×360)",
                 DisplayScale.entries.map { it.label },
                 DisplayScale.entries.indexOf(DisplayScaleStore.current).coerceAtLeast(0),
-                divider = false,
+                divider = true,
                 tag = "screen-scale",
             ) { idx ->
                 DisplayScaleStore.select(prefs, DisplayScale.entries[idx])
             }
+            DisplayToneControls(
+                tone = DisplayToneStore.current,
+                onSelectPreset = { preset ->
+                    DisplayToneStore.selectPreset(prefs, preset)
+                    commitV090Config(a.ui, a.feed, WorkstationSysEx.V090_CFG_LCD_TONE, displayTonePresetToV090(preset))
+                },
+                onSaturationChange = { DisplayToneStore.setSaturation(prefs, it) },
+                onBrightnessChange = { DisplayToneStore.setBrightness(prefs, it) },
+            )
         }
-        SheetNote("Scales the 480×360 display from 1× to 2× (default 1.50×), clamped proportionally to fit the available screen space.")
+        SheetNote("Scales the 480×360 display from 1× to 2× (default 1.50×). Display tone calibrates saturation, brightness, and contrast on the GPU; Soft Studio is the default for comfortable dark-room viewing.")
         SheetSectionTitle("Keys")
         SheetList {
             WorkstationSurfacePickerRow(
@@ -940,6 +968,92 @@ private fun TabletStressBenchmarkRow(a: AppUi) {
 }
 
 @Composable
+private fun DisplayToneControls(
+    tone: DisplayTone,
+    onSelectPreset: (DisplayTonePreset) -> Unit,
+    onSaturationChange: (Float) -> Unit,
+    onBrightnessChange: (Float) -> Unit,
+) {
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = Palette.sheetAccent,
+        activeTrackColor = Palette.sheetAccent,
+        inactiveTrackColor = Palette.sheetRaised,
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .divider(true)
+            .testTag("display-tone-presets")
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Display tone", Modifier.weight(1f), style = ui(15, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tone.displayLabel, style = ui(13, 500, Palette.sheetMuted2), maxLines = 1)
+        }
+        ChipPicker(
+            options = DisplayTonePreset.entries.map { it.raw to it.label },
+            selected = tone.preset.raw,
+            tag = "display-tone-preset",
+        ) { raw ->
+            onSelectPreset(DisplayTonePreset.of(raw))
+        }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .divider(true)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Saturation", Modifier.width(86.dp), style = ui(14, 600), maxLines = 1)
+        Slider(
+            value = tone.saturation,
+            onValueChange = onSaturationChange,
+            modifier = Modifier.weight(1f).testTag("display-tone-saturation"),
+            valueRange = DisplayTonePrefs.MIN_SATURATION..DisplayTonePrefs.MAX_SATURATION,
+            colors = sliderColors,
+        )
+        Text(
+            "${(tone.saturation * 100f).roundToInt()}%",
+            Modifier.width(42.dp),
+            style = ui(13, 500, Palette.sheetMuted2),
+            maxLines = 1,
+        )
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .divider(false)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Brightness", Modifier.width(86.dp), style = ui(14, 600), maxLines = 1)
+        Slider(
+            value = tone.brightness,
+            onValueChange = onBrightnessChange,
+            modifier = Modifier.weight(1f).testTag("display-tone-brightness"),
+            valueRange = DisplayTonePrefs.MIN_BRIGHTNESS..DisplayTonePrefs.MAX_BRIGHTNESS,
+            colors = sliderColors,
+        )
+        Text(
+            "${(tone.brightness * 100f).roundToInt()}%",
+            Modifier.width(42.dp),
+            style = ui(13, 500, Palette.sheetMuted2),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun WorkstationSurfacePickerRow(
     selected: HostKeybedMode,
     onSelect: (HostKeybedMode) -> Unit,
@@ -999,6 +1113,14 @@ private fun KeybedThemePickerRow(
         ) { raw ->
             onSelect(KeybedTheme.of(raw))
         }
+    }
+}
+
+@Composable
+private fun SoundLabSheetPage(a: AppUi) {
+    SheetPage("Sound Lab", back = { a.page = null }) {
+        Spacer(Modifier.height(6.dp))
+        SoundLabPanel(feed = a.feed, ui = a.ui, accent = a.themes.current.led.color)
     }
 }
 

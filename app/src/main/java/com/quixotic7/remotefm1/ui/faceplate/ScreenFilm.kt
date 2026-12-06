@@ -168,10 +168,10 @@ fun ScreenFilm(geo: FilmGeometry, protector: ScreenProtector, w: Float, h: Float
     }
 }
 
-/** the faceplate's display: forwards direct touchscreen events (`touch1`) when supported; display scale is controlled in Settings */
+/** the faceplate's display: forwards direct touchscreen events (`touch1`) when supported; display scale and tone are controlled in Settings */
 @Composable
 fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi, modifier: Modifier = Modifier,
-                     height: Float = size) {
+                     height: Float = size, tone: DisplayTone = ui.displayTone) {
     val touchEnabled = feed.hasTouch1
     val gestureMod = if (!touchEnabled) {
         Modifier
@@ -220,5 +220,5 @@ fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi
             }
         }
     }
-    DisplayView(feed, theme, size, modifier.testTag("display").then(gestureMod), height = height)
+    DisplayView(feed, theme, size, modifier.testTag("display").then(gestureMod), height = height, tone = tone)
 }

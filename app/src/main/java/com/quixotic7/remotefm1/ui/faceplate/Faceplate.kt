@@ -84,22 +84,37 @@ import kotlin.math.max
  * (SkinStore; iOS ca42bbc).
  */
 @Composable
-fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, protector: ScreenProtector,
+fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip,
+                  @Suppress("UNUSED_PARAMETER") protector: ScreenProtector = ScreenProtector(null),
                   modifier: Modifier = Modifier, kind: FaceplateLayout.Kind? = null, chrome: Boolean = true,
-                  poll: Boolean = true, onWord: (() -> Unit)? = null, openSheet: () -> Unit = {}, skin: Skin? = null) {
+                  poll: Boolean = true, onWord: (() -> Unit)? = null, openSheet: () -> Unit = {},
+                  openSoundLab: (() -> Unit)? = null, skin: Skin? = null) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     LaunchedEffect(feed) {
         feed.syncSettingsFromPrefs(prefs)
         DisplayScaleStore.ensureLoaded(prefs)
+        DisplayToneStore.ensureLoaded(prefs)
     }
     DisposableEffect(ctx, ui) {
         if (prefs.contains(DisplayScalePrefs.KEY)) {
             ui.displayScale = DisplayScalePrefs.read(prefs)
         }
+        if (prefs.contains(DisplayTonePrefs.KEY_PRESET) ||
+            prefs.contains(DisplayTonePrefs.KEY_SATURATION) ||
+            prefs.contains(DisplayTonePrefs.KEY_BRIGHTNESS)
+        ) {
+            ui.displayTone = DisplayTonePrefs.read(prefs)
+        }
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
             when (key) {
                 DisplayScalePrefs.KEY -> ui.displayScale = DisplayScalePrefs.read(p)
+                DisplayTonePrefs.KEY_PRESET,
+                DisplayTonePrefs.KEY_SATURATION,
+                DisplayTonePrefs.KEY_BRIGHTNESS -> {
+                    DisplayToneStore.reload(p)
+                    ui.displayTone = DisplayTonePrefs.read(p)
+                }
                 HostKeybedMode.PREF_KEY, KeybedZoomPrefs.KEY -> {
                     val tablet = ctx.resources.configuration.smallestScreenWidthDp >= 600
                     KeybedSettingsStore.reload(p, isTablet = tablet)
@@ -116,6 +131,29 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
         if (storeScale != lastStoreScale) {
             lastStoreScale = storeScale
             ui.displayScale = storeScale
+        }
+    }
+    val storeTone = DisplayToneStore.current
+    var lastStoreTone by remember { mutableStateOf(storeTone) }
+    LaunchedEffect(storeTone) {
+        if (storeTone != lastStoreTone) {
+            lastStoreTone = storeTone
+            ui.displayTone = storeTone
+        }
+    }
+    var lastObservedFwLcdTone by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(ui.v090State.synced, ui.v090State.lcdTone) {
+        if (ui.v090State.synced) {
+            val prev = lastObservedFwLcdTone
+            val next = ui.v090State.lcdTone
+            lastObservedFwLcdTone = next
+            if (prev != null && prev != next) {
+                val preset = v090LcdToneToPreset(next)
+                DisplayToneStore.selectPreset(prefs, preset)
+                ui.displayTone = DisplayToneStore.current
+            }
+        } else {
+            lastObservedFwLcdTone = null
         }
     }
     if (poll) {
@@ -158,7 +196,7 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
         Box(Modifier.fillMaxSize().swipe { ui.move(it) })
         Crossfade(ui.page, animationSpec = tween(250), label = "page") { page ->
             when (page) {
-                FaceplateUi.Page.FULL -> FullView(feed, ui, theme, chip, protector, k, w, h, chrome, onWord, openSheet)
+                FaceplateUi.Page.FULL -> FullView(feed, ui, theme, chip, k, w, h, chrome, onWord, openSheet, openSoundLab)
                 FaceplateUi.Page.CONTROLS -> ControlsView(feed, ui, theme, chip, w, h, chrome, onWord, openSheet)
             }
         }
@@ -339,8 +377,8 @@ private fun PrecisionPill(theme: Theme, feed: PanelFeed, height: Float, font: Fl
 @Composable
 private fun Chip(theme: Theme, chip: PanelChip, height: Float, pad: Float, font: Float) {
     val dot = when (chip) {
-        PanelChip.LINKED -> Palette.linkedDot
-        PanelChip.IN_USE -> Palette.sheetAccent
+        PanelChip.NATIVE_2C, PanelChip.LINKED -> Palette.linkedDot
+        PanelChip.WASM, PanelChip.IN_USE -> Palette.sheetAccent
         else -> theme.label.color
     }
     Row(Modifier.height(height.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.14f))
@@ -507,9 +545,9 @@ internal fun resolveWorkstationSourceDims(feed: PanelFeed): Pair<Int, Int> =
     resolveWorkstationSourceDims(feed.displayWidth, feed.displayHeight, feed.frames)
 
 @Composable
-private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, protector: ScreenProtector,
+private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip,
                      kind: FaceplateLayout.Kind, w: Float, h: Float, chrome: Boolean, onWord: (() -> Unit)?,
-                     openSheet: () -> Unit) {
+                     openSheet: () -> Unit, openSoundLab: (() -> Unit)? = null) {
     val animatedScale by animateFloatAsState(DisplayScalePrefs.sanitize(ui.displayScale), tween(160), label = "displayScale")
     val (srcW, srcH) = resolveWorkstationSourceDims(feed)
     val L = FaceplateLayout.workstation(kind, displayScale = animatedScale, srcW = srcW, srcH = srcH)
@@ -526,7 +564,14 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
                     Modifier.centredAt(w / 2, max(22f, m.y(gr.midY)), max(gr.w * s, 88f), max(gr.h * s, 44f)))
         }
         WorkstationBankPill(theme, ui, s, Modifier.place(m.rect(L.bankSwitch)))
-        WorkstationQuickNavBar(theme, feed, ui, s, Modifier.place(m.rect(L.quickNav)))
+        WorkstationQuickNavBar(
+            theme = theme,
+            feed = feed,
+            ui = ui,
+            scale = s,
+            modifier = Modifier.place(m.rect(L.quickNav)),
+            onOpenSoundLab = { if (openSoundLab != null) openSoundLab() else ui.soundLabOpen = true },
+        )
         WorkstationNavKnobDeck(L.navKnobs, L.navKnobSize, m, theme, feed)
         WorkstationParamDeck(L.paramKnobs, L.paramKnobSize, m, theme, feed, ui)
         WorkstationEngineSwitcher(theme, feed, ui, s, Modifier.place(m.rect(L.engineSwitcher)))
@@ -541,7 +586,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         WorkstationPartStrip(L.partButtons, m, theme, feed, ui)
         WorkstationPerformanceStrip(L.perfButtons, m, theme, feed, ui)
         val dr = m.rect(L.display)
-        ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h)
+        ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h, tone = ui.displayTone)
         WorkstationConsoleStrip(L.consoleButtons, m, theme, feed)
         val o = L.octWell
         OctWell(theme, feed, o.width * m.sx, o.height * m.sy, o.pad * s, o.gap * s, o.radius * s, o.buttonRadius * s,
@@ -567,12 +612,6 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
             keybedTheme = KeybedThemeStore.current,
             modifier = Modifier.place(kr),
         )
-        // the screen protector: its film over the display, its red tab beside the screen (the wide layouts only)
-        if (kind.landscape) {
-            val minSide = minOf(dr.w, dr.h)
-            val geo = remember(dr) { FilmGeometry(dr, max(10f, Math.round(minSide * 0.09f).toFloat()), FilmGeometry.tab(dr)) }
-            ScreenFilm(geo, protector, w, h)
-        }
         if (ui.enginePickerOpen) {
             WorkstationEnginePickerOverlay(theme, feed, ui) { ui.enginePickerOpen = false }
         }
@@ -624,7 +663,7 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
             boxBay.w * scaleFactor,
             boxBay.h * scaleFactor,
         )
-        ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h)
+        ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h, tone = ui.displayTone)
         // the deck's background: a sideways swipe here changes the deck
         Box(Modifier.place(m.rect(L.deck)).swipe { d -> ui.deck = if (d > 0) FaceplateUi.Deck.KEYS else FaceplateUi.Deck.BUTTONS })
         // the knob row (its gaps swipe the set too)
@@ -648,12 +687,17 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
                 } else {
                     val isKn = key == FaceplateUi.KnobSet.KN.raw
                     val knobs = if (key == FaceplateUi.KnobSet.MAIN.raw) PanelKnob.MAIN else PanelKnob.KN
+                    val v090 = ui.v090State
+                    val joinActive = isKn && v090.takeover == 1
                     knobs.forEachIndexed { i, k ->
                         val telem = if (isKn) ui.slotTelem.getOrNull(i) else null
                         val liveLabel = telem?.label?.takeIf { it.isNotBlank() }
                         val liveNorm = if (liveLabel != null && telem.normVal in 0..127) telem.normVal else null
                         KnobView(k, size, theme, feed, onSwipe = { d -> cycleSet(d) },
                                  labelOverride = liveLabel, syncedNormVal = liveNorm,
+                                 modDelta = if (isKn) v090.modDelta.getOrElse(i) { 0 } else 0,
+                                 joinDir = if (isKn) v090.joinDir.getOrElse(i) { 0 } else 0,
+                                 joinActive = joinActive,
                                  modifier = Modifier.centredAt(m.x(L.knobRow.x) + i * (cell.w + gap) + cell.w / 2,
                                                                m.y(L.knobRow.y) + cell.h / 2, cell.w, cell.h))
                     }

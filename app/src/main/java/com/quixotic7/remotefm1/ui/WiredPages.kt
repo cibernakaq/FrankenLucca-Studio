@@ -127,6 +127,7 @@ class AppFirmwarePages(private val a: AppUi) : FirmwarePagesModel {
         if (c.imported) {
             val d = fw.library.details(c.sha256)
             val rows = listOf("licence" to c.license, "authors" to d.authors.joinToString(", ").ifEmpty { "–" },
+                              "execution" to "Wasm3 Interpreter",
                               "id" to c.firmwareID, "file" to c.fileName.ifEmpty { "–" }, "size" to "${c.fileSize / 1024} KiB",
                               "SHA-256" to c.sha256.take(16) + "…") + FantasyAbout.rows(d.fantasy)
             val text = gpl + "The firmware above is an imported file under ${c.license.ifEmpty { "its licence" }}, from its " +
@@ -134,7 +135,8 @@ class AppFirmwarePages(private val a: AppUi) : FirmwarePagesModel {
                 "${d.sourceURL.ifEmpty { "its author's site" }}." + FantasyAbout.text(d.fantasy) + (if (d.credits.isNotEmpty()) "\n\n${d.credits}" else "")
             return Pair(rows, text)
         }
-        val rows = listOf("licence" to c.license.ifEmpty { "–" }, "family" to c.family.ifEmpty { "–" }, "core ABI" to "${c.abi}",
+        val execLabel = if (c.id == "frankenlucca") "Native ARM64 · 2-Core (fl_cpu2)" else "Native ARM64"
+        val rows = listOf("licence" to c.license.ifEmpty { "–" }, "execution" to execLabel, "family" to c.family.ifEmpty { "–" }, "core ABI" to "${c.abi}",
                           "flash" to "${c.flashSize / 1024} KiB")
         val text = gpl + "The firmware above is free software under ${c.license.ifEmpty { "its licence" }}; it runs as built " +
             "from the source named here, through FM1VST's core interface." +

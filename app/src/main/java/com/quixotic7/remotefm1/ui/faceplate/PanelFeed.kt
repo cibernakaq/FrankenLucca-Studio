@@ -110,8 +110,11 @@ class EnginePanel(
 class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THROTTLE_MS) {
     var telemUi: FaceplateUi? = null
     var telemPaused: Boolean = false
+    var v090Enabled: Boolean = false
     var onReply: ((WorkstationSysExReply) -> Unit)? = null
     var telemUpdates: Int = 0
+        private set
+    var v090Updates: Int = 0
         private set
 
     private var telemEnabled = false
@@ -119,17 +122,27 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
     private var lastNamesGen = -1
     private var firstTelemArrived = false
     private var dirty = false
+    private var v090Dirty = false
     private var lastReqMs = -1L
+    private var lastV090ReqMs = -1L
     private val armRetryMs = maxOf(throttleMs * 3L, 360L)
+    private val v090IntervalMs = maxOf(throttleMs * 2L, 250L)
 
     fun requestRefresh(immediate: Boolean = false) {
         dirty = true
         if (immediate) lastReqMs = -1L
     }
 
+    fun requestV090Refresh(immediate: Boolean = false) {
+        v090Dirty = true
+        if (immediate) lastV090ReqMs = -1L
+    }
+
     fun reset() {
         dirty = false
+        v090Dirty = false
         lastReqMs = -1L
+        lastV090ReqMs = -1L
         lastBooted = false
         lastNamesGen = -1
         firstTelemArrived = false
@@ -153,12 +166,15 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
             firstTelemArrived = false
             telemUi?.clearWorkstationTelemetry()
             dirty = true
+            v090Dirty = true
             lastReqMs = -1L
+            lastV090ReqMs = -1L
         } else if (!booted && lastBooted) {
             lastBooted = false
             lastNamesGen = -1
             firstTelemArrived = false
             dirty = false
+            v090Dirty = false
             telemUi?.clearWorkstationTelemetry()
         }
 
@@ -168,7 +184,9 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
             setTelemEnabled(allowed)
             if (allowed) {
                 dirty = true
+                v090Dirty = true
                 lastReqMs = -1L
+                lastV090ReqMs = -1L
             }
         }
         if (!allowed) return false
@@ -184,6 +202,17 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
             lastReqMs = nowMs
         }
 
+        val v090Due = v090Enabled && (
+            (v090Dirty && (lastV090ReqMs < 0L || nowMs - lastV090ReqMs >= throttleMs)) ||
+                (lastV090ReqMs < 0L || nowMs - lastV090ReqMs >= v090IntervalMs)
+            )
+        if (v090Due) {
+            if (sendSysEx(WorkstationSysEx.stateV090Query())) {
+                v090Dirty = false
+            }
+            lastV090ReqMs = nowMs
+        }
+
         var gotTelem = false
         val msgs = takeSysEx()
         for (msg in msgs) {
@@ -195,9 +224,29 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                     telemUpdates++
                     gotTelem = true
                 }
-                is WorkstationSysExReply.Compare -> if (reply.ok) dirty = true
-                is WorkstationSysExReply.ResetAck -> if (reply.ok) dirty = true
-                is WorkstationSysExReply.Control -> {}
+                is WorkstationSysExReply.Compare -> if (reply.ok) {
+                    dirty = true
+                    v090Dirty = true
+                }
+                is WorkstationSysExReply.ResetAck -> if (reply.ok) {
+                    dirty = true
+                    v090Dirty = true
+                }
+                is WorkstationSysExReply.Control -> if (reply.ok) {
+                    v090Dirty = true
+                }
+                is WorkstationSysExReply.V090State -> {
+                    v090Updates++
+                }
+                is WorkstationSysExReply.V090ManualAck,
+                is WorkstationSysExReply.V090QuickRecallAck -> {
+                    dirty = true
+                    v090Dirty = true
+                }
+                is WorkstationSysExReply.V090ConfigAck,
+                is WorkstationSysExReply.V090VitalisAck -> {
+                    v090Dirty = true
+                }
                 is WorkstationSysExReply.ModMatrixRange,
                 is WorkstationSysExReply.ModMatrixSlotUpdated,
                 is WorkstationSysExReply.ModMatrixCleared,
@@ -332,7 +381,9 @@ class PanelFeed(
     /** increments whenever an `ED_CRV op 113` live telemetry packet is decoded */
     var telemSeq by mutableIntStateOf(0)
         private set
-    val telemPoller = WorkstationTelemPoller(TELEM_THROTTLE_MS)
+    val telemPoller = WorkstationTelemPoller(TELEM_THROTTLE_MS).apply {
+        v090Enabled = true
+    }
     /** Workstation UI state updated automatically by [poll] when SysEx replies arrive */
     var telemUi: FaceplateUi?
         get() = telemPoller.telemUi
@@ -527,10 +578,22 @@ class PanelFeed(
     fun sysexToFirmware(bytes: ByteArray): Boolean {
         if (bytes.size < 2 || bytes[0] != 0xF0.toByte() || bytes.last() != 0xF7.toByte()) return false
         val ok = host?.sysexIn(bytes) == true
-        val isCtrlOrReset = bytes.size >= 7 && bytes[4] == WorkstationSysEx.CMD_C &&
-            (bytes[5] == WorkstationSysEx.CMD_P || bytes[5] == WorkstationSysEx.CMD_RESET)
-        if (ok && isCtrlOrReset) {
-            requestTelemRefresh()
+        if (ok && bytes.size >= 7 && bytes[4] == WorkstationSysEx.CMD_C) {
+            when (bytes[5]) {
+                WorkstationSysEx.CMD_P, WorkstationSysEx.CMD_RESET -> {
+                    requestTelemRefresh()
+                    requestV090Refresh()
+                }
+                WorkstationSysEx.CMD_V090 -> {
+                    val subop = bytes[6].toInt() and 0x7F
+                    if (subop == WorkstationSysEx.SUBOP_V090_MANUAL || subop == WorkstationSysEx.SUBOP_V090_QUICK_RECALL) {
+                        requestTelemRefresh(immediate = true)
+                        requestV090Refresh(immediate = true)
+                    } else if (subop == WorkstationSysEx.SUBOP_V090_SET_CONFIG || subop == WorkstationSysEx.SUBOP_V090_VITALIS_AUDIO_WT) {
+                        requestV090Refresh(immediate = true)
+                    }
+                }
+            }
         }
         return ok
     }
@@ -538,6 +601,11 @@ class PanelFeed(
     /** Schedules a throttled `WorkstationSysEx.requestTelem()` on the next [poll] cycle. */
     fun requestTelemRefresh(immediate: Boolean = false) {
         telemPoller.requestRefresh(immediate)
+    }
+
+    /** Schedules a throttled `WorkstationSysEx.stateV090Query()` on the next [poll] cycle. */
+    fun requestV090Refresh(immediate: Boolean = false) {
+        telemPoller.requestV090Refresh(immediate)
     }
 
     /** Clears live Workstation telemetry state (e.g. on core unload or switch). */

@@ -15,6 +15,7 @@ import com.quixotic7.remotefm1.AppModel
 import com.quixotic7.remotefm1.LinkState
 import com.quixotic7.remotefm1.Mode
 import com.quixotic7.remotefm1.Source
+import com.quixotic7.remotefm1.ui.faceplate.DisplayToneStore
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.PanelChip
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
@@ -80,6 +81,7 @@ enum class SheetPageId(val raw: String) {
     MIDI("midi"), AUDIO_OUTPUT("audiooutput"), SETTINGS("settings"), INSTALL("install"), CART("cart"),
     MIDI_INPUT("midiinput"), KEY_CHANNEL("keychannel"), MIDI_MODE("midimode"),
     TRANSFER("transfer"),
+    SOUND_LAB("soundlab"),
     MOVE("move");                   // (the Ableton Move: Settings › Ableton Move, MoveSheet.kt)           // (F, iOS 9494ebe) From another device: an opened .rfm1transfer
 
     companion object { fun of(s: String?) = entries.firstOrNull { it.raw == s } }
@@ -147,6 +149,8 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
         launch.deck?.let { FaceplateUi.Deck.of(it) }?.let { ui.deck = it }
         launch.knobs?.let { FaceplateUi.KnobSet.of(it) }?.let { ui.knobSet = it }
         ui.stepNumbers = launch.steps || prefs.getBoolean(KEY_STEPS, false)
+        DisplayToneStore.ensureLoaded(prefs)
+        ui.displayTone = DisplayToneStore.current
         launch.protector?.let { protector.set(it) }
         launch.peel?.let { protector.startFold = it }
         page = SheetPageId.of(launch.sheetPage)
@@ -182,7 +186,9 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
     }
 
     val chip: PanelChip
-        get() = if (model.source != Source.FM1) PanelChip.EMULATOR else when (model.state) {
+        get() = if (model.source != Source.FM1) {
+            PanelChip.forLocalCore(model.current?.kind)
+        } else when (model.state) {
             is LinkState.InUse -> PanelChip.IN_USE
             is LinkState.Connected -> PanelChip.LINKED
             else -> PanelChip.SEARCHING

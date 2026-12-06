@@ -84,7 +84,7 @@ class FaceplateUiTest {
         rule.mainClock.autoAdvance = false          // (the faceplate polls the feed every frame: never idle otherwise)
         rule.setContent {
             Box(Modifier.size(w.dp, h.dp)) {
-                FaceplateView(feed, remember { ui }, tokens.presets[0], PanelChip.EMULATOR, remember { ScreenProtector(null) }, kind = kind)
+                FaceplateView(feed, remember { ui }, tokens.presets[0], PanelChip.NATIVE_2C, remember { ScreenProtector(null) }, kind = kind)
             }
         }
         tick()

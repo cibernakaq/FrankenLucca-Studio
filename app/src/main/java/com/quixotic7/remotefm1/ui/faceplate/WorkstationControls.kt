@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -262,7 +263,7 @@ fun WorkstationBankPill(theme: Theme, ui: FaceplateUi, scale: Float, modifier: M
     }
 }
 
-/** Slim quick-access strip for MASTER, SELECT, VALUE (PRESETS), CMP A/B, SMAT 40 MOD GRID, and RST. */
+/** Slim quick-access strip for MASTER, SELECT, VALUE (PRESETS), CMP A/B, SMAT 40 MOD GRID, RST, and Sound Lab. */
 @Composable
 fun WorkstationQuickNavBar(
     theme: Theme,
@@ -270,6 +271,7 @@ fun WorkstationQuickNavBar(
     ui: FaceplateUi,
     scale: Float,
     modifier: Modifier = Modifier,
+    onOpenSoundLab: () -> Unit = { ui.soundLabOpen = true },
 ) {
     val fontSize = max(7.5f, 9.5f * scale)
     val corner = RoundedCornerShape(50)
@@ -290,7 +292,7 @@ fun WorkstationQuickNavBar(
             feed = feed,
             fontSize = fontSize,
             tag = "quick-select",
-            modifier = Modifier.weight(0.88f).fillMaxHeight(),
+            modifier = Modifier.weight(0.84f).fillMaxHeight(),
         )
         QuickEncoderPill(
             label = "VAL",
@@ -299,34 +301,41 @@ fun WorkstationQuickNavBar(
             feed = feed,
             fontSize = fontSize,
             tag = "quick-presets",
-            modifier = Modifier.weight(0.88f).fillMaxHeight(),
+            modifier = Modifier.weight(0.84f).fillMaxHeight(),
         )
         QuickMasterPill(
             theme = theme,
             feed = feed,
             fontSize = fontSize,
-            modifier = Modifier.weight(0.94f).fillMaxHeight(),
+            modifier = Modifier.weight(0.90f).fillMaxHeight(),
         )
         QuickComparePill(
             theme = theme,
             feed = feed,
             ui = ui,
             fontSize = fontSize,
-            modifier = Modifier.weight(0.74f).fillMaxHeight(),
+            modifier = Modifier.weight(0.70f).fillMaxHeight(),
         )
         QuickModGridPill(
             theme = theme,
             feed = feed,
             ui = ui,
             fontSize = fontSize,
-            modifier = Modifier.weight(0.72f).fillMaxHeight(),
+            modifier = Modifier.weight(0.66f).fillMaxHeight(),
         )
         QuickResetPill(
             theme = theme,
             feed = feed,
             fontSize = fontSize,
             onOpenDialog = { resetDialogOpen = true },
-            modifier = Modifier.weight(0.70f).fillMaxHeight(),
+            modifier = Modifier.weight(0.64f).fillMaxHeight(),
+        )
+        QuickSoundLabPill(
+            theme = theme,
+            ui = ui,
+            fontSize = fontSize,
+            onOpen = onOpenSoundLab,
+            modifier = Modifier.weight(0.66f).fillMaxHeight(),
         )
     }
     if (ui.modGridOpen) {
@@ -337,12 +346,63 @@ fun WorkstationQuickNavBar(
             onDismiss = { ui.modGridOpen = false },
         )
     }
+    if (ui.soundLabOpen) {
+        SoundLabOverlayDialog(
+            theme = theme,
+            feed = feed,
+            ui = ui,
+            onDismiss = { ui.soundLabOpen = false },
+        )
+    }
     if (resetDialogOpen) {
         WorkstationResetDialog(
             theme = theme,
             feed = feed,
             ui = ui,
             onDismiss = { resetDialogOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun QuickSoundLabPill(
+    theme: Theme,
+    ui: FaceplateUi,
+    fontSize: Float,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val active = ui.soundLabOpen || ui.v090State.takeover == 1 || ui.v090State.vitalisUsrBank > 0
+    val bg = if (ui.soundLabOpen) lerp(theme.bed.color, theme.hi.color, 0.72f) else theme.bed.color.copy(alpha = 0.55f)
+    val border = if (active) Color(0xFF3EE8C8).copy(alpha = 0.65f) else Color.Transparent
+    val fg = if (active) Color(0xFF3EE8C8) else theme.label.color.copy(alpha = 0.90f)
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(50))
+            .clickable(remember { MutableInteractionSource() }, null) {
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onOpen()
+            }
+            .testTag("quick-lab")
+            .semantics { contentDescription = "Open Sound Lab"; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            "LAB",
+            Modifier.padding(horizontal = 2.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(fontSize * 0.90f),
+                letterSpacing = dsp(fontSize * 0.04f),
+                color = fg,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.0f), maxFontSize = dsp(fontSize * 0.92f)),
         )
     }
 }
@@ -861,6 +921,7 @@ fun MacroKnobView(
                 Modifier.width(lw.dp).height(lf.dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
                 style = TextStyle(
                     fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.Bold,
                     fontSize = dsp(lf),
                     letterSpacing = dsp(lf * 0.08f),
                     color = theme.label.color,
@@ -1050,8 +1111,11 @@ fun Row2ParamKnobView(
     labelWidth: Float? = null,
     labelOverride: String? = null,
     syncedNormVal: Int? = null,
+    modDelta: Int = 0,
+    joinDir: Int = 0,
+    joinActive: Boolean = false,
 ) {
-    val lf = max(9f, Math.round(size * 0.17f).toFloat())
+    val lf = FaceplateLayout.knobLabelHeight(size)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
     var dragging by remember(slotIndex) { mutableStateOf(false) }
@@ -1069,6 +1133,7 @@ fun Row2ParamKnobView(
     }
     val turns = ui.row2Turns.getOrElse(slotIndex) { 0 }
     val shownLabel = labelOverride?.takeIf { it.isNotBlank() } ?: label
+    val hasSyncedTelemetry = !labelOverride.isNullOrBlank() || (syncedNormVal != null && syncedNormVal in 0..127)
     val useSyncedRing = syncedNormVal != null && syncedNormVal in 0..127 && !dragging && !holdLocal
 
     Column(
@@ -1164,20 +1229,15 @@ fun Row2ParamKnobView(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val lw = max(size, min(size + 28, labelWidth ?: (size + 28)) - 2)
-        BasicText(
-            shownLabel,
-            Modifier.width(lw.dp).height(lf.dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
-            style = TextStyle(
-                fontFamily = RfmFonts.hardware,
-                fontSize = dsp(lf),
-                letterSpacing = dsp(lf * 0.08f),
-                color = theme.label.color,
-                textAlign = TextAlign.Center,
-            ),
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = dsp(lf * 0.5f), maxFontSize = dsp(lf)),
+        KnobLabelBadge(
+            label = shownLabel,
+            widthDp = lw,
+            labelHeightDp = lf,
+            theme = theme,
+            illuminated = hasSyncedTelemetry || dragging,
+            glowColor = theme.led.color,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(3.dp))
         Box(contentAlignment = Alignment.BottomCenter) {
             val syncedDisplay = if (useSyncedRing) syncedNormVal else null
             Canvas(Modifier.size(size.dp)) {
@@ -1190,6 +1250,9 @@ fun Row2ParamKnobView(
                         arcStartDeg = 135f,
                         arcSweepDeg = max(3f, (clamped / 127f) * 270f),
                         directRing = false,
+                        modDelta = modDelta,
+                        joinDir = joinDir,
+                        joinActive = joinActive,
                     )
                 } else {
                     val deg = turns * KnobSpec.DEGREES_PER_DETENT
@@ -1202,6 +1265,9 @@ fun Row2ParamKnobView(
                         arcStartDeg = canvasAngle - 16f,
                         arcSweepDeg = 32f,
                         directRing = false,
+                        modDelta = modDelta,
+                        joinDir = joinDir,
+                        joinActive = joinActive,
                     )
                 }
             }
@@ -1226,6 +1292,8 @@ fun Row2ParamKnobView(
                         maxLines = 1,
                     )
                 }
+            } else if (joinActive && joinDir != 0) {
+                KnobJoinCatchBadge(joinDir = joinDir, knobSize = size)
             }
         }
     }
@@ -1247,6 +1315,8 @@ fun WorkstationParamDeck(
 ) {
     val scaledSize = knobSize * m.s
     val cell = FaceplateLayout.knobCell(scaledSize)
+    val v090 = ui.v090State
+    val joinActive = v090.takeover == 1
     if (ui.knobBank == FaceplateUi.KnobBank.PANEL) {
         PanelKnob.KN.forEachIndexed { idx, knob ->
             val r = rects.getOrNull(idx) ?: return@forEachIndexed
@@ -1262,13 +1332,17 @@ fun WorkstationParamDeck(
                 labelWidth = mapped.w,
                 labelOverride = liveLabel,
                 syncedNormVal = liveNorm,
+                modDelta = v090.modDelta.getOrElse(idx) { 0 },
+                joinDir = v090.joinDir.getOrElse(idx) { 0 },
+                joinActive = joinActive,
                 modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
             )
         }
         for (slot in 0 until 4) {
-            val r = rects.getOrNull(4 + slot) ?: continue
+            val idx = 4 + slot
+            val r = rects.getOrNull(idx) ?: continue
             val mapped = m.rect(r)
-            val telem = ui.slotTelem.getOrNull(4 + slot)
+            val telem = ui.slotTelem.getOrNull(idx)
             val liveLabel = telem?.label?.takeIf { it.isNotBlank() }
             val liveNorm = if (liveLabel != null && telem.normVal in 0..127) telem.normVal else null
             Row2ParamKnobView(
@@ -1276,6 +1350,9 @@ fun WorkstationParamDeck(
                 label = "K${5 + slot}",
                 labelOverride = liveLabel,
                 syncedNormVal = liveNorm,
+                modDelta = v090.modDelta.getOrElse(idx) { 0 },
+                joinDir = v090.joinDir.getOrElse(idx) { 0 },
+                joinActive = joinActive,
                 size = scaledSize,
                 theme = theme,
                 feed = feed,

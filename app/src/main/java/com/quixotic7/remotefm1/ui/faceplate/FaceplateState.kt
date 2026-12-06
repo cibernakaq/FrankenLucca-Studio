@@ -13,6 +13,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** Display scale preference constants and safe reader for "rfm1.displayScale". */
 object DisplayScalePrefs {
@@ -33,6 +40,202 @@ object DisplayScalePrefs {
             prefs.getString(KEY, null)?.toFloatOrNull() ?: DEFAULT
         }
         return sanitize(raw)
+    }
+}
+
+/** Curated host LCD color calibration presets for GPU-accelerated ColorMatrix rendering. */
+enum class DisplayTonePreset(
+    val raw: String,
+    val label: String,
+    val saturation: Float,
+    val brightness: Float,
+    val contrast: Float,
+    val redGain: Float = 1.0f,
+    val greenGain: Float = 1.0f,
+    val blueGain: Float = 1.0f,
+) {
+    SOFT_STUDIO("soft_studio", "Soft Studio", 0.78f, 0.86f, 0.95f),
+    NIGHT_DIM("night_dim", "Night Dim", 0.68f, 0.74f, 0.92f),
+    VIVID_FULL("vivid_full", "Vivid 100%", 1.00f, 1.00f, 1.00f),
+    WARM_AMBER("warm_amber", "Warm Amber", 0.75f, 0.85f, 0.95f, redGain = 1.04f, greenGain = 0.97f, blueGain = 0.84f);
+
+    fun toTone(): DisplayTone = DisplayTone(
+        preset = this,
+        saturation = saturation,
+        brightness = brightness,
+        contrast = contrast,
+        redGain = redGain,
+        greenGain = greenGain,
+        blueGain = blueGain,
+    )
+
+    companion object {
+        val DEFAULT: DisplayTonePreset = SOFT_STUDIO
+
+        fun of(raw: String?): DisplayTonePreset =
+            entries.firstOrNull { it.raw.equals(raw?.trim(), ignoreCase = true) } ?: DEFAULT
+    }
+}
+
+/** Calibrated host LCD tone parameters converted into a 4x5 GPU ColorMatrix without CPU pixel copies. */
+data class DisplayTone(
+    val preset: DisplayTonePreset = DisplayTonePreset.DEFAULT,
+    val saturation: Float = preset.saturation,
+    val brightness: Float = preset.brightness,
+    val contrast: Float = preset.contrast,
+    val redGain: Float = preset.redGain,
+    val greenGain: Float = preset.greenGain,
+    val blueGain: Float = preset.blueGain,
+) {
+    val isPresetExact: Boolean
+        get() = abs(saturation - preset.saturation) < 0.005f &&
+            abs(brightness - preset.brightness) < 0.005f &&
+            abs(contrast - preset.contrast) < 0.005f &&
+            abs(redGain - preset.redGain) < 0.005f &&
+            abs(greenGain - preset.greenGain) < 0.005f &&
+            abs(blueGain - preset.blueGain) < 0.005f
+
+    val isIdentity: Boolean
+        get() = abs(saturation - 1f) < 0.0005f &&
+            abs(brightness - 1f) < 0.0005f &&
+            abs(contrast - 1f) < 0.0005f &&
+            abs(redGain - 1f) < 0.0005f &&
+            abs(greenGain - 1f) < 0.0005f &&
+            abs(blueGain - 1f) < 0.0005f
+
+    val displayLabel: String
+        get() = if (isPresetExact) preset.label else "${preset.label} (Custom)"
+
+    fun colorMatrix(): ColorMatrix {
+        val s = DisplayTonePrefs.sanitizeSaturation(saturation)
+        val b = DisplayTonePrefs.sanitizeBrightness(brightness)
+        val c = DisplayTonePrefs.sanitizeContrast(contrast)
+        val invSat = 1f - s
+        val rW = 0.213f * invSat
+        val gW = 0.715f * invSat
+        val bW = 0.072f * invSat
+
+        val gR = redGain * b * c
+        val gG = greenGain * b * c
+        val gB = blueGain * b * c
+        val tBase = 127.5f * (1f - c) * b
+        val tR = redGain * tBase
+        val tG = greenGain * tBase
+        val tB = blueGain * tBase
+
+        return ColorMatrix(
+            floatArrayOf(
+                gR * (rW + s), gR * gW, gR * bW, 0f, tR,
+                gG * rW, gG * (gW + s), gG * bW, 0f, tG,
+                gB * rW, gB * gW, gB * (bW + s), 0f, tB,
+                0f, 0f, 0f, 1f, 0f,
+            )
+        )
+    }
+
+    fun colorFilter(): ColorFilter? = if (isIdentity) null else ColorFilter.colorMatrix(colorMatrix())
+
+    companion object {
+        val DEFAULT: DisplayTone = DisplayTonePreset.DEFAULT.toTone()
+    }
+}
+
+/** SharedPreferences reader/writer for [DisplayTone] under `"rfm1"`. */
+object DisplayTonePrefs {
+    const val KEY_PRESET = "rfm1.displayTone.preset"
+    const val KEY_SATURATION = "rfm1.displayTone.saturation"
+    const val KEY_BRIGHTNESS = "rfm1.displayTone.brightness"
+    const val MIN_SATURATION = 0.40f
+    const val MAX_SATURATION = 1.00f
+    const val MIN_BRIGHTNESS = 0.50f
+    const val MAX_BRIGHTNESS = 1.00f
+    const val MIN_CONTRAST = 0.80f
+    const val MAX_CONTRAST = 1.05f
+
+    fun sanitizeSaturation(value: Float, fallback: Float = DisplayTonePreset.DEFAULT.saturation): Float =
+        if (value.isNaN() || value.isInfinite()) fallback else value.coerceIn(MIN_SATURATION, MAX_SATURATION)
+
+    fun sanitizeBrightness(value: Float, fallback: Float = DisplayTonePreset.DEFAULT.brightness): Float =
+        if (value.isNaN() || value.isInfinite()) fallback else value.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
+
+    fun sanitizeContrast(value: Float, fallback: Float = DisplayTonePreset.DEFAULT.contrast): Float =
+        if (value.isNaN() || value.isInfinite()) fallback else value.coerceIn(MIN_CONTRAST, MAX_CONTRAST)
+
+    private fun readFloat(prefs: SharedPreferences, key: String, fallback: Float): Float = try {
+        prefs.getFloat(key, fallback)
+    } catch (_: ClassCastException) {
+        prefs.getString(key, null)?.toFloatOrNull() ?: fallback
+    }
+
+    fun read(prefs: SharedPreferences?): DisplayTone {
+        if (prefs == null) return DisplayTone.DEFAULT
+        val preset = DisplayTonePreset.of(prefs.getString(KEY_PRESET, null))
+        val sat = if (prefs.contains(KEY_SATURATION)) {
+            sanitizeSaturation(readFloat(prefs, KEY_SATURATION, preset.saturation), preset.saturation)
+        } else {
+            preset.saturation
+        }
+        val bri = if (prefs.contains(KEY_BRIGHTNESS)) {
+            sanitizeBrightness(readFloat(prefs, KEY_BRIGHTNESS, preset.brightness), preset.brightness)
+        } else {
+            preset.brightness
+        }
+        return preset.toTone().copy(saturation = sat, brightness = bri)
+    }
+
+    fun write(prefs: SharedPreferences?, tone: DisplayTone) {
+        prefs?.edit()
+            ?.putString(KEY_PRESET, tone.preset.raw)
+            ?.putFloat(KEY_SATURATION, sanitizeSaturation(tone.saturation, tone.preset.saturation))
+            ?.putFloat(KEY_BRIGHTNESS, sanitizeBrightness(tone.brightness, tone.preset.brightness))
+            ?.apply()
+    }
+}
+
+/** Observable state holder bridging Settings (`SheetPages`) and `DisplayView` (`Parts`). */
+object DisplayToneStore {
+    var current by mutableStateOf(DisplayTone.DEFAULT)
+        private set
+    private var loaded = false
+
+    fun ensureLoaded(prefs: SharedPreferences?) {
+        if (!loaded && prefs != null) {
+            current = DisplayTonePrefs.read(prefs)
+            loaded = true
+        }
+    }
+
+    fun reload(prefs: SharedPreferences?) {
+        if (prefs != null) {
+            current = DisplayTonePrefs.read(prefs)
+            loaded = true
+        }
+    }
+
+    fun selectPreset(prefs: SharedPreferences?, preset: DisplayTonePreset) {
+        val next = preset.toTone()
+        current = next
+        loaded = true
+        DisplayTonePrefs.write(prefs, next)
+    }
+
+    fun setSaturation(prefs: SharedPreferences?, saturation: Float) {
+        val next = current.copy(saturation = DisplayTonePrefs.sanitizeSaturation(saturation, current.preset.saturation))
+        current = next
+        loaded = true
+        DisplayTonePrefs.write(prefs, next)
+    }
+
+    fun setBrightness(prefs: SharedPreferences?, brightness: Float) {
+        val next = current.copy(brightness = DisplayTonePrefs.sanitizeBrightness(brightness, current.preset.brightness))
+        current = next
+        loaded = true
+        DisplayTonePrefs.write(prefs, next)
+    }
+
+    internal fun resetForTest() {
+        current = DisplayTone.DEFAULT
+        loaded = false
     }
 }
 
@@ -123,7 +326,7 @@ fun smatDestLabel(index: Int): String = SMAT_DESTS.getOrElse(index) { "DST $inde
 fun smatCurveLabel(index: Int): String = SMAT_CURVES.getOrElse(index) { "CRV $index" }
 fun smatPolLabel(index: Int): String = SMAT_POLS.getOrElse(index) { "POL $index" }
 
-/** Decoded Workstation SysEx replies from FrankenLucca Unleashed (`ED_CRV` ops 112..117). */
+/** Decoded Workstation SysEx replies from FrankenLucca Unleashed (`ED_CRV` ops 112..118). */
 sealed class WorkstationSysExReply {
     /** `ED_CRV op 113` (`0x71`): live 8-slot parameter labels/values + active track/engine/arp/compare state. */
     data class Telemetry(
@@ -189,6 +392,75 @@ sealed class WorkstationSysExReply {
         val fxId: Int,
         val ok: Boolean,
     ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 118 subop 0` (`0x76 0x00`): full v0.90 workstation state snapshot. */
+    data class V090State(
+        val state: V090WorkstationState,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 118 subop 1` (`0x76 0x01`): MANUAL front-panel snapshot acknowledgement. */
+    data class V090ManualAck(
+        val trk: Int,
+        val ok: Boolean,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 118 subop 2` (`0x76 0x02`): Quick Recall 1-4 save/load/query reply. */
+    data class V090QuickRecallAck(
+        val act: Int,
+        val slot: Int,
+        val ok: Boolean,
+        val validMask: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 118 subop 3` (`0x76 0x03`): v0.90 configuration write acknowledgement. */
+    data class V090ConfigAck(
+        val key: Int,
+        val value: Int,
+        val ok: Boolean,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 118 subops 4..6` (`0x76 0x04..0x06`): Vitalis wavetable / audio-to-WT acknowledgement. */
+    data class V090VitalisAck(
+        val subop: Int,
+        val slot: Int,
+        val ok: Boolean,
+    ) : WorkstationSysExReply()
+}
+
+/** Live v0.90 Workstation configuration, PARAM 8 modulation deltas, JOIN takeover cues, and Vitalis bank state. */
+data class V090WorkstationState(
+    val trk: Int = 0,
+    val engineId: Int = 0,
+    val voiceAlloc: Int = 0,          // 0 = STEAL, 1 = ACTIVE
+    val takeover: Int = 0,            // 0 = JUMP, 1 = JOIN
+    val voiceSpread: Int = 0,         // 0..100
+    val lcdTone: Int = 0,             // 0..2
+    val junoVca: Int = 0,             // 0 = ENV, 1 = GATE
+    val junoVcfInv: Boolean = false,  // false/true
+    val junoChorus: Int = 0,          // 0 = OFF, 1 = I, 2 = II, 3 = I+II
+    val junoLfoDly: Int = 0,          // 0..127
+    val modDelta: List<Int> = List(WorkstationSysEx.SLOT_COUNT) { 0 }, // signed -64..+63 (64 = 0)
+    val joinDir: List<Int> = List(WorkstationSysEx.SLOT_COUNT) { 0 },  // 0=ok, 1=turnUp, 2=turnDown
+    val vitalisUsrBank: Int = 0,      // 0..4
+    val vitalisOscMod: Int = 0,       // 0..2 (0=OFF, 1=FM, 2=RM)
+    val vitalisOscModAmt: Int = 64,   // 0..127
+    val quickRecallMask: Int = 0,     // 4-bit mask for Q1..Q4
+    val synced: Boolean = false,
+) {
+    fun applyConfig(key: Int, value: Int): V090WorkstationState = when (key) {
+        WorkstationSysEx.V090_CFG_VOICE_ALLOC -> copy(voiceAlloc = value.coerceIn(0, 1))
+        WorkstationSysEx.V090_CFG_TAKEOVER -> copy(takeover = value.coerceIn(0, 1))
+        WorkstationSysEx.V090_CFG_VOICE_SPREAD -> copy(voiceSpread = value.coerceIn(0, 100))
+        WorkstationSysEx.V090_CFG_LCD_TONE -> copy(lcdTone = value.coerceIn(0, 2))
+        WorkstationSysEx.V090_CFG_JUNO_VCA -> copy(junoVca = value.coerceIn(0, 1))
+        WorkstationSysEx.V090_CFG_JUNO_VCF_INV -> copy(junoVcfInv = value != 0)
+        WorkstationSysEx.V090_CFG_JUNO_CHORUS -> copy(junoChorus = value.coerceIn(0, 3))
+        WorkstationSysEx.V090_CFG_JUNO_LFO_DLY -> copy(junoLfoDly = value.coerceIn(0, 127))
+        WorkstationSysEx.V090_CFG_VITALIS_USR_BANK -> copy(vitalisUsrBank = value.coerceIn(0, 4))
+        WorkstationSysEx.V090_CFG_VITALIS_OSC_MOD -> copy(vitalisOscMod = value.coerceIn(0, 2))
+        WorkstationSysEx.V090_CFG_VITALIS_OSC_MOD_AMT -> copy(vitalisOscModAmt = value.coerceIn(0, 127))
+        else -> this
+    }
 }
 
 /**
@@ -199,6 +471,7 @@ sealed class WorkstationSysExReply {
  * - `op 115` (`0x73`): SMAT 40 Mod Matrix bulk (`0` = read range, `1` = write slot, `2` = clear track)
  * - `op 116` (`0x74`): Reset (`0` = page, `1` = group, `2` = track)
  * - `op 117` (`0x75`): Instant FX Pad (`[action, pad, fxId]`)
+ * - `op 118` (`0x76`): v0.90 Workstation (`0` = state query, `1` = MANUAL, `2` = Quick Recall, `3` = config, `4` = Vitalis wave, `5` = Vitalis harmonics, `6` = Audio->WT)
  */
 object WorkstationSysEx {
     const val SYSEX_START: Byte = 0xF0.toByte()
@@ -213,6 +486,7 @@ object WorkstationSysEx {
     const val CMD_SMAT: Byte = 0x73 // 's' (op 115)
     const val CMD_RESET: Byte = 0x74 // 't' (op 116)
     const val CMD_FX_PAD: Byte = 0x75 // 'u' (op 117)
+    const val CMD_V090: Byte = 0x76 // 'v' (op 118)
 
     const val SUBOP_KNOB_ROW2 = 0
     const val SUBOP_ENGINE_STEP = 1
@@ -231,6 +505,30 @@ object WorkstationSysEx {
     const val SUBOP_RESET_GROUP = 1
     const val SUBOP_RESET_TRACK = 2
 
+    const val SUBOP_V090_STATE = 0
+    const val SUBOP_V090_MANUAL = 1
+    const val SUBOP_V090_QUICK_RECALL = 2
+    const val SUBOP_V090_SET_CONFIG = 3
+    const val SUBOP_V090_VITALIS_WAVE = 4
+    const val SUBOP_V090_VITALIS_HARM = 5
+    const val SUBOP_V090_VITALIS_AUDIO_WT = 6
+
+    const val V090_QR_SAVE = 0
+    const val V090_QR_LOAD = 1
+    const val V090_QR_QUERY = 2
+
+    const val V090_CFG_VOICE_ALLOC = 0
+    const val V090_CFG_TAKEOVER = 1
+    const val V090_CFG_VOICE_SPREAD = 2
+    const val V090_CFG_LCD_TONE = 3
+    const val V090_CFG_JUNO_VCA = 4
+    const val V090_CFG_JUNO_VCF_INV = 5
+    const val V090_CFG_JUNO_CHORUS = 6
+    const val V090_CFG_JUNO_LFO_DLY = 7
+    const val V090_CFG_VITALIS_USR_BANK = 8
+    const val V090_CFG_VITALIS_OSC_MOD = 9
+    const val V090_CFG_VITALIS_OSC_MOD_AMT = 10
+
     const val TELEM_MODE_ARM = 0
     const val TELEM_MODE_SNAPSHOT = 1
     const val TELEM_MODE_DISARM = 2
@@ -244,6 +542,9 @@ object WorkstationSysEx {
     const val TELEM_REPLY_BYTES = 67
     const val COMPARE_REPLY_BYTES = 11
     const val CONTROL_REPLY_BYTES = 16
+    const val V090_STATE_REPLY_BYTES = 36
+    const val V090_MANUAL_REPLY_BYTES = 10
+    const val V090_QUICK_RECALL_REPLY_BYTES = 12
 
     private fun cmdFrame(op: Byte, vararg args: Int): ByteArray {
         val out = ByteArray(7 + args.size)
@@ -381,6 +682,60 @@ object WorkstationSysEx {
     /** Op 117 (`0x75`): Instant FX Pad trigger/toggle/query (`[action, pad, fxId]`). */
     fun fxPad(action: Int, pad: Int, fxId: Int): ByteArray =
         cmdFrame(CMD_FX_PAD, action.coerceIn(0, 127), pad.coerceIn(0, 127), fxId.coerceIn(0, 127))
+
+    /** Op 118 (`0x76`, subop 0): Query full v0.90 workstation state (allocation, takeover, JN-80, mod deltas, join dirs, Vitalis). */
+    fun stateV090Query(): ByteArray =
+        cmdFrame(CMD_V090, SUBOP_V090_STATE)
+
+    /** Op 118 (`0x76`, subop 1): Sync firmware track parameters to live panel controls (MANUAL snapshot). */
+    fun manualSnapshot(): ByteArray =
+        cmdFrame(CMD_V090, SUBOP_V090_MANUAL)
+
+    /** Op 118 (`0x76`, subop 2): Quick Recall 1-4 (`act`: 0=save, 1=load, 2=query; `slot`: 0..3). */
+    fun quickRecall(act: Int, slot: Int): ByteArray =
+        cmdFrame(CMD_V090, SUBOP_V090_QUICK_RECALL, act.coerceIn(0, 2), slot.coerceIn(0, 3))
+
+    /** Op 118 (`0x76`, subop 3): Set v0.90 configuration parameter (`key` 0..10, `value` 0..127). */
+    fun setV090Config(key: Int, value: Int): ByteArray =
+        cmdFrame(CMD_V090, SUBOP_V090_SET_CONFIG, key.coerceIn(0, 127), value.coerceIn(0, 127))
+
+    /** Op 118 (`0x76`, subop 4): Write 16 signed 14-bit samples (`8192` bias -> `lo7`, `hi7`) into Vitalis USR(slot+1). */
+    fun vitalisWriteWaveChunk(slot: Int, frame: Int, chunk: Int, samples16: IntArray): ByteArray {
+        val args = IntArray(3 + 32)
+        args[0] = slot.coerceIn(0, 3)
+        args[1] = frame.coerceIn(0, 7)
+        args[2] = chunk.coerceIn(0, 15)
+        for (i in 0 until 16) {
+            val sample = if (i < samples16.size) samples16[i] else 0
+            val biased = (sample.coerceIn(-8192, 8191) + 8192) and 0x3FFF
+            args[3 + i * 2] = biased and 0x7F
+            args[3 + i * 2 + 1] = (biased ushr 7) and 0x7F
+        }
+        return cmdFrame(CMD_V090, SUBOP_V090_VITALIS_WAVE, *args)
+    }
+
+    /** Op 118 (`0x76`, subop 5): Write 16 harmonic magnitudes (`0..127`) into Vitalis USR(slot+1). */
+    fun vitalisWriteHarmChunk(slot: Int, frame: Int, chunk: Int, mags16: IntArray): ByteArray {
+        val args = IntArray(3 + 16)
+        args[0] = slot.coerceIn(0, 3)
+        args[1] = frame.coerceIn(0, 7)
+        args[2] = chunk.coerceIn(0, 3)
+        for (i in 0 until 16) {
+            val mag = if (i < mags16.size) mags16[i] else 0
+            args[3 + i] = mag.coerceIn(0, 127)
+        }
+        return cmdFrame(CMD_V090, SUBOP_V090_VITALIS_HARM, *args)
+    }
+
+    /** Op 118 (`0x76`, subop 6): Trigger firmware Audio -> Wavetable extraction into USR(slot+1). */
+    fun vitalisAudioToWt(slot: Int, mode: Int, act: Int = 0): ByteArray =
+        cmdFrame(
+            CMD_V090,
+            SUBOP_V090_VITALIS_AUDIO_WT,
+            slot.coerceIn(0, 3),
+            mode.coerceIn(0, 2),
+            act.coerceIn(0, 127),
+        )
 
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
@@ -551,16 +906,189 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
             val ok = (msg[9].toInt() and 0x7F) == 0
             WorkstationSysExReply.FxPadAck(action = action, pad = pad, fxId = fxId, ok = ok)
         }
+        WorkstationSysEx.CMD_V090 -> {
+            when (msg[6].toInt() and 0x7F) {
+                WorkstationSysEx.SUBOP_V090_STATE -> {
+                    if (msg.size < WorkstationSysEx.V090_STATE_REPLY_BYTES) return null
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+                    val engId = msg[8].toInt() and 0x7F
+                    val voiceAlloc = (msg[9].toInt() and 0x7F).coerceIn(0, 1)
+                    val takeover = (msg[10].toInt() and 0x7F).coerceIn(0, 1)
+                    val voiceSpread = (msg[11].toInt() and 0x7F).coerceIn(0, 100)
+                    val lcdTone = (msg[12].toInt() and 0x7F).coerceIn(0, 2)
+                    val junoVca = (msg[13].toInt() and 0x7F).coerceIn(0, 1)
+                    val junoVcfInv = (msg[14].toInt() and 0x7F) != 0
+                    val junoChorus = (msg[15].toInt() and 0x7F).coerceIn(0, 3)
+                    val junoLfoDly = (msg[16].toInt() and 0x7F).coerceIn(0, 127)
+                    val modDelta = List(WorkstationSysEx.SLOT_COUNT) { k ->
+                        ((msg[17 + k].toInt() and 0x7F) - 64).coerceIn(-64, 63)
+                    }
+                    val joinDir = List(WorkstationSysEx.SLOT_COUNT) { k ->
+                        (msg[25 + k].toInt() and 0x7F).coerceIn(0, 2)
+                    }
+                    val vitalisUsrBank = (msg[33].toInt() and 0x7F).coerceIn(0, 4)
+                    val vitalisOscMod = (msg[34].toInt() and 0x7F).coerceIn(0, 2)
+                    WorkstationSysExReply.V090State(
+                        V090WorkstationState(
+                            trk = trk,
+                            engineId = engId,
+                            voiceAlloc = voiceAlloc,
+                            takeover = takeover,
+                            voiceSpread = voiceSpread,
+                            lcdTone = lcdTone,
+                            junoVca = junoVca,
+                            junoVcfInv = junoVcfInv,
+                            junoChorus = junoChorus,
+                            junoLfoDly = junoLfoDly,
+                            modDelta = modDelta,
+                            joinDir = joinDir,
+                            vitalisUsrBank = vitalisUsrBank,
+                            vitalisOscMod = vitalisOscMod,
+                            synced = true,
+                        )
+                    )
+                }
+                WorkstationSysEx.SUBOP_V090_MANUAL -> {
+                    if (msg.size < WorkstationSysEx.V090_MANUAL_REPLY_BYTES) return null
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+                    val ok = (msg[8].toInt() and 0x7F) == 0
+                    WorkstationSysExReply.V090ManualAck(trk = trk, ok = ok)
+                }
+                WorkstationSysEx.SUBOP_V090_QUICK_RECALL -> {
+                    if (msg.size < WorkstationSysEx.V090_QUICK_RECALL_REPLY_BYTES) return null
+                    val act = (msg[7].toInt() and 0x7F).coerceIn(0, 2)
+                    val slot = (msg[8].toInt() and 0x7F).coerceIn(0, 3)
+                    val ok = (msg[9].toInt() and 0x7F) == 0
+                    val validMask = msg[10].toInt() and 0x0F
+                    WorkstationSysExReply.V090QuickRecallAck(act = act, slot = slot, ok = ok, validMask = validMask)
+                }
+                WorkstationSysEx.SUBOP_V090_SET_CONFIG -> {
+                    if (msg.size < 11) return null
+                    val key = msg[7].toInt() and 0x7F
+                    val value = msg[8].toInt() and 0x7F
+                    val ok = (msg[9].toInt() and 0x7F) == 0
+                    WorkstationSysExReply.V090ConfigAck(key = key, value = value, ok = ok)
+                }
+                WorkstationSysEx.SUBOP_V090_VITALIS_WAVE,
+                WorkstationSysEx.SUBOP_V090_VITALIS_HARM,
+                WorkstationSysEx.SUBOP_V090_VITALIS_AUDIO_WT -> {
+                    if (msg.size < 10) return null
+                    val sub = msg[6].toInt() and 0x7F
+                    val slot = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+                    val ok = (msg[msg.lastIndex - 1].toInt() and 0x7F) == 0
+                    WorkstationSysExReply.V090VitalisAck(subop = sub, slot = slot, ok = ok)
+                }
+                else -> null
+            }
+        }
         else -> null
     }
 }
 
-/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..61, skipping retired DIGITAL=1). */
+/** Pure Kotlin wavetable interpolation, preset generation, and Op 118 chunk streaming helpers for Vitalis. */
+enum class VitalisWavePreset(val label: String) {
+    SINE("Sine"),
+    SAW("Saw"),
+    SQUARE("Square"),
+    FOLD("Fold"),
+}
+
+object VitalisWavetableMath {
+    const val WAVE_SAMPLES = 256
+    const val WAVE_CHUNK_SIZE = 16
+    const val WAVE_CHUNKS = WAVE_SAMPLES / WAVE_CHUNK_SIZE // 16
+    const val HARM_COUNT = 64
+    const val HARM_CHUNK_SIZE = 16
+    const val HARM_CHUNKS = HARM_COUNT / HARM_CHUNK_SIZE // 4
+    const val DEFAULT_NODE_COUNT = 32
+
+    /** Generates normalized control node values (`-1f..1f`) for [preset]. */
+    fun presetWaveNodes(preset: VitalisWavePreset, nodeCount: Int = DEFAULT_NODE_COUNT): FloatArray {
+        val count = nodeCount.coerceAtLeast(2)
+        return FloatArray(count) { i ->
+            val phase = i.toFloat() / (count - 1).toFloat()
+            when (preset) {
+                VitalisWavePreset.SINE -> sin(phase * 2.0 * PI).toFloat()
+                VitalisWavePreset.SAW -> (1f - 2f * phase).coerceIn(-1f, 1f)
+                VitalisWavePreset.SQUARE -> if (phase < 0.5f) 0.92f else -0.92f
+                VitalisWavePreset.FOLD -> sin(sin(phase * 2.0 * PI) * 2.6).toFloat()
+            }.coerceIn(-1f, 1f)
+        }
+    }
+
+    /** Linearly interpolates [nodes] (`-1f..1f`) into 256 signed 14-bit samples (`-8192..8191`). */
+    fun interpolateNodesTo256(nodes: FloatArray): IntArray {
+        val out = IntArray(WAVE_SAMPLES)
+        if (nodes.isEmpty()) return out
+        if (nodes.size == 1) {
+            val v = (nodes[0].coerceIn(-1f, 1f) * 8191f).roundToInt().coerceIn(-8192, 8191)
+            out.fill(v)
+            return out
+        }
+        val maxIdx = nodes.lastIndex
+        for (i in 0 until WAVE_SAMPLES) {
+            val pos = i.toFloat() * maxIdx.toFloat() / (WAVE_SAMPLES - 1).toFloat()
+            val idx0 = pos.toInt().coerceIn(0, maxIdx)
+            val idx1 = (idx0 + 1).coerceAtMost(maxIdx)
+            val frac = pos - idx0
+            val y = nodes[idx0] * (1f - frac) + nodes[idx1] * frac
+            out[i] = (y.coerceIn(-1f, 1f) * 8191f).roundToInt().coerceIn(-8192, 8191)
+        }
+        return out
+    }
+
+    /** Overload accepting List<Float>. */
+    fun interpolateNodesTo256(nodes: List<Float>): IntArray =
+        interpolateNodesTo256(FloatArray(nodes.size) { nodes[it] })
+
+    /** Encodes a 256-sample waveform into 16 `Op 118 subop 4` SysEx chunk frames. */
+    fun buildWaveChunkFrames(slot: Int, frame: Int, samples256: IntArray): List<ByteArray> =
+        (0 until WAVE_CHUNKS).map { chunk ->
+            val slice = IntArray(WAVE_CHUNK_SIZE) { i ->
+                val idx = chunk * WAVE_CHUNK_SIZE + i
+                if (idx < samples256.size) samples256[idx] else 0
+            }
+            WorkstationSysEx.vitalisWriteWaveChunk(slot, frame, chunk, slice)
+        }
+
+    /** Generates 64 harmonic magnitudes (`0..127`) for [preset]. */
+    fun presetHarmonics(preset: VitalisWavePreset, count: Int = HARM_COUNT): IntArray {
+        val n = count.coerceAtLeast(1)
+        return IntArray(n) { k ->
+            when (preset) {
+                VitalisWavePreset.SINE -> if (k == 0) 127 else 0
+                VitalisWavePreset.SAW -> (127.0 / (k + 1)).roundToInt().coerceIn(0, 127)
+                VitalisWavePreset.SQUARE -> if (k % 2 == 0) (127.0 / (k + 1)).roundToInt().coerceIn(0, 127) else 0
+                VitalisWavePreset.FOLD -> {
+                    val harmonic = k + 1
+                    val raw = abs(sin(harmonic * 0.72)) * (127.0 / sqrt(harmonic.toDouble()))
+                    raw.roundToInt().coerceIn(0, 127)
+                }
+            }
+        }
+    }
+
+    /** Encodes 64 harmonic magnitudes (`0..127`) into 4 `Op 118 subop 5` SysEx chunk frames. */
+    fun buildHarmChunkFrames(slot: Int, frame: Int, mags64: IntArray): List<ByteArray> =
+        (0 until HARM_CHUNKS).map { chunk ->
+            val slice = IntArray(HARM_CHUNK_SIZE) { i ->
+                val idx = chunk * HARM_CHUNK_SIZE + i
+                if (idx < mags64.size) mags64[idx] else 0
+            }
+            WorkstationSysEx.vitalisWriteHarmChunk(slot, frame, chunk, slice)
+        }
+
+    /** Overload accepting List<Int>. */
+    fun buildHarmChunkFrames(slot: Int, frame: Int, mags64: List<Int>): List<ByteArray> =
+        buildHarmChunkFrames(slot, frame, IntArray(mags64.size) { mags64[it] })
+}
+
+/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..62, skipping retired DIGITAL=1). */
 data class FrankenLuccaEngine(val id: Int, val name: String, val family: String)
 
 data class FrankenLuccaFamily(val title: String, val engines: List<FrankenLuccaEngine>)
 
-/** All 61 selectable FrankenLucca Unleashed engines grouped in the 6 synthesis families (`engines.c` ENGINE_ORDER). */
+/** All 62 selectable FrankenLucca Unleashed engines grouped in the 6 synthesis families (`engines.c` ENGINE_ORDER). */
 val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
     FrankenLuccaFamily(
         "Analog & Bass",
@@ -626,6 +1154,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(9, "PHYS", "Mutable & Physical"),
             FrankenLuccaEngine(51, "PHYS 2", "Mutable & Physical"),
             FrankenLuccaEngine(58, "FRODHES", "Mutable & Physical"),
+            FrankenLuccaEngine(62, "FAUNA", "Mutable & Physical"),
         ),
     ),
     FrankenLuccaFamily(
@@ -707,6 +1236,7 @@ class FaceplateUi {
     var knobBank by mutableStateOf(KnobBank.PANEL)
     var padLedStyle by mutableStateOf(PadLedStyle.RAINBOW)
     var displayScale by mutableFloatStateOf(DisplayScalePrefs.DEFAULT)
+    var displayTone by mutableStateOf(DisplayTone.DEFAULT)
     val macroValues = mutableStateListOf(64, 64, 64, 64, 64, 64, 64, 64)
     val macroLatched = mutableStateListOf(false, false, false, false, false, false, false, false)
     val row2Turns = mutableStateListOf(0, 0, 0, 0)
@@ -728,6 +1258,19 @@ class FaceplateUi {
         set(value) { liveEngineId = value }
     var enginePickerOpen by mutableStateOf(false)
     var modGridOpen by mutableStateOf(false)
+    var soundLabOpen by mutableStateOf(false)
+    var v090State by mutableStateOf(V090WorkstationState())
+    var vitalisEditSlot by mutableIntStateOf(0)
+    var vitalisEditFrame by mutableIntStateOf(0)
+    var vitalisAudioMode by mutableIntStateOf(0)
+    val vitalisWaveNodes = mutableStateListOf<Float>().apply {
+        val init = VitalisWavetableMath.presetWaveNodes(VitalisWavePreset.SINE)
+        for (v in init) add(v)
+    }
+    val vitalisHarmonics = mutableStateListOf<Int>().apply {
+        val init = VitalisWavetableMath.presetHarmonics(VitalisWavePreset.SAW)
+        for (v in init) add(v)
+    }
     val modSlots = mutableStateListOf<ModMatrixSlot>().apply {
         repeat(WorkstationSysEx.SMAT_SLOT_COUNT) { add(ModMatrixSlot(slotIndex = it)) }
     }
@@ -824,6 +1367,29 @@ class FaceplateUi {
                 }
             }
             is WorkstationSysExReply.FxPadAck -> Unit
+            is WorkstationSysExReply.V090State -> {
+                activePart = reply.state.trk.coerceIn(0, 3)
+                liveEngineId = reply.state.engineId
+                v090State = reply.state.copy(
+                    quickRecallMask = v090State.quickRecallMask,
+                    vitalisOscModAmt = v090State.vitalisOscModAmt,
+                    synced = true,
+                )
+            }
+            is WorkstationSysExReply.V090ManualAck -> {
+                if (reply.ok) {
+                    activePart = reply.trk.coerceIn(0, 3)
+                }
+            }
+            is WorkstationSysExReply.V090QuickRecallAck -> {
+                v090State = v090State.copy(quickRecallMask = reply.validMask)
+            }
+            is WorkstationSysExReply.V090ConfigAck -> {
+                if (reply.ok) {
+                    v090State = v090State.applyConfig(reply.key, reply.value)
+                }
+            }
+            is WorkstationSysExReply.V090VitalisAck -> Unit
         }
     }
 
@@ -835,6 +1401,7 @@ class FaceplateUi {
         for (i in 0 until modSlots.size) {
             modSlots[i] = ModMatrixSlot(slotIndex = i)
         }
+        v090State = V090WorkstationState()
         compareHasA = false
         compareShowingA = false
         telemArmed = false
@@ -865,14 +1432,23 @@ enum class KnobPrecision(val raw: String, val badge: String, val label: String, 
     }
 }
 
-/** the status chip: which way the FM-1 is played */
+/** the status chip: execution backend on tablet/phone or FM-1 hardware link status */
 enum class PanelChip(val text: String) {
-    EMULATOR("Emulator"), LINKED("FM-1 linked"), IN_USE("FM-1 in use"), SEARCHING("FM-1 searching")
+    NATIVE_2C("NATIVE 2C"),
+    WASM("WASM"),
+    LINKED("FM-1 linked"),
+    IN_USE("FM-1 in use"),
+    SEARCHING("FM-1 searching");
+
+    companion object {
+        fun forLocalCore(kind: String?): PanelChip =
+            if (kind.equals("native", ignoreCase = true)) NATIVE_2C else WASM
+    }
 }
 
-/** whether the film is still on (default: on, as the FM-1 comes); remembered */
+/** whether the film is still on (default: off; screen sticker overlay removed); remembered */
 class ScreenProtector(private val prefs: SharedPreferences?) {
-    var on by mutableStateOf(prefs?.getBoolean(KEY, true) ?: true)
+    var on by mutableStateOf(prefs?.getBoolean(KEY, false) ?: false)
         private set
     /** (screenshots) the film drawn this far folded at first */
     var startFold = 0f

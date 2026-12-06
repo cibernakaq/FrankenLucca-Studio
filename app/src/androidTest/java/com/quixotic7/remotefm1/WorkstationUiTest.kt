@@ -28,6 +28,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.quixotic7.remotefm1.ui.SheetPageId
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScale
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScaleStore
+import com.quixotic7.remotefm1.ui.faceplate.DisplayTonePrefs
+import com.quixotic7.remotefm1.ui.faceplate.DisplayTonePreset
+import com.quixotic7.remotefm1.ui.faceplate.DisplayToneStore
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateView
@@ -40,6 +43,7 @@ import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
 import com.quixotic7.remotefm1.ui.faceplate.PitchModSpec
 import com.quixotic7.remotefm1.ui.faceplate.ScreenProtector
+import com.quixotic7.remotefm1.ui.faceplate.V090WorkstationState
 import com.quixotic7.remotefm1.ui.faceplate.WORKSTATION_MACROS
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.theme.ThemeTokens
@@ -68,10 +72,14 @@ class WorkstationFaceplateUiTest {
     @After
     fun resetStores() {
         DisplayScaleStore.resetForTest()
+        DisplayToneStore.resetForTest()
         KeybedSettingsStore.resetForTest(isTablet = true)
         InstrumentationRegistry.getInstrumentation().targetContext
             .getSharedPreferences("rfm1", Context.MODE_PRIVATE).edit()
             .remove(DisplayScale.PREF_KEY)
+            .remove(DisplayTonePrefs.KEY_PRESET)
+            .remove(DisplayTonePrefs.KEY_SATURATION)
+            .remove(DisplayTonePrefs.KEY_BRIGHTNESS)
             .remove(HostKeybedMode.PREF_KEY)
             .remove(KeybedZoomPrefs.KEY)
             .commit()
@@ -89,7 +97,7 @@ class WorkstationFaceplateUiTest {
                     feed = feed,
                     ui = remember { ui },
                     theme = tokens.presets[0],
-                    chip = PanelChip.EMULATOR,
+                    chip = PanelChip.NATIVE_2C,
                     protector = remember { ScreenProtector(null) },
                     kind = FaceplateLayout.Kind.PAD_LANDSCAPE,
                 )
@@ -291,6 +299,8 @@ class WorkstationFaceplateUiTest {
         assertTrue("FM-1 display has non-empty bounds: $bounds", bounds.width > 10f && bounds.height > 10f)
         val aspect = bounds.width / bounds.height
         assertTrue("Expected 4:3 FM-1 display aspect, got $aspect ($bounds)", abs(aspect - (4f / 3f)) < 0.05f)
+        assertTrue("Screen protector sticker should never render", rule.onAllNodesWithTag("protector-tab", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithTag("chip", useUnmergedTree = true).assertIsDisplayed()
 
         rule.onNodeWithTag("dual-keybed", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("compact-keybed-bar", useUnmergedTree = true).assertIsDisplayed()
@@ -394,6 +404,54 @@ class WorkstationFaceplateUiTest {
         assertEquals(beforeStyle.next(), ui.padLedStyle)
         assertTrue(ui.padLedStyle != PadLedStyle.RAINBOW || beforeStyle != PadLedStyle.BEAT_PULSE)
     }
+
+    @Test
+    fun quickLabSoundLabControlsAndJoinBadgeEmitV090SysEx() {
+        val ui = FaceplateUi()
+        ui.v090State = V090WorkstationState(
+            takeover = 1,
+            modDelta = listOf(20, -15, 0, 0, 0, 0, 0, 0),
+            joinDir = listOf(1, 0, 0, 0, 0, 0, 0, 0),
+            synced = true,
+        )
+        val (e, _) = showPadWorkstation(ui)
+
+        // JOIN directional catch badge displays on K1
+        rule.onNodeWithTag("knob-join-badge", useUnmergedTree = true).assertIsDisplayed()
+
+        // Open Sound Lab via QuickNav LAB pill
+        rule.onNodeWithTag("quick-lab", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        rule.onNodeWithTag("sound-lab-overlay").assertIsDisplayed()
+
+        // MANUAL + Q1 tap (load) + SAVE mode + Q2 tap (save)
+        rule.onNodeWithTag("v090-manual").performClick()
+        rule.onNodeWithTag("v090-qr-1").performClick()
+        rule.onNodeWithTag("v090-qr-save-mode").performClick()
+        rule.onNodeWithTag("v090-qr-2").performClick()
+        tick()
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.manualSnapshot()) })
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.quickRecall(1, 0)) })
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.quickRecall(0, 1)) })
+
+        // JN-80 / Voice toggle
+        rule.onNodeWithTag("v090-juno-chorus-3").performClick()
+        tick()
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.setV090Config(6, 3)) })
+
+        // Switch to Vitalis WT tab, stream Wave preset & Audio -> WT
+        rule.onNodeWithTag("soundlab-tab-vitalis").performClick()
+        tick()
+        rule.onNodeWithTag("vitalis-wave-canvas").assertIsDisplayed()
+        rule.onNodeWithTag("vitalis-wave-preset-saw").performClick()
+        rule.onNodeWithTag("vitalis-audiowt-trigger").performClick()
+        tick()
+        assertTrue(e.sysexEvents.any { b -> b.size == 43 && b[5] == WorkstationSysEx.CMD_V090 && b[6] == 4.toByte() })
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.vitalisAudioToWt(0, 0, 0)) })
+
+        rule.onNodeWithTag("sound-lab-close").performClick()
+        tick()
+    }
 }
 
 /** End-to-end MainActivity Compose UI checks for Emulator-Only 0.5.0, Display Scale, Themes, and Keybed settings. */
@@ -407,9 +465,13 @@ class WorkstationAppUiTest {
     @After
     fun setup() {
         DisplayScaleStore.resetForTest()
+        DisplayToneStore.resetForTest()
         KeybedSettingsStore.resetForTest(isTablet = true)
         rule.activity.getSharedPreferences("rfm1", Context.MODE_PRIVATE).edit()
             .remove(DisplayScale.PREF_KEY)
+            .remove(DisplayTonePrefs.KEY_PRESET)
+            .remove(DisplayTonePrefs.KEY_SATURATION)
+            .remove(DisplayTonePrefs.KEY_BRIGHTNESS)
             .remove(HostKeybedMode.PREF_KEY)
             .remove(KeybedZoomPrefs.KEY)
             .apply()
@@ -444,7 +506,7 @@ class WorkstationAppUiTest {
         tick()
         rule.onNodeWithTag("sheet").assertIsDisplayed()
 
-        for (themeName in listOf("Studio Gray", "High Contrast Dark", "High Contrast Light")) {
+        for (themeName in listOf("Dark Slate", "Warm Graphite", "Nocturne Ash", "Studio Gray", "High Contrast Dark", "High Contrast Light")) {
             rule.onNodeWithTag("swatch-$themeName")
                 .performSemanticsAction(SemanticsActions.OnClick)
             tick()
@@ -485,6 +547,20 @@ class WorkstationAppUiTest {
         rule.onNodeWithTag("screen-scale-2").performSemanticsAction(SemanticsActions.OnClick)
         tick()
         assertEquals(DisplayScale.X1_50, DisplayScaleStore.current)
+
+        // Display tone presets (default Soft Studio -> Night Dim -> Soft Studio)
+        assertEquals(DisplayTonePreset.SOFT_STUDIO, DisplayToneStore.current.preset)
+        rule.onNodeWithTag("display-tone-preset-${DisplayTonePreset.NIGHT_DIM.raw}")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(DisplayTonePreset.NIGHT_DIM, DisplayToneStore.current.preset)
+        assertEquals(DisplayTonePreset.NIGHT_DIM.raw, prefs.getString(DisplayTonePrefs.KEY_PRESET, null))
+        rule.onNodeWithTag("display-tone-saturation").assertExists()
+        rule.onNodeWithTag("display-tone-brightness").assertExists()
+        rule.onNodeWithTag("display-tone-preset-${DisplayTonePreset.SOFT_STUDIO.raw}")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(DisplayTonePreset.SOFT_STUDIO, DisplayToneStore.current.preset)
 
         // Keybed mode: Compact Test vs 2-Row 8-Oct + horizontal zoom
         rule.onNodeWithTag("keybed-mode-0").assertExists()

@@ -9,6 +9,10 @@ import com.quixotic7.remotefm1.midi.MidiSettings
 import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.ui.faceplate.ButtonNames
 import com.quixotic7.remotefm1.ui.faceplate.DisplayGeometry
+import com.quixotic7.remotefm1.ui.faceplate.DisplayTone
+import com.quixotic7.remotefm1.ui.faceplate.DisplayTonePrefs
+import com.quixotic7.remotefm1.ui.faceplate.DisplayTonePreset
+import com.quixotic7.remotefm1.ui.faceplate.DisplayToneStore
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.FilmGeometry
@@ -17,9 +21,19 @@ import com.quixotic7.remotefm1.ui.faceplate.KnobPrecision
 import com.quixotic7.remotefm1.ui.faceplate.KnobSpec
 import com.quixotic7.remotefm1.ui.faceplate.PRect
 import com.quixotic7.remotefm1.ui.faceplate.PSize
+import com.quixotic7.remotefm1.ui.faceplate.PanelChip
 import com.quixotic7.remotefm1.ui.faceplate.PanelEngine
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
+import com.quixotic7.remotefm1.ui.faceplate.ScreenProtector
 import com.quixotic7.remotefm1.ui.faceplate.TelemetryFeed
+import com.quixotic7.remotefm1.ui.faceplate.V090WorkstationState
+import com.quixotic7.remotefm1.ui.faceplate.VitalisWavePreset
+import com.quixotic7.remotefm1.ui.faceplate.VitalisWavetableMath
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
+import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
+import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
+import com.quixotic7.remotefm1.ui.theme.MemPrefs
 import com.quixotic7.remotefm1.ui.theme.Rgb
 import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.ThemeTokens
@@ -39,17 +53,19 @@ class ThemeTest {
 
     @Test fun tokensLoadPresets() {
         assertEquals(
-            listOf("Tangerine", "Midnight", "Mint", "Lilac", "Cream",
+            listOf("Tangerine", "Midnight", "Dark Slate", "Warm Graphite", "Nocturne Ash",
+                   "Mint", "Lilac", "Cream",
                    "Studio Gray", "High Contrast Dark", "High Contrast Light"),
             tokens.presets.map { it.name },
         )
         assertEquals("Tangerine", tokens.defaultName)
         assertEquals("#EE7A3C", tokens.presets[0].body.hex)
         assertEquals("#6F6668", tokens.presets[0].ledOff.hex)
-        assertEquals("#E8622A", tokens.presets[4].knob.hex)
-        assertEquals("#D6DAE1", tokens.presets[5].body.hex)
-        assertEquals("#090B10", tokens.presets[6].body.hex)
-        assertEquals("#F2F4F8", tokens.presets[7].body.hex)
+        assertEquals("#26292E", tokens.presets[2].body.hex)
+        assertEquals("#E8622A", tokens.presets[7].knob.hex)
+        assertEquals("#D6DAE1", tokens.presets[8].body.hex)
+        assertEquals("#090B10", tokens.presets[9].body.hex)
+        assertEquals("#F2F4F8", tokens.presets[10].body.hex)
         assertEquals("#FF3B2F", tokens.fixed["indicatorLed"]?.hex)
         assertEquals("#3BD47A", tokens.fixed["linkedDot"]?.hex)
         assertEquals("#FF8A4C", tokens.sheet["accent"]?.hex)
@@ -526,5 +542,125 @@ class KnobPrecisionAndTouchModeTest {
         assertTrue(fake.sysexIn(sysex))
         assertEquals(1, sentSysex.size)
         assertTrue(sentSysex[0].contentEquals(sysex))
+    }
+
+    @Test fun displayToneDefaultsAndColorMatrixCalibration() {
+        // Default preset is SOFT_STUDIO with calibrated saturation, brightness, contrast
+        val def = DisplayTone.DEFAULT
+        assertEquals(DisplayTonePreset.SOFT_STUDIO, def.preset)
+        assertEquals(0.78f, def.saturation, 0.0001f)
+        assertEquals(0.86f, def.brightness, 0.0001f)
+        assertEquals(0.95f, def.contrast, 0.0001f)
+        assertTrue(def.isPresetExact)
+        assertFalse(def.isIdentity)
+        assertNotNull(def.colorFilter())
+
+        // VIVID_FULL produces exact 4x5 identity ColorMatrix and null ColorFilter (zero GPU shader overhead)
+        val vivid = DisplayTonePreset.VIVID_FULL.toTone()
+        assertTrue(vivid.isIdentity)
+        assertNull(vivid.colorFilter())
+        val vividValues = vivid.colorMatrix().values
+        val expectedIdentity = floatArrayOf(
+            1f, 0f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f, 0f,
+            0f, 0f, 1f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f,
+        )
+        for (i in expectedIdentity.indices) {
+            assertEquals("Identity matrix index $i", expectedIdentity[i], vividValues[i], 0.0001f)
+        }
+
+        // SOFT_STUDIO: verify matrix row math (gray input stays neutral & scaled by brightness/contrast, alpha preserved)
+        val softValues = def.colorMatrix().values
+        val g = 0.86f * 0.95f
+        val t = 127.5f * (1f - 0.95f) * 0.86f
+        assertEquals(g, softValues[0] + softValues[1] + softValues[2], 0.001f)
+        assertEquals(g, softValues[5] + softValues[6] + softValues[7], 0.001f)
+        assertEquals(g, softValues[10] + softValues[11] + softValues[12], 0.001f)
+        assertEquals(t, softValues[4], 0.001f)
+        assertEquals(t, softValues[9], 0.001f)
+        assertEquals(t, softValues[14], 0.001f)
+        assertEquals(1f, softValues[18], 0.0001f)
+
+        // WARM_AMBER: warm channel gains boost red relative to blue
+        val amber = DisplayTonePreset.WARM_AMBER.toTone()
+        val amberValues = amber.colorMatrix().values
+        val redSum = amberValues[0] + amberValues[1] + amberValues[2]
+        val greenSum = amberValues[5] + amberValues[6] + amberValues[7]
+        val blueSum = amberValues[10] + amberValues[11] + amberValues[12]
+        assertTrue("WARM_AMBER redSum=$redSum > greenSum=$greenSum > blueSum=$blueSum", redSum > greenSum && greenSum > blueSum)
+
+        // NIGHT_DIM: darker and less saturated than SOFT_STUDIO
+        val night = DisplayTonePreset.NIGHT_DIM.toTone()
+        assertEquals(0.68f, night.saturation, 0.0001f)
+        assertEquals(0.74f, night.brightness, 0.0001f)
+        assertEquals(0.92f, night.contrast, 0.0001f)
+        assertTrue(night.brightness < def.brightness)
+    }
+
+    @Test fun displayTonePrefsPersistenceAndClamping() {
+        DisplayToneStore.resetForTest()
+        val prefs = MemPrefs()
+
+        // Missing prefs -> SOFT_STUDIO default
+        val initial = DisplayTonePrefs.read(prefs)
+        assertEquals(DisplayTonePreset.SOFT_STUDIO, initial.preset)
+        assertEquals(0.78f, initial.saturation, 0.0001f)
+        assertEquals(0.86f, initial.brightness, 0.0001f)
+
+        // Store preset + fine slider clamping
+        DisplayToneStore.selectPreset(prefs, DisplayTonePreset.WARM_AMBER)
+        assertEquals(DisplayTonePreset.WARM_AMBER, DisplayToneStore.current.preset)
+        assertEquals("Warm Amber", DisplayToneStore.current.displayLabel)
+
+        DisplayToneStore.setSaturation(prefs, 0.10f) // clamped to 0.40f
+        DisplayToneStore.setBrightness(prefs, 1.50f) // clamped to 1.00f
+        assertEquals(0.40f, DisplayToneStore.current.saturation, 0.0001f)
+        assertEquals(1.00f, DisplayToneStore.current.brightness, 0.0001f)
+        assertEquals("Warm Amber (Custom)", DisplayToneStore.current.displayLabel)
+
+        val reloaded = DisplayTonePrefs.read(prefs)
+        assertEquals(DisplayTonePreset.WARM_AMBER, reloaded.preset)
+        assertEquals(0.40f, reloaded.saturation, 0.0001f)
+        assertEquals(1.00f, reloaded.brightness, 0.0001f)
+        assertEquals(Float.NaN.let { DisplayTonePrefs.sanitizeSaturation(it) }, DisplayTonePreset.DEFAULT.saturation, 0.0001f)
+        assertEquals(Float.POSITIVE_INFINITY.let { DisplayTonePrefs.sanitizeBrightness(it) }, DisplayTonePreset.DEFAULT.brightness, 0.0001f)
+        DisplayToneStore.resetForTest()
+    }
+
+    @Test fun screenProtectorOffByDefaultAndPanelChipBadges() {
+        // ScreenProtector is off by default (even with empty SharedPreferences)
+        assertFalse(ScreenProtector(null).on)
+        val prefs = MemPrefs()
+        assertFalse(ScreenProtector(prefs).on)
+
+        // PanelChip execution/link badge labels
+        assertEquals("NATIVE 2C", PanelChip.NATIVE_2C.text)
+        assertEquals("WASM", PanelChip.WASM.text)
+        assertEquals("FM-1 linked", PanelChip.LINKED.text)
+        assertEquals("FM-1 in use", PanelChip.IN_USE.text)
+        assertEquals("FM-1 searching", PanelChip.SEARCHING.text)
+        assertEquals(PanelChip.NATIVE_2C, PanelChip.forLocalCore("native"))
+        assertEquals(PanelChip.WASM, PanelChip.forLocalCore("wasm"))
+        assertEquals(PanelChip.WASM, PanelChip.forLocalCore(null))
+    }
+
+    @Test fun v090ContractFaunaAndVitalisWaveMath() {
+        assertEquals("FAUNA", frankenLuccaEngineById(62)?.name)
+        val defaults = V090WorkstationState()
+        assertEquals(0, defaults.takeover)
+        assertEquals(8, defaults.modDelta.size)
+        assertEquals(8, defaults.joinDir.size)
+
+        val sineNodes = VitalisWavetableMath.presetWaveNodes(VitalisWavePreset.SINE, 32)
+        val samples256 = VitalisWavetableMath.interpolateNodesTo256(sineNodes)
+        assertEquals(256, samples256.size)
+        val chunks = VitalisWavetableMath.buildWaveChunkFrames(slot = 0, frame = 0, samples256 = samples256)
+        assertEquals(16, chunks.size)
+        assertEquals(WorkstationSysEx.CMD_V090, chunks[0][5])
+
+        val manualAck = byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x76, 0x01, 0x00, 0x00, 0xF7.toByte())
+        val parsed = parseWorkstationSysExReply(manualAck) as WorkstationSysExReply.V090ManualAck
+        assertTrue(parsed.ok)
     }
 }

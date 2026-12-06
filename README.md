@@ -4,42 +4,48 @@
 
 # FrankenLucca Studio
 
-[![Version: v0.8.0](https://img.shields.io/badge/version-v0.8.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.8.0)
-[![Paired Core: FrankenLucca Unleashed v0.80](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v0.80-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.80)
+[![Version: v0.9.0](https://img.shields.io/badge/version-v0.9.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v0.9.0)
+[![Paired Core: FrankenLucca Unleashed v0.90](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v0.90-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v0.90)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v0.80`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, and native **VST3 / CLAP / LV2** DAW plugins).
+**FrankenLucca Studio** is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v0.90`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, and native **VST3 / CLAP / LV2** DAW plugins).
 
 Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning an everyday Android 10+ (`arm64-v8a`) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 4-part multi-timbral synthesizer studio.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-0.8.0.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-0.9.0.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 
 ## Core Architecture & Workstation Capabilities
 
-### 1. Hybrid Native ARM64 Multi-Core + `.rfm1` WebAssembly Runtime
-- **Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`):** Executes the paired **FrankenLucca Unleashed** core natively on ARM64 with a persistent high-priority `fl_cpu2` pthread worker (`C1_ON` / `C1_RUN` / `C1_WAIT`, `SCHED_FIFO` or nice `-19`), 16 KB ELF page alignment, native `fs1` storage hooks, `480×360` (`4:3`) `fb1` framebuffer, `touch1` screen input, and `ain1` stereo audio input.
-- **Dynamic `.rfm1` WebAssembly (`wasm3`):** Loads any `.rfm1` firmware dynamically (`32 MiB` linear memory) through **Firmware › Add firmware file…**, **Get more firmware**, or Android file `VIEW` intents.
+### 1. Hybrid Native ARM64 Multi-Core (`NATIVE 2C`) + `.rfm1` WebAssembly Runtime
+- **Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`):** Displays the **`NATIVE 2C`** status badge when running the paired **FrankenLucca Unleashed** core natively on ARM64 with a persistent high-priority `fl_cpu2` pthread worker (`C1_ON` / `C1_RUN` / `C1_WAIT`, `SCHED_FIFO` or nice `-19`), 16 KB ELF page alignment, native `fs1` storage hooks, `480×360` (`4:3`) `fb1` framebuffer, `touch1` screen input, and `ain1` stereo audio input.
+- **Dynamic `.rfm1` WebAssembly (`wasm3`):** Displays **`WASM`** and loads any `.rfm1` firmware dynamically (`32 MiB` linear memory) through **Firmware › Add firmware file…**, **Get more firmware**, or Android file `VIEW` intents.
 - **Instant Core Switching:** Switch cleanly between the bundled native ARM64 core and any imported `.rfm1` WebAssembly firmware inside the **Firmware** sheet while preserving per-core flash memory and safety copies.
 
-### 2. Workstation Ergonomics (`WS | CTRL` & `KEYS | 2ROW | PADS | SKIFF`)
+### 2. Workstation Ergonomics, `Display Tone` & Low-Glare Chassis Themes
+- **Unobstructed `4:3` (`480×360`) LCD + `Display Tone` (`SOFT_STUDIO` Default):** Clean bezel without a protective sticker overlay, paired with GPU-accelerated `ColorMatrix` tone calibration (`Soft Studio` default: `78%` saturation, `86%` brightness, `95%` contrast; plus `Night Dim`, `Vivid 100%`, `Warm Amber`, and manual Saturation/Brightness sliders in **Settings › Display**).
+- **Low-Glare Chassis Themes:** Studio-tuned **`Dark Slate`**, **`Warm Graphite`**, and **`Nocturne Ash`** faceplate themes join `Tangerine`, `Midnight`, `Mint`, `Lilac`, `Cream`, `Studio Gray`, and High Contrast palettes.
 - **Two-View Layout Switcher (`WS | CTRL`):**
-  - **`WS` (Workstation):** Full desktop-inspired faceplate with the centered `4:3` (`480×360`, `1.50×` default scale, configurable `1×..2×`) `touch1` LCD, 4 always-visible navigation knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`), 8 under-LCD parameter knobs, quick-nav bar, `< ENG | ENGINE | ENG >` switcher, `T1..T4` track buttons, `LATCH` / `TAP` / `MUTATE` / `UNDO`, full console buttons (`EDIT`, `ENV`, `LFO`, `FX`, `ARP`, `SEQ`, `SEL`, `SAVE`, `GLO`, `HOME`, `PLAY`, `REC`), 1-tap `HELP` (`[GLO + EDIT]`) and `PANIC` (`CC 123`), `OCT -/+`, left Pitch/Mod wheels, horizontal `RibbonStrip`, and bottom performance surface.
+  - **`WS` (Workstation):** Full desktop-inspired faceplate with the centered `4:3` (`480×360`, `1.50×` default scale, configurable `1×..2×`) `touch1` LCD, 4 always-visible navigation knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`), 8 under-LCD parameter knobs, quick-nav bar (`SEL`, `VAL`, `MST %`, `CMP`, `MOD`, `RST`, `LAB`), `< ENG | ENGINE | ENG >` switcher, `T1..T4` track buttons, `LATCH` / `TAP` / `MUTATE` / `UNDO`, full console buttons (`EDIT`, `ENV`, `LFO`, `FX`, `ARP`, `SEQ`, `SEL`, `SAVE`, `GLO`, `HOME`, `PLAY`, `REC`), 1-tap `HELP` (`[GLO + EDIT]`) and `PANIC` (`CC 123`), `OCT -/+`, left Pitch/Mod wheels, horizontal `RibbonStrip`, and bottom performance surface.
   - **`CTRL` (Controls):** Focused layout pairing an enlarged `4:3` LCD with a swipeable 4-knob row (`MAIN` | `KN 1–4` | `MACROS`) and a swipeable `BUTTONS` | `KEYS` deck.
 - **Bottom-Right Surface Switcher (`KEYS | 2ROW | PADS | SKIFF`):** Switches the bottom performance bay in one tap between **`Compact Test`**, **`2-Row 8-Oct`**, **`4×4 RGB Pads`**, and **`16-Step Skiff`**, also mirrored in **Settings › Keys** alongside 5 independent `KeybedTheme`s (`Classic Ivory`, `Match Chassis`, `Dark Obsidian`, `Warm Amber`, `High Contrast`).
 - **Ergonomic Surface Proportions:** Slimmed keybed and left-side Pitch Bend / Modulation wheels give extra vertical breathing room to a **thicker, more expressive horizontal `RibbonStrip`** (`PITCH`, `MOD`, `XYZ`, `SPICE / DICE`) while keeping the entire bottom bay within the `<= 40%` viewport height budget.
 
-### 3. Illuminated `PARAM 8` Knobs, Live Telemetry, Compare A/B, `SMAT 40`, & `RST`
-- **Illuminated Bold `PARAM 8` Labels with LED Halos (`ED_CRV op 112 / 113`):** `KN1..KN4` (Row 1) and `K5..K8` (Row 2 via `ED_CRV op 112`) display real-time parameter labels (`CUT`, `RES`, `ATK`, etc.) and normalized `0..127` rotary rings via `ED_CRV op 113`, rendered inside bold `KnobLabelBadge` pills with glowing LED halos when live telemetry is active.
+### 3. `PARAM 8` Modulation Rings, `JOIN` Arrows, `Sound Lab`, `SMAT 40`, & `RST`
+- **Illuminated `PARAM 8` Knobs, Live Modulation Rings & `JOIN` Catch Arrows (`ED_CRV op 112 / 113 / 118`):** `KN1..KN4` (Row 1) and `K5..K8` (Row 2 via `ED_CRV op 112`) display real-time parameter labels inside bold `KnobLabelBadge` pills with LED halos, **outer cyan modulation arcs** reflecting live LFO/ENV offsets, and **amber `▲` / `▼` `JOIN` directional catch arrows** when soft-takeover `JOIN` mode is active.
+- **`Sound Lab` (`LAB` — `ED_CRV op 118`):** Interactive studio control & wavetable design panel featuring:
+  - **`MANUAL` Snapshot & `Q1..Q4` Quick Recall:** Sync physical knob positions to the active track or save/recall 4 instant engine+preset slots.
+  - **`JN-80 / VOICE` Panel:** Configure **`Voice Alloc`** (`STEAL` vs `ACTIVE`), **`Takeover`** (`JUMP` vs `JOIN`), **`Voice Spread`** (`0..100%`), **`LCD Tone`** sync (`Soft` / `Night` / `Vivid`), and **Juno** analog controls (`Juno VCA` `ENV`/`GATE`, `Juno VCF Invert`, `Juno Chorus` `OFF`/`I`/`II`/`I+II`, `LFO Delay`).
+  - **`VITALIS` Visual Wavetable Editor (`VITALIS WT`):** Edit `USR1..USR4` frames `F1..F8` with the touch-drawable **`Wave Lines`** curve painter (32 nodes interpolated to 256 samples, with `Sine`/`Saw`/`Square`/`Fold` presets), the 64-bar **`Harmonic Editor`**, **`FM / RM Osc`** modulation, and **`Audio → WT`** extraction (`Blend`, `Pitch Splice`, `Vocode`).
 - **`MACROS 1–8` (`CC 56..63`) & Latching `M1..M8` Buttons:** Toggles the 8 under-LCD knobs cleanly to `TIMB`, `ENV`, `FILT`, `CHAR`, `MOTN`, `SPAC`, `DRIV`, and `PTCH` with bipolar LED rings and latching `M1..M8` switches.
 - **Hardware Compare A/B (`CMP` — `ED_CRV op 114`) & 1-Tap `RST` Reset (`ED_CRV op 116`):**
   - Tap **`CMP`** to capture Snapshot A or toggle `A <-> B` (`CMP A` / `CMP B`); long-press to capture a fresh Snapshot A.
   - Tap **`RST`** to reset the active UI page parameters (`Reset Page`); long-press **`RST`** to open the **`RESET (TRACK T1..T4)`** dialog for **`Reset Page`**, **`Reset Group`**, or **`Reset Track Sound`**.
 - **Visual `SMAT 40` Mod Matrix Grid (`MOD` — `ED_CRV op 115`):** Interactive 40-slot per-track modulation matrix editor covering **`60` sources**, **`111` destinations**, **`5` curves** (`LIN`, `EXP`, `LOG`, `S-CRV`, `STEP`), **`4` polarities** (`BI`, `UNI`, `ABS`, `GATE`), `-100..+100` bipolar depth, per-slot `BYPASS`/`CLR`, `ALL 40` / `ACTIVE ONLY` filtering, and direct `T1..T4` switching.
 
-### 4. `4×4 RGB Pads` Pro (6 Modes + 3 LED Styles) & `16-Step Skiff`
-- **`4×4 RGB Pads` (`HostKeybedMode.PERF_PADS_4X4`):** Velocity-sensitive (`56..127`) multi-touch RGB matrix with **6 performance modes** and **3 RGB LED styles** (`LED:RNB` Rainbow, `LED:FAM` Family, `LED:PLS` Beat Pulse):
+### 4. `4×4 RGB Pads` Pro (Enlarged Spacing, 6 Modes + 3 LED Styles) & `16-Step Skiff`
+- **`4×4 RGB Pads` (`HostKeybedMode.PERF_PADS_4X4`):** Velocity-sensitive (`56..127`) multi-touch RGB matrix with **enlarged, comfortable pad spacing**, **6 performance modes**, and **3 RGB LED styles** (`LED:RNB` Rainbow, `LED:FAM` Family, `LED:PLS` Beat Pulse):
   1. **`SCALE` (`Scale & Chords`):** Diatonic triads (`I..VIII`) on the top two rows and single scale notes on the bottom two rows across 8 scales, root `C..B`, and octaves `1..5`.
   2. **`DRUM` (`GM Drums`):** 16 GM drum pads (MIDI notes `36..51`, `KICK..RIDE`) with `ACT` / `CH 10` routing, **Hi-Hat Choke Group** (`42` CHH / `44` PHH / `46` OHH), and beat-synced **Note Repeat** (`RPT OFF`, `RPT 1/8`, `RPT 1/16`, `RPT 1/32`).
   3. **`SMPL` (`Samples & SFZ`):** Top 8 pads trigger or save sample slots (`SMPL 1..8`, `CC 80..87` with `SAVE` arming); bottom 8 pads play `.sfz` sampler instruments across 4 banks (`BANK 1..4`, MIDI notes `36..99`).
@@ -60,27 +66,27 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
   7. **Nektar Impact LX49+ / LX61+**
   8. **Generic Class-Compliant MIDI Controller**
 
-### 6. 61 Selectable Synthesis Engines & Tablet Stress Benchmark
-- **61 Engines in 6 Families (`FRANKENLUCCA_ENGINES`):** Steps cleanly with `< ENG` / `ENG >` or the 6-family modal picker across `Analog & Bass` (15), `FM, PD & Organ` (7), `Wavetable, Hybrid & Ensemble` (15), `Mutable & Physical` (9), `Sample, Granular & Vocal` (12), and `Drums & Percussion` (3), including **`#58 FRODHES`**, **`#59 BS-MONO`**, **`#60 GRIMM`**, and **`#61 VITALIS`**.
+### 6. 62 Selectable Synthesis Engines & Tablet Stress Benchmark
+- **62 Engines in 6 Families (`FRANKENLUCCA_ENGINES`):** Steps cleanly with `< ENG` / `ENG >` or the 6-family modal picker across `Analog & Bass` (15), `FM, PD & Organ` (7), `Wavetable, Hybrid & Ensemble` (15), `Mutable & Physical` (10), `Sample, Granular & Vocal` (12), and `Drums & Percussion` (3), including **`#58 FRODHES`**, **`#59 BS-MONO`**, **`#60 GRIMM`**, **`#61 VITALIS`**, and **`#62 FAUNA`**.
 - **Tablet Stress Benchmark (`Settings › Diagnostics`):** Runs a 5-stage live Oboe DSP stress suite (`SEEDS / VA PRO 8 → 16 → 32 voices`, `4-Part Layer + INS1..3 + Reverb/FDN8`, and `Rapid SysEx Telemetry Storm`), reporting real `core_load_pct`, `core_avg_us`, `core_max_us`, `xruns`, `underruns`, `buffer_size`, and `safeMaxSummary`.
 
 ---
 
 ## Visual Tour (Live Android Tablet & Paired Firmware Views)
 
-| Workstation View (`WS` + `KEYS` + Illuminated `PARAM 8`) | `4×4 RGB Pads` Pro (`SCALE` / `DRUM` / `SMPL` / `FX`) | Focused Controls View (`CTRL`) |
+| Workstation View (`WS` + `NATIVE 2C` + `PARAM 8` Rings) | `4×4 RGB Pads` Pro (`SCALE` / `DRUM` / `SMPL` / `FX`) | `Sound Lab` (`MANUAL` / `Q1–Q4` / `JN-80`) |
 | :---: | :---: | :---: |
-| ![Workstation home view on tablet](docs/images/tablet_ws_home.png) | ![4x4 RGB Pads Pro view on tablet](docs/images/tablet_pads_4x4.png) | ![Controls view on tablet](docs/images/tablet_ctrl_view.png) |
+| ![Workstation home view on tablet](docs/images/tablet_ws_home.png) | ![4x4 RGB Pads Pro view on tablet](docs/images/tablet_pads_4x4.png) | ![Sound Lab panel on tablet](docs/images/tablet_sound_lab.png) |
 
-| Home & Quad-Track Mixer | `#61 VITALIS` Spectral Wavetable | `#58 FRODHES` Electric Piano | `#59 BS-MONO` Bass & Acid |
+| `VITALIS` Wavetable Editor (`Wave Lines` / `Harmonics`) | Focused Controls View (`CTRL`) | `#62 FAUNA` Bio-Acoustic Creature Synth | `#61 VITALIS` Spectral Wavetable |
 | :---: | :---: | :---: | :---: |
-| ![Home screen](docs/images/fw_home.png) | ![Vitalis engine](docs/images/fw_vitalis.png) | ![Frodhes engine](docs/images/fw_frodhes.png) | ![BS-Mono engine](docs/images/fw_bsmono.png) |
+| ![Vitalis wavetable editor on tablet](docs/images/tablet_vitalis_wt.png) | ![Controls view on tablet](docs/images/tablet_ctrl_view.png) | ![Fauna engine](docs/images/fw_fauna.png) | ![Vitalis engine](docs/images/fw_vitalis.png) |
 
-| `#60 GRIMM` Dark Ambient | Twin Filter & ADAA | Master & Insert FX Rack | Hold FX Performance |
+| Home & Quad-Track Mixer | `#58 FRODHES` Electric Piano | `#59 BS-MONO` Bass & Acid | `#60 GRIMM` Dark Ambient |
 | :---: | :---: | :---: | :---: |
-| ![Grimm engine](docs/images/fw_grimm.png) | ![Edit filter view](docs/images/fw_edit_filter.png) | ![FX view](docs/images/fw_fx.png) | ![Hold FX view](docs/images/fw_hold_fx.png) |
+| ![Home screen](docs/images/fw_home.png) | ![Frodhes engine](docs/images/fw_frodhes.png) | ![BS-Mono engine](docs/images/fw_bsmono.png) | ![Grimm engine](docs/images/fw_grimm.png) |
 
-See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide and [docs/RELEASE-NOTES-0.8.0.md](docs/RELEASE-NOTES-0.8.0.md) for the `0.8.0` release notes.
+See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide and [docs/RELEASE-NOTES-0.9.0.md](docs/RELEASE-NOTES-0.9.0.md) for the `0.9.0` release notes.
 
 ---
 
@@ -88,10 +94,10 @@ See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete co
 
 FrankenLucca Studio for Android is distributed via GitHub Releases:
 
-1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-0.8.0.apk`** (and optionally `FrankenLuccaStudio-0.8.0.apk.sha256`) from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
+1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-0.9.0.apk`** (and optionally `FrankenLuccaStudio-0.9.0.apk.sha256`) from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
 2. Allow your browser or file manager to install unknown apps if prompted (**Settings › Apps › Special app access › Install unknown apps**).
 3. **Samsung devices:** temporarily turn off **Auto Blocker** while installing (**Settings › Security and privacy › Auto Blocker**), then turn it back on.
-4. Open **`FrankenLuccaStudio-0.8.0.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
+4. Open **`FrankenLuccaStudio-0.9.0.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
 
 > [!IMPORTANT]
 > **Side-by-Side Coexistence with Upstream `Quixotic7/RemoteFM1Android`:**
@@ -99,8 +105,8 @@ FrankenLucca Studio for Android is distributed via GitHub Releases:
 
 Verify download integrity and release signature (optional):
 
-    shasum -a 256 -c FrankenLuccaStudio-0.8.0.apk.sha256    # macOS / Linux; Windows: certutil -hashfile FrankenLuccaStudio-0.8.0.apk SHA256
-    apksigner verify --print-certs FrankenLuccaStudio-0.8.0.apk
+    shasum -a 256 -c FrankenLuccaStudio-0.9.0.apk.sha256    # macOS / Linux; Windows: certutil -hashfile FrankenLuccaStudio-0.9.0.apk SHA256
+    apksigner verify --print-certs FrankenLuccaStudio-0.9.0.apk
 
 Expected fork release certificate digest:
 `Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`
@@ -125,7 +131,7 @@ FrankenLucca Studio maps Virtual Carts storage (`fs1` / SAF `RemoteFM1/` and `/s
   - `RfmEngine.kt`, `RfmLink.kt`, `FakeUnit.kt`, `RfmMidi.kt`, `Fm1Candidate.kt`, `LinkModels.kt`, `BleScanner.kt`, `AppModel.kt`, `AppMidi.kt`, `PlaybackService.kt`, `AudioOutput.kt`, `AudioControl.kt`.
   - `firmware/`: `Cores.kt`, `FirmwareCenter.kt`, `FirmwareLibrary.kt`, `FirmwareStore.kt`, `TabletStressBenchmark.kt`.
   - `midi/`: `MidiControllerProfiles.kt`, `MidiMap.kt`, `MidiLearn.kt`, `ControllerInput.kt`, `MidiSettings.kt`.
-  - `ui/faceplate/`: `Faceplate.kt`, `FaceplateLayout.kt`, `FaceplateState.kt`, `WorkstationControls.kt`, `ModMatrixOverlay.kt`, `PerformanceSurfaces.kt`, `DualKeybed.kt`, `PitchModWheels.kt`, `RibbonStrip.kt`, `Parts.kt`, `PanelFeed.kt`.
+  - `ui/faceplate/`: `Faceplate.kt`, `FaceplateLayout.kt`, `FaceplateState.kt`, `SoundLabPanel.kt`, `WorkstationControls.kt`, `ModMatrixOverlay.kt`, `PerformanceSurfaces.kt`, `DualKeybed.kt`, `PitchModWheels.kt`, `RibbonStrip.kt`, `Parts.kt`, `PanelFeed.kt`.
   - `ui/`: `MainScreen.kt`, `SheetPages.kt`, `DiagnosticsScreen.kt`, `FantasyViews.kt`, `MidiSheet.kt`.
   - `src/test`: PC-first JVM unit test suites (`VersionGuardTest`, `MidiControllerProfilesTest`, `Pads4x4RgbModesTest`, `WorkstationTrackChannelTest`, `WorkstationTelemetryTest`, `ModMatrixTest`, `WorkstationSysExTest`, `PerformanceSurfacesTest`, `RibbonStripTest`, `WorkstationLayoutTest`, `DualKeybedTest`, `DisplayScaleTest`, `LaunchkeyProfileTest`, `FirmwareLibraryTest`, `MidiMapTest`, `MidiSettingsTest`, `OmxTest`, `ManagerListTest`).
   - `src/androidTest`: Android instrumentation suites (`WorkstationUiTest`, `CoreTest`, `PerfTest`, `FrankenLuccaStressTest`, `AudioControlDeviceTest`, `LinkTest`, `MidiDevicesTest`, `PanelMidiTest`, `OmxScreenTest`, `ManagerTest`).
@@ -189,6 +195,7 @@ For physical FM-1 hardware linking (`1209:0001` USB or BLE-MIDI `03B80E5A-...`),
 ## Documentation & Release Notes
 
 - [Workstation User Manual (`docs/WORKSTATION-MANUAL.md`)](docs/WORKSTATION-MANUAL.md)
+- [Release Notes `0.9.0` (`docs/RELEASE-NOTES-0.9.0.md`)](docs/RELEASE-NOTES-0.9.0.md)
 - [Release Notes `0.8.0` (`docs/RELEASE-NOTES-0.8.0.md`)](docs/RELEASE-NOTES-0.8.0.md)
 - [Release Notes `0.7.0` (`docs/RELEASE-NOTES-0.7.0.md`)](docs/RELEASE-NOTES-0.7.0.md)
 - [Release Notes `0.6.0` (`docs/RELEASE-NOTES-0.6.0.md`)](docs/RELEASE-NOTES-0.6.0.md)

@@ -14,10 +14,16 @@ import com.quixotic7.remotefm1.ui.faceplate.PRect
 import com.quixotic7.remotefm1.ui.faceplate.PSize
 import com.quixotic7.remotefm1.ui.faceplate.PadLedStyle
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
+import com.quixotic7.remotefm1.ui.faceplate.V090WorkstationState
+import com.quixotic7.remotefm1.ui.faceplate.VitalisWavePreset
+import com.quixotic7.remotefm1.ui.faceplate.VitalisWavetableMath
 import com.quixotic7.remotefm1.ui.faceplate.WORKSTATION_MACROS
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationTelemPoller
+import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
 import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -277,12 +283,13 @@ class WorkstationLayoutTest {
         assertTrue(w.surfaceSwitcher.minY >= 492f && w.surfaceSwitcher.maxY <= 566f)
         assertFalse(overlaps(w.viewSwitcher, w.surfaceSwitcher))
 
-        assertEquals(PRect(144f, 608f, 1026f, 48f), w.ribbonStrip)
-        assertEquals(PRect(144f, 662f, 1026f, 154f), w.keybed)
-        assertEquals(PRect(24f, 610f, 108f, 206f), w.wheels)
-        // Extra clearance between paramKnobs and ribbonStrip
+        assertEquals(PRect(144f, 580f, 1026f, 48f), w.ribbonStrip)
+        assertEquals(PRect(144f, 634f, 1026f, 182f), w.keybed)
+        assertEquals(PRect(24f, 582f, 108f, 234f), w.wheels)
+        assertTrue("Expanded keybed/pad bay height >= 180dp", w.keybed.h >= 180f)
+        // Compact, collision-free clearance between paramKnobs and ribbonStrip
         w.paramKnobs.forEach { pk ->
-            assertTrue("paramKnob maxY (${pk.maxY}) well above ribbon (${w.ribbonStrip.minY})", pk.maxY + 25f <= w.ribbonStrip.minY)
+            assertTrue("paramKnob maxY (${pk.maxY}) above ribbon (${w.ribbonStrip.minY})", pk.maxY + 8f <= w.ribbonStrip.minY)
         }
     }
 
@@ -345,5 +352,217 @@ class WorkstationLayoutTest {
         assertEquals(12, parsedFx.fxId)
         assertTrue(parsedFx.ok)
         ui.applyWorkstationReply(parsedFx)
+    }
+
+    @Test
+    fun op118V090EncodingDecodingDefaultsAndFaunaEngine() {
+        assertEquals(0x76.toByte(), WorkstationSysEx.CMD_V090)
+
+        // Subop 0: stateV090Query()
+        val q = WorkstationSysEx.stateV090Query()
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x76, 0x00, 0xF7.toByte()),
+            q,
+        )
+
+        // Subop 1: manualSnapshot()
+        val m = WorkstationSysEx.manualSnapshot()
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x76, 0x01, 0xF7.toByte()),
+            m,
+        )
+
+        // Subop 2: quickRecall(act, slot)
+        val qrSave = WorkstationSysEx.quickRecall(act = 0, slot = 2)
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x76, 0x02, 0x00, 0x02, 0xF7.toByte()),
+            qrSave,
+        )
+        val qrLoad = WorkstationSysEx.quickRecall(act = 1, slot = 3)
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x76, 0x02, 0x01, 0x03, 0xF7.toByte()),
+            qrLoad,
+        )
+
+        // Subop 3: setV090Config(key, value)
+        val cfg = WorkstationSysEx.setV090Config(key = 6, value = 3)
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x76, 0x03, 0x06, 0x03, 0xF7.toByte()),
+            cfg,
+        )
+
+        // Subop 4: vitalisWriteWaveChunk (14-bit signed, 8192 bias -> lo7, hi7)
+        val samples = IntArray(16) { idx ->
+            when (idx) {
+                0 -> -8192 // -> 0 -> lo=0, hi=0
+                1 -> 0     // -> 8192 -> lo=0, hi=64
+                2 -> 8191  // -> 16383 -> lo=127, hi=127
+                else -> idx * 100
+            }
+        }
+        val waveFrame = WorkstationSysEx.vitalisWriteWaveChunk(slot = 1, frame = 3, chunk = 7, samples16 = samples)
+        assertEquals(43, waveFrame.size)
+        assertEquals(0x76.toByte(), waveFrame[5])
+        assertEquals(4.toByte(), waveFrame[6])
+        assertEquals(1.toByte(), waveFrame[7])
+        assertEquals(3.toByte(), waveFrame[8])
+        assertEquals(7.toByte(), waveFrame[9])
+        assertEquals(0, waveFrame[10].toInt() and 0x7F)
+        assertEquals(0, waveFrame[11].toInt() and 0x7F)
+        assertEquals(0, waveFrame[12].toInt() and 0x7F)
+        assertEquals(64, waveFrame[13].toInt() and 0x7F)
+        assertEquals(127, waveFrame[14].toInt() and 0x7F)
+        assertEquals(127, waveFrame[15].toInt() and 0x7F)
+        for (i in 1 until waveFrame.lastIndex) {
+            assertTrue("Wave payload 7-bit", (waveFrame[i].toInt() and 0x80) == 0)
+        }
+
+        // Subop 5: vitalisWriteHarmChunk
+        val mags = IntArray(16) { it * 8 }
+        val harmFrame = WorkstationSysEx.vitalisWriteHarmChunk(slot = 2, frame = 5, chunk = 1, mags16 = mags)
+        assertEquals(27, harmFrame.size)
+        assertEquals(5.toByte(), harmFrame[6])
+        assertEquals(2.toByte(), harmFrame[7])
+        assertEquals(5.toByte(), harmFrame[8])
+        assertEquals(1.toByte(), harmFrame[9])
+        assertEquals(120, harmFrame[10 + 15].toInt() and 0x7F)
+
+        // Subop 6: vitalisAudioToWt
+        val audioWt = WorkstationSysEx.vitalisAudioToWt(slot = 3, mode = 2, act = 0)
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x76, 0x06, 0x03, 0x02, 0x00, 0xF7.toByte()),
+            audioWt,
+        )
+
+        // Decode subop 0 36-byte reply
+        val stateReply = ByteArray(WorkstationSysEx.V090_STATE_REPLY_BYTES).apply {
+            this[0] = 0xF0.toByte()
+            this[1] = 0x7D; this[2] = 0x46; this[3] = 0x4C; this[4] = 0x63; this[5] = 0x76
+            this[6] = 0 // subop 0
+            this[7] = 2 // trk T3
+            this[8] = 62 // FAUNA
+            this[9] = 1 // voiceAlloc ACTIVE
+            this[10] = 1 // takeover JOIN
+            this[11] = 75 // voiceSpread
+            this[12] = 1 // lcdTone NIGHT_DIM
+            this[13] = 1 // junoVca GATE
+            this[14] = 1 // junoVcfInv true
+            this[15] = 3 // junoChorus I+II
+            this[16] = 44 // junoLfoDly
+            // modDelta0..7 (64 = 0)
+            this[17] = (64 + 25).toByte()
+            this[18] = (64 - 18).toByte()
+            for (k in 2 until 8) this[17 + k] = 64
+            // joinDir0..7
+            this[25] = 1 // turnUp
+            this[26] = 2 // turnDown
+            for (k in 2 until 8) this[25 + k] = 0
+            this[33] = 2 // vitalisUsrBank USR2
+            this[34] = 1 // vitalisOscMod FM
+            this[35] = 0xF7.toByte()
+        }
+        val parsedState = parseWorkstationSysExReply(stateReply) as WorkstationSysExReply.V090State
+        assertEquals(2, parsedState.state.trk)
+        assertEquals(62, parsedState.state.engineId)
+        assertEquals(1, parsedState.state.voiceAlloc)
+        assertEquals(1, parsedState.state.takeover)
+        assertEquals(75, parsedState.state.voiceSpread)
+        assertEquals(1, parsedState.state.lcdTone)
+        assertEquals(1, parsedState.state.junoVca)
+        assertTrue(parsedState.state.junoVcfInv)
+        assertEquals(3, parsedState.state.junoChorus)
+        assertEquals(44, parsedState.state.junoLfoDly)
+        assertEquals(25, parsedState.state.modDelta[0])
+        assertEquals(-18, parsedState.state.modDelta[1])
+        assertEquals(0, parsedState.state.modDelta[7])
+        assertEquals(1, parsedState.state.joinDir[0])
+        assertEquals(2, parsedState.state.joinDir[1])
+        assertEquals(2, parsedState.state.vitalisUsrBank)
+        assertEquals(1, parsedState.state.vitalisOscMod)
+        assertTrue(parsedState.state.synced)
+
+        // Decode subop 1 & 2 replies and apply into FaceplateUi
+        val ui = FaceplateUi()
+        assertFalse(ui.v090State.synced)
+        assertEquals(0, ui.v090State.takeover)
+        assertEquals(List(8) { 0 }, ui.v090State.modDelta)
+        assertEquals(List(8) { 0 }, ui.v090State.joinDir)
+
+        ui.applyWorkstationReply(parsedState)
+        assertEquals(62, ui.liveEngineId)
+        assertEquals(2, ui.activePart)
+        assertEquals(25, ui.v090State.modDelta[0])
+        assertEquals(1, ui.v090State.joinDir[0])
+
+        val manualReply = byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x76, 0x01, 0x01, 0x00, 0xF7.toByte())
+        val parsedManual = parseWorkstationSysExReply(manualReply) as WorkstationSysExReply.V090ManualAck
+        assertEquals(1, parsedManual.trk)
+        assertTrue(parsedManual.ok)
+        ui.applyWorkstationReply(parsedManual)
+        assertEquals(1, ui.activePart)
+
+        val qrReply = byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x76, 0x02, 0x00, 0x02, 0x00, 0x0D, 0xF7.toByte())
+        val parsedQr = parseWorkstationSysExReply(qrReply) as WorkstationSysExReply.V090QuickRecallAck
+        assertEquals(0, parsedQr.act)
+        assertEquals(2, parsedQr.slot)
+        assertTrue(parsedQr.ok)
+        assertEquals(0x0D, parsedQr.validMask)
+        ui.applyWorkstationReply(parsedQr)
+        assertEquals(0x0D, ui.v090State.quickRecallMask)
+
+        // #62 FAUNA registered
+        val fauna = frankenLuccaEngineById(62)
+        assertEquals("FAUNA", fauna?.name)
+        assertEquals("Mutable & Physical", fauna?.family)
+
+        // Wave Lines -> 256-sample interpolation & chunk streaming
+        val ramp = FloatArray(32) { i -> -1f + 2f * i / 31f }
+        val interp = VitalisWavetableMath.interpolateNodesTo256(ramp)
+        assertEquals(256, interp.size)
+        assertEquals(-8191, interp[0])
+        assertEquals(8191, interp[255])
+        for (i in 1 until 256) {
+            assertTrue("Monotonic ramp sample[$i]", interp[i] >= interp[i - 1])
+        }
+        val waveChunks = VitalisWavetableMath.buildWaveChunkFrames(slot = 0, frame = 0, samples256 = interp)
+        assertEquals(16, waveChunks.size)
+        assertEquals(0.toByte(), waveChunks[0][9])
+        assertEquals(15.toByte(), waveChunks[15][9])
+
+        val harmPresets = VitalisWavetableMath.presetHarmonics(VitalisWavePreset.SQUARE)
+        assertEquals(64, harmPresets.size)
+        assertEquals(127, harmPresets[0])
+        assertEquals(0, harmPresets[1])
+        val harmChunks = VitalisWavetableMath.buildHarmChunkFrames(slot = 1, frame = 2, mags64 = harmPresets)
+        assertEquals(4, harmChunks.size)
+
+        // Poller with v090Enabled = true sends stateV090Query alongside requestTelem
+        val poller = WorkstationTelemPoller(throttleMs = 120L).apply {
+            telemUi = ui
+            v090Enabled = true
+        }
+        val sent = mutableListOf<ByteArray>()
+        var inbox = listOf(stateReply)
+        poller.poll(
+            booted = true,
+            namesGen = 1,
+            nowMs = 100L,
+            canPollHost = true,
+            setTelemEnabled = {},
+            sendSysEx = { sent.add(it); true },
+            takeSysEx = { val out = inbox; inbox = emptyList(); out },
+        )
+        assertTrue(sent.any { it.contentEquals(WorkstationSysEx.requestTelem(arm = true)) })
+        assertTrue(sent.any { it.contentEquals(WorkstationSysEx.stateV090Query()) })
+        assertEquals(1, poller.v090Updates)
+
+        // Defaults check
+        val def = V090WorkstationState()
+        assertEquals(0, def.voiceAlloc)
+        assertEquals(0, def.takeover)
+        assertEquals(0, def.voiceSpread)
+        assertEquals(0, def.lcdTone)
+        assertFalse(def.junoVcfInv)
+        assertFalse(def.synced)
     }
 }

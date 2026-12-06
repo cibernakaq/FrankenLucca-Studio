@@ -9,6 +9,7 @@ package com.quixotic7.remotefm1.ui.faceplate
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -82,11 +84,13 @@ import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.color
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 // ---------------------------------------------------------------- shared drawing
 
@@ -196,8 +200,16 @@ object DisplayGeometry {
 /** the bezel and the core's framebuffer (240 x 240 classic or fb1 rectangular), nearest-neighbour, snapped to whole
  *  device pixels when that keeps at least 92 % of the fitted room */
 @Composable
-fun DisplayView(feed: PanelFeed, theme: Theme, size: Float, modifier: Modifier = Modifier, height: Float = size) {
+fun DisplayView(
+    feed: PanelFeed,
+    theme: Theme,
+    size: Float,
+    modifier: Modifier = Modifier,
+    height: Float = size,
+    tone: DisplayTone = DisplayTone.DEFAULT,
+) {
     val density = LocalDensity.current.density
+    val colorFilter = remember(tone) { tone.colorFilter() }
     Canvas(modifier.size(size.dp, height.dp).semantics { contentDescription = "FM-1 display" }) {
         val pxW = this.size.width
         val pxH = this.size.height
@@ -222,7 +234,8 @@ fun DisplayView(feed: PanelFeed, theme: Theme, size: Float, modifier: Modifier =
                       srcSize = androidx.compose.ui.unit.IntSize(dw, dh),
                       dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt()),
                       dstSize = androidx.compose.ui.unit.IntSize(lw.roundToInt(), lh.roundToInt()),
-                      filterQuality = FilterQuality.None)
+                      filterQuality = FilterQuality.None,
+                      colorFilter = colorFilter)
         }
     }
 }
@@ -383,7 +396,8 @@ fun KnobLabelBadge(
 @Composable
 fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifier: Modifier = Modifier,
              labelWidth: Float? = null, onSwipe: ((Int) -> Unit)? = null,
-             labelOverride: String? = null, syncedNormVal: Int? = null) {
+             labelOverride: String? = null, syncedNormVal: Int? = null,
+             modDelta: Int = 0, joinDir: Int = 0, joinActive: Boolean = false) {
     val lf = FaceplateLayout.knobLabelHeight(size)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
@@ -538,7 +552,16 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
         )
         Spacer(Modifier.height(3.dp))
         Box(contentAlignment = Alignment.BottomCenter) {
-            KnobBody(knob, size, theme, feed, syncedNormVal = if (useSyncedRing) syncedNormVal else null)
+            KnobBody(
+                knob = knob,
+                size = size,
+                theme = theme,
+                feed = feed,
+                syncedNormVal = if (useSyncedRing) syncedNormVal else null,
+                modDelta = modDelta,
+                joinDir = joinDir,
+                joinActive = joinActive,
+            )
             val eff = feed.effectivePrecision
             if (dragging && eff != KnobPrecision.NORMAL) {
                 Box(
@@ -560,21 +583,60 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
                         maxLines = 1,
                     )
                 }
+            } else if (joinActive && joinDir != 0) {
+                KnobJoinCatchBadge(joinDir = joinDir, knobSize = size)
             }
         }
     }
 }
 
 @Composable
-fun KnobBody(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, syncedNormVal: Int? = null) {
+fun KnobJoinCatchBadge(joinDir: Int, knobSize: Float, modifier: Modifier = Modifier) {
+    val glyph = if (joinDir == 1) "▲" else "▼"
+    val spoken = if (joinDir == 1) "Turn up to catch value" else "Turn down to catch value"
+    val amber = Color(0xFFFFB020)
+    Box(
+        modifier
+            .offset(y = 3.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Palette.sheetBackground.copy(alpha = 0.92f))
+            .border(1.dp, amber.copy(alpha = 0.80f), RoundedCornerShape(50))
+            .padding(horizontal = 4.dp, vertical = 0.5.dp)
+            .testTag("knob-join-badge")
+            .semantics { contentDescription = spoken },
+    ) {
+        BasicText(
+            glyph,
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(max(7f, rnd(knobSize * 0.15f))),
+                color = amber,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun KnobBody(
+    knob: PanelKnob,
+    size: Float,
+    theme: Theme,
+    feed: PanelFeed,
+    syncedNormVal: Int? = null,
+    modDelta: Int = 0,
+    joinDir: Int = 0,
+    joinActive: Boolean = false,
+) {
     Box(Modifier.size(size.dp)) {
-        KnobFace(knob, size, theme, feed, syncedNormVal)
+        KnobFace(knob, size, theme, feed, syncedNormVal, modDelta, joinDir, joinActive)
         LearnRing(MidiTarget.knob(knob).id, size, theme, feed.learn)
         if (knob == PanelKnob.MASTER) PotMark(size, theme, feed.pickup)
     }
 }
 
-/** Shared rotary knob cap + glowing LED ring arc renderer used by both Panel knobs and Workstation Macro knobs. */
+/** Shared rotary knob cap + glowing LED ring arc + Vital-inspired modulation arc + JOIN catch marker renderer. */
 fun DrawScope.drawRotaryKnobCap(
     sizeDp: Float,
     theme: Theme,
@@ -582,6 +644,9 @@ fun DrawScope.drawRotaryKnobCap(
     arcStartDeg: Float? = null,
     arcSweepDeg: Float? = null,
     directRing: Boolean = false,
+    modDelta: Int = 0,
+    joinDir: Int = 0,
+    joinActive: Boolean = false,
 ) {
     val px = this.size.width
     val u = px / 100f
@@ -619,6 +684,92 @@ fun DrawScope.drawRotaryKnobCap(
             style = trackStroke,
         )
     }
+    // Live PARAM 8 modulation arc (Vital-inspired outer cyan/mint modulation ring)
+    if (modDelta != 0) {
+        val anchorDeg = if (arcStartDeg == 135f && arcSweepDeg != null) {
+            (135f + arcSweepDeg).coerceIn(135f, 405f)
+        } else {
+            val wrapped = ((pointerDeg % 360f) + 360f) % 360f
+            val canvasA = (wrapped + 270f) % 360f
+            if (canvasA < 135f) canvasA + 360f else canvasA
+        }.coerceIn(135f, 405f)
+        val rawTarget = (anchorDeg + (modDelta.coerceIn(-64, 63) / 64f) * 180f).coerceIn(135f, 405f)
+        var modSweep = rawTarget - anchorDeg
+        if (abs(modSweep) < 3.5f) {
+            modSweep = if (modDelta > 0) min(3.5f, 405f - anchorDeg) else -min(3.5f, anchorDeg - 135f)
+        }
+        if (abs(modSweep) > 0.4f) {
+            val modPad = 1.6f * u
+            val modBox = Offset(modPad, modPad)
+            val modSize = Size(px - 2f * modPad, px - 2f * modPad)
+            val modCyan = Color(0xFF3EE8C8)
+            drawArc(
+                color = modCyan.copy(alpha = 0.28f),
+                startAngle = anchorDeg,
+                sweepAngle = modSweep,
+                useCenter = false,
+                topLeft = modBox,
+                size = modSize,
+                style = Stroke(5.2f * u, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = modCyan,
+                startAngle = anchorDeg,
+                sweepAngle = modSweep,
+                useCenter = false,
+                topLeft = modBox,
+                size = modSize,
+                style = Stroke(2.4f * u, cap = StrokeCap.Round),
+            )
+        }
+    }
+    // JOIN takeover directional catch arc & arrowhead (amber ▲ / ▼)
+    if (joinActive && joinDir != 0) {
+        val amber = Color(0xFFFFB020)
+        val joinPad = 1.5f * u
+        val joinBox = Offset(joinPad, joinPad)
+        val joinSize = Size(px - 2f * joinPad, px - 2f * joinPad)
+        val startA = if (joinDir == 1) 310f else 230f
+        val sweepA = if (joinDir == 1) 70f else -70f
+        drawArc(
+            color = amber.copy(alpha = 0.34f),
+            startAngle = startA,
+            sweepAngle = sweepA,
+            useCenter = false,
+            topLeft = joinBox,
+            size = joinSize,
+            style = Stroke(6.0f * u, cap = StrokeCap.Round),
+        )
+        drawArc(
+            color = amber,
+            startAngle = startA,
+            sweepAngle = sweepA,
+            useCenter = false,
+            topLeft = joinBox,
+            size = joinSize,
+            style = Stroke(2.8f * u, cap = StrokeCap.Round),
+        )
+        val tipRad = Math.toRadians((startA + sweepA).toDouble())
+        val rTip = px / 2f - joinPad
+        val cx = px / 2f
+        val cy = px / 2f
+        val tx = cx + (rTip * cos(tipRad)).toFloat()
+        val ty = cy + (rTip * sin(tipRad)).toFloat()
+        val tangentDir = if (joinDir == 1) 1.0 else -1.0
+        val tangX = (-sin(tipRad) * tangentDir).toFloat()
+        val tangY = (cos(tipRad) * tangentDir).toFloat()
+        val normX = cos(tipRad).toFloat()
+        val normY = sin(tipRad).toFloat()
+        val arrowLen = 7.2f * u
+        val arrowHalfW = 4.2f * u
+        val arrow = Path().apply {
+            moveTo(tx + tangX * arrowLen * 0.45f, ty + tangY * arrowLen * 0.45f)
+            lineTo(tx - tangX * arrowLen * 0.55f + normX * arrowHalfW, ty - tangY * arrowLen * 0.55f + normY * arrowHalfW)
+            lineTo(tx - tangX * arrowLen * 0.55f - normX * arrowHalfW, ty - tangY * arrowLen * 0.55f - normY * arrowHalfW)
+            close()
+        }
+        drawPath(arrow, amber)
+    }
     val bodyInset = 7.5f * u
     val r = px / 2f - bodyInset
     val c = Offset(px / 2f, px / 2f)
@@ -654,7 +805,16 @@ fun DrawScope.drawRotaryKnobCap(
 }
 
 @Composable
-private fun KnobFace(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, syncedNormVal: Int? = null) {
+private fun KnobFace(
+    knob: PanelKnob,
+    size: Float,
+    theme: Theme,
+    feed: PanelFeed,
+    syncedNormVal: Int? = null,
+    modDelta: Int = 0,
+    joinDir: Int = 0,
+    joinActive: Boolean = false,
+) {
     Canvas(Modifier.size(size.dp)) {
         feed.knobs.version
         val deg: Float
@@ -684,6 +844,9 @@ private fun KnobFace(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed
             arcStartDeg = arcStart,
             arcSweepDeg = arcSweep,
             directRing = knob == PanelKnob.MASTER && feed.touchMode == TouchMode.DIRECT,
+            modDelta = modDelta,
+            joinDir = joinDir,
+            joinActive = joinActive,
         )
     }
 }

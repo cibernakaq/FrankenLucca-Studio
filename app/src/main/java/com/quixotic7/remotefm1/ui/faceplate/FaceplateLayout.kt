@@ -546,9 +546,9 @@ object FaceplateLayout {
                     perfButtons = perfButtons,
                     consoleButtons = console,
                     octWell = Well(24f, 486f, 224f, 68f, 5f, 6f, 14f, 10f, 14f),
-                    wheels = PRect(24f, 610f, 108f, 206f),
-                    ribbonStrip = PRect(144f, 608f, 1026f, 48f),
-                    keybed = PRect(144f, 662f, 1026f, 154f),
+                    wheels = PRect(24f, 582f, 108f, 234f),
+                    ribbonStrip = PRect(144f, 580f, 1026f, 48f),
+                    keybed = PRect(144f, 634f, 1026f, 182f),
                     keyWidth = null,
                     pageDots = false,
                 )

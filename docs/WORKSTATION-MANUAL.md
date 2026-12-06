@@ -1,8 +1,8 @@
-# FrankenLucca Studio Workstation Manual (`0.8.0`)
+# FrankenLucca Studio Workstation Manual (`0.9.0`)
 
-**FrankenLucca Studio** transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v0.80`)**.
+**FrankenLucca Studio** transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v0.90`)**.
 
-This manual covers every faceplate control, view mode, performance surface, MIDI controller profile, synthesis engine, Virtual Carts folder layout, core switching workflow, reset option, and stress benchmark in **FrankenLucca Studio `0.8.0`**.
+This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface, MIDI controller profile, synthesis engine, Virtual Carts folder layout, core switching workflow, reset option, and stress benchmark in **FrankenLucca Studio `0.9.0`**.
 
 ---
 
@@ -24,22 +24,23 @@ On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill sits directly ab
 ## 2. Faceplate Controls Reference
 
 ### Top Status Row
-- **Link / Mode Chip:** Displays the active host mode (`Emulator`, `Linked`, or `In use`) with a live status dot.
+- **Link / Mode Chip:** Displays the active host mode (`NATIVE 2C` when running dual-core native ARM64, `WASM` for imported `.rfm1`, or `FM-1 linked` / `FM-1 in use` over USB) with a live status dot.
 - **Stereo VU & CPU Health Pill (`VuHealthPill`):** Displays dual-channel real-time output meters, overall CPU/core load percentage (`cpu%`), and audio underrun alerts. Tap the pill to view a live readout of CPU load, underruns, and active knob touch mode.
 - **Sheet Grabber:** Tap or swipe down on the centered handle to open the pull-down **Controls / Firmware / MIDI & audio / Settings** sheet.
 - **Knob Precision Pill (`1×` / `FINE` / `SFINE`):** Tap to cycle rotary precision (`1×`, `FINE`, `SFINE`); long-press to toggle directly between `1×` and `SFINE`.
 - **Firmware Wordmark:** Shows the active core name (e.g., `FRANKENLUCCA`). Tap to jump straight to the **Firmware** page.
 
 ### `4:3` (`480×360`) Interactive LCD (`touch1`)
-- Renders the paired core's native `480×360` (`4:3`) RGB565 framebuffer with nearest-neighbor integer pixel snapping and a `1.50×` default display scale (configurable across `1×`, `1.25×`, `1.50×`, `1.75×`, `2×` in **Settings › Display**).
-- Supports direct `touch1` (`rfm1_touch`) canvas interaction: tap tabs, drag sliders, scrub waveforms, and select parameters directly on the LCD.
-- An optional **Screen protector** toggle in the pull-down sheet renders a peelable protective film overlay in landscape layouts.
+- Renders the paired core's native `480×360` (`4:3`) RGB565 framebuffer with nearest-neighbor integer pixel snapping, clean unobstructed bezel edges (no protective film sticker overlay), and a `1.50×` default display scale (configurable across `1×`, `1.25×`, `1.50×`, `1.75×`, `2×` in **Settings › Display**).
+- **Display Tone Calibration (`Soft Studio` Default) & Low-Glare Chassis Themes:** GPU-accelerated `ColorMatrix` calibration reduces eye fatigue out of the box (**`Soft Studio`**: `78%` saturation, `86%` brightness, `95%` contrast), with instant presets (**`Soft Studio`**, **`Night Dim`** `68%/74%`, **`Vivid 100%`** `100%/100%`, **`Warm Amber`** `75%/85%`) plus manual **Saturation** (`40..100%`) and **Brightness** (`50..100%`) sliders in **Settings › Display**. Pair with low-glare chassis themes (**`Dark Slate`**, **`Warm Graphite`**, **`Nocturne Ash`**) in **Settings › Theme** for extended studio sessions.
 
 | Home & Quad-Track Mixer | Twin Filter & ADAA | Master & Insert FX Rack | Hold FX Performance |
 | :---: | :---: | :---: | :---: |
 | ![Home screen](images/fw_home.png) | ![Edit filter view](images/fw_edit_filter.png) | ![FX view](images/fw_fx.png) | ![Hold FX view](images/fw_hold_fx.png) |
 
-### Always-Visible Navigation Knobs (`WorkstationNavKnobDeck`)
+- Supports direct `touch1` (`rfm1_touch`) canvas interaction: tap tabs, drag sliders, scrub waveforms, draw `VITALIS` curves/harmonics directly on the LCD, and trigger controls across every engine view.
+
+### 4 Navigation Knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`)
 Positioned beside the LCD in `WS` view so core navigation remains available regardless of the under-LCD knob bank:
 - **`MASTER`:** Global output level (`0..1023`). Also syncs with Ableton Move level and learned hardware pots (with soft-pickup indicator).
 - **`SELECT`:** Navigates pages, lists, and parameter cursors.
@@ -55,6 +56,7 @@ Positioned beside the LCD in `WS` view so core navigation remains available rega
 - **`RST` (`ED_CRV op 116`):**
   - **1-Tap `RST`:** Resets the active UI page's parameters (`Reset Page`).
   - **Long-Press `RST`:** Opens the **`RESET (TRACK T1..T4)`** modal with **`Reset Page`**, **`Reset Group`**, and **`Reset Track Sound`** options.
+- **`LAB` (`ED_CRV op 118`):** Opens **`Sound Lab`** for `MANUAL`, `Q1–Q4` Quick Recall, `JN-80 / VOICE` panel controls, and the `VITALIS` Visual Wavetable Editor.
 
 ### 8 Under-LCD Knobs (`WorkstationParamDeck`) & `PARAM 8 | MACROS 1–8`
 Directly below the `4:3` display sit 8 simultaneous rotary knobs controlled by the **`PARAM 8 | MACROS 1–8`** bank pill:
@@ -62,7 +64,7 @@ Directly below the `4:3` display sit 8 simultaneous rotary knobs controlled by t
 - **`PARAM 8` Bank:**
   - **`KN1..KN4` (Knobs 1–4):** Drive Row 1 synthesis parameters (`PanelKnob.KN`).
   - **`K5..K8` (Knobs 5–8):** Drive Row 2 synthesis parameters (`WorkstationSysEx.knobRow2`, `ED_CRV op 112`).
-  - **Live Telemetry & Illuminated Bold LED Halos (`ED_CRV op 113`):** The workstation continuously polls and receives real-time 6-character parameter labels (`CUT`, `RES`, `ATK`, `1 LVL`, etc.) and normalized `0..127` ring positions for all 8 slots. Active synced labels render inside bold `KnobLabelBadge` pills framed by an illuminated LED halo (`glowRoundRect`) for immediate legibility in studio or stage lighting. Local touch gestures hold visual priority during active drags so rings never jitter.
+  - **Live Telemetry, Modulation Arcs & `JOIN` Catch Badges (`ED_CRV op 113 & 118`):** The workstation continuously polls real-time 6-character parameter labels and `0..127` values into bold `KnobLabelBadge` pills with illuminated LED halos. When a parameter is modulated by an LFO or envelope, an **outer cyan modulation arc** animates around the knob collar in real time. When **`Takeover = JOIN`** is active and a physical or panel control has not yet matched the stored patch value, an **amber `▲` / `▼` `JOIN` directional catch arc and badge** shows which way to turn to pick up the parameter smoothly without jumps.
 - **`MACROS 1–8` Bank (`CC 56..63`):**
   - Dedicated real-time performance macros: **`TIMB`** (`CC 56`), **`ENV`** (`CC 57`), **`FILT`** (`CC 58`), **`CHAR`** (`CC 59`), **`MOTN`** (`CC 60`), **`SPAC`** (`CC 61`), **`DRIV`** (`CC 62`), and **`PTCH`** (`CC 63`).
   - Each macro encoder features a bipolar 12-o'clock LED ring and a slim latching **`M1..M8`** toggle button directly beneath (toggles `0` ↔ `127`).
@@ -73,7 +75,7 @@ Directly below the `4:3` display sit 8 simultaneous rotary knobs controlled by t
 - **Two-Finger Precision Modifier:** Touch a second finger anywhere on screen while turning a knob to temporarily engage **`FINE`** (from `1×`) or **`SFINE`** (from `FINE`/`SFINE`).
 
 ### Engine Switcher, Track Routing (`T1..T4`), Performance & Console Strips
-- **`< ENG | ENGINE | ENG >` (`WorkstationEngineSwitcher`):** Step backward or forward across all **61 synthesis engines**, or tap the center engine pill to open the 6-family **61-Engine Modal Picker**.
+- **`< ENG | ENGINE | ENG >` (`WorkstationEngineSwitcher`):** Step backward or forward across all **62 synthesis engines**, or tap the center engine pill to open the 6-family **62-Engine Modal Picker**.
 - **`T1`, `T2`, `T3`, `T4` (`WorkstationPartStrip`):** Selects the active track immediately (`WorkstationSysEx.partSelect` + `FaceplateUi.optimisticPartSelect`). When **Ch1 Active-Track Follower (`ROUTE_FOLW`)** is active, selecting `T1..T4` automatically routes incoming Channel 1 controller MIDI and on-screen playing surfaces to that track.
 - **Performance Strip:**
   - **`LATCH`:** Toggles Arpeggiator Hold/Latch (with live LED indicator synced to firmware state).
@@ -103,13 +105,45 @@ Opened via **`MOD`** in the quick-nav bar (`ED_CRV op 115`):
 
 ---
 
-## 3. Bottom Performance Surfaces (`KEYS | 2ROW | PADS | SKIFF`)
+## 3. Sound Lab (`ED_CRV op 118`)
+
+Tap **`LAB`** in the quick-nav bar (or open **Controls › Sound Lab** in the sheet) to launch **`Sound Lab`**, a dedicated tactile studio drawer for instant snapshots, Juno/voice shaping, and live `VITALIS` wavetable synthesis.
+
+| `Sound Lab` — `MANUAL`, `Q1–Q4` & `JN-80 / VOICE` | `VITALIS WT` — `Wave Lines`, `Harmonics` & `Audio → WT` |
+| :---: | :---: |
+| ![Sound Lab JN-80 and Voice panel](images/tablet_sound_lab.png) | ![Vitalis Wavetable Editor in Sound Lab](images/tablet_vitalis_wt.png) |
+
+### `MANUAL` Snapshot & `Q1..Q4` Quick Recall
+- **`MANUAL`:** Syncs your current physical panel knob positions directly to the active track (`T1..T4`), ideal for turning a preset into a live "what you see is what you get" hardware patch.
+- **`Q1..Q4` Quick Recall:** Four instant engine + preset memory slots with active status dots. Tap **`Q1..Q4`** to recall immediately; long-press a slot (or toggle **`SAVE` / `SAVE ON`**) to store the active track's sound.
+
+### `JN-80 / VOICE` Panel
+- **`Voice Alloc` (`STEAL` | `ACTIVE`):** Choose between classic voice stealing or active-priority voice allocation when polyphony saturates.
+- **`Takeover` (`JUMP` | `JOIN`):** Switch between immediate parameter `JUMP` or smooth **`JOIN`** soft-takeover (which displays amber `▲` / `▼` catch badges on `PARAM 8` knobs until you cross the stored value).
+- **`Voice Spread` (`0..100%`):** Widens per-voice stereo panning across the soundstage.
+- **`LCD Tone` (`Soft` | `Night` | `Vivid`):** Syncs LCD calibration directly between firmware state and **Settings › Display**.
+- **`JN-80 Analog Panel`:**
+  - **`Juno VCA` (`ENV` | `GATE`):** Switches between envelope-shaped VCA dynamics and punchy organ-style gate VCA.
+  - **`Juno VCF Invert`:** Inverts the filter envelope polarity for sweeping downward or inverted swells.
+  - **`Juno Chorus` (`OFF` | `I` | `II` | `I+II`):** Engages classic dual-mode analog BBD stereo chorus.
+  - **`LFO Delay` (`0..127`):** Sets delayed onset before LFO vibrato/filter modulation fades in after note-on.
+
+### `VITALIS WT` — Visual Wavetable Editor (`#61 VITALIS`)
+- **Bank, Slot & Frame Selection:** Target factory **`FACT`** or custom **`USR1..USR4`** wavetable banks, choose your **`Edit Target`** (`USR1..USR4`), and pick any of the **8 morph frames (`F1..F8`)**.
+- **`FM / RM Osc` (`OFF` | `FM` | `RM`) & `Osc Mod Amt` (`0..127`):** Add phase/frequency or ring modulation directly inside the `VITALIS` oscillator stage.
+- **`Wave Lines` Touch Curve Painter:** Draw custom single-cycle waveforms with your finger across 32 interpolated control nodes (streamed as 256 signed 14-bit samples via `Op 118 subop 4`), or load starter curves (**`Sine`**, **`Saw`**, **`Square`**, **`Fold`**).
+- **`Harmonics` (`Harmonic Editor`):** Sculpt a 64-bar partial spectrum (`0..127` magnitudes streamed via `Op 118 subop 5`) or initialize from **`Sine`**, **`Saw`**, **`Square`**, and **`Fold`** harmonic profiles.
+- **`Audio → WT` Extraction:** Select an **`Extract Mode`** (**`Blend`**, **`Pitch Splice`**, or **`Vocode`**) and tap **`EXTRACT AUDIO -> USR1..4`** (`Op 118 subop 6`) to capture live audio into the selected user wavetable slot.
+
+---
+
+## 4. Bottom Performance Surfaces (`KEYS | 2ROW | PADS | SKIFF`)
 
 Switch surfaces in one tap using the bottom-right **`KEYS | 2ROW | PADS | SKIFF`** pill or in **Settings › Keys**:
 
 1. **`KEYS` — `Compact Test`:** Slim single-row audition keybed (`F3..G5` default, octave-shiftable `±2` octaves) with optional `HOLD` latch and `1–16` step numbers. Ideal when playing primarily from an external 3+ octave MIDI keyboard.
 2. **`2ROW` — `2-Row 8-Oct`:** Dual stacked keyboard rows spanning **`C0..C8`** (`57` natural keys) with an interactive overview pan bar, `HOLD` latch, and adjustable horizontal zoom (**`8–28` natural keys per row** via pinch/header or **Settings › Keys › Keys per row**).
-3. **`PADS` — `4×4 RGB Pads` Pro:** Velocity-sensitive (`56..127` by vertical strike position) 16-pad multi-touch matrix with **6 sub-modes** and **3 RGB LED styles** (`LED:RNB` Rainbow, `LED:FAM` Family, `LED:PLS` Beat Pulse):
+3. **`PADS` — `4×4 RGB Pads` Pro:** Velocity-sensitive (`56..127` by vertical strike position) 16-pad multi-touch matrix with **enlarged, comfortable pad spacing**, **6 sub-modes**, and **3 RGB LED styles** (`LED:RNB` Rainbow, `LED:FAM` Family, `LED:PLS` Beat Pulse):
    - **`SCALE` (`Scale & Chords`):** Top two rows play diatonic triads (`I..VIII`) with chord quality badges; bottom two rows play single scale notes. Tap the header pills to cycle **Root (`C..B`)**, **Scale (`Major`, `Minor`, `Dorian`, `Phrygian`, `Lydian`, `Mixolydian`, `Harm Min`, `Min Pent`)**, and **Octave (`1..5`)**.
    - **`DRUM` (`GM Drums`):** 16 GM percussion pads (`36 KICK`..`51 RIDE`). Toggle **`ACT`** (active track) vs **`CH 10`** channel routing, cycle beat-synced **Note Repeat (`RPT OFF`, `RPT 1/8`, `RPT 1/16`, `RPT 1/32`)**, and use built-in **Hi-Hat Choke** (`42` CHH / `44` PHH / `46` OHH automatically mute each other with **`HH CHK*`** feedback).
    - **`SMPL` (`Samples & SFZ`):** Top 8 pads trigger or save sample slots (`SMPL 1..8`, `CC 80..87` with **`SAVE`** arming); bottom 8 pads play `.sfz` multi-sample bank notes across **`BANK 1..4`** (MIDI notes `36..99`).
@@ -124,7 +158,7 @@ Switch surfaces in one tap using the bottom-right **`KEYS | 2ROW | PADS | SKIFF`
 
 ---
 
-## 4. Controller Setup, 8 Auto-Detected Profiles & Learn Mode
+## 5. Controller Setup, 8 Auto-Detected Profiles & Learn Mode
 
 ### Connecting a Budget 3+ Octave USB or BLE MIDI Controller
 1. Plug in your USB-C / USB-OTG MIDI keyboard or pair a BLE-MIDI device via **MIDI & audio › Bluetooth MIDI devices**.
@@ -164,28 +198,32 @@ FrankenLucca Studio automatically detects your connected hardware (or lets you p
 
 ---
 
-## 5. Complete 61 Selectable Synthesis Engines
+## 6. Complete 62 Selectable Synthesis Engines
 
-Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) to choose any of the **61 selectable FrankenLucca Unleashed engines** across 6 families:
+Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) to choose any of the **62 selectable FrankenLucca Unleashed engines** across 6 families:
 
 | Family | Count | Selectable Engines (Name & Firmware ID) |
 | :--- | :---: | :--- |
 | **Analog & Bass** | 15 | `ANALOG` (0), `VA PRO` (56), `P5 REV4` (32), `P600` (48), `PROPHET` (24), `RODEO` (44), `MARE` (45), `JUNO` (26), `SEM` (41), `HADES` (42), `CS80` (18), `ACID` (28), **`BS-MONO`** (59), `SUPER` (20), `TRIO` (6) |
 | **FM, PD & Organ** | 7 | `FM6` (12), `FMX` (46), `HYPER8` (55), `TONE` (31), `CZ` (27), `PHASE` (2), `WHEEL` (7) |
 | **Wavetable, Hybrid & Ensemble** | 15 | `WAVE` (29), `DWAVE` (49), `SURGE` (53), **`VITALIS`** (61), `HYBRID` (47), `WSEQ` (17), `VECTOR` (22), `SEEDS` (57), `VPS` (15), `TERRAIN` (21), `STRINGS` (16), `ENSEMB` (43), `ADDTV` (33), `SID` (23), `LOFI` (3) |
-| **Mutable & Physical** | 9 | `PLAITS` (35), `BRAIDS` (38), `ELEM` (36), `RINGS` (37), `BEADS` (39), `PL:LIT` (25), `PHYS` (9), `PHYS 2` (51), **`FRODHES`** (58) |
+| **Mutable & Physical** | 10 | `PLAITS` (35), `BRAIDS` (38), `ELEM` (36), `RINGS` (37), `BEADS` (39), `PL:LIT` (25), `PHYS` (9), `PHYS 2` (51), **`FRODHES`** (58), **`FAUNA`** (62) |
 | **Sample, Granular & Vocal** | 12 | `SAMPLE` (4), `ADPCM` (14), `SLICE` (13), `GRAIN` (8), `STRETCH` (30), `GRNSM` (50), `VOICE` (5), `VOX PRO` (52), `VOX SING` (54), `DRONE` (19), **`GRIMM`** (60), `NOISE` (11) |
 | **Drums & Percussion** | 3 | `DRUM` (10), `DRUM-X` (34), `HEX` (40) |
 
 ### Highlighted Engines
 
-| `#61 VITALIS` — Spectral Warping Wavetable (256-pt IFFT) | `#58 FRODHES` — Physical-Modeling Electric Piano & Mallet | `#59 BS-MONO` — Mono/Paraphonic Bass & Acid + K-WASUB | `#60 GRIMM` — Dark Ambient / Ghost-Choir / Cavernous FDN |
-| :---: | :---: | :---: | :---: |
-| ![Vitalis screen](images/fw_vitalis.png) | ![Frodhes screen](images/fw_frodhes.png) | ![BS-Mono screen](images/fw_bsmono.png) | ![Grimm screen](images/fw_grimm.png) |
+| `#62 FAUNA` — Bio-Acoustic Creature & Vocal Tract | `#61 VITALIS` — Spectral Warping Wavetable (256-pt IFFT) | `#58 FRODHES` — Physical-Modeling Electric Piano & Mallet |
+| :---: | :---: | :---: |
+| ![Fauna screen](images/fw_fauna.png) | ![Vitalis screen](images/fw_vitalis.png) | ![Frodhes screen](images/fw_frodhes.png) |
+
+| `#59 BS-MONO` — Mono/Paraphonic Bass & Acid + K-WASUB | `#60 GRIMM` — Dark Ambient / Ghost-Choir / Cavernous FDN |
+| :---: | :---: |
+| ![BS-Mono screen](images/fw_bsmono.png) | ![Grimm screen](images/fw_grimm.png) |
 
 ---
 
-## 6. Virtual Carts & SAF Storage (`/sdcard/Documents/felucca_unleashed`)
+## 7. Virtual Carts & SAF Storage (`/sdcard/Documents/felucca_unleashed`)
 
 FrankenLucca Studio maps Virtual Carts (`fs1`) to your shared Android Storage Access Framework (SAF) folder (`RemoteFM1/data/frankenlucca_unleashed/`, commonly rooted under `/sdcard/Documents/felucca_unleashed` or your chosen Documents directory via **Settings › Your data › Folder for backups…** or **Firmware › Data folder (RemoteFM1/)**).
 
@@ -209,7 +247,7 @@ FrankenLucca Studio maps Virtual Carts (`fs1`) to your shared Android Storage Ac
 
 ---
 
-## 7. Hybrid Execution: Native ARM64 Multi-Core vs `.rfm1` Wasm3
+## 8. Hybrid Execution: Native ARM64 Multi-Core vs `.rfm1` Wasm3
 
 In the **Firmware** sheet (**Status Row Wordmark** or **Sheet › Firmware**):
 
@@ -219,7 +257,7 @@ In the **Firmware** sheet (**Status Row Wordmark** or **Sheet › Firmware**):
 
 ---
 
-## 8. Reset Flows
+## 9. Reset Flows
 
 FrankenLucca Studio provides two distinct levels of reset so you never erase work accidentally:
 
@@ -235,7 +273,7 @@ FrankenLucca Studio provides two distinct levels of reset so you never erase wor
 
 ---
 
-## 9. Tablet Stress Benchmark & Audio Diagnostics
+## 10. Tablet Stress Benchmark & Audio Diagnostics
 
 Open **Settings › Diagnostics › Tablet Stress Benchmark** and tap **Run** to execute a 5-stage live Oboe audio & DSP stress test (`TabletStressRunner`) against your active core:
 

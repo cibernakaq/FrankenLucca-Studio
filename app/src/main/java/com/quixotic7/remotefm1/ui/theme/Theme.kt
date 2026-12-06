@@ -175,7 +175,8 @@ class ThemeTokens(json: String) {
 
     companion object {
         /** the design's order of the presets (JSON objects have none) */
-        val ORDER = listOf("Tangerine", "Midnight", "Mint", "Lilac", "Cream",
+        val ORDER = listOf("Tangerine", "Midnight", "Dark Slate", "Warm Graphite", "Nocturne Ash",
+                           "Mint", "Lilac", "Cream",
                            "Studio Gray", "High Contrast Dark", "High Contrast Light")
 
         /** (only if the asset were missing: Tangerine alone) */
