@@ -10,15 +10,17 @@ Whenever any work or `connectedDebugAndroidTest` run finishes on a connected phy
 2. **Install the signed Release APK** (`.\gradlew.bat releaseApk` -> `build/release/FrankenLuccaStudio-<versionName>.apk`) on the test tablet and verify `dumpsys package org.frankenlucca.studio` shows the target `versionName` / `versionCode` without `DEBUGGABLE`.
 3. **Push the latest Release `.rfm1` firmware AND all companion packages shipped with the firmware** (such as `frankenlucca_unleashed-<version>.rfm1`, `felucca_unleashed-surge_data_pack.zip`, and any future sample/expansion packs) to both `/sdcard/Documents/felucca_unleashed/` and `/sdcard/Download/` on the tablet without deleting user state folders (`States/`, `RemoteFM1/`), so manual testing always runs on the final Release stack.
 
-# Manuals & Tutorials Craft Policy
+# Manuals, Documentation & Showcase Website Sync Policy
 
 1. **Plan Before Writing:** Outline structure, reading scope, and visual assets before editing manuals or tutorials.
 2. **Concise, Engaging & Modular:** Write engaging, scannable prose focused on real current capabilities (zero internal batch/lot history). Keep each tutorial concise (~60–140 lines per part); when broad topics require depth, split them cleanly into ordered, cross-linked parts/chapters with clear progression and high-quality screenshots.
+3. **Mandatory Docs & Website Sync on Every Firmware/Host Update:** Every firmware (`Felucca-Unleashed`) or host (`RemoteFM1Android`) update **must** also update `README.md`, `docs/WORKSTATION-MANUAL.md`, `docs/RELEASE-NOTES-v<ver>.md`, refreshed screenshots (`docs/images/*.png` mirrored to `Felucca Unleashed/site/assets/img/`), and the GitHub Pages website (`Felucca Unleashed/site/`).
 
 # Paired Release Workflow Checklist (Firmware + Host)
 
-Whenever cutting or publishing a release, **never stop after `git commit` / `git push`** — always publish **both** paired GitHub Releases together using `../Felucca Unleashed/tools/publish_releases.py`:
+Whenever cutting or publishing a release, **never stop after `git commit` / `git push`** — always update documentation + `site/` and publish **both** paired GitHub Releases together using `../Felucca Unleashed/tools/publish_releases.py`:
 
-1. Ensure `../Felucca Unleashed/tools/sync_github_about.py --target all --sync-in-app` and `../Felucca Unleashed/tools/check_versions.py --target all` pass.
-2. Build signed `.\gradlew.bat releaseApk` (`build/release/FrankenLuccaStudio-<versionName>.apk`) and commit/push `origin/main` in both repositories (`RemoteFM1Android` and `Felucca-Unleashed`).
-3. Run `python "../Felucca Unleashed/tools/publish_releases.py" --target all` to generate `.sha256` / `SHA256SUMS.txt`, tag both repos (`v<fw_ver>` and `v<host_ver>`), verify GitHub Pages, and create **both** GitHub Releases (`cibernakaq/Felucca-Unleashed` and `cibernakaq/RemoteFM1Android`).
+1. Update `README.md`, `docs/` manuals/tutorials/release notes, verified screenshots (`docs/images/`), and the `../Felucca Unleashed/site/` GitHub Pages showcase (`site/assets/img/` + `index.html`/`app.js`).
+2. Ensure `../Felucca Unleashed/tools/sync_github_about.py --target all --sync-in-app` and `../Felucca Unleashed/tools/check_versions.py --target all` pass.
+3. Build signed `.\gradlew.bat releaseApk` (`build/release/FrankenLuccaStudio-<versionName>.apk`) and commit/push `origin/main` in both repositories (`RemoteFM1Android` and `Felucca-Unleashed`).
+4. Run `python "../Felucca Unleashed/tools/publish_releases.py" --target all` to generate `.sha256` / `SHA256SUMS.txt`, tag both repos (`v<fw_ver>` and `v<host_ver>`), verify GitHub Pages, and create **both** GitHub Releases (`cibernakaq/Felucca-Unleashed` and `cibernakaq/RemoteFM1Android`).
