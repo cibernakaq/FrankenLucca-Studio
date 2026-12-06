@@ -14,3 +14,11 @@ Whenever any work or `connectedDebugAndroidTest` run finishes on a connected phy
 
 1. **Plan Before Writing:** Outline structure, reading scope, and visual assets before editing manuals or tutorials.
 2. **Concise, Engaging & Modular:** Write engaging, scannable prose focused on real current capabilities (zero internal batch/lot history). Keep each tutorial concise (~60–140 lines per part); when broad topics require depth, split them cleanly into ordered, cross-linked parts/chapters with clear progression and high-quality screenshots.
+
+# Paired Release Workflow Checklist (Firmware + Host)
+
+Whenever cutting or publishing a release, **never stop after `git commit` / `git push`** — always publish **both** paired GitHub Releases together using `../Felucca Unleashed/tools/publish_releases.py`:
+
+1. Ensure `../Felucca Unleashed/tools/sync_github_about.py --target all --sync-in-app` and `../Felucca Unleashed/tools/check_versions.py --target all` pass.
+2. Build signed `.\gradlew.bat releaseApk` (`build/release/FrankenLuccaStudio-<versionName>.apk`) and commit/push `origin/main` in both repositories (`RemoteFM1Android` and `Felucca-Unleashed`).
+3. Run `python "../Felucca Unleashed/tools/publish_releases.py" --target all` to generate `.sha256` / `SHA256SUMS.txt`, tag both repos (`v<fw_ver>` and `v<host_ver>`), verify GitHub Pages, and create **both** GitHub Releases (`cibernakaq/Felucca-Unleashed` and `cibernakaq/RemoteFM1Android`).
