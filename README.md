@@ -4,15 +4,15 @@
 
 # FrankenLucca Studio
 
-[![Version: v1.1.0](https://img.shields.io/badge/version-v1.1.0-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v1.1.0)
-[![Paired Core: FrankenLucca Unleashed v1.10](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v1.10-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v1.10)
+[![Version: v1.1.1](https://img.shields.io/badge/version-v1.1.1-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v1.1.1)
+[![Paired Core: FrankenLucca Unleashed v1.11](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v1.11-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v1.11)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v1.10`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, and native **VST3 / CLAP / LV2** DAW plugins).
+**FrankenLucca Studio** is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v1.11`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, and native **VST3 / CLAP / LV2** DAW plugins).
 
 Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning an everyday Android 10+ (`arm64-v8a`) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 4-part multi-timbral synthesizer studio.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-1.1.0.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-1.1.1.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 
@@ -23,9 +23,9 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 - **Dynamic `.rfm1` WebAssembly (`wasm3`):** Displays **`WASM`** and loads any `.rfm1` firmware dynamically (`32 MiB` linear memory) through **Firmware › Add firmware file…**, **Get more firmware**, or Android file `VIEW` intents.
 - **Instant Core Switching:** Switch cleanly between the bundled native ARM64 core and any imported `.rfm1` WebAssembly firmware inside the **Firmware** sheet while preserving per-core flash memory and safety copies.
 
-### 2. Workstation Ergonomics, `Display Tone` & Low-Glare Chassis Themes
+### 2. Workstation Ergonomics, `Display Tone` & Hardware-Inspired Chassis Themes
 - **Unobstructed `4:3` (`480×360`) LCD + `Display Tone` (`SOFT_STUDIO` Default):** Clean bezel without a protective sticker overlay, paired with GPU-accelerated `ColorMatrix` tone calibration (`Soft Studio` default: `78%` saturation, `86%` brightness, `95%` contrast; plus `Night Dim`, `Vivid 100%`, `Warm Amber`, and manual Saturation/Brightness sliders in **Settings › Display**).
-- **Low-Glare Chassis Themes:** Studio-tuned **`Dark Slate`**, **`Warm Graphite`**, and **`Nocturne Ash`** faceplate themes join `Tangerine`, `Midnight`, `Mint`, `Lilac`, `Cream`, `Studio Gray`, and High Contrast palettes.
+- **Hardware-Inspired Chassis Themes (`tokens.json` / `Theme.kt`):** **`Stellar Freak`** *(new default: matte charcoal + signal orange/cyan)*, **`Leviathan Teal`** *(titanium-slate + luminous turquoise + amber)*, and **`Titanium MK2`** *(medium satin gray + deep slate wells + amber/silver)* join `Dark Slate`, `Warm Graphite`, `Nocturne Ash`, `Tangerine`, `Midnight`, `Mint`, `Lilac`, `Cream`, `Studio Gray`, and High Contrast palettes (`14` total, paired with `FREAK`, `LEVIA`, and `TITAN` firmware palettes).
 - **Two-View Layout Switcher (`WS | CTRL`):**
   - **`WS` (Workstation):** Full desktop-inspired faceplate with the centered `4:3` (`480×360`, `1.50×` default scale, configurable `1×..2×`) `touch1` LCD, 4 always-visible navigation knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`), 8 under-LCD parameter knobs, quick-nav bar (`SEL`, `VAL`, `MST %`, `CMP`, `MOD`, `RST`, `LAB`), `< ENG | ENGINE | ENG >` switcher, `T1..T4` track buttons, `LATCH` / `TAP` / `MUTATE` / `UNDO`, full console buttons (`EDIT`, `ENV`, `LFO`, `FX`, `ARP`, `SEQ`, `SEL`, `SAVE`, `GLO`, `HOME`, `PLAY`, `REC`), 1-tap `HELP` (`[GLO + EDIT]`) and `PANIC` (`CC 123`), `OCT -/+`, left Pitch/Mod wheels, horizontal `RibbonStrip`, and bottom performance surface.
   - **`CTRL` (Controls):** Focused layout pairing an enlarged `4:3` LCD with a swipeable 4-knob row (`MAIN` | `KN 1–4` | `MACROS`) and a swipeable `BUTTONS` | `KEYS` deck.
@@ -34,8 +34,8 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 
 ### 3. `PARAM 8` Modulation Rings, `JOIN` Arrows, `Sound Lab`, `SMAT 40`, & `RST`
 - **Illuminated `PARAM 8` Knobs, Live Modulation Rings & `JOIN` Catch Arrows (`ED_CRV op 112 / 113 / 118`):** `KN1..KN4` (Row 1) and `K5..K8` (Row 2 via `ED_CRV op 112`) display real-time parameter labels inside bold `KnobLabelBadge` pills with LED halos, **outer cyan modulation arcs** reflecting live LFO/ENV offsets, and **amber `▲` / `▼` `JOIN` directional catch arrows** when soft-takeover `JOIN` mode is active.
-- **`Sound Lab` (`LAB` — `ED_CRV op 118..124`):** Interactive studio control, wavetable, clip-launching, DSP, and AI companion suite featuring 6 dedicated tabs:
-  - **`JN-80` (`MANUAL` Snapshot, `Q1..Q4` & `JN-80 / VOICE`):** Sync physical knob positions to the active track, save/recall 4 instant engine+preset slots, configure `Voice Alloc` (`STEAL` vs `ACTIVE`), `Takeover` (`JUMP` vs `JOIN`), `Voice Spread` (`0..100%`), `LCD Tone` (`Soft` / `Night` / `Vivid`), and **Juno** analog controls (`Juno VCA`, `Juno VCF Invert`, `Juno Chorus`, `LFO Delay`).
+- **`Sound Lab` (`LAB` — `ED_CRV op 106 / 118..124`):** Interactive studio control, Tri-VCO, wavetable, clip-launching, DSP, and AI companion suite featuring 6 dedicated tabs:
+  - **`JN-80` (`VA PRO TRI-VCO`, `MANUAL` Snapshot, `Q1..Q4` & `JN-80 / VOICE`):** Sync physical knob positions to the active track, save/recall 4 instant engine+preset slots, sculpt **`VA PRO TRI-VCO`** (`ED_CRV op 106 sub 4/5`, auto-expanding for `#56 VA PRO`: `Link VCO2 to SHAPE`, `VCO2 Shape`, `VCO3 Mode` `FREE`/`SUB -1`/`SUB -2`, `VCO3 Shape`, `VCO3 Semi`, `VCO3 Detune`, `VCO3 Level`, `Noise Level`, `Cross Mod` `OFF`/`FM`/`RM`), configure `Voice Alloc` (`STEAL` vs `ACTIVE`), `Takeover` (`JUMP` vs `JOIN`), `Voice Spread` (`0..100%`), `LCD Tone` (`Soft` / `Night` / `Vivid`), and **Juno** analog controls (`Juno VCA`, `Juno VCF Invert`, `Juno Chorus`, `LFO Delay`).
   - **`VITALIS` (`VITALIS WT` + `Dual-Warp & Cubic Smooth`):** Edit `USR1..USR4` frames `F1..F8` with the touch-drawable **`Wave Lines`** curve painter (32 nodes interpolated to 256 samples), 64-bar **`Harmonics`** editor, **`FM / RM Osc`**, **`Audio → WT`** extraction (`Blend`, `Pitch Splice`, `Vocode`), plus **`VITALIS Dual-Warp & Cubic Smooth`** (`Warp B` across 16 modes, `Warp B Amt`, `Cubic Interpolation`, and `A -> B` / `B -> A` chain order).
   - **`SCENES` (`SCENE MATRIX 4×4`):** 4×4 clip and scene launcher across `T1..T4` (`S1..S4` scenes, `P1..P16` pattern slots, `FREE` / `1/4` / `1 BAR` / `4 BAR` quantize, per-track `STOP`, and `STOP ALL`).
   - **`MOD/EQ` (`LFO Chaos & PATH 2D` + `DRAW FLT 16-Band EQ`):** Shape `LFO 1` / `LFO 2` with `Lorenz`, `Rossler`, `Fig-8`, and `Spiral` presets or drag nodes on the interactive 16-node **`PATH 2D`** XY canvas; sculpt tone on the touch-drawable 16-band **`DRAW FLT`** graphic EQ (`Filter Q` + `Flat` / `Tilt+` / `Scoop` / `Vocal` presets).
@@ -69,8 +69,8 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
   7. **Nektar Impact LX49+ / LX61+**
   8. **Generic Class-Compliant MIDI Controller**
 
-### 6. 64 Selectable Synthesis Engines & Tablet Stress Benchmark
-- **64 Engines in 6 Families (`FRANKENLUCCA_ENGINES`, `65` Total Incl. `#1 DIGITAL`):** Steps cleanly with `< ENG` / `ENG >` or the 6-family modal picker across `Analog & Bass` (15), `FM, PD & Organ` (7), `Wavetable, Hybrid & Ensemble` (15), `Mutable & Physical` (10), `Sample, Granular, Vocal & Noise` (14), and `Drums & Percussion` (3), including **`#58 FRODHES`**, **`#59 BS-MONO`**, **`#60 GRIMM`**, **`#61 VITALIS`**, **`#62 FAUNA`** (16 species / 32 presets), **`#63 USER DSP`**, and **`#64 NOISE PRO`** (`VELVET` / `PERLIN` / `RESO-3`, 24 presets), plus **`#52 VOX PRO`** (11 vocal tracts) and **`#54 VOX SING`** (12 voices + EN/ES `data_pack/text/*.txt`).
+### 6. 64 Selectable Synthesis Engines (`1,929` Presets) & Tablet Stress Benchmark
+- **64 Engines in 6 Families (`FRANKENLUCCA_ENGINES`, `65` Total Incl. `#1 DIGITAL`, `1,929` Built-In Browsable Presets):** Steps cleanly with `< ENG` / `ENG >` or the 6-family modal picker across `Analog & Bass` (15), `FM, PD & Organ` (7), `Wavetable, Hybrid & Ensemble` (15), `Mutable & Physical` (10), `Sample, Granular, Vocal & Noise` (14), and `Drums & Percussion` (3), featuring **`#56 VA PRO` Tri-VCO** (`3` VCOs + Pink/White Noise + FM/Ring X-Mod + `8` WDF/TPT filters, `36` presets), **`#58 FRODHES`**, **`#59 BS-MONO`**, **`#60 GRIMM`**, **`#61 VITALIS`**, **`#62 FAUNA`** (16 species / 32 presets), **`#63 USER DSP`**, and **`#64 NOISE PRO`** (`VELVET` / `PERLIN` / `RESO-3`, 24 presets), plus **`#52 VOX PRO`** (11 vocal tracts) and **`#54 VOX SING`** (12 voices + EN/ES `data_pack/text/*.txt`).
 - **Tablet Stress Benchmark (`Settings › Diagnostics`):** Runs a 5-stage live Oboe DSP stress suite (`SEEDS / VA PRO 8 → 16 → 32 voices`, `4-Part Layer + INS1..3 + Reverb/FDN8`, and `Rapid SysEx Telemetry Storm`), reporting real `core_load_pct`, `core_avg_us`, `core_max_us`, `xruns`, `underruns`, `buffer_size`, and `safeMaxSummary`.
 
 ---
@@ -85,11 +85,15 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 | :---: | :---: | :---: | :---: |
 | ![Vitalis wavetable editor on tablet](docs/images/tablet_vitalis_wt.png) | ![Controls view on tablet](docs/images/tablet_ctrl_view.png) | ![Fauna engine](docs/images/fw_fauna.png) | ![Vitalis engine](docs/images/fw_vitalis.png) |
 
-| Home & Quad-Track Mixer | `#58 FRODHES` Electric Piano | `#59 BS-MONO` Bass & Acid | `#60 GRIMM` Dark Ambient | `#64 NOISE PRO` Procedural Noise |
+| Home & Quad-Track Mixer | `#56 VA PRO` Tri-VCO (`EDIT 1`) | `#56 VA PRO+` (`PG 1..4` WDF & Tri-VCO) | `#58 FRODHES` Electric Piano | `#59 BS-MONO` Bass & Acid |
 | :---: | :---: | :---: | :---: | :---: |
-| ![Home screen](docs/images/fw_home.png) | ![Frodhes engine](docs/images/fw_frodhes.png) | ![BS-Mono engine](docs/images/fw_bsmono.png) | ![Grimm engine](docs/images/fw_grimm.png) | ![Noise Pro engine](docs/images/fw_noisepro.png) |
+| ![Home screen](docs/images/fw_home.png) | ![VA PRO Tri-VCO](docs/images/fw_vapro.png) | ![VA PRO+ Pro View](docs/images/vapro_pro_480.png) | ![Frodhes engine](docs/images/fw_frodhes.png) | ![BS-Mono engine](docs/images/fw_bsmono.png) |
 
-See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide and [docs/RELEASE-NOTES-v1.1.0.md](docs/RELEASE-NOTES-v1.1.0.md) for the `1.1.0` release notes.
+| `#60 GRIMM` Dark Ambient | `#64 NOISE PRO` Procedural Noise |
+| :---: | :---: |
+| ![Grimm engine](docs/images/fw_grimm.png) | ![Noise Pro engine](docs/images/fw_noisepro.png) |
+
+See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide, [docs/RELEASE-NOTES-v1.1.1.md](docs/RELEASE-NOTES-v1.1.1.md) for the `1.1.1` release notes, and the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)** for full synthesis tutorials and Cookbook recipes.
 
 ---
 
@@ -97,10 +101,10 @@ See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete co
 
 FrankenLucca Studio for Android is distributed via GitHub Releases:
 
-1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-1.1.0.apk`** from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
+1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-1.1.1.apk`** from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
 2. Allow your browser or file manager to install unknown apps if prompted (**Settings › Apps › Special app access › Install unknown apps**).
 3. **Samsung devices:** temporarily turn off **Auto Blocker** while installing (**Settings › Security and privacy › Auto Blocker**), then turn it back on.
-4. Open **`FrankenLuccaStudio-1.1.0.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
+4. Open **`FrankenLuccaStudio-1.1.1.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
 
 > [!IMPORTANT]
 > **Side-by-Side Coexistence with Upstream `Quixotic7/RemoteFM1Android`:**
@@ -108,12 +112,12 @@ FrankenLucca Studio for Android is distributed via GitHub Releases:
 
 Verify download integrity and release signature (optional):
 
-    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-1.1.0.apk
-    # Windows: certutil -hashfile FrankenLuccaStudio-1.1.0.apk SHA256
-    apksigner verify --print-certs FrankenLuccaStudio-1.1.0.apk
+    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-1.1.1.apk
+    # Windows: certutil -hashfile FrankenLuccaStudio-1.1.1.apk SHA256
+    apksigner verify --print-certs FrankenLuccaStudio-1.1.1.apk
 
-`FrankenLuccaStudio-1.1.0.apk` (`31,936,742` bytes) SHA-256:
-`9AB8C4A407DF3D336A26ED93A7A6AE63E72FAA16A83A568FEF673E1322188C59`
+`FrankenLuccaStudio-1.1.1.apk` (`31,949,494` bytes) SHA-256:
+`9B3CEC3FC5E21A393AAE5AA254A4815958BD90430792BE397A59FD0AFBEFA685`
 
 Expected fork release certificate digest:
 `Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`
@@ -203,7 +207,9 @@ For physical FM-1 hardware linking (`1209:0001` USB or BLE-MIDI `03B80E5A-...`),
 
 ## Documentation & Release Notes
 
+- [Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)
 - [Workstation User Manual (`docs/WORKSTATION-MANUAL.md`)](docs/WORKSTATION-MANUAL.md)
+- [Release Notes `1.1.1` (`docs/RELEASE-NOTES-v1.1.1.md`)](docs/RELEASE-NOTES-v1.1.1.md)
 - [Release Notes `1.1.0` (`docs/RELEASE-NOTES-v1.1.0.md`)](docs/RELEASE-NOTES-v1.1.0.md)
 - [Release Notes `1.0.0` (`docs/RELEASE-NOTES-v1.0.0.md`)](docs/RELEASE-NOTES-v1.0.0.md)
 - [Release Notes `0.9.0` (`docs/RELEASE-NOTES-0.9.0.md`)](docs/RELEASE-NOTES-0.9.0.md)

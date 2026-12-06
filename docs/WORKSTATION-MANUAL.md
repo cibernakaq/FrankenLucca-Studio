@@ -1,8 +1,8 @@
-# FrankenLucca Studio Workstation Manual (`1.1.0`)
+# FrankenLucca Studio Workstation Manual (`1.1.1`)
 
-**FrankenLucca Studio** transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.10`)**.
+**FrankenLucca Studio** transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.11`)**.
 
-This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface, MIDI controller profile, synthesis engine (`64` selectable), Virtual Carts folder layout, adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, and stress benchmark in **FrankenLucca Studio `1.1.0`**.
+This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface, MIDI controller profile, synthesis engine (`64` selectable), Virtual Carts folder layout, adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, and stress benchmark in **FrankenLucca Studio `1.1.1`**. See also the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**.
 
 ---
 
@@ -32,7 +32,11 @@ On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill sits directly ab
 
 ### `4:3` (`480×360`) Interactive LCD (`touch1`)
 - Renders the paired core's native `480×360` (`4:3`) RGB565 framebuffer with nearest-neighbor integer pixel snapping, clean unobstructed bezel edges (no protective film sticker overlay), and a `1.50×` default display scale (configurable across `1×`, `1.25×`, `1.50×`, `1.75×`, `2×` in **Settings › Display**).
-- **Display Tone Calibration (`Soft Studio` Default) & Low-Glare Chassis Themes:** GPU-accelerated `ColorMatrix` calibration reduces eye fatigue out of the box (**`Soft Studio`**: `78%` saturation, `86%` brightness, `95%` contrast), with instant presets (**`Soft Studio`**, **`Night Dim`** `68%/74%`, **`Vivid 100%`** `100%/100%`, **`Warm Amber`** `75%/85%`) plus manual **Saturation** (`40..100%`) and **Brightness** (`50..100%`) sliders in **Settings › Display**. Pair with low-glare chassis themes (**`Dark Slate`**, **`Warm Graphite`**, **`Nocturne Ash`**) in **Settings › Theme** for extended studio sessions.
+- **Display Tone Calibration (`Soft Studio` Default) & Hardware-Inspired Chassis Themes:** GPU-accelerated `ColorMatrix` calibration reduces eye fatigue out of the box (**`Soft Studio`**: `78%` saturation, `86%` brightness, `95%` contrast), with instant presets (**`Soft Studio`**, **`Night Dim`** `68%/74%`, **`Vivid 100%`** `100%/100%`, **`Warm Amber`** `75%/85%`) plus manual **Saturation** (`40..100%`) and **Brightness** (`50..100%`) sliders in **Settings › Display**. Choose from **14 built-in chassis themes** in **Settings › Theme** (`tokens.json`), led by the three hardware-inspired studio themes:
+  - **`Stellar Freak`** *(new default)*: Matte charcoal faceplate (`#17191D`) with signal orange pointers (`#FF7028`) and cyan LEDs (`#2CE6FF`), paired with firmware palette **`FREAK`**.
+  - **`Leviathan Teal`**: Deep titanium-slate chassis (`#1A262B`) with luminous turquoise (`#24E8D8`) and amber (`#FFB636`) LEDs, paired with firmware palette **`LEVIA`**.
+  - **`Titanium MK2`**: Medium satin gray chassis (`#828A96`) with deep slate wells (`#181C22`) and amber/silver accents (`#FF7224` / `#FFA82B`), paired with firmware palette **`TITAN`**.
+  - Preserves all classic and low-glare themes (`Dark Slate`, `Warm Graphite`, `Nocturne Ash`, `Tangerine`, `Midnight`, `Mint`, `Lilac`, `Cream`, `Studio Gray`, `High Contrast Dark`, `High Contrast Light`).
 
 | Home & Quad-Track Mixer | Twin Filter & ADAA | Master & Insert FX Rack | Hold FX Performance |
 | :---: | :---: | :---: | :---: |
@@ -56,7 +60,7 @@ Positioned beside the LCD in `WS` view so core navigation remains available rega
 - **`RST` (`ED_CRV op 116`):**
   - **1-Tap `RST`:** Resets the active UI page's parameters (`Reset Page`).
   - **Long-Press `RST`:** Opens the **`RESET (TRACK T1..T4)`** modal with **`Reset Page`**, **`Reset Group`**, and **`Reset Track Sound`** options.
-- **`LAB` (`ED_CRV op 118..124`):** Opens **`Sound Lab`** for `MANUAL`, `Q1–Q4` Quick Recall, `JN-80 / VOICE`, `VITALIS` (`WT` + `Dual-Warp`), `SCENES` (`4×4` Matrix), `MOD/EQ` (`LFO Chaos` + `DRAW FLT`), `MB/NN` (`MB-SPLT` + `CONVL` + `NN-TUBE` / `NN-TAPE`), and `DSP/AI` (`#63 USER DSP` `.wasm` + `Hexagon NPU / LiteRT AI`).
+- **`LAB` (`ED_CRV op 106 / 118..124`):** Opens **`Sound Lab`** for **`VA PRO TRI-VCO`**, `MANUAL`, `Q1–Q4` Quick Recall, `JN-80 / VOICE`, `VITALIS` (`WT` + `Dual-Warp`), `SCENES` (`4×4` Matrix), `MOD/EQ` (`LFO Chaos` + `DRAW FLT`), `MB/NN` (`MB-SPLT` + `CONVL` + `NN-TUBE` / `NN-TAPE`), and `DSP/AI` (`#63 USER DSP` `.wasm` + `Hexagon NPU / LiteRT AI`).
 
 ### 8 Under-LCD Knobs (`WorkstationParamDeck`) & `PARAM 8 | MACROS 1–8`
 Directly below the `4:3` display sit 8 simultaneous rotary knobs controlled by the **`PARAM 8 | MACROS 1–8`** bank pill:
@@ -117,7 +121,12 @@ Tap **`LAB`** in the quick-nav bar (or open **Controls › Sound Lab** in the sh
 - **`MANUAL`:** Syncs your current physical panel knob positions directly to the active track (`T1..T4`), ideal for turning a preset into a live "what you see is what you get" hardware patch.
 - **`Q1..Q4` Quick Recall:** Four instant engine + preset memory slots with active status dots. Tap **`Q1..Q4`** to recall immediately; long-press a slot (or toggle **`SAVE` / `SAVE ON`**) to store the active track's sound.
 
-### Tab 1 — `JN-80` (`VOICE & TAKEOVER` + `JN-80 ANALOG PANEL`)
+### Tab 1 — `JN-80` (`VA PRO TRI-VCO`, `VOICE & TAKEOVER` & `JN-80 ANALOG PANEL`)
+- **`VA PRO TRI-VCO` (`ED_CRV op 106 sub 4/5`):** Auto-expands at the top of the `JN-80` tab whenever **`#56 VA PRO`** is active (or tap **`#56 · EXPAND`** anytime to inspect/edit):
+  - **`Link VCO2 to SHAPE` & `VCO2 Shape`:** Lock `VCO2` waveshape to `VCO1` (`LINK`) or sweep `VCO2` independently across `TRI -> T-S -> SAW -> S-P -> PLS` (`0..127`).
+  - **`VCO3 Mode` (`FREE` | `SUB -1` | `SUB -2`):** Run `VCO3` freely across `-24..+24 st` or sub-octave lock to `-12` / `-24 st`.
+  - **`VCO3 Shape`, `VCO3 Semi`, `VCO3 Detune`, `VCO3 Level`:** Sculpt the third analog oscillator independently.
+  - **`Noise Level` (`0..127`) & `Cross Mod` (`OFF` / `FM` / `RM`):** Blend simultaneous Pink/White analog noise and dial linear `VCO3 -> VCO1` FM (`< 64`) or Ring Mod (`> 64`).
 - **`Voice Alloc` (`STEAL` | `ACTIVE`):** Choose between classic voice stealing or active-priority voice allocation when polyphony saturates.
 - **`Takeover` (`JUMP` | `JOIN`):** Switch between immediate parameter `JUMP` or smooth **`JOIN`** soft-takeover (which displays amber `▲` / `▼` catch badges on `PARAM 8` knobs until you cross the stored value).
 - **`Voice Spread` (`0..100%`):** Widens per-voice stereo panning across the soundstage.
@@ -218,11 +227,11 @@ FrankenLucca Studio automatically detects your connected hardware (or lets you p
 
 ## 6. Complete 64 Selectable Synthesis Engines (`65` Total Incl. `#1 DIGITAL`)
 
-Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) to choose any of the **64 selectable FrankenLucca Unleashed engines** across 6 families (`1,917` built-in browsable presets):
+Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) to choose any of the **64 selectable FrankenLucca Unleashed engines** across 6 families (**`1,929`** built-in browsable presets):
 
 | Family | Count | Selectable Engines (Name & Firmware ID) |
 | :--- | :---: | :--- |
-| **Analog & Bass** | 15 | `ANALOG` (0), `VA PRO` (56), `P5 REV4` (32), `P600` (48), `PROPHET` (24), `RODEO` (44), `MARE` (45), `JUNO` (26), `SEM` (41), `HADES` (42), `CS80` (18), `ACID` (28), **`BS-MONO`** (59), `SUPER` (20), `TRIO` (6) |
+| **Analog & Bass** | 15 | `ANALOG` (0), **`VA PRO`** (56 · Tri-VCO / 36 presets), `P5 REV4` (32), `P600` (48), `PROPHET` (24), `RODEO` (44), `MARE` (45), `JUNO` (26), `SEM` (41), `HADES` (42), `CS80` (18), `ACID` (28), **`BS-MONO`** (59), `SUPER` (20), `TRIO` (6) |
 | **FM, PD & Organ** | 7 | `FM6` (12), `FMX` (46), `HYPER8` (55), `TONE` (31), `CZ` (27), `PHASE` (2), `WHEEL` (7) |
 | **Wavetable, Hybrid & Ensemble** | 15 | `WAVE` (29), `DWAVE` (49), `SURGE` (53), **`VITALIS`** (61), `HYBRID` (47), `WSEQ` (17), `VECTOR` (22), `SEEDS` (57), `VPS` (15), `TERRAIN` (21), `STRINGS` (16), `ENSEMB` (43), `ADDTV` (33), `SID` (23), `LOFI` (3) |
 | **Mutable & Physical** | 10 | `PLAITS` (35), `BRAIDS` (38), `ELEM` (36), `RINGS` (37), `BEADS` (39), `PL:LIT` (25), `PHYS` (9), `PHYS 2` (51), **`FRODHES`** (58), **`FAUNA`** (62 · 16 species / 32 presets) |

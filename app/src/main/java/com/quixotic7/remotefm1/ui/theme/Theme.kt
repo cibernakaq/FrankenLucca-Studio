@@ -175,11 +175,12 @@ class ThemeTokens(json: String) {
 
     companion object {
         /** the design's order of the presets (JSON objects have none) */
-        val ORDER = listOf("Tangerine", "Midnight", "Dark Slate", "Warm Graphite", "Nocturne Ash",
+        val ORDER = listOf("Stellar Freak", "Leviathan Teal", "Titanium MK2",
+                           "Tangerine", "Midnight", "Dark Slate", "Warm Graphite", "Nocturne Ash",
                            "Mint", "Lilac", "Cream",
                            "Studio Gray", "High Contrast Dark", "High Contrast Light")
 
-        /** (only if the asset were missing: Tangerine alone) */
-        const val FALLBACK = """{"defaultTheme":"Tangerine","themes":{"Tangerine":{"body":"#EE7A3C","label":"#3A1606","bed":"#874332","key":"#924E3A","hi":"#A9614B","lo":"#64301F","keyText":"#FBEDE3","knob":"#1B1715","mark":"#F4EDE6","bezel":"#141210","lcd":"#C9D6EA","ink":"#13203A","led":"#FFE6A8","ledOff":"#6F6668"}}}"""
+        /** (only if the asset were missing: Stellar Freak alone) */
+        const val FALLBACK = """{"defaultTheme":"Stellar Freak","themes":{"Stellar Freak":{"body":"#17191D","label":"#E2E7EF","bed":"#101216","key":"#24272D","hi":"#353941","lo":"#07080A","keyText":"#F1F5FA","knob":"#111317","mark":"#FF7028","bezel":"#08090C","lcd":"#0B1319","ink":"#47E5FF","led":"#2CE6FF","ledOff":"#4A4E55"}}}"""
     }
 }

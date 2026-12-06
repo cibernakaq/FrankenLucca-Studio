@@ -2,10 +2,15 @@
 // Copyright (C) 2026 RemoteFM1 contributors
 package com.quixotic7.remotefm1.ui
 
+import com.quixotic7.remotefm1.BuildConfig
 import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINES
 import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINE_FAMILIES
+import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
+import com.quixotic7.remotefm1.ui.faceplate.VaproTriVcoUiState
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
 import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
+import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
 import com.quixotic7.remotefm1.ui.faceplate.stepFrankenLuccaEngineId
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -164,5 +169,117 @@ class WorkstationSysExTest {
         assertEquals(56, stepFrankenLuccaEngineId(0, 1))
         assertEquals(40, stepFrankenLuccaEngineId(0, -1))
         assertEquals(0, stepFrankenLuccaEngineId(40, 1))
+    }
+
+    @Test
+    fun op106Sub4AndSub5VaProTriVcoFramingAndReplyDecoding() {
+        val query = WorkstationSysEx.vaproTriVcoGet(trk = 2)
+        assertEquals(0xF0.toByte(), query[0])
+        assertEquals(0x7D.toByte(), query[1])
+        assertEquals(0x46.toByte(), query[2])
+        assertEquals(0x4C.toByte(), query[3])
+        assertEquals(0x63.toByte(), query[4])
+        assertEquals(106.toByte(), query[5])
+        assertEquals(5.toByte(), query[6])
+        assertEquals(2.toByte(), query[7])
+        assertEquals(0xF7.toByte(), query.last())
+        assertEquals(9, query.size)
+
+        val setFrame = WorkstationSysEx.vaproTriVcoSet(
+            trk = 1,
+            vco2Shape = 92,
+            vco2Link = false,
+            vco3Shape = 110,
+            vco3Semi = -12,
+            vco3Detune = 71,
+            vco3Level = 88,
+            noiseLevel = 34,
+            xmod = 104,
+            vco3Mode = 2,
+        )
+        assertArrayEquals(
+            byteArrayOf(
+                0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63,
+                106, 4, 1,
+                92, 0, 110, 12, 71, 88, 34, 104, 2,
+                0xF7.toByte(),
+            ),
+            setFrame,
+        )
+        for (i in 1 until setFrame.lastIndex) {
+            val v = setFrame[i].toInt() and 0xFF
+            assertTrue("Payload byte $i ($v) must be 7-bit", v in 0..127)
+        }
+
+        val ui = FaceplateUi()
+        val decoded = parseWorkstationSysExReply(setFrame) as WorkstationSysExReply.VaproTriVcoState
+        assertEquals(4, decoded.sub)
+        assertEquals(1, decoded.trk)
+        ui.applyWorkstationReply(decoded)
+        assertEquals(
+            VaproTriVcoUiState(
+                vco2Shape = 92,
+                vco2Link = false,
+                vco3Shape = 110,
+                vco3Semi = -12,
+                vco3Detune = 71,
+                vco3Level = 88,
+                noiseLevel = 34,
+                xmod = 104,
+                vco3Mode = 2,
+            ),
+            ui.vaproTriVco,
+        )
+
+        // Reply with sub=5 and trailing rc byte decodes identically and clamps ranges
+        val replySub5 = byteArrayOf(
+            0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63,
+            106, 5, 3,
+            127, 1, 0, 48, 64, 100, 15, 32, 1, 0,
+            0xF7.toByte(),
+        )
+        val decoded5 = parseWorkstationSysExReply(replySub5) as WorkstationSysExReply.VaproTriVcoState
+        assertEquals(5, decoded5.sub)
+        assertEquals(3, decoded5.trk)
+        assertTrue(decoded5.state.vco2Link)
+        assertEquals(24, decoded5.state.vco3Semi)
+        assertEquals(1, decoded5.state.vco3Mode)
+
+        // Clamping of out-of-range inputs preserves 7-bit SysEx safety
+        val clamped = WorkstationSysEx.vaproTriVcoSet(
+            trk = 9,
+            vco2Shape = 250,
+            vco2Link = true,
+            vco3Shape = -5,
+            vco3Semi = -99,
+            vco3Detune = 200,
+            vco3Level = -1,
+            noiseLevel = 500,
+            xmod = 999,
+            vco3Mode = 8,
+        )
+        assertArrayEquals(
+            byteArrayOf(
+                0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63,
+                106, 4, 3,
+                127, 1, 0, 0, 127, 0, 127, 127, 2,
+                0xF7.toByte(),
+            ),
+            clamped,
+        )
+
+        // Non-Tri-VCO op 106 subops (0..3) are ignored cleanly
+        val sub1 = byteArrayOf(
+            0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63,
+            106, 1, 0, 0, 28, 64, 24, 48, 96, 0, 96, 20, 24,
+            0xF7.toByte(),
+        )
+        assertNull(parseWorkstationSysExReply(sub1))
+    }
+
+    @Test
+    fun buildConfigMatchesHostV111VersionMetadata() {
+        assertEquals(18, BuildConfig.VERSION_CODE)
+        assertEquals("1.1.1", BuildConfig.VERSION_NAME)
     }
 }

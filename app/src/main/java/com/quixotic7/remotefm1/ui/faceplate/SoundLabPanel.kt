@@ -294,10 +294,11 @@ fun SoundLabPanel(
         section = SoundLabSection.entries.getOrElse(ui.soundLabStartTab) { SoundLabSection.VOICE_JN80 }
     }
 
-    LaunchedEffect(feed) {
+    LaunchedEffect(feed, ui.activePart) {
         val trk = ui.activePart.coerceIn(0, 3)
         feed.sysexToFirmware(WorkstationSysEx.stateV090Query())
         feed.sysexToFirmware(WorkstationSysEx.quickRecall(WorkstationSysEx.V090_QR_QUERY, 0))
+        feed.sysexToFirmware(WorkstationSysEx.vaproTriVcoGet(trk))
         feed.sysexToFirmware(WorkstationSysEx.vitalisDualGet(trk))
         feed.sysexToFirmware(WorkstationSysEx.drawFltGet(trk))
         feed.sysexToFirmware(WorkstationSysEx.mbNeuralGet(trk))
@@ -555,174 +556,185 @@ private fun VoiceAndJunoPanel(
     prefs: SharedPreferences,
     state: V090WorkstationState,
 ) {
+    val isVaProActive = (ui.liveEngineId ?: state.engineId) == 56
     val sliderColors = SliderDefaults.colors(
         thumbColor = Palette.sheetAccent,
         activeTrackColor = Palette.sheetAccent,
         inactiveTrackColor = Palette.sheetRaised,
     )
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Palette.sheetSurface)
-            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(16.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        BasicText(
-            "VOICE & TAKEOVER",
-            style = TextStyle(
-                fontFamily = RfmFonts.hardware,
-                fontWeight = FontWeight.Bold,
-                fontSize = dsp(10.5f),
-                letterSpacing = dsp(0.8f),
-                color = Palette.sheetAccent,
-            ),
-        )
-
-        LabSegmentedRow(
-            title = "Voice Alloc",
-            options = listOf("STEAL", "ACTIVE"),
-            selected = state.voiceAlloc,
-            tagPrefix = "v090-voice-alloc",
-        ) { idx ->
-            commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_VOICE_ALLOC, idx)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (isVaProActive) {
+            VaproTriVcoCard(ui = ui, feed = feed)
         }
 
-        LabSegmentedRow(
-            title = "Takeover",
-            options = listOf("JUMP", "JOIN"),
-            selected = state.takeover,
-            tagPrefix = "v090-takeover",
-        ) { idx ->
-            commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_TAKEOVER, idx)
-        }
-
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Palette.sheetSurface)
+                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(16.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             BasicText(
-                "Voice Spread",
-                Modifier.width(96.dp),
-                style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(13f), color = Palette.sheetText),
-            )
-            Slider(
-                value = state.voiceSpread.toFloat(),
-                onValueChange = { raw ->
-                    val next = raw.roundToInt().coerceIn(0, 100)
-                    if (next != ui.v090State.voiceSpread) {
-                        commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_VOICE_SPREAD, next)
-                    }
-                },
-                valueRange = 0f..100f,
-                modifier = Modifier.weight(1f).testTag("v090-voice-spread"),
-                colors = sliderColors,
-            )
-            BasicText(
-                "${state.voiceSpread}%",
-                Modifier.width(42.dp),
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(12f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-            )
-        }
-
-        LabSegmentedRow(
-            title = "LCD Tone",
-            options = listOf("Soft", "Night", "Vivid"),
-            selected = state.lcdTone,
-            tagPrefix = "v090-lcd-tone",
-        ) { idx ->
-            commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_LCD_TONE, idx)
-            val preset = v090LcdToneToPreset(idx)
-            DisplayToneStore.selectPreset(prefs, preset)
-            ui.displayTone = DisplayToneStore.current
-        }
-
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.sheetLine))
-
-        BasicText(
-            "JN-80 ANALOG PANEL",
-            style = TextStyle(
-                fontFamily = RfmFonts.hardware,
-                fontWeight = FontWeight.Bold,
-                fontSize = dsp(10.5f),
-                letterSpacing = dsp(0.8f),
-                color = Palette.sheetAccent,
-            ),
-        )
-
-        LabSegmentedRow(
-            title = "Juno VCA",
-            options = listOf("ENV", "GATE"),
-            selected = state.junoVca,
-            tagPrefix = "v090-juno-vca",
-        ) { idx ->
-            commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_VCA, idx)
-        }
-
-        Row(
-            Modifier.fillMaxWidth().height(40.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            BasicText(
-                "Juno VCF Invert",
-                style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(13f), color = Palette.sheetText),
-            )
-            Switch(
-                checked = state.junoVcfInv,
-                onCheckedChange = { on ->
-                    commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_VCF_INV, if (on) 1 else 0)
-                },
-                modifier = Modifier.testTag("v090-juno-vcf-inv"),
-                colors = SwitchDefaults.colors(
-                    checkedTrackColor = Palette.sheetAccent,
-                    checkedThumbColor = Color.White,
-                    uncheckedTrackColor = Palette.sheetRaised,
-                    uncheckedBorderColor = Palette.sheetBorder,
-                    uncheckedThumbColor = Palette.sheetMuted2,
+                "VOICE & TAKEOVER",
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = dsp(10.5f),
+                    letterSpacing = dsp(0.8f),
+                    color = Palette.sheetAccent,
                 ),
             )
+
+            LabSegmentedRow(
+                title = "Voice Alloc",
+                options = listOf("STEAL", "ACTIVE"),
+                selected = state.voiceAlloc,
+                tagPrefix = "v090-voice-alloc",
+            ) { idx ->
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_VOICE_ALLOC, idx)
+            }
+
+            LabSegmentedRow(
+                title = "Takeover",
+                options = listOf("JUMP", "JOIN"),
+                selected = state.takeover,
+                tagPrefix = "v090-takeover",
+            ) { idx ->
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_TAKEOVER, idx)
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BasicText(
+                    "Voice Spread",
+                    Modifier.width(96.dp),
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(13f), color = Palette.sheetText),
+                )
+                Slider(
+                    value = state.voiceSpread.toFloat(),
+                    onValueChange = { raw ->
+                        val next = raw.roundToInt().coerceIn(0, 100)
+                        if (next != ui.v090State.voiceSpread) {
+                            commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_VOICE_SPREAD, next)
+                        }
+                    },
+                    valueRange = 0f..100f,
+                    modifier = Modifier.weight(1f).testTag("v090-voice-spread"),
+                    colors = sliderColors,
+                )
+                BasicText(
+                    "${state.voiceSpread}%",
+                    Modifier.width(42.dp),
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(12f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
+                )
+            }
+
+            LabSegmentedRow(
+                title = "LCD Tone",
+                options = listOf("Soft", "Night", "Vivid"),
+                selected = state.lcdTone,
+                tagPrefix = "v090-lcd-tone",
+            ) { idx ->
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_LCD_TONE, idx)
+                val preset = v090LcdToneToPreset(idx)
+                DisplayToneStore.selectPreset(prefs, preset)
+                ui.displayTone = DisplayToneStore.current
+            }
+
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.sheetLine))
+
+            BasicText(
+                "JN-80 ANALOG PANEL",
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = dsp(10.5f),
+                    letterSpacing = dsp(0.8f),
+                    color = Palette.sheetAccent,
+                ),
+            )
+
+            LabSegmentedRow(
+                title = "Juno VCA",
+                options = listOf("ENV", "GATE"),
+                selected = state.junoVca,
+                tagPrefix = "v090-juno-vca",
+            ) { idx ->
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_VCA, idx)
+            }
+
+            Row(
+                Modifier.fillMaxWidth().height(40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                BasicText(
+                    "Juno VCF Invert",
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(13f), color = Palette.sheetText),
+                )
+                Switch(
+                    checked = state.junoVcfInv,
+                    onCheckedChange = { on ->
+                        commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_VCF_INV, if (on) 1 else 0)
+                    },
+                    modifier = Modifier.testTag("v090-juno-vcf-inv"),
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = Palette.sheetAccent,
+                        checkedThumbColor = Color.White,
+                        uncheckedTrackColor = Palette.sheetRaised,
+                        uncheckedBorderColor = Palette.sheetBorder,
+                        uncheckedThumbColor = Palette.sheetMuted2,
+                    ),
+                )
+            }
+
+            LabSegmentedRow(
+                title = "Juno Chorus",
+                options = listOf("OFF", "I", "II", "I+II"),
+                selected = state.junoChorus,
+                tagPrefix = "v090-juno-chorus",
+            ) { idx ->
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_CHORUS, idx)
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BasicText(
+                    "LFO Delay",
+                    Modifier.width(96.dp),
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(13f), color = Palette.sheetText),
+                )
+                Slider(
+                    value = state.junoLfoDly.toFloat(),
+                    onValueChange = { raw ->
+                        val next = raw.roundToInt().coerceIn(0, 127)
+                        if (next != ui.v090State.junoLfoDly) {
+                            commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_LFO_DLY, next)
+                        }
+                    },
+                    valueRange = 0f..127f,
+                    modifier = Modifier.weight(1f).testTag("v090-juno-lfo-dly"),
+                    colors = sliderColors,
+                )
+                BasicText(
+                    "${state.junoLfoDly}",
+                    Modifier.width(42.dp),
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(12f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
+                )
+            }
         }
 
-        LabSegmentedRow(
-            title = "Juno Chorus",
-            options = listOf("OFF", "I", "II", "I+II"),
-            selected = state.junoChorus,
-            tagPrefix = "v090-juno-chorus",
-        ) { idx ->
-            commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_CHORUS, idx)
-        }
-
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            BasicText(
-                "LFO Delay",
-                Modifier.width(96.dp),
-                style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(13f), color = Palette.sheetText),
-            )
-            Slider(
-                value = state.junoLfoDly.toFloat(),
-                onValueChange = { raw ->
-                    val next = raw.roundToInt().coerceIn(0, 127)
-                    if (next != ui.v090State.junoLfoDly) {
-                        commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_LFO_DLY, next)
-                    }
-                },
-                valueRange = 0f..127f,
-                modifier = Modifier.weight(1f).testTag("v090-juno-lfo-dly"),
-                colors = sliderColors,
-            )
-            BasicText(
-                "${state.junoLfoDly}",
-                Modifier.width(42.dp),
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(12f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-            )
+        if (!isVaProActive) {
+            VaproTriVcoCard(ui = ui, feed = feed)
         }
     }
 }

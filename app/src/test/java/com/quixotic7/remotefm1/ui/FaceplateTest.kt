@@ -53,19 +53,25 @@ class ThemeTest {
 
     @Test fun tokensLoadPresets() {
         assertEquals(
-            listOf("Tangerine", "Midnight", "Dark Slate", "Warm Graphite", "Nocturne Ash",
+            listOf("Stellar Freak", "Leviathan Teal", "Titanium MK2",
+                   "Tangerine", "Midnight", "Dark Slate", "Warm Graphite", "Nocturne Ash",
                    "Mint", "Lilac", "Cream",
                    "Studio Gray", "High Contrast Dark", "High Contrast Light"),
             tokens.presets.map { it.name },
         )
-        assertEquals("Tangerine", tokens.defaultName)
-        assertEquals("#EE7A3C", tokens.presets[0].body.hex)
-        assertEquals("#6F6668", tokens.presets[0].ledOff.hex)
-        assertEquals("#26292E", tokens.presets[2].body.hex)
-        assertEquals("#E8622A", tokens.presets[7].knob.hex)
-        assertEquals("#D6DAE1", tokens.presets[8].body.hex)
-        assertEquals("#090B10", tokens.presets[9].body.hex)
-        assertEquals("#F2F4F8", tokens.presets[10].body.hex)
+        assertEquals("Stellar Freak", tokens.defaultName)
+        val byName = tokens.presets.associateBy { it.name }
+        assertEquals("#17191D", byName["Stellar Freak"]!!.body.hex)
+        assertEquals("#FF7028", byName["Stellar Freak"]!!.mark.hex)
+        assertEquals("#1A262B", byName["Leviathan Teal"]!!.body.hex)
+        assertEquals("#828A96", byName["Titanium MK2"]!!.body.hex)
+        assertEquals("#EE7A3C", byName["Tangerine"]!!.body.hex)
+        assertEquals("#6F6668", byName["Tangerine"]!!.ledOff.hex)
+        assertEquals("#26292E", byName["Dark Slate"]!!.body.hex)
+        assertEquals("#E8622A", byName["Cream"]!!.knob.hex)
+        assertEquals("#D6DAE1", byName["Studio Gray"]!!.body.hex)
+        assertEquals("#090B10", byName["High Contrast Dark"]!!.body.hex)
+        assertEquals("#F2F4F8", byName["High Contrast Light"]!!.body.hex)
         assertEquals("#FF3B2F", tokens.fixed["indicatorLed"]?.hex)
         assertEquals("#3BD47A", tokens.fixed["linkedDot"]?.hex)
         assertEquals("#FF8A4C", tokens.sheet["accent"]?.hex)

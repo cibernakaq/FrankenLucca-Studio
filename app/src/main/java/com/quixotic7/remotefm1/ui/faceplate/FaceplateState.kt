@@ -486,6 +486,13 @@ sealed class WorkstationSysExReply {
         val value: Int,
         val mode: Int,
     ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 106 sub 4/5` (`0x6A`): `#56 VA PRO` Tri-VCO state/ack. */
+    data class VaproTriVcoState(
+        val sub: Int,
+        val trk: Int,
+        val state: VaproTriVcoUiState,
+    ) : WorkstationSysExReply()
 }
 
 /** Live v1.0.0 Vitalis Dual-Warp & Cubic Smooth state (`ED_CRV op 119`). */
@@ -563,6 +570,19 @@ data class UserDspUiState(
     val error: String = "",
 )
 
+/** Live `#56 VA PRO` Tri-VCO extended state (`ED_CRV op 106 sub 4/5`). */
+data class VaproTriVcoUiState(
+    val vco2Shape: Int = 64,      // 0..127
+    val vco2Link: Boolean = true, // false = independent vco2Shape, true = link to SHAPE
+    val vco3Shape: Int = 0,       // 0..127
+    val vco3Semi: Int = -12,      // -24..+24 st (wire: vco3Semi + 24 -> 0..48)
+    val vco3Detune: Int = 64,     // 0..127 (64 = 0 ct)
+    val vco3Level: Int = 0,       // 0..127
+    val noiseLevel: Int = 0,      // 0..127
+    val xmod: Int = 64,           // 0..127 (64 = OFF, <64 = FM, >64 = Ring)
+    val vco3Mode: Int = 0,        // 0 = FREE, 1 = SUB-1, 2 = SUB-2
+)
+
 /** Live v0.90 Workstation configuration, PARAM 8 modulation deltas, JOIN takeover cues, and Vitalis bank state. */
 data class V090WorkstationState(
     val trk: Int = 0,
@@ -629,6 +649,10 @@ object WorkstationSysEx {
     const val CMD_MB_NEURAL: Byte = 0x7A // (op 122)
     const val CMD_SCENE_MATRIX: Byte = 0x7B // (op 123)
     const val CMD_USER_DSP: Byte = 0x7C // (op 124)
+    const val CMD_VAPRO: Byte = 0x6A // (op 106)
+
+    const val SUBOP_VAPRO_TRIVCO_SET = 4
+    const val SUBOP_VAPRO_TRIVCO_GET = 5
 
     const val SUBOP_KNOB_ROW2 = 0
     const val SUBOP_ENGINE_STEP = 1
@@ -1025,6 +1049,54 @@ object WorkstationSysEx {
     fun userDspSetHash(trk: Int, hash7: Int, mode: Int): ByteArray =
         cmdFrame(CMD_USER_DSP, 3, trk.coerceIn(0, 3), 0, hash7 and 0x7F, mode.coerceIn(0, 1))
 
+    /** Op 106 (`0x6A`, sub=5): Query `#56 VA PRO` Tri-VCO state (`[106, 5, trk]`). */
+    fun vaproTriVcoGet(trk: Int): ByteArray =
+        cmdFrame(CMD_VAPRO, SUBOP_VAPRO_TRIVCO_GET, trk.coerceIn(0, 3))
+
+    /**
+     * Op 106 (`0x6A`, sub=4): Set `#56 VA PRO` Tri-VCO parameters
+     * (`[106, 4, trk, vco2Shape, vco2Link, vco3Shape, vco3Semi+24, vco3Detune, vco3Level, noiseLevel, xmod, vco3Mode]`).
+     */
+    fun vaproTriVcoSet(
+        trk: Int,
+        vco2Shape: Int,
+        vco2Link: Boolean,
+        vco3Shape: Int,
+        vco3Semi: Int,
+        vco3Detune: Int,
+        vco3Level: Int,
+        noiseLevel: Int,
+        xmod: Int,
+        vco3Mode: Int,
+    ): ByteArray = cmdFrame(
+        CMD_VAPRO,
+        SUBOP_VAPRO_TRIVCO_SET,
+        trk.coerceIn(0, 3),
+        vco2Shape.coerceIn(0, 127),
+        if (vco2Link) 1 else 0,
+        vco3Shape.coerceIn(0, 127),
+        vco3Semi.coerceIn(-24, 24) + 24,
+        vco3Detune.coerceIn(0, 127),
+        vco3Level.coerceIn(0, 127),
+        noiseLevel.coerceIn(0, 127),
+        xmod.coerceIn(0, 127),
+        vco3Mode.coerceIn(0, 2),
+    )
+
+    fun vaproTriVcoSet(trk: Int, state: VaproTriVcoUiState): ByteArray =
+        vaproTriVcoSet(
+            trk = trk,
+            vco2Shape = state.vco2Shape,
+            vco2Link = state.vco2Link,
+            vco3Shape = state.vco3Shape,
+            vco3Semi = state.vco3Semi,
+            vco3Detune = state.vco3Detune,
+            vco3Level = state.vco3Level,
+            noiseLevel = state.noiseLevel,
+            xmod = state.xmod,
+            vco3Mode = state.vco3Mode,
+        )
+
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
 
@@ -1339,6 +1411,28 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 mode = (msg[10].toInt() and 0x7F).coerceIn(0, 1),
             )
         }
+        WorkstationSysEx.CMD_VAPRO -> {
+            val sub = msg[6].toInt() and 0x7F
+            if (sub != WorkstationSysEx.SUBOP_VAPRO_TRIVCO_SET && sub != WorkstationSysEx.SUBOP_VAPRO_TRIVCO_GET) {
+                return null
+            }
+            if (msg.size < 18) return null
+            WorkstationSysExReply.VaproTriVcoState(
+                sub = sub,
+                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                state = VaproTriVcoUiState(
+                    vco2Shape = (msg[8].toInt() and 0x7F).coerceIn(0, 127),
+                    vco2Link = (msg[9].toInt() and 0x7F) != 0,
+                    vco3Shape = (msg[10].toInt() and 0x7F).coerceIn(0, 127),
+                    vco3Semi = ((msg[11].toInt() and 0x7F) - 24).coerceIn(-24, 24),
+                    vco3Detune = (msg[12].toInt() and 0x7F).coerceIn(0, 127),
+                    vco3Level = (msg[13].toInt() and 0x7F).coerceIn(0, 127),
+                    noiseLevel = (msg[14].toInt() and 0x7F).coerceIn(0, 127),
+                    xmod = (msg[15].toInt() and 0x7F).coerceIn(0, 127),
+                    vco3Mode = (msg[16].toInt() and 0x7F).coerceIn(0, 2),
+                ),
+            )
+        }
         else -> null
     }
 }
@@ -1628,6 +1722,7 @@ class FaceplateUi {
     var v100MbNeural by mutableStateOf(MbNeuralUiState())
     var v100SceneMatrix by mutableStateOf(SceneMatrixUiState())
     var v100UserDsp by mutableStateOf(UserDspUiState())
+    var vaproTriVco by mutableStateOf(VaproTriVcoUiState())
     var vitalisEditSlot by mutableIntStateOf(0)
     var vitalisEditFrame by mutableIntStateOf(0)
     var vitalisAudioMode by mutableIntStateOf(0)
@@ -1851,6 +1946,9 @@ class FaceplateUi {
                     else -> v100UserDsp
                 }
             }
+            is WorkstationSysExReply.VaproTriVcoState -> {
+                vaproTriVco = reply.state
+            }
         }
     }
 
@@ -1863,6 +1961,7 @@ class FaceplateUi {
             modSlots[i] = ModMatrixSlot(slotIndex = i)
         }
         v090State = V090WorkstationState()
+        vaproTriVco = VaproTriVcoUiState()
         compareHasA = false
         compareShowingA = false
         telemArmed = false

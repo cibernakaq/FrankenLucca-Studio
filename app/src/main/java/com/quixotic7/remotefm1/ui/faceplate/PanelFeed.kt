@@ -271,7 +271,8 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.DrawFltState,
                 is WorkstationSysExReply.MbNeuralState,
                 is WorkstationSysExReply.SceneMatrixState,
-                is WorkstationSysExReply.UserDspState -> {}
+                is WorkstationSysExReply.UserDspState,
+                is WorkstationSysExReply.VaproTriVcoState -> {}
             }
             onReply?.invoke(reply)
         }

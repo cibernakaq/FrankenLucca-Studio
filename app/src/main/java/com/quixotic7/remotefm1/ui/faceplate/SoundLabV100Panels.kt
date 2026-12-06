@@ -225,6 +225,191 @@ fun VitalisDualWarpCard(
     }
 }
 
+private fun vaproShapeLabel(shape: Int): String = when {
+    shape <= 10 -> "TRI"
+    shape <= 52 -> "T-S"
+    shape <= 74 -> "SAW"
+    shape <= 116 -> "S-P"
+    else -> "PLS"
+}
+
+private fun vaproXmodLabel(xmod: Int): String = when {
+    xmod == 64 -> "OFF"
+    xmod < 64 -> "FM ${64 - xmod}"
+    else -> "RM ${xmod - 64}"
+}
+
+/** `#56 VA PRO` Tri-VCO extended analog panel (`ED_CRV op 106 sub 4/5`). */
+@Composable
+fun VaproTriVcoCard(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+) {
+    val st = ui.vaproTriVco
+    val trk = ui.activePart.coerceIn(0, 3)
+    val isVaProActive = (ui.liveEngineId ?: ui.v090State.engineId) == 56
+    var expanded by remember(isVaProActive) { mutableStateOf(isVaProActive) }
+    val cyan = Color(0xFF3EE8C8)
+
+    fun push(next: VaproTriVcoUiState) {
+        ui.vaproTriVco = next
+        feed.sysexToFirmware(WorkstationSysEx.vaproTriVcoSet(trk = trk, state = next))
+    }
+
+    V100Card {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(remember { MutableInteractionSource() }, null) { expanded = !expanded }
+                .testTag("vapro-trivco-header"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            V100SectionHeader("VA PRO TRI-VCO", cyan)
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isVaProActive) cyan.copy(alpha = 0.18f) else Palette.sheetRaised)
+                    .border(
+                        1.dp,
+                        if (isVaProActive) cyan.copy(alpha = 0.65f) else Palette.sheetBorder,
+                        RoundedCornerShape(50),
+                    )
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+                    .testTag("vapro-trivco-toggle"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    when {
+                        isVaProActive && expanded -> "#56 ACTIVE"
+                        expanded -> "#56 · HIDE"
+                        else -> "#56 · EXPAND"
+                    },
+                    style = TextStyle(
+                        fontFamily = RfmFonts.hardware,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = dsp(9.5f),
+                        color = if (isVaProActive) cyan else Palette.sheetMuted2,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        if (expanded) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                BasicText(
+                    "Link VCO2 to SHAPE",
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12.5f), color = Palette.sheetText),
+                )
+                Switch(
+                    checked = st.vco2Link,
+                    onCheckedChange = { on -> push(st.copy(vco2Link = on)) },
+                    modifier = Modifier.testTag("vapro-vco2-link"),
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = cyan,
+                        checkedThumbColor = Color(0xFF0A1014),
+                        uncheckedTrackColor = Palette.sheetRaised,
+                        uncheckedBorderColor = Palette.sheetBorder,
+                        uncheckedThumbColor = Palette.sheetMuted2,
+                    ),
+                )
+            }
+
+            V100SliderRow(
+                title = "VCO2 Shape",
+                value = st.vco2Shape,
+                range = 0f..127f,
+                display = if (st.vco2Link) "LINK" else vaproShapeLabel(st.vco2Shape),
+                accent = cyan,
+                tag = "vapro-vco2-shape",
+            ) { next ->
+                push(st.copy(vco2Shape = next, vco2Link = false))
+            }
+
+            V100SegmentedRow(
+                title = "VCO3 Mode",
+                options = listOf("FREE", "SUB -1", "SUB -2"),
+                selected = st.vco3Mode,
+                tagPrefix = "vapro-vco3-mode",
+                accent = cyan,
+            ) { mode ->
+                push(st.copy(vco3Mode = mode))
+            }
+
+            V100SliderRow(
+                title = "VCO3 Shape",
+                value = st.vco3Shape,
+                range = 0f..127f,
+                display = vaproShapeLabel(st.vco3Shape),
+                accent = cyan,
+                tag = "vapro-vco3-shape",
+            ) { next ->
+                push(st.copy(vco3Shape = next))
+            }
+
+            V100SliderRow(
+                title = "VCO3 Semi",
+                value = st.vco3Semi,
+                range = -24f..24f,
+                display = if (st.vco3Semi > 0) "+${st.vco3Semi}st" else "${st.vco3Semi}st",
+                accent = cyan,
+                tag = "vapro-vco3-semi",
+            ) { next ->
+                push(st.copy(vco3Semi = next))
+            }
+
+            V100SliderRow(
+                title = "VCO3 Detune",
+                value = st.vco3Detune,
+                range = 0f..127f,
+                display = (st.vco3Detune - 64).let { if (it > 0) "+$it" else "$it" },
+                accent = cyan,
+                tag = "vapro-vco3-detune",
+            ) { next ->
+                push(st.copy(vco3Detune = next))
+            }
+
+            V100SliderRow(
+                title = "VCO3 Level",
+                value = st.vco3Level,
+                range = 0f..127f,
+                display = "${st.vco3Level}",
+                accent = cyan,
+                tag = "vapro-vco3-level",
+            ) { next ->
+                push(st.copy(vco3Level = next))
+            }
+
+            V100SliderRow(
+                title = "Noise Level",
+                value = st.noiseLevel,
+                range = 0f..127f,
+                display = "${st.noiseLevel}",
+                accent = cyan,
+                tag = "vapro-noise-level",
+            ) { next ->
+                push(st.copy(noiseLevel = next))
+            }
+
+            V100SliderRow(
+                title = "Cross Mod",
+                value = st.xmod,
+                range = 0f..127f,
+                display = vaproXmodLabel(st.xmod),
+                accent = cyan,
+                tag = "vapro-xmod",
+            ) { next ->
+                push(st.copy(xmod = next))
+            }
+        }
+    }
+}
+
 /** 4x4 Scene Matrix Clip Launcher (`ED_CRV op 123`). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1232,7 +1417,7 @@ private fun V100SliderRow(
         )
         BasicText(
             display,
-            Modifier.width(38.dp),
+            Modifier.width(46.dp),
             style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11.5f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
             maxLines = 1,
         )
