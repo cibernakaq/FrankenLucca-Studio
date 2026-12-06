@@ -26,11 +26,11 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "com.quixotic7.remotefm1"
+        applicationId = "org.frankenlucca.studio"
         minSdk = 29
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.5.0"
+        versionCode = 12
+        versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
@@ -87,13 +87,13 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     }
 }
 
-// (A8) the release APK under its public name: build/release/RemoteFM1-<versionName>.apk
+// (A8) the release APK under its public name: build/release/FrankenLuccaStudio-<versionName>.apk
 val releaseApk = tasks.register<Copy>("releaseApk") {
-    description = "Builds the signed release APK and copies it to build/release/RemoteFM1-<version>.apk"
+    description = "Builds the signed release APK and copies it to build/release/FrankenLuccaStudio-<version>.apk"
     dependsOn("assembleRelease")
     from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
     into(rootProject.layout.projectDirectory.dir("build/release"))
-    rename { "RemoteFM1-${android.defaultConfig.versionName}.apk" }
+    rename { "FrankenLuccaStudio-${android.defaultConfig.versionName}.apk" }
 }
 
 dependencies {

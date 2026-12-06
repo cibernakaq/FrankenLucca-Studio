@@ -43,7 +43,7 @@ class PlaybackService : Service() {
 
     private fun session(): MediaSession {
         session?.let { return it }
-        val s = MediaSession(this, "RemoteFM1")
+        val s = MediaSession(this, "FrankenLucca Studio")
         s.setCallback(object : MediaSession.Callback() {
             override fun onPause() = act(ACTION_PAUSE)
             override fun onStop() = act(ACTION_STOP)
@@ -76,13 +76,13 @@ class PlaybackService : Service() {
         val s = session()
         s.setMetadata(MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, m?.let { nameOf(it) } ?: text)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, "RemoteFM1").build())
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "FrankenLucca Studio").build())
         s.setPlaybackState(PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP or
                         PlaybackState.ACTION_PLAY_PAUSE)
             .setState(if (paused) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
             .build())
-        val n = notification(this, if (paused) "RemoteFM1 stopped to save the battery" else text, paused, s)
+        val n = notification(this, if (paused) "FrankenLucca Studio stopped to save the battery" else text, paused, s)
         var types = 0
         if (Build.VERSION.SDK_INT >= 29) types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         if (Build.VERSION.SDK_INT >= 31 &&
@@ -97,17 +97,17 @@ class PlaybackService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun nameOf(m: AppModel): String = m.playingText.removePrefix("RemoteFM1 is playing ")
+    private fun nameOf(m: AppModel): String = m.playingText.removePrefix("FrankenLucca Studio is playing ")
 
     companion object {
         private const val TAG = "RFMService"
         private const val CHANNEL = "playing"
         private const val ID = 1
-        const val ACTION_STOP = "com.quixotic7.remotefm1.STOP"
-        const val ACTION_PAUSE = "com.quixotic7.remotefm1.PAUSE"
-        const val ACTION_PLAY = "com.quixotic7.remotefm1.PLAY"
+        const val ACTION_STOP = "org.frankenlucca.studio.STOP"
+        const val ACTION_PAUSE = "org.frankenlucca.studio.PAUSE"
+        const val ACTION_PLAY = "org.frankenlucca.studio.PLAY"
         const val EXTRA_TEXT = "text"
-        @Volatile private var lastText = "RemoteFM1 is playing"
+        @Volatile private var lastText = "FrankenLucca Studio is playing"
 
         /** On while [playing] (the app's model says so), with [text]; off otherwise. */
         fun update(ctx: Context, playing: Boolean, text: String) {

@@ -16,20 +16,27 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,7 +112,7 @@ fun sendMacroCc(feed: PanelFeed, spec: MacroSpec, value: Int): Int {
     return clamped
 }
 
-/** Hardware-style bank pill toggling the 8 simultaneous rotary knobs between PANEL 8 and MACROS 1-8. */
+/** Hardware-style bank pill toggling the 8 under-LCD rotary knobs between PARAM 8 and MACROS 1-8. */
 @Composable
 fun WorkstationBankPill(theme: Theme, ui: FaceplateUi, scale: Float, modifier: Modifier = Modifier) {
     val pad = max(2f, 2.5f * scale)
@@ -119,7 +126,7 @@ fun WorkstationBankPill(theme: Theme, ui: FaceplateUi, scale: Float, modifier: M
         horizontalArrangement = Arrangement.spacedBy((2f * scale).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for ((title, bank) in listOf("PANEL 8" to FaceplateUi.KnobBank.PANEL, "MACROS 1–8" to FaceplateUi.KnobBank.MACROS)) {
+        for ((title, bank) in listOf("PARAM 8" to FaceplateUi.KnobBank.PANEL, "MACROS 1–8" to FaceplateUi.KnobBank.MACROS)) {
             val active = ui.knobBank == bank
             Box(
                 Modifier
@@ -471,11 +478,206 @@ fun MacroKnobView(
     }
 }
 
-/** Places a bank of 4 Workstation knobs (either PanelKnob or MacroSpec) into pre-mapped [PRect] cells. */
+/** Always-accessible Master & Navigation rotary knobs (MASTER, SELECT, PRESETS, ALGORITHM) beside the screen. */
 @Composable
-fun WorkstationKnobDeck(
-    panelKnobs: List<PanelKnob>,
-    macroSpecs: List<MacroSpec>,
+fun WorkstationNavKnobDeck(
+    rects: List<PRect>,
+    knobSize: Float,
+    m: FaceplateLayout.Mapper,
+    theme: Theme,
+    feed: PanelFeed,
+) {
+    val scaledSize = knobSize * m.s
+    val cell = FaceplateLayout.knobCell(scaledSize)
+    PanelKnob.MAIN.forEachIndexed { idx, knob ->
+        val r = rects.getOrNull(idx) ?: return@forEachIndexed
+        val mapped = m.rect(r)
+        KnobView(
+            knob = knob,
+            size = scaledSize,
+            theme = theme,
+            feed = feed,
+            labelWidth = mapped.w,
+            modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
+        )
+    }
+}
+
+/**
+ * Row 2 LCD parameter rotary encoder (K5..K8 -> `[ARP]+K1..4` slots) driven via
+ * `WorkstationSysEx.knobRow2(slotIndex, delta)` (`F0 7D 46 4C 63 70 00 <k> <delta+64> F7`).
+ */
+@Composable
+fun Row2ParamKnobView(
+    slotIndex: Int,
+    label: String,
+    size: Float,
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    modifier: Modifier = Modifier,
+    labelWidth: Float? = null,
+) {
+    val lf = max(9f, Math.round(size * 0.17f).toFloat())
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current.density
+    var dragging by remember(slotIndex) { mutableStateOf(false) }
+    val turns = ui.row2Turns.getOrElse(slotIndex) { 0 }
+
+    Column(
+        modifier
+            .size((size + 28).dp, (lf + 6 + size + 6).dp)
+            .testTag("knob-$label")
+            .semantics { contentDescription = "$label Row 2 parameter knob" }
+            .pointerInput(slotIndex, feed, ui) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val centerX = this.size.width / 2f
+                    val centerY = (lf + 6f + size / 2f) * density
+                    var activePrecision = feed.knobPrecision
+                    var anchorPos = down.position
+                    var sentDetents = 0
+                    var accumAngleDeg = 0f
+                    var prevAngleDeg: Float? = null
+                    var axis = 0 // 0=undecided, 1=vertical, 3=direct angular
+                    dragging = true
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            val twoFinger = ev.changes.count { it.pressed } >= 2
+                            val nextPrec = if (twoFinger) {
+                                if (feed.knobPrecision == KnobPrecision.NORMAL) KnobPrecision.FINE else KnobPrecision.SUPER_FINE
+                            } else {
+                                feed.knobPrecision
+                            }
+                            if (nextPrec != activePrecision) {
+                                activePrecision = nextPrec
+                                anchorPos = c.position
+                                sentDetents = 0
+                                accumAngleDeg = 0f
+                                prevAngleDeg = KnobSpec.pointerAngleDeg(
+                                    (c.position.x - centerX) / density,
+                                    (c.position.y - centerY) / density,
+                                )
+                            }
+                            feed.activeModifierPrecision = if (twoFinger) nextPrec else null
+
+                            val dy = (c.position.y - anchorPos.y) / density
+                            val totalDx = (c.position.x - down.position.x) / density
+                            val totalDy = (c.position.y - down.position.y) / density
+                            if (!c.pressed) break
+                            c.consume()
+
+                            val mode = feed.touchMode
+                            if (axis == 0) {
+                                if (max(abs(totalDx), abs(totalDy)) <= 5f) continue
+                                if (mode == TouchMode.DIRECT) {
+                                    val curDxC = (c.position.x - centerX) / density
+                                    val curDyC = (c.position.y - centerY) / density
+                                    if (hypot(curDxC, curDyC) >= size * 0.28f && abs(totalDx) > abs(totalDy) * 0.9f) {
+                                        axis = 3
+                                        prevAngleDeg = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                                    } else {
+                                        axis = 1
+                                    }
+                                } else {
+                                    axis = 1
+                                }
+                            }
+
+                            val target = if (axis == 3) {
+                                val curDxC = (c.position.x - centerX) / density
+                                val curDyC = (c.position.y - centerY) / density
+                                val curA = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                                val prevA = prevAngleDeg ?: curA
+                                accumAngleDeg += KnobSpec.shortestAngleDelta(prevA, curA)
+                                prevAngleDeg = curA
+                                KnobSpec.angularDetents(accumAngleDeg, activePrecision)
+                            } else {
+                                KnobSpec.detents(dy, activePrecision, mode)
+                            }
+                            if (target != sentDetents) {
+                                val delta = target - sentDetents
+                                sentDetents = target
+                                if (slotIndex in 0 until ui.row2Turns.size) {
+                                    ui.row2Turns[slotIndex] = ui.row2Turns[slotIndex] + delta
+                                }
+                                feed.sysexToFirmware(WorkstationSysEx.knobRow2(slotIndex, delta))
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                        }
+                    } finally {
+                        dragging = false
+                        feed.activeModifierPrecision = null
+                    }
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val lw = max(size, min(size + 28, labelWidth ?: (size + 28)) - 2)
+        BasicText(
+            label,
+            Modifier.width(lw.dp).height(lf.dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(lf),
+                letterSpacing = dsp(lf * 0.08f),
+                color = theme.label.color,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(lf * 0.5f), maxFontSize = dsp(lf)),
+        )
+        Spacer(Modifier.height(6.dp))
+        Box(contentAlignment = Alignment.BottomCenter) {
+            Canvas(Modifier.size(size.dp)) {
+                val deg = turns * KnobSpec.DEGREES_PER_DETENT
+                val wrapped = ((deg % 360f) + 360f) % 360f
+                val canvasAngle = (wrapped + 270f) % 360f
+                drawRotaryKnobCap(
+                    sizeDp = size,
+                    theme = theme,
+                    pointerDeg = deg,
+                    arcStartDeg = canvasAngle - 16f,
+                    arcSweepDeg = 32f,
+                    directRing = false,
+                )
+            }
+            val eff = feed.effectivePrecision
+            if (dragging && eff != KnobPrecision.NORMAL) {
+                Box(
+                    Modifier
+                        .offset(y = 3.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Palette.sheetBackground.copy(alpha = 0.92f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                        .testTag("knob-precision-badge"),
+                ) {
+                    BasicText(
+                        eff.badge,
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontSize = dsp(max(7f, Math.round(size * 0.14f).toFloat())),
+                            letterSpacing = dsp(0.5f),
+                            color = Palette.sheetAccent,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Dedicated 8-knob bar directly under the 4:3 LCD:
+ *   - PARAM 8 (default): K1..K4 drive Row 1 (`PanelKnob.KN`), K5..K8 drive Row 2 (`WorkstationSysEx.knobRow2`)
+ *   - MACROS 1-8: MIDI CC 56..63 (`TIMB..PTCH`) synced with Launchkey MK4.
+ */
+@Composable
+fun WorkstationParamDeck(
     rects: List<PRect>,
     knobSize: Float,
     m: FaceplateLayout.Mapper,
@@ -486,7 +688,7 @@ fun WorkstationKnobDeck(
     val scaledSize = knobSize * m.s
     val cell = FaceplateLayout.knobCell(scaledSize)
     if (ui.knobBank == FaceplateUi.KnobBank.PANEL) {
-        panelKnobs.forEachIndexed { idx, knob ->
+        PanelKnob.KN.forEachIndexed { idx, knob ->
             val r = rects.getOrNull(idx) ?: return@forEachIndexed
             val mapped = m.rect(r)
             KnobView(
@@ -498,8 +700,22 @@ fun WorkstationKnobDeck(
                 modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
             )
         }
+        for (slot in 0 until 4) {
+            val r = rects.getOrNull(4 + slot) ?: continue
+            val mapped = m.rect(r)
+            Row2ParamKnobView(
+                slotIndex = slot,
+                label = "K${5 + slot}",
+                size = scaledSize,
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                labelWidth = mapped.w,
+                modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
+            )
+        }
     } else {
-        macroSpecs.forEachIndexed { idx, spec ->
+        WORKSTATION_MACROS.forEachIndexed { idx, spec ->
             val r = rects.getOrNull(idx) ?: return@forEachIndexed
             val mapped = m.rect(r)
             MacroKnobView(
@@ -511,6 +727,420 @@ fun WorkstationKnobDeck(
                 labelWidth = mapped.w,
                 modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
             )
+        }
+    }
+}
+
+/** Quick Engine Switcher (`ENG - | ENGINE PICKER | ENG +`) placed directly on the Workstation console. */
+@Composable
+fun WorkstationEngineSwitcher(
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    scale: Float,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val fontSize = max(8f, 10f * scale)
+    val selected = frankenLuccaEngineById(ui.selectedEngineId)
+    val centerTitle = selected?.name ?: "ENGINE"
+    Row(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black.copy(alpha = 0.20f))
+            .border(1.dp, theme.label.color.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+            .padding(max(2f, 3f * scale).dp),
+        horizontalArrangement = Arrangement.spacedBy(max(2f, 3f * scale).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .weight(0.26f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(7.dp))
+                .background(theme.key.color)
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    feed.sysexToFirmware(WorkstationSysEx.enginePrev())
+                    ui.selectedEngineId = stepFrankenLuccaEngineId(ui.selectedEngineId, -1)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                .testTag("engine-prev")
+                .semantics { contentDescription = "Previous synth engine"; role = Role.Button },
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                "< ENG",
+                Modifier.padding(horizontal = 2.dp),
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontSize = dsp(fontSize * 0.85f),
+                    color = theme.keyText.color,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(fontSize * 0.9f)),
+            )
+        }
+        Box(
+            Modifier
+                .weight(0.48f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(7.dp))
+                .background(if (ui.enginePickerOpen) theme.hi.color else theme.bed.color.copy(alpha = 0.65f))
+                .border(1.dp, theme.led.color.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    ui.enginePickerOpen = !ui.enginePickerOpen
+                }
+                .testTag("engine-picker")
+                .semantics { contentDescription = "Open 56-engine picker"; role = Role.Button },
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                centerTitle,
+                Modifier.padding(horizontal = 3.dp),
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontSize = dsp(fontSize),
+                    letterSpacing = dsp(fontSize * 0.04f),
+                    color = theme.led.color,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(fontSize)),
+            )
+        }
+        Box(
+            Modifier
+                .weight(0.26f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(7.dp))
+                .background(theme.key.color)
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    feed.sysexToFirmware(WorkstationSysEx.engineNext())
+                    ui.selectedEngineId = stepFrankenLuccaEngineId(ui.selectedEngineId, 1)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                .testTag("engine-next")
+                .semantics { contentDescription = "Next synth engine"; role = Role.Button },
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                "ENG >",
+                Modifier.padding(horizontal = 2.dp),
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontSize = dsp(fontSize * 0.85f),
+                    color = theme.keyText.color,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(fontSize * 0.9f)),
+            )
+        }
+    }
+}
+
+/** Direct Part Select strip (`T1`, `T2`, `T3`, `T4`) emitting `WorkstationSysEx.partSelect(0..3)`. */
+@Composable
+fun WorkstationPartStrip(
+    rects: List<PRect>,
+    m: FaceplateLayout.Mapper,
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+) {
+    val haptic = LocalHapticFeedback.current
+    for (part in 0 until 4) {
+        val raw = rects.getOrNull(part) ?: continue
+        val r = m.rect(raw)
+        val active = ui.selectedPart == part
+        val radius = min(10f * m.s, r.h * 0.24f)
+        val font = max(8.5f, min(12f * m.s, r.h * 0.32f))
+        Box(
+            Modifier
+                .place(r)
+                .testTag("part-t${part + 1}")
+                .semantics { contentDescription = "Select part T${part + 1}"; role = Role.Tab }
+                .pointerInput(part, feed, ui) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        ui.selectedPart = part
+                        feed.sysexToFirmware(WorkstationSysEx.partSelect(part))
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Main)
+                            val c = ev.changes.firstOrNull { it.id == down.id }
+                            if (c == null || !c.pressed) break
+                            c.consume()
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                capFace(
+                    face = if (active) theme.hi.color else theme.key.color,
+                    hi = theme.hi.color,
+                    lo = theme.lo.color,
+                    radius = radius * density,
+                    drop = 3f * m.s * density,
+                    dy = 0f,
+                )
+            }
+            BasicText(
+                "T${part + 1}",
+                Modifier.padding(horizontal = 2.dp),
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontSize = dsp(font),
+                    letterSpacing = dsp(font * 0.05f),
+                    color = if (active) theme.led.color else theme.keyText.color,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(font)),
+            )
+        }
+    }
+}
+
+/** Flagship performance actions: `LATCH` (Arp Hold), `TAP` (Tap Tempo), `MUTATE`, and `UNDO`. */
+@Composable
+fun WorkstationPerformanceStrip(
+    rects: List<PRect>,
+    m: FaceplateLayout.Mapper,
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+) {
+    val haptic = LocalHapticFeedback.current
+    val items = listOf(
+        Triple("LATCH", "perf-latch", "Arpeggiator latch toggle"),
+        Triple("TAP", "perf-tap", "Tap tempo"),
+        Triple("MUTATE", "perf-mutate", "Mutate pattern"),
+        Triple("UNDO", "perf-undo", "Undo last change"),
+    )
+    items.forEachIndexed { idx, (legend, tag, spoken) ->
+        val raw = rects.getOrNull(idx) ?: return@forEachIndexed
+        val r = m.rect(raw)
+        val radius = min(10f * m.s, r.h * 0.24f)
+        val font = max(7.5f, min(11.5f * m.s, r.h * 0.28f))
+        var pressed by remember(tag) { mutableStateOf(false) }
+        val active = idx == 0 && ui.arpLatchActive
+        val faceColor = when {
+            active || pressed -> lerp(theme.key.color, theme.hi.color, 0.72f)
+            idx == 2 -> lerp(theme.key.color, Palette.sheetAccent, 0.14f)
+            else -> theme.key.color
+        }
+        Box(
+            Modifier
+                .place(r)
+                .testTag(tag)
+                .semantics { contentDescription = spoken; role = Role.Button }
+                .pointerInput(idx, feed, ui) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        pressed = true
+                        var inside = true
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Main)
+                            val c = ev.changes.firstOrNull { it.id == down.id }
+                            if (c == null || !c.pressed) break
+                            inside = c.position.x in 0f..this.size.width.toFloat() && c.position.y in 0f..this.size.height.toFloat()
+                            c.consume()
+                        }
+                        pressed = false
+                        if (inside) {
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            when (idx) {
+                                0 -> {
+                                    ui.arpLatchActive = !ui.arpLatchActive
+                                    feed.sysexToFirmware(WorkstationSysEx.arpLatch(null))
+                                }
+                                1 -> feed.sysexToFirmware(WorkstationSysEx.tapTempo())
+                                2 -> feed.sysexToFirmware(WorkstationSysEx.mutate())
+                                3 -> feed.sysexToFirmware(WorkstationSysEx.undo())
+                            }
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                capFace(
+                    face = faceColor,
+                    hi = theme.hi.color,
+                    lo = theme.lo.color,
+                    radius = radius * density,
+                    drop = 3f * m.s * density,
+                    dy = if (pressed) density else 0f,
+                )
+            }
+            Row(
+                Modifier.offset(y = if (pressed) 1.dp else 0.dp).padding(horizontal = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                if (idx == 0) {
+                    Box(
+                        Modifier
+                            .size(max(4f, r.h * 0.14f).dp)
+                            .clip(CircleShape)
+                            .background(if (active) theme.led.color else theme.ledOff.color.copy(alpha = 0.55f))
+                    )
+                }
+                BasicText(
+                    legend,
+                    style = TextStyle(
+                        fontFamily = RfmFonts.hardware,
+                        fontSize = dsp(font),
+                        letterSpacing = dsp(font * 0.05f),
+                        color = if (active) theme.led.color else theme.keyText.color,
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(font)),
+                )
+            }
+        }
+    }
+}
+
+/** In-faceplate compact overlay listing all 56 FrankenLucca engines grouped into 6 synthesis families for 1-tap switching. */
+@Composable
+fun WorkstationEnginePickerOverlay(
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    onDismiss: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
+            .padding(16.dp)
+            .testTag("engine-picker-overlay"),
+        contentAlignment = Alignment.Center,
+    ) {
+        val compact = maxWidth < 520.dp
+        val cols = if (compact) 3 else 5
+        Column(
+            Modifier
+                .widthIn(max = 780.dp)
+                .heightIn(max = minOf(maxHeight, 620.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(Palette.sheetBackground)
+                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(16.dp))
+                .clickable(remember { MutableInteractionSource() }, null) {} // consume taps inside card
+                .padding(14.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    "FRANKENLUCCA ENGINES (${FRANKENLUCCA_ENGINES.size})",
+                    style = TextStyle(
+                        fontFamily = RfmFonts.hardware,
+                        fontSize = dsp(13f),
+                        letterSpacing = dsp(0.8f),
+                        color = Palette.sheetText,
+                    ),
+                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("engine-picker-close"),
+                ) {
+                    BasicText(
+                        "CLOSE",
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontSize = dsp(10.5f),
+                            color = Palette.sheetText,
+                        ),
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                for (family in FRANKENLUCCA_ENGINE_FAMILIES) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        BasicText(
+                            "${family.title.uppercase()} (${family.engines.size})",
+                            style = TextStyle(
+                                fontFamily = RfmFonts.hardware,
+                                fontSize = dsp(10f),
+                                letterSpacing = dsp(0.6f),
+                                color = Palette.sheetAccent,
+                            ),
+                        )
+                        for (row in family.engines.chunked(cols)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                for (eng in row) {
+                                    val selected = ui.selectedEngineId == eng.id
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) Palette.sheetAccent else Color.White.copy(alpha = 0.08f))
+                                            .border(
+                                                1.dp,
+                                                if (selected) Palette.sheetAccent else Color.White.copy(alpha = 0.12f),
+                                                RoundedCornerShape(8.dp),
+                                            )
+                                            .clickable(remember { MutableInteractionSource() }, null) {
+                                                feed.sysexToFirmware(WorkstationSysEx.engineSet(eng.id))
+                                                ui.selectedEngineId = eng.id
+                                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                                onDismiss()
+                                            }
+                                            .padding(horizontal = 4.dp)
+                                            .testTag("engine-item-${eng.id}"),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        BasicText(
+                                            eng.name,
+                                            style = TextStyle(
+                                                fontFamily = RfmFonts.hardware,
+                                                fontSize = dsp(10f),
+                                                color = if (selected) Palette.sheetBackground else Palette.sheetText,
+                                                textAlign = TextAlign.Center,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            autoSize = TextAutoSize.StepBased(minFontSize = dsp(7f), maxFontSize = dsp(10.5f)),
+                                        )
+                                    }
+                                }
+                                repeat(cols - row.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -53,7 +53,8 @@ class MidiDevicesTest {
     private fun core() {
         val key = m.catalog.firstOrNull()?.id ?: run {
             val imp = InstrumentationRegistry.getInstrumentation().context.assets
-                .open("firmware/amb-1.3.rfm1").use { m.fw.library.import(it, "amb-1.3.rfm1") }
+                .open(com.quixotic7.remotefm1.firmware.FirmwareTestFiles.FRANKENLUCCA_ASSET)
+                .use { m.fw.library.import(it, com.quixotic7.remotefm1.firmware.FirmwareTestFiles.FRANKENLUCCA_FILE) }
             org.junit.Assert.assertNull(imp.error)
             m.refreshCatalog()
             imp.key

@@ -661,6 +661,9 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         }
     }
 
+    /** Sends a Workstation control-panel SysEx frame directly to the running firmware's MIDI in. */
+    fun sendWorkstationSysEx(bytes: ByteArray): Boolean = engine.sysexIn(bytes)
+
     /** (A5) the wiped-memory card answered: the copy put back (Restore it), or the new memory kept */
     fun answerWiped(restore: Boolean) {
         val c = safety.answerWiped(restore)
@@ -730,11 +733,11 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         get() = fw.core(selected)?.let { "${it.name} ${it.version}" }
             ?: selected
 
-    /** what the notification says: "RemoteFM1 is playing ChoralRoot" */
+    /** what the notification says: "FrankenLucca Studio is playing ChoralRoot" */
     val playingText: String
-        get() = if (mode == Mode.CORE && selected.isNotEmpty()) "RemoteFM1 is playing ${nameOf(selected)}"
-        else if (source == Source.FM1) "RemoteFM1: the test pattern on the FM-1"
-        else "RemoteFM1: no firmware loaded"
+        get() = if (mode == Mode.CORE && selected.isNotEmpty()) "FrankenLucca Studio is playing ${nameOf(selected)}"
+        else if (source == Source.FM1) "FrankenLucca Studio: the test pattern on the FM-1"
+        else "FrankenLucca Studio: no firmware loaded"
 
     /** the engine or the link is running: the foreground service keeps them in the background */
     val playing: Boolean get() = source == Source.FM1 || (mode == Mode.CORE && soundOn)
@@ -859,7 +862,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     private fun enableVirtual(on: Boolean) {
         // (debug builds have FakeFm1Service; a release build has no such component)
         runCatching {
-            ctx.packageManager.setComponentEnabledSetting(ComponentName(ctx.packageName, "$PKG.FakeFm1Service"),
+            ctx.packageManager.setComponentEnabledSetting(ComponentName(ctx.packageName, "com.quixotic7.remotefm1.FakeFm1Service"),
                 if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP)
         }.onFailure { Log.w(TAG, "no virtual FM-1 in this build: $it") }
@@ -881,9 +884,9 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
 
     companion object {
         const val TAG = "RFMApp"
-        const val PKG = "com.quixotic7.remotefm1"
+        const val PKG = BuildConfig.APPLICATION_ID
         const val MAX_EVENTS = 12
-        const val NO_FIRMWARE_MESSAGE = "Import a .rfm1 firmware (e.g. Felucca Unleashed) in Firmware"
+        const val NO_FIRMWARE_MESSAGE = "Import a .rfm1 firmware (e.g. FrankenLucca Unleashed) in Firmware"
         private const val KEY_CORE = "core"
         private const val KEY_CORE_REF = "coreRef"
         private const val KEY_SOURCE = "source"

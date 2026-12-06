@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.quixotic7.remotefm1.firmware.FirmwareTestFiles
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -76,7 +77,7 @@ class CoresTest {
     private var name = ""
     private lateinit var flashDir: File
     private var nativeCoreIds: Set<String> = emptySet()
-    private lateinit var ambPath: String
+    private lateinit var frankenluccaPath: String
 
     @Before fun setUp() {
         RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
@@ -86,18 +87,12 @@ class CoresTest {
             for (i in 0 until arr.length()) ids += arr.getJSONObject(i).getString("id")
         }
         nativeCoreIds = ids
-        val amb = File(ctx.cacheDir, "corestest-amb-1.3.rfm1")
-        if (!amb.isFile || amb.length() != 214_629L) {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
-                amb.outputStream().use { i.copyTo(it) }
-            }
-        }
-        ambPath = amb.path
+        frankenluccaPath = FirmwareTestFiles.frankenlucca(ctx, "corestest-${FirmwareTestFiles.FRANKENLUCCA_FILE}").path
         flashDir = File(ctx.cacheDir, "test-cores").also { it.deleteRecursively(); it.mkdirs() }
     }
 
     private fun activeTargets(): List<Pair<String, String>> =
-        if (nativeCoreIds.containsAll(IDS)) IDS.map { it to it } else listOf("amb" to ambPath)
+        if (nativeCoreIds.containsAll(IDS)) IDS.map { it to it } else listOf(FirmwareTestFiles.FRANKENLUCCA_ID to frankenluccaPath)
 
     private fun requireNative(id: String) {
         assumeTrue("built-in C++ core '$id' not bundled in emulator-only 0.5.0 build", id in nativeCoreIds)
@@ -400,7 +395,7 @@ class CoresTest {
     @Test fun soundOffAndOnKeepsTheCore() {
         name = "sound_switch"
         val useNative = "choralroot" in nativeCoreIds
-        TestCore(if (useNative) "choralroot" else ambPath).use { c ->
+        TestCore(if (useNative) "choralroot" else frankenluccaPath).use { c ->
             c.boot()
             c.run(600)
             if (useNative) {
@@ -436,7 +431,7 @@ class CoresTest {
      *  remove an audio device, so the disconnect is the test hook's (RFMOboe rfmo_test_disconnect) */
     @Test fun oboeReopensAfterADisconnect() {
         name = "oboe_reopen"
-        val target = if ("choralroot" in nativeCoreIds) "choralroot" else ambPath
+        val target = if ("choralroot" in nativeCoreIds) "choralroot" else frankenluccaPath
         TestCore(target).use { c ->
             assertTrue(c.e.boot())
             val dev = speakerId(ctx)

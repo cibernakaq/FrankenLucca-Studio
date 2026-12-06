@@ -62,6 +62,7 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/vnd.quixotic7.remotefm1.state" />
+                <data android:mimeType="application/vnd.frankenlucca.studio.state" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -83,6 +84,7 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/vnd.quixotic7.remotefm1.transfer" />
+                <data android:mimeType="application/vnd.frankenlucca.studio.transfer" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

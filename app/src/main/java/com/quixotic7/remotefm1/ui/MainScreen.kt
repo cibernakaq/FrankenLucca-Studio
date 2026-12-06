@@ -57,6 +57,10 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
     LaunchedEffect(a) {
         snapshotFlow { a.current?.name }.collect { ui.firmwareName = it }
     }
+    androidx.compose.runtime.DisposableEffect(a, ui) {
+        a.model.midi.onMacroCc = { idx, value -> ui.setMacroValue(idx, value) }
+        onDispose { a.model.midi.onMacroCc = null }
+    }
     // (G, iOS dc771c8) RemoteFM1 running in the app is a cartridge target while it runs
     LaunchedEffect(a) {
         snapshotFlow { a.current?.firmwareId == com.quixotic7.remotefm1.cart.CoreCartTransport.FIRMWARE_ID && a.model.mode == com.quixotic7.remotefm1.Mode.CORE }

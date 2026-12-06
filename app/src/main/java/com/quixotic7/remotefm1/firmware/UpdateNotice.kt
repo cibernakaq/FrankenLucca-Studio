@@ -30,7 +30,7 @@ data class UpdateNotice(
     val firmware: List<String>,         // firmware here with an update, by name
     val signature: String,              // what it tells, for "already closed"
 ) {
-    val title: String get() = if (newBuild != null) "A new RemoteFM1 is out" else "Firmware updates"
+    val title: String get() = if (newBuild != null) "A new FrankenLucca Studio is out" else "Firmware updates"
 
     fun message(current: Int): String {
         val s = ArrayList<String>()

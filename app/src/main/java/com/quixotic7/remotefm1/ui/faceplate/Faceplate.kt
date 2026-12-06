@@ -104,6 +104,7 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                     val tablet = ctx.resources.configuration.smallestScreenWidthDp >= 600
                     KeybedSettingsStore.reload(p, isTablet = tablet)
                 }
+                KeybedTheme.PREF_KEY -> KeybedThemeStore.reload(p)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -127,7 +128,9 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
         }
     }
     val coreWide = feed.displayWidth > 240 || feed.displayHeight > 240
-    val is43 = (feed.displayWidth == 480 && feed.displayHeight > 280) || ((feed.fbCaps?.getOrNull(1) ?: 0) >= 360)
+    val is43 = (feed.displayWidth == 480 && feed.displayHeight > 280) ||
+        ((feed.fbCaps?.getOrNull(1) ?: 0) >= 360) ||
+        (feed.frames == 0 && feed.displayWidth == 240 && feed.displayHeight == 240)
     LaunchedEffect(feed.supportsFb1, coreWide, is43) {
         if (feed.supportsFb1 && !coreWide) {
             val w = (feed.fbCaps?.getOrNull(0) ?: RfmEngine.FB1_WIDE_W).coerceAtMost(RfmEngine.FB1_MAX_W)
@@ -391,13 +394,27 @@ private fun PageDots(theme: Theme, ui: FaceplateUi, scale: Float, cx: Float, cy:
 
 // ---------------------------------------------------------------- Workstation Desktop (Full)
 
+/**
+ * Resolves the Workstation LCD source aspect ratio. Defaults to `480x360` (4:3) when no firmware is loaded,
+ * frame dimensions have not arrived yet (`<= 0`, `frames == 0` on the uninitialized 240x240 buffer), or an
+ * empty `320x320` shell is reported; switches only if a loaded core explicitly reports another ratio.
+ */
+internal fun resolveWorkstationSourceDims(displayWidth: Int, displayHeight: Int, frames: Int): Pair<Int, Int> {
+    if (displayWidth <= 0 || displayHeight <= 0) return 480 to 360
+    if (displayWidth == 320 && displayHeight == 320) return 480 to 360
+    if (frames == 0 && displayWidth == 240 && displayHeight == 240) return 480 to 360
+    return displayWidth to displayHeight
+}
+
+internal fun resolveWorkstationSourceDims(feed: PanelFeed): Pair<Int, Int> =
+    resolveWorkstationSourceDims(feed.displayWidth, feed.displayHeight, feed.frames)
+
 @Composable
 private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, protector: ScreenProtector,
                      kind: FaceplateLayout.Kind, w: Float, h: Float, chrome: Boolean, onWord: (() -> Unit)?,
                      openSheet: () -> Unit) {
     val animatedScale by animateFloatAsState(DisplayScalePrefs.sanitize(ui.displayScale), tween(160), label = "displayScale")
-    val srcW = feed.displayWidth.coerceAtLeast(1)
-    val srcH = feed.displayHeight.coerceAtLeast(1)
+    val (srcW, srcH) = resolveWorkstationSourceDims(feed)
     val L = FaceplateLayout.workstation(kind, displayScale = animatedScale, srcW = srcW, srcH = srcH)
     val m = FaceplateLayout.Mapper(kind.ref, PSize(w, h))
     val s = m.s
@@ -411,26 +428,11 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         }
         WorkstationBankPill(theme, ui, s, Modifier.place(m.rect(L.bankSwitch)))
         WorkstationQuickNavBar(theme, feed, s, Modifier.place(m.rect(L.quickNav)))
-        WorkstationKnobDeck(
-            panelKnobs = PanelKnob.MAIN,
-            macroSpecs = WORKSTATION_MACROS.subList(0, 4),
-            rects = L.leftKnobs,
-            knobSize = L.knobSize,
-            m = m,
-            theme = theme,
-            feed = feed,
-            ui = ui,
-        )
-        WorkstationKnobDeck(
-            panelKnobs = PanelKnob.KN,
-            macroSpecs = WORKSTATION_MACROS.subList(4, 8),
-            rects = L.rightKnobs,
-            knobSize = L.knobSize,
-            m = m,
-            theme = theme,
-            feed = feed,
-            ui = ui,
-        )
+        WorkstationNavKnobDeck(L.navKnobs, L.navKnobSize, m, theme, feed)
+        WorkstationParamDeck(L.paramKnobs, L.paramKnobSize, m, theme, feed, ui)
+        WorkstationEngineSwitcher(theme, feed, ui, s, Modifier.place(m.rect(L.engineSwitcher)))
+        WorkstationPartStrip(L.partButtons, m, theme, feed, ui)
+        WorkstationPerformanceStrip(L.perfButtons, m, theme, feed, ui)
         val dr = m.rect(L.display)
         ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h)
         WorkstationConsoleStrip(L.consoleButtons, m, theme, feed)
@@ -450,6 +452,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
             mode = KeybedSettingsStore.mode,
             visibleNaturalsPerRow = KeybedSettingsStore.visibleNaturalsPerRow,
             onZoomChange = { KeybedSettingsStore.setZoom(prefs, it) },
+            keybedTheme = KeybedThemeStore.current,
             modifier = Modifier.place(kr),
         )
         if (chrome && L.pageDots) PageDots(theme, ui, s, w / 2, h - 18 * m.sy - 12)
@@ -458,6 +461,9 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
             val minSide = minOf(dr.w, dr.h)
             val geo = remember(dr) { FilmGeometry(dr, max(10f, Math.round(minSide * 0.09f).toFloat()), FilmGeometry.tab(dr)) }
             ScreenFilm(geo, protector, w, h)
+        }
+        if (ui.enginePickerOpen) {
+            WorkstationEnginePickerOverlay(theme, feed, ui) { ui.enginePickerOpen = false }
         }
     }
 }
@@ -469,7 +475,9 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
                          chrome: Boolean, onWord: (() -> Unit)?, openSheet: () -> Unit) {
     val landscape = w > h
     val expanded = ui.expandedDisplay
-    val is43 = (feed.displayWidth == 480 && feed.displayHeight > 280) || ((feed.fbCaps?.getOrNull(1) ?: 0) >= 360)
+    val is43 = (feed.displayWidth == 480 && feed.displayHeight > 280) ||
+        ((feed.fbCaps?.getOrNull(1) ?: 0) >= 360) ||
+        (feed.frames == 0 && feed.displayWidth == 240 && feed.displayHeight == 240)
     val L = FaceplateLayout.controls(landscape, expanded = expanded, aspect43 = is43)
     val m = FaceplateLayout.Mapper(L.ref, PSize(w, h), uniform = w > 600)
     val s = m.s

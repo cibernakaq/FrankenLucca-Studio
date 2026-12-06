@@ -4,6 +4,8 @@ package com.quixotic7.remotefm1.ui
 
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScale
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScaleStore
+import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
+import com.quixotic7.remotefm1.ui.faceplate.PRect
 import com.quixotic7.remotefm1.ui.faceplate.PSize
 import com.quixotic7.remotefm1.ui.faceplate.fitScaled43
 import com.quixotic7.remotefm1.ui.theme.MemPrefs
@@ -85,5 +87,22 @@ class DisplayScaleTest {
         // Degenerate bounds
         assertEquals(PSize(0f, 0f), fitScaled43(0f, 300f, baseW, baseH, DisplayScale.X1_50))
         assertEquals(PSize(0f, 0f), fitScaled43(300f, -10f, baseW, baseH, DisplayScale.X1_50))
+    }
+
+    @Test fun workstationDisplayRect43TabletSizingAndFallback() {
+        val bay = PRect(262f, 46f, 670f, 422f)
+        val def = FaceplateLayout.workstationDisplayRect(bay, FaceplateLayout.Kind.PAD_LANDSCAPE, 1.50f, 480, 360)
+        assertEquals(552f, def.w, 0.05f)
+        assertEquals(414f, def.h, 0.05f)
+        assertEquals(4f / 3f, def.w / def.h, 0.001f)
+
+        // 320x320 or <=0 falls back to 480x360 (4:3)
+        val emptyShell = FaceplateLayout.workstationDisplayRect(bay, FaceplateLayout.Kind.PAD_LANDSCAPE, 1.50f, 320, 320)
+        assertEquals(def.w, emptyShell.w, 0.05f)
+        assertEquals(def.h, emptyShell.h, 0.05f)
+
+        val zeroDims = FaceplateLayout.workstationDisplayRect(bay, FaceplateLayout.Kind.PAD_LANDSCAPE, 1.50f, 0, 0)
+        assertEquals(def.w, zeroDims.w, 0.05f)
+        assertEquals(def.h, zeroDims.h, 0.05f)
     }
 }

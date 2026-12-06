@@ -55,14 +55,14 @@ fun FantasyBadge(modifier: Modifier = Modifier) {
 @Composable
 fun FantasyFolderSection(a: AppUi, info: FantasyCfw.Info) {
     val st by RemoteFolderHost.status.collectAsState()
-    SheetSectionTitle("RemoteFM1 folder")
+    SheetSectionTitle("Data folder (RemoteFM1/)")
     SheetList {
-        SheetRow(if (st.ready) "Change folder…" else "Pick your RemoteFM1 folder…",
+        SheetRow(if (st.ready) "Change folder…" else "Pick your data folder (RemoteFM1/)…",
                  value = if (st.ready) null else "not picked", divider = false, enabled = a.pickFolder != null,
                  tag = "row-remotefolder") { a.pickFolder?.invoke() }
     }
     SheetNote((if (st.ready) st.location.ifEmpty { "RemoteFM1" } + ": " else "") + "audio/, code/<id>/, data/<id>/. " +
-              "This firmware ${info.access}. It's the folder States and Backups use.")
+              "This firmware ${info.access}. Uses the RemoteFM1/ folder shared by States and Backups.")
 }
 
 /** firmware ids whose prompt was answered Not now (until the app restarts) */
@@ -80,7 +80,7 @@ fun FantasyFolderPrompt(a: AppUi) {
         .background(Palette.sheetBackground).border(1.5.dp, badgeLine, RoundedCornerShape(20.dp)).padding(16.dp)
         .testTag("folder-prompt"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FantasyBadge() }
-        Text("Pick your RemoteFM1 folder", style = ui(16, 700))
+        Text("Pick your data folder (RemoteFM1/)", style = ui(16, 700))
         Text("${c.name} reads its files from RemoteFM1/ in a folder you pick (the one for States and Backups).",
              style = ui(13, 400, Palette.sheetMuted2))
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,8 +97,8 @@ object FantasyAbout {
                                                    "folder" to info.access)
 
     fun text(info: FantasyCfw.Info): String =
-        if (!info.virtual) "" else "\n\nA ${FantasyCfw.NAME} runs in RemoteFM1 only, never on an FM-1" +
-            (if (info.usesFolder) "; it ${info.access} in your RemoteFM1 folder." else ".")
+        if (!info.virtual) "" else "\n\nA ${FantasyCfw.NAME} runs in FrankenLucca Studio only, never on an FM-1" +
+            (if (info.usesFolder) "; it ${info.access} in your RemoteFM1/ folder." else ".")
 }
 
 @Composable

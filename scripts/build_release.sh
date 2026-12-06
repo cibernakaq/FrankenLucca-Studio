@@ -4,7 +4,7 @@
 # The signed release APK (A8): the cores built afresh, the app built clean and signed with the release key
 # (~/.android-keys/remotefm1-release.properties, or RFM_SIGNING_PROPS=...), then checked: the signature and its
 # certificate, v2/v3 schemes, zip alignment, 16 KB ELF alignment of every .so, the six cores and the engine present,
-# no debug-only parts in the manifest. Writes build/release/RemoteFM1-<version>.apk and its .sha256.
+# no debug-only parts in the manifest. Writes build/release/FrankenLuccaStudio-<version>.apk and its .sha256.
 #
 #   scripts/build_release.sh            NOCLEAN=1 skips the clean (and keeps the cores already built)
 #
@@ -31,7 +31,7 @@ export RFM_SIGNING_PROPS=$PROPS
 
 VERSION=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' "$ROOT/app/build.gradle.kts" | head -1)
 [ -n "$VERSION" ] || fail "no versionName in app/build.gradle.kts"
-APK=$OUTDIR/RemoteFM1-$VERSION.apk
+APK=$OUTDIR/FrankenLuccaStudio-$VERSION.apk
 mkdir -p "$OUTDIR"
 : >"$LOG"
 
@@ -48,7 +48,7 @@ rm -f "$APK" "$APK.sha256"
 
 say "building the cores"
 RFM_REQUIRED="$CORES" bash scripts/build_cores_android.sh >>"$LOG" 2>&1 || { tail -30 "$LOG"; fail "the cores"; }
-say "building RemoteFM1 $VERSION (release)"
+say "building FrankenLucca Studio $VERSION (release)"
 ./gradlew -PrfmSkipCores=true releaseApk >>"$LOG" 2>&1 || { tail -30 "$LOG"; fail "the release build"; }
 [ -f "$APK" ] || fail "$APK was not made"
 

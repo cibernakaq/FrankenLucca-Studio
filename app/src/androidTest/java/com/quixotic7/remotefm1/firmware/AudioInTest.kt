@@ -48,7 +48,8 @@ class AudioInTest {
     @Test fun theManifestSaysItWantsInput() {
         name = "ain_manifest"
         assertEquals("wants", 1, RfmEngine.audioInOf(cart().path))
-        assertEquals("a built-in style file without ain1", 0, RfmEngine.audioInOf(FirmwareTestFiles.amb(ctx).path))
+        assertEquals("FrankenLucca Unleashed wants ain1", 1, RfmEngine.audioInOf(FirmwareTestFiles.frankenlucca(ctx).path))
+        assertEquals("a built-in style file without ain1", 0, RfmEngine.audioInOf(FirmwareTestFiles.labelsCore(ctx).path))
         r.put("pass", true)
     }
 
@@ -145,15 +146,4 @@ class AudioInTest {
     }
 }
 
-/** the test APK's AMB-1 copied out (FirmwareTest's) */
-object FirmwareTestFiles {
-    fun amb(ctx: android.content.Context): File {
-        val f = File(ctx.cacheDir, "amb-1.3.rfm1")
-        if (!f.isFile || f.length() != 214_629L) {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
-                f.outputStream().use { i.copyTo(it) }
-            }
-        }
-        return f
-    }
-}
+

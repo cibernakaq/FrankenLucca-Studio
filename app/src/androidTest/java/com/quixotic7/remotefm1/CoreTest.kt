@@ -5,6 +5,7 @@ package com.quixotic7.remotefm1
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.quixotic7.remotefm1.firmware.FirmwareTestFiles
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -15,28 +16,21 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * A0's core test (A2's per-core cases are CoresTest): AMB-1 (.rfm1) from the test APK's assets boots through the
- * wasm3 engine (zero built-in C++ cores in 0.5.0), plays after a key goes down (3 s rendered offline through the
- * render-ahead ring), and the Oboe stream is tried. Every number goes into files/coretest.json under "a0"
- * (scripts/emu_coretest.sh prints it) and the log (tag RFMCoreTest).
+ * A0's core test (A2's per-core cases are CoresTest): FrankenLucca Unleashed (.rfm1) from the test APK's assets boots
+ * through the wasm3 engine (zero built-in C++ cores in 0.6.0), plays after a key/chord goes down (3 s rendered
+ * offline through the render-ahead ring), and the Oboe stream is tried. Every number goes into files/coretest.json
+ * under "a0" (scripts/emu_coretest.sh prints it) and the log (tag RFMCoreTest).
  */
 @RunWith(AndroidJUnit4::class)
 class CoreTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val result = JSONObject()
 
-    private fun ambFile(): java.io.File {
-        val f = java.io.File(ctx.cacheDir, "coretest-amb-1.3.rfm1")
-        if (!f.isFile || f.length() != 214_629L) {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
-                f.outputStream().use { i.copyTo(it) }
-            }
-        }
-        return f
-    }
+    private fun frankenluccaFile(): java.io.File =
+        FirmwareTestFiles.frankenlucca(ctx, "coretest-${FirmwareTestFiles.FRANKENLUCCA_FILE}")
 
     @Test
-    fun ambWasmBootsAndPlays() {
+    fun frankenluccaWasmBootsAndPlays() {
         try {
             run()
         } finally {
@@ -57,10 +51,10 @@ class CoreTest {
         result.put("scan_errors", cores.getString("errors"))
         assertEquals("emulator-only build bundles zero native cores", 0, n)
 
-        val ambPath = ambFile().path
+        val fwPath = frankenluccaFile().path
         RfmEngine().use { e ->
             val t0 = SystemClock.elapsedRealtimeNanos()
-            val err = e.loadWasm(ambPath)
+            val err = e.loadWasm(fwPath)
             val t1 = SystemClock.elapsedRealtimeNanos()
             result.put("load_error", err ?: "")
             assertNull("loadWasm: $err", err)
@@ -143,7 +137,7 @@ class CoreTest {
             result.put("oboe", audio)
 
             // a second load: the old copy unloaded (did its image leave memory?), a fresh one boots and plays
-            val reloadErr = e.loadWasm(ambPath)
+            val reloadErr = e.loadWasm(fwPath)
             result.put("reload_error", reloadErr ?: "")
             assertNull("reload: $reloadErr", reloadErr)
             assertTrue(e.boot())
@@ -159,7 +153,7 @@ class CoreTest {
 
     companion object {
         const val TAG = "RFMCoreTest"
-        const val CORE = "amb"
+        const val CORE = FirmwareTestFiles.FRANKENLUCCA_ID
         const val KEY = 9
     }
 }

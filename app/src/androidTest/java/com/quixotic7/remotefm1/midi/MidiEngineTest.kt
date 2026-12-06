@@ -10,6 +10,7 @@ package com.quixotic7.remotefm1.midi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.quixotic7.remotefm1.RfmEngine
+import com.quixotic7.remotefm1.firmware.FirmwareTestFiles
 import com.quixotic7.remotefm1.managers.UsbMidiDecoder
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import org.junit.After
@@ -48,18 +49,11 @@ class MidiEngineTest {
         e.close()
     }
 
-    private fun ambPath(): String {
-        val f = File(ctx.cacheDir, "midiengine-amb-1.3.rfm1")
-        if (!f.isFile || f.length() != 214_629L) {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
-                f.outputStream().use { i.copyTo(it) }
-            }
-        }
-        return f.path
-    }
+    private fun frankenluccaPath(): String =
+        FirmwareTestFiles.frankenlucca(ctx, "midiengine-${FirmwareTestFiles.FRANKENLUCCA_FILE}").path
 
     private fun core() {
-        assertNull(e.loadWasm(ambPath()))
+        assertNull(e.loadWasm(frankenluccaPath()))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_CALLER)
         e.run(1500)
@@ -299,7 +293,7 @@ class MidiEngineTest {
     /** render ahead (the audio clock, offline so the test's renders wait for the core thread): a controller's mapped
      *  CC turns KN1 on the core thread, and its note plays its key there (iOS: the AU's render MIDI; Android has none) */
     @Test fun underTheAudioClock() {
-        assertNull(e.loadWasm(ambPath()))
+        assertNull(e.loadWasm(frankenluccaPath()))
         assertTrue(e.boot())
         e.setOffline(true)
         e.setClock(RfmEngine.CLOCK_AUDIO)

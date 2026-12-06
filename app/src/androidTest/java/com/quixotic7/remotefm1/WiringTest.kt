@@ -53,7 +53,8 @@ class WiringTest {
     private fun ensureImportedWasm(): String {
         m.catalog.firstOrNull()?.let { return it.id }
         val imp = InstrumentationRegistry.getInstrumentation().context.assets
-            .open("firmware/amb-1.3.rfm1").use { m.fw.library.import(it, "amb-1.3.rfm1") }
+            .open(com.quixotic7.remotefm1.firmware.FirmwareTestFiles.FRANKENLUCCA_ASSET)
+            .use { m.fw.library.import(it, com.quixotic7.remotefm1.firmware.FirmwareTestFiles.FRANKENLUCCA_FILE) }
         assertNull(imp.error)
         m.refreshCatalog()
         return imp.key
@@ -97,7 +98,7 @@ class WiringTest {
 
     @Test fun aStateSavesAndLoads() {
         core()
-        var key = m.catalog.firstOrNull { it.firmwareID != "amb" }?.id
+        var key = m.catalog.firstOrNull { it.firmwareID != com.quixotic7.remotefm1.firmware.FirmwareTestFiles.FRANKENLUCCA_ID }?.id
         if (key == null) {
             val store = m.fw.store
             store.refresh()

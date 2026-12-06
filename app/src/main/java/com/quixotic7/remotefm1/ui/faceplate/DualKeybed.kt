@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -63,8 +65,6 @@ import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.color
-import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -167,6 +167,7 @@ class DualKeybedGeometry(
         val countNaturals: Int,
         val baseMidi: Int,
         val endMidi: Int,
+        val railHeight: Float = RAIL_HEIGHT_DP,
     )
 
     val pad: Float
@@ -192,7 +193,7 @@ class DualKeybedGeometry(
 
         if (mode == HostKeybedMode.COMPACT_TEST) {
             pad = KeybedGeometry.clamp(drnd(min(W, H) * 0.04f), 5f, 12f)
-            gap = KeybedGeometry.clamp(drnd(W * 0.006f), 2.5f, 8f)
+            gap = KeybedGeometry.clamp(W * 0.0022f, 1.5f, 2.5f)
             val headerH = KeybedGeometry.clamp(drnd(H * 0.17f), 20f, 32f)
             val headerGap = KeybedGeometry.clamp(drnd(H * 0.03f), 4f, 8f)
             val targetStageFrac = if (H < 170f) 0.68f else 0.72f
@@ -218,6 +219,7 @@ class DualKeybedGeometry(
             val pitch = (stageW + gap) / compactVis
             stripScrollShiftX = -effectivePanOffset * pitch
 
+            val railH = min(RAIL_HEIGHT_DP, stageH * 0.08f)
             val startMidi = MidiNoteUtil.naturalIndexToMidi(baseNat)
             val endMidi = MidiNoteUtil.naturalIndexToMidi(baseNat + MidiNoteUtil.HW_NATURALS_COUNT - 1)
             rows = listOf(
@@ -228,11 +230,13 @@ class DualKeybedGeometry(
                     countNaturals = MidiNoteUtil.HW_NATURALS_COUNT,
                     baseMidi = startMidi,
                     endMidi = endMidi,
+                    railHeight = railH,
                 )
             )
             keys = buildRowKeys(
                 rowIndex = 0,
                 stage = touchStage,
+                railH = railH,
                 startNatural = baseNat,
                 countNaturals = MidiNoteUtil.HW_NATURALS_COUNT,
                 pitch = pitch,
@@ -241,7 +245,7 @@ class DualKeybedGeometry(
             )
         } else {
             pad = KeybedGeometry.clamp(drnd(min(W, H) * 0.035f), 5f, 12f)
-            gap = KeybedGeometry.clamp(drnd(W * 0.005f), 2f, 6f)
+            gap = KeybedGeometry.clamp(W * 0.0020f, 1.4f, 2.4f)
             val headerH = KeybedGeometry.clamp(drnd(H * 0.14f), 20f, 30f)
             val headerGap = KeybedGeometry.clamp(drnd(H * 0.03f), 3f, 8f)
             val rowGap = KeybedGeometry.clamp(drnd(H * 0.035f), 4f, 10f)
@@ -274,6 +278,7 @@ class DualKeybedGeometry(
             val pitch = (innerW + gap) / vis
             stripScrollShiftX = 0f
 
+            val railH = min(RAIL_HEIGHT_DP, rowH * 0.08f)
             val topInfo = RowInfo(
                 row = 0,
                 stage = row0Stage,
@@ -281,6 +286,7 @@ class DualKeybedGeometry(
                 countNaturals = vis,
                 baseMidi = MidiNoteUtil.naturalIndexToMidi(topStart),
                 endMidi = MidiNoteUtil.naturalIndexToMidi(topStart + vis - 1),
+                railHeight = railH,
             )
             val bottomInfo = RowInfo(
                 row = 1,
@@ -289,12 +295,13 @@ class DualKeybedGeometry(
                 countNaturals = vis,
                 baseMidi = MidiNoteUtil.naturalIndexToMidi(bottomStart),
                 endMidi = MidiNoteUtil.naturalIndexToMidi(bottomStart + vis - 1),
+                railHeight = railH,
             )
             rows = listOf(topInfo, bottomInfo)
 
             val allKeys = ArrayList<Key>(vis * 4)
-            allKeys.addAll(buildRowKeys(0, row0Stage, topStart, vis, pitch, 0f, stepMode))
-            allKeys.addAll(buildRowKeys(1, row1Stage, bottomStart, vis, pitch, 0f, stepMode))
+            allKeys.addAll(buildRowKeys(0, row0Stage, railH, topStart, vis, pitch, 0f, stepMode))
+            allKeys.addAll(buildRowKeys(1, row1Stage, railH, bottomStart, vis, pitch, 0f, stepMode))
             keys = allKeys
         }
     }
@@ -302,20 +309,21 @@ class DualKeybedGeometry(
     private fun buildRowKeys(
         rowIndex: Int,
         stage: PRect,
+        railH: Float,
         startNatural: Int,
         countNaturals: Int,
         pitch: Float,
         xShift: Float,
         stepMode: Boolean,
     ): List<Key> {
+        val keyTop = stage.y + railH
+        val keyH = max(10f, stage.h - railH)
         val kw = max(4f, pitch - gap)
-        val vg = max(2f, gap * 0.8f + 1.5f)
-        val bh = max(8f, drnd(stage.h * 0.40f))
-        val wh = max(10f, drnd(stage.h - bh - vg - 2f))
-        val bw = max(3f, kw * 0.82f)
+        val bw = max(3f, pitch * 0.58f)
+        val bh = max(8f, keyH * 0.60f)
         val lw = max(2.5f, drnd(kw * 0.09f))
-        val natCr = drnd(min(kw * 0.38f, 16f))
-        val sharpCr = drnd(min(bw * 0.38f, 14f))
+        val natCr = 3f
+        val sharpCr = 2.5f
         val list = ArrayList<Key>(countNaturals * 2)
 
         for (i in 0 until countNaturals) {
@@ -332,10 +340,10 @@ class DualKeybedGeometry(
                     row = rowIndex,
                     hwKeyIndex = hwIdx,
                     stepIndex = stepIdx,
-                    rect = PRect(x, stage.y + bh + vg, kw, wh),
+                    rect = PRect(x, keyTop, kw, keyH),
                     radius = natCr,
                     ledW = lw,
-                    ledH = max(4f, drnd(wh * (if (stepMode) 0.32f else 0.38f))),
+                    ledH = max(4f, drnd(keyH * (if (stepMode) 0.32f else 0.38f))),
                 )
             )
         }
@@ -354,7 +362,7 @@ class DualKeybedGeometry(
                         row = rowIndex,
                         hwKeyIndex = hwIdx,
                         stepIndex = -1,
-                        rect = PRect(cx - bw / 2f, stage.y, bw, bh),
+                        rect = PRect(cx - bw / 2f, keyTop, bw, bh),
                         radius = sharpCr,
                         ledW = lw,
                         ledH = max(3.5f, drnd(bh * 0.40f)),
@@ -374,10 +382,11 @@ class DualKeybedGeometry(
     fun keyNear(px: Float, py: Float, slop: Float): Key? {
         keyAt(px, py)?.let { return it }
         if (!touchStage.contains(px, py)) return null
-        return keys.firstOrNull {
-            px >= it.rect.minX - slop && px <= it.rect.maxX + slop &&
-                py >= it.rect.minY - slop * 0.5f && py <= it.rect.maxY + slop * 0.5f
-        }
+        fun Key.near() =
+            px >= rect.minX - slop && px <= rect.maxX + slop &&
+                py >= rect.minY - slop * 0.5f && py <= rect.maxY + slop * 0.5f
+        return keys.firstOrNull { !it.natural && it.near() }
+            ?: keys.firstOrNull { it.natural && it.near() }
     }
 
     fun velocityFor(key: Key, py: Float): Int = KeybedGeometry.velocityAtY(py, key.rect)
@@ -406,6 +415,10 @@ class DualKeybedGeometry(
         if (maxPanOffset <= 0f) return 0f
         return KeybedGeometry.clamp(t.coerceIn(0f, 1f) * maxPanOffset, 0f, maxPanOffset)
     }
+
+    companion object {
+        const val RAIL_HEIGHT_DP = 2f
+    }
 }
 
 /**
@@ -421,6 +434,7 @@ fun DualKeybedView(
     mode: HostKeybedMode,
     visibleNaturalsPerRow: Int,
     onZoomChange: ((Int) -> Unit)? = null,
+    keybedTheme: KeybedTheme = KeybedThemeStore.current,
     modifier: Modifier = Modifier,
 ) {
     var compactOctShift by remember { mutableIntStateOf(0) }
@@ -486,7 +500,8 @@ fun DualKeybedView(
     }
 
     val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(fontFamily = RfmFonts.hardware, color = theme.keyText.color)
+    val kp = remember(keybedTheme, theme) { keybedTheme.paletteFor(theme) }
+    val labelStyle = TextStyle(fontFamily = RfmFonts.hardware, color = kp.whiteLabel.color)
     val desc = if (mode == HostKeybedMode.COMPACT_TEST) {
         "Compact audition keyboard ${g.octaveRangeText()}"
     } else {
@@ -504,140 +519,97 @@ fun DualKeybedView(
             well(theme.bed.color, g.radius * d, 3f * d, 0.22f)
             feed.lights.version
             val L = feed.lights
-            val ledOff = theme.ledOff.color
-            val led = theme.led.color
+            val strongBorder = keybedTheme == KeybedTheme.HIGH_CONTRAST
+            val darkNatSurface = keybedTheme == KeybedTheme.DARK_SYNTH
 
             for (rowInfo in g.rows) {
                 val st = rowInfo.stage
-                clipRect(st.x * d, st.y * d, st.maxX * d, st.maxY * d) {
-                    for (k in g.keys) {
-                        if (k.row != rowInfo.row) continue
-                        val r = k.rect
+                val stagePath = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = st.x * d,
+                            top = st.y * d,
+                            right = st.maxX * d,
+                            bottom = st.maxY * d,
+                            topLeftCornerRadius = CornerRadius(2f * d),
+                            topRightCornerRadius = CornerRadius(2f * d),
+                            bottomRightCornerRadius = CornerRadius(4f * d),
+                            bottomLeftCornerRadius = CornerRadius(4f * d),
+                        )
+                    )
+                }
+                clipPath(stagePath) {
+                    // Keybed well recess (provides subtle dark gap between white keys)
+                    drawRect(
+                        kp.wellBg.color,
+                        Offset(st.x * d, st.y * d),
+                        Size(st.w * d, st.h * d),
+                    )
+
+                    val rowKeys = g.keys.filter { it.row == rowInfo.row }
+                    // Pass 1: White / Natural keys
+                    for (k in rowKeys) {
+                        if (!k.natural) continue
                         val hwDown = k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT && L.keyDown(k.hwKeyIndex)
                         val midiDown = (touchedMidiCounts[k.midiNote] ?: 0) > 0 || latchedMidi[k.midiNote] == true
                         val down = hwDown || midiDown
-                        val dy = if (down) 1.5f * d else 0f
-                        val xPx = r.x * d
-                        val yPx = r.y * d + dy
-                        val wPx = r.w * d
-                        val hPx = r.h * d
-                        val cr = CornerRadius(k.radius * d)
-
-                        val baseFace = if (k.natural) {
-                            if (down) lerp(theme.key.color, theme.hi.color, 0.75f) else theme.key.color
-                        } else {
-                            if (down) lerp(theme.key.color, theme.hi.color, 0.48f)
-                            else lerp(theme.key.color, theme.lo.color, 0.54f)
-                        }
-                        val topBevel = if (k.natural) lerp(theme.hi.color, Color.White, 0.08f)
-                        else lerp(baseFace, theme.hi.color, 0.35f)
-                        val dropColor = if (k.natural) theme.lo.color else lerp(theme.lo.color, Color.Black, 0.45f)
-                        val dropPx = (if (down) 1.8f else if (k.natural) 3.6f else 4.2f) * d
-
-                        drawRoundRect(dropColor, Offset(xPx, yPx + dropPx), Size(wPx, hPx), cr)
-                        val keyPath = Path().apply { addRoundRect(RoundRect(xPx, yPx, xPx + wPx, yPx + hPx, cr)) }
-                        clipPath(keyPath) {
-                            drawRect(topBevel, Offset(xPx, yPx), Size(wPx, hPx))
-                            val faceGrad = Brush.verticalGradient(
-                                colors = listOf(
-                                    lerp(baseFace, theme.hi.color, if (k.natural) 0.16f else 0.12f),
-                                    baseFace,
-                                    lerp(baseFace, if (k.natural) theme.lo.color else Color.Black, if (k.natural) 0.14f else 0.24f),
-                                ),
-                                startY = yPx + 2f * d,
-                                endY = yPx + hPx,
-                            )
-                            drawRoundRect(faceGrad, Offset(xPx, yPx + 2f * d), Size(wPx, hPx), cr)
-                            drawRect(
-                                Color.Black.copy(alpha = if (down) 0.06f else 0.14f),
-                                Offset(xPx, yPx + hPx - 2.5f * d),
-                                Size(wPx, 2.5f * d),
-                            )
-                            if (down) {
-                                val vel = if (k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT) {
-                                    feed.keyVelocities[k.hwKeyIndex].let { if (it in 1..127) it else 100 }
-                                } else 100
-                                val vNorm = KeybedGeometry.clamp(
-                                    (vel - KeybedGeometry.VEL_MIN).toFloat() / (KeybedGeometry.VEL_MAX - KeybedGeometry.VEL_MIN),
-                                    0f,
-                                    1f,
-                                )
-                                drawRect(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, led.copy(alpha = 0.10f + 0.24f * vNorm)),
-                                        startY = yPx + hPx * 0.22f,
-                                        endY = yPx + hPx,
-                                    ),
-                                    Offset(xPx, yPx),
-                                    Size(wPx, hPx),
-                                )
-                                drawRoundRect(
-                                    led.copy(alpha = 0.25f + 0.45f * vNorm),
-                                    Offset(xPx, yPx),
-                                    Size(wPx, hPx),
-                                    cr,
-                                    style = Stroke(1.4f * d),
-                                )
-                            } else {
-                                drawRoundRect(
-                                    theme.hi.color.copy(alpha = if (k.natural) 0.20f else 0.14f),
-                                    Offset(xPx, yPx),
-                                    Size(wPx, hPx),
-                                    cr,
-                                    style = Stroke(0.9f * d),
-                                )
-                            }
-                        }
-
-                        // LED slot
                         val hwLevel = if (k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT) L.keys[k.hwKeyIndex] else 0
-                        val level = if (midiDown) max(hwLevel, 255) else hwLevel
-                        val a = LedLevel.alpha(level)
-                        val showStep = stepNumbers && k.natural && k.stepIndex in 0..15
-                        val nf = min(13f, max(7.5f, Math.round(r.w * 0.22f).toFloat()))
-                        val spacing = Math.round(r.h * 0.06f).toFloat()
-                        val textH = if (showStep) nf * 1.25f else 0f
-                        val groupH = k.ledH + if (showStep) spacing + textH else 0f
-                        val lx = r.x + (r.w - k.ledW) / 2f
-                        val ly = r.y + (r.h - groupH) / 2f
-                        if (LedLevel.lit(level)) {
-                            glowRoundRect(led, lx * d, ly * d + dy, k.ledW * d, k.ledH * d, 2.5f * d, 4.5f * d)
-                        } else {
-                            drawRoundRect(ledOff, Offset(lx * d, ly * d + dy), Size(k.ledW * d, k.ledH * d), CornerRadius(2.5f * d))
-                            if (a > 0f) {
-                                drawRoundRect(led.copy(alpha = a), Offset(lx * d, ly * d + dy), Size(k.ledW * d, k.ledH * d), CornerRadius(2.5f * d))
-                            }
-                        }
-
-                        if (showStep) {
-                            val t = measurer.measure("${k.stepIndex + 1}", labelStyle.copy(fontSize = (nf * d).toSp()))
-                            drawText(
-                                t,
-                                topLeft = Offset(
-                                    (r.x + r.w / 2f) * d - t.size.width / 2f,
-                                    (ly + k.ledH + spacing) * d + dy + (textH * d - t.size.height) / 2f,
-                                ),
-                            )
-                        } else if (k.natural && r.w >= 20f) {
-                            val isC = ((k.midiNote % 12) + 12) % 12 == 0
-                            val isF = ((k.midiNote % 12) + 12) % 12 == 5
-                            val showNote = isC || (isF && r.w >= 30f)
-                            val bottomRoom = (r.h - k.ledH) / 2f
-                            if (showNote && bottomRoom >= 11f) {
-                                val lbl = MidiNoteUtil.noteName(k.midiNote)
-                                val lf = min(10.5f, max(7f, Math.round(min(r.w * 0.24f, bottomRoom * 0.52f)).toFloat()))
-                                val lblColor = theme.keyText.color.copy(alpha = if (down) 0.95f else if (isC) 0.85f else 0.52f)
-                                val t = measurer.measure(lbl, labelStyle.copy(fontSize = (lf * d).toSp(), color = lblColor))
-                                drawText(
-                                    t,
-                                    topLeft = Offset(
-                                        (r.x + r.w / 2f) * d - t.size.width / 2f,
-                                        (r.maxY - bottomRoom * 0.45f) * d + dy - t.size.height / 2f,
-                                    ),
-                                )
-                            }
-                        }
+                        val vel = if (k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT) {
+                            feed.keyVelocities[k.hwKeyIndex].let { if (it in 1..127) it else 100 }
+                        } else 100
+                        drawNaturalSynthKey(
+                            k = k,
+                            d = d,
+                            kp = kp,
+                            down = down,
+                            hwLevel = hwLevel,
+                            vel = vel,
+                            stepNumbers = stepNumbers,
+                            strongBorder = strongBorder,
+                            darkSurface = darkNatSurface,
+                            measurer = measurer,
+                            labelStyle = labelStyle,
+                        )
                     }
+
+                    // Pass 2: Black / Sharp keys elevated on top of white keys
+                    for (k in rowKeys) {
+                        if (k.natural) continue
+                        val hwDown = k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT && L.keyDown(k.hwKeyIndex)
+                        val midiDown = (touchedMidiCounts[k.midiNote] ?: 0) > 0 || latchedMidi[k.midiNote] == true
+                        val down = hwDown || midiDown
+                        val hwLevel = if (k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT) L.keys[k.hwKeyIndex] else 0
+                        val vel = if (k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT) {
+                            feed.keyVelocities[k.hwKeyIndex].let { if (it in 1..127) it else 100 }
+                        } else 100
+                        drawSharpSynthKey(
+                            k = k,
+                            d = d,
+                            kp = kp,
+                            down = down,
+                            hwLevel = hwLevel,
+                            vel = vel,
+                            strongBorder = strongBorder,
+                        )
+                    }
+
+                    // Upper keybed rail / felt strip accent along the top edge (keys hinge underneath)
+                    val railPx = rowInfo.railHeight * d
+                    drawRect(
+                        kp.railColor.color,
+                        Offset(st.x * d, st.y * d),
+                        Size(st.w * d, railPx),
+                    )
+                    drawRect(
+                        Color.White.copy(alpha = 0.14f),
+                        Offset(st.x * d, st.y * d),
+                        Size(st.w * d, max(0.75f, 0.5f * d)),
+                    )
+                    drawRect(
+                        kp.railShadow.color.copy(alpha = 0.65f),
+                        Offset(st.x * d, st.y * d + railPx - max(0.75f, 0.6f * d)),
+                        Size(st.w * d, max(0.75f, 0.6f * d)),
+                    )
                 }
             }
         }
@@ -1021,5 +993,299 @@ private fun MiniStripButton(
             ),
             maxLines = 1,
         )
+    }
+}
+
+private fun keySilhouettePath(left: Float, top: Float, right: Float, bottom: Float, cr: CornerRadius): Path =
+    Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = left,
+                top = top,
+                right = right,
+                bottom = bottom,
+                topLeftCornerRadius = CornerRadius.Zero,
+                topRightCornerRadius = CornerRadius.Zero,
+                bottomRightCornerRadius = cr,
+                bottomLeftCornerRadius = cr,
+            )
+        )
+    }
+
+private fun keyActiveStrength(down: Boolean, hwLevel: Int, vel: Int): Float {
+    if (down) {
+        val vNorm = KeybedGeometry.clamp(
+            (vel - KeybedGeometry.VEL_MIN).toFloat() / (KeybedGeometry.VEL_MAX - KeybedGeometry.VEL_MIN),
+            0f,
+            1f,
+        )
+        return 0.65f + 0.35f * vNorm
+    }
+    val activeAlpha = LedLevel.alpha(hwLevel)
+    return if (LedLevel.lit(hwLevel) || activeAlpha > 0.05f) max(0.35f, activeAlpha) else 0f
+}
+
+private fun DrawScope.drawActiveKeyBar(
+    glow: Color,
+    x: Float,
+    y: Float,
+    w: Float,
+    h: Float,
+    radius: Float,
+    blur: Float,
+    lit: Boolean,
+    strength: Float,
+) {
+    if (lit) {
+        glowRoundRect(glow.copy(alpha = 0.92f * strength), x, y, w, h, radius, blur)
+    } else {
+        drawRoundRect(glow.copy(alpha = 0.80f * strength), Offset(x, y), Size(w, h), CornerRadius(radius))
+    }
+}
+
+private fun DrawScope.drawNaturalSynthKey(
+    k: DualKeybedGeometry.Key,
+    d: Float,
+    kp: KeybedPalette,
+    down: Boolean,
+    hwLevel: Int,
+    vel: Int,
+    stepNumbers: Boolean,
+    strongBorder: Boolean,
+    darkSurface: Boolean,
+    measurer: TextMeasurer,
+    labelStyle: TextStyle,
+) {
+    val r = k.rect
+    val dy = if (down) 1.4f * d else 0f
+    val xPx = r.x * d
+    val yPx = r.y * d + dy
+    val wPx = r.w * d
+    val bottomPx = r.maxY * d
+    val hPx = max(4f * d, bottomPx - yPx)
+    val cr = CornerRadius(k.radius * d)
+    val keyPath = keySilhouettePath(xPx, yPx, xPx + wPx, bottomPx, cr)
+
+    val topCol = if (down) kp.whitePressedTop.color else kp.whiteTop.color
+    val botCol = if (down) kp.whitePressedBottom.color else kp.whiteBottom.color
+    val lipH = min(hPx * 0.25f, (if (down) 2.2f else 3.6f) * d)
+    val lipTop = bottomPx - lipH
+    val activeStrength = keyActiveStrength(down, hwLevel, vel)
+
+    clipPath(keyPath) {
+        // Clean vertical plane gradient
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(topCol, botCol),
+                startY = yPx,
+                endY = lipTop,
+            ),
+            topLeft = Offset(xPx, yPx),
+            size = Size(wPx, hPx),
+        )
+
+        // Subtle top-edge shadow where key hinges under the upper rail
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    kp.railShadow.color.copy(alpha = if (down) 0.52f else 0.28f),
+                    Color.Transparent,
+                ),
+                startY = yPx,
+                endY = yPx + min(6f * d, hPx * 0.20f),
+            ),
+            topLeft = Offset(xPx, yPx),
+            size = Size(wPx, min(6f * d, hPx * 0.20f)),
+        )
+
+        // Visible lower key-front lip / bevel (3..4.dp darker bottom lip for 3D depth)
+        drawRect(
+            color = kp.whiteLip.color,
+            topLeft = Offset(xPx, lipTop),
+            size = Size(wPx, lipH),
+        )
+        drawRect(
+            color = Color.White.copy(alpha = if (darkSurface) 0.14f else 0.45f),
+            topLeft = Offset(xPx, lipTop - max(0.6f, 0.7f * d)),
+            size = Size(wPx, max(0.6f, 0.7f * d)),
+        )
+
+        // Active highlight/tint + subtle top/bottom glow bar ONLY when pressed/held/active step
+        if (activeStrength > 0f) {
+            val glow = kp.activeGlow.color
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        glow.copy(alpha = 0.08f * activeStrength),
+                        glow.copy(alpha = 0.22f * activeStrength),
+                    ),
+                    startY = yPx,
+                    endY = lipTop,
+                ),
+                topLeft = Offset(xPx, yPx),
+                size = Size(wPx, lipTop - yPx),
+            )
+            val topBarH = min(2.2f * d, hPx * 0.08f)
+            drawRect(
+                color = glow.copy(alpha = 0.65f * activeStrength),
+                topLeft = Offset(xPx + 1f * d, yPx),
+                size = Size(max(1f, wPx - 2f * d), topBarH),
+            )
+            val barInset = max(2f * d, wPx * 0.14f)
+            val barW = max(2f * d, wPx - 2f * barInset)
+            val barH = min(2.6f * d, max(1.5f * d, hPx * 0.08f))
+            val barY = lipTop - barH - 1.5f * d
+            drawActiveKeyBar(glow, xPx + barInset, barY, barW, barH, 1.3f * d, 4f * d, down || LedLevel.lit(hwLevel), activeStrength)
+            drawPath(
+                path = keyPath,
+                color = glow.copy(alpha = 0.72f * activeStrength),
+                style = Stroke(width = 1.2f * d),
+            )
+        } else {
+            drawPath(
+                path = keyPath,
+                color = kp.whiteBorder.color.copy(alpha = if (strongBorder) 0.85f else 0.42f),
+                style = Stroke(width = (if (strongBorder) 1.2f else 0.8f) * d),
+            )
+        }
+    }
+
+    // Clean note name or step number near bottom (above the front lip)
+    val showStep = stepNumbers && k.stepIndex in 0..15
+    val bottomBaselineY = lipTop - 3f * d
+    if (showStep && r.w >= 12f) {
+        val nf = min(11.5f, max(7f, Math.round(r.w * 0.25f).toFloat()))
+        val lblColor = if (activeStrength > 0f) lerp(kp.whiteLabel.color, kp.activeGlow.color, 0.35f) else kp.whiteLabel.color
+        val t = measurer.measure("${k.stepIndex + 1}", labelStyle.copy(fontSize = (nf * d).toSp(), color = lblColor))
+        drawText(
+            t,
+            topLeft = Offset(
+                xPx + wPx / 2f - t.size.width / 2f,
+                bottomBaselineY - t.size.height,
+            ),
+        )
+    } else if (r.w >= 15f) {
+        val pc = ((k.midiNote % 12) + 12) % 12
+        val isC = pc == 0
+        val isF = pc == 5
+        val showNote = isC || (isF && r.w >= 24f)
+        if (showNote) {
+            val lbl = MidiNoteUtil.noteName(k.midiNote)
+            val lf = min(10f, max(6.8f, Math.round(r.w * 0.24f).toFloat()))
+            val lblAlpha = when {
+                down -> 1.0f
+                isC -> 0.92f
+                else -> 0.65f
+            }
+            val lblColor = kp.whiteLabel.color.copy(alpha = lblAlpha)
+            val t = measurer.measure(lbl, labelStyle.copy(fontSize = (lf * d).toSp(), color = lblColor))
+            drawText(
+                t,
+                topLeft = Offset(
+                    xPx + wPx / 2f - t.size.width / 2f,
+                    bottomBaselineY - t.size.height,
+                ),
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawSharpSynthKey(
+    k: DualKeybedGeometry.Key,
+    d: Float,
+    kp: KeybedPalette,
+    down: Boolean,
+    hwLevel: Int,
+    vel: Int,
+    strongBorder: Boolean,
+) {
+    val r = k.rect
+    val dy = if (down) 1.0f * d else 0f
+    val xPx = r.x * d
+    val yPx = r.y * d + dy
+    val wPx = r.w * d
+    val hPx = r.h * d
+    val bottomPx = yPx + hPx
+    val cr = CornerRadius(k.radius * d)
+
+    // Cast drop shadow on the right/bottom onto white keys
+    val sdx = (if (down) 1.0f else 2.2f) * d
+    val sdy = (if (down) 1.4f else 3.0f) * d
+    drawPath(
+        keySilhouettePath(xPx + sdx * 0.4f, yPx + sdy * 0.35f, xPx + wPx + sdx * 1.25f, bottomPx + sdy * 1.25f, cr),
+        Color.Black.copy(alpha = if (down) 0.12f else 0.18f),
+    )
+    drawPath(
+        keySilhouettePath(xPx + sdx * 0.25f, yPx + sdy * 0.25f, xPx + wPx + sdx * 0.85f, bottomPx + sdy * 0.85f, cr),
+        Color.Black.copy(alpha = if (down) 0.18f else 0.28f),
+    )
+
+    val keyPath = keySilhouettePath(xPx, yPx, xPx + wPx, bottomPx, cr)
+    val topCol = if (down) kp.blackPressedTop.color else kp.blackTop.color
+    val botCol = if (down) kp.blackPressedBottom.color else kp.blackBottom.color
+    val bevelH = min(hPx * 0.24f, (if (down) 3.2f else 5.2f) * d)
+    val bevelTop = bottomPx - bevelH
+    val activeStrength = keyActiveStrength(down, hwLevel, vel)
+
+    clipPath(keyPath) {
+        // Upper playing surface gradient
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(topCol, botCol),
+                startY = yPx,
+                endY = bevelTop,
+            ),
+            topLeft = Offset(xPx, yPx),
+            size = Size(wPx, hPx),
+        )
+
+        // Subtle hinge shadow under upper rail
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(kp.railShadow.color.copy(alpha = 0.45f), Color.Transparent),
+                startY = yPx,
+                endY = yPx + min(4f * d, hPx * 0.18f),
+            ),
+            topLeft = Offset(xPx, yPx),
+            size = Size(wPx, min(4f * d, hPx * 0.18f)),
+        )
+
+        // Front bevel face
+        drawRect(
+            color = kp.blackBevel.color,
+            topLeft = Offset(xPx, bevelTop),
+            size = Size(wPx, bevelH),
+        )
+        drawRect(
+            color = kp.blackHighlight.color.copy(alpha = if (down) 0.65f else 0.48f),
+            topLeft = Offset(xPx + 0.8f * d, bevelTop),
+            size = Size(max(1f, wPx - 1.6f * d), max(0.6f, 0.8f * d)),
+        )
+
+        // Crisp highlight edge when pressed/held/active; subtle edge rim otherwise
+        if (activeStrength > 0f) {
+            val glow = kp.activeGlow.color
+            drawRect(
+                color = glow.copy(alpha = 0.16f * activeStrength),
+                topLeft = Offset(xPx, yPx),
+                size = Size(wPx, bevelTop - yPx),
+            )
+            val barInset = max(1.5f * d, wPx * 0.18f)
+            val barW = max(2f * d, wPx - 2f * barInset)
+            val barH = min(2.2f * d, max(1.4f * d, bevelH * 0.48f))
+            val barY = bevelTop + (bevelH - barH) / 2f
+            drawActiveKeyBar(glow, xPx + barInset, barY, barW, barH, 1.1f * d, 3.5f * d, down || LedLevel.lit(hwLevel), activeStrength)
+            drawPath(
+                path = keyPath,
+                color = glow.copy(alpha = 0.85f * activeStrength),
+                style = Stroke(width = 1.3f * d),
+            )
+        } else {
+            drawPath(
+                path = keyPath,
+                color = kp.blackHighlight.color.copy(alpha = if (strongBorder) 0.78f else 0.42f),
+                style = Stroke(width = (if (strongBorder) 1.1f else 0.8f) * d),
+            )
+        }
     }
 }

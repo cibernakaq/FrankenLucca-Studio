@@ -280,7 +280,7 @@ private fun Warnings(a: AppUi) {
     Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.sheetRaised).padding(12.dp),
            verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("USB cable only: Bluetooth can't install firmware.", style = ui(12, 500))
-        Text("Keep RemoteFM1 open and the ${a.deviceWord} awake until it finishes (about a minute).", style = ui(12, 500))
+        Text("Keep FrankenLucca Studio open and the ${a.deviceWord} awake until it finishes (about a minute).", style = ui(12, 500))
         Text("Don't unplug the FM-1 or switch it off while it writes.", style = ui(12, 500))
     }
 }
@@ -489,7 +489,7 @@ private fun CartPage(a: AppUi, s: CartSender, backTitle: String, back: () -> Uni
             }
             SheetNote("Copies each bank RemoteFM1 in this app has and the FM-1 doesn't to the FM-1, with its name. The " +
                       "FM-1's own banks stay. RemoteFM1 can't send a bank back, so the app copies from the cartridges " +
-                      "it has sent (Android/data/com.quixotic7.remotefm1/files/Cartridges; a .syx put there counts too).")
+                      "it has sent (Android/data/${com.quixotic7.remotefm1.BuildConfig.APPLICATION_ID}/files/Cartridges; a .syx put there counts too).")
         }
         if (s.simulated) SheetNote("A simulated FM-1: nothing is sent to a real one.", Palette.orange)
         Spacer(Modifier.height(4.dp))

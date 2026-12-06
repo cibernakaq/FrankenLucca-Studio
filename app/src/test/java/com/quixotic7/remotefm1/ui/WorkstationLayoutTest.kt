@@ -4,11 +4,14 @@ package com.quixotic7.remotefm1.ui
 
 import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScalePrefs
+import com.quixotic7.remotefm1.ui.faceplate.DualKeybedGeometry
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
+import com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode
 import com.quixotic7.remotefm1.ui.faceplate.KnobPrecision
 import com.quixotic7.remotefm1.ui.faceplate.KnobSpec
 import com.quixotic7.remotefm1.ui.faceplate.PRect
+import com.quixotic7.remotefm1.ui.faceplate.PSize
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
 import com.quixotic7.remotefm1.ui.faceplate.WORKSTATION_MACROS
 import org.junit.Assert.assertEquals
@@ -29,7 +32,7 @@ class WorkstationLayoutTest {
         r.minX >= -0.01f && r.minY >= -0.01f && r.maxX <= refW + 0.01f && r.maxY <= refH + 0.01f
 
     @Test
-    fun keybedNeverExceeds40PercentBudget() {
+    fun keybedNeverExceeds40PercentBudgetAcrossAllModesAndScales() {
         for (k in FaceplateLayout.Kind.entries) {
             for (scale in DisplayScalePrefs.PRESETS) {
                 val w = FaceplateLayout.workstation(k, displayScale = scale)
@@ -39,6 +42,17 @@ class WorkstationLayoutTest {
                     ratio <= FaceplateLayout.MAX_KEYBED_HEIGHT_RATIO + 0.0001f,
                 )
                 assertTrue("Workstation ${k.name} keybed in bounds", insideRef(w.keybed, k.ref.w, k.ref.h))
+                for (mode in HostKeybedMode.entries) {
+                    val geo = DualKeybedGeometry(PSize(w.keybed.w, w.keybed.h), mode)
+                    assertTrue(
+                        "${k.name} scale=$scale mode=$mode header inside keybed",
+                        geo.headerRect.maxY <= w.keybed.h + 0.01f,
+                    )
+                    assertTrue(
+                        "${k.name} scale=$scale mode=$mode keys non-empty",
+                        geo.keys.isNotEmpty(),
+                    )
+                }
             }
             for (exp in listOf(false, true)) {
                 for (a43 in listOf(false, true)) {
@@ -69,9 +83,16 @@ class WorkstationLayoutTest {
     }
 
     @Test
-    fun displayScalesCleanlyAndClampsWithinBayWithoutCollisions() {
+    fun displayScalesCleanlyAndDefaultsTo43WithoutCollisions() {
         val aspects = listOf(480 to 360, 480 to 272, 240 to 240)
         for (k in FaceplateLayout.Kind.entries) {
+            // Empty/uninitialized dims (<= 0 or 320x320) default to 4:3 non-square
+            for ((badW, badH) in listOf(0 to 0, -1 to -1, 320 to 320)) {
+                val defFallback = FaceplateLayout.workstation(k, displayScale = 1.50f, srcW = badW, srcH = badH)
+                assertEquals("${k.name} fallback ($badW,$badH) 4:3", 4f / 3f, defFallback.display.w / defFallback.display.h, 0.02f)
+                assertTrue("${k.name} fallback non-square", defFallback.display.w > defFallback.display.h + 1f)
+            }
+
             for ((srcW, srcH) in aspects) {
                 var prevW = 0f
                 for (scale in DisplayScalePrefs.PRESETS) {
@@ -91,58 +112,106 @@ class WorkstationLayoutTest {
                     assertFalse("${k.name} display vs wheels", overlaps(d, w.wheels))
                     assertFalse("${k.name} display vs bankSwitch", overlaps(d, w.bankSwitch))
                     assertFalse("${k.name} display vs quickNav", overlaps(d, w.quickNav))
+                    assertFalse("${k.name} display vs engineSwitcher", overlaps(d, w.engineSwitcher))
                     assertFalse("${k.name} display vs octWell", overlaps(d, w.octRect))
-                    w.leftKnobs.forEachIndexed { idx, kr ->
-                        assertFalse("${k.name} display vs leftKnob[$idx]", overlaps(d, kr))
+                    w.navKnobs.forEachIndexed { idx, kr ->
+                        assertFalse("${k.name} display vs navKnob[$idx]", overlaps(d, kr))
                     }
-                    w.rightKnobs.forEachIndexed { idx, kr ->
-                        assertFalse("${k.name} display vs rightKnob[$idx]", overlaps(d, kr))
+                    w.paramKnobs.forEachIndexed { idx, kr ->
+                        assertFalse("${k.name} display vs paramKnob[$idx]", overlaps(d, kr))
+                    }
+                    w.partButtons.forEachIndexed { idx, pr ->
+                        assertFalse("${k.name} display vs part[$idx]", overlaps(d, pr))
+                    }
+                    w.perfButtons.forEachIndexed { idx, pr ->
+                        assertFalse("${k.name} display vs perf[$idx]", overlaps(d, pr))
                     }
                     w.consoleButtons.forEachIndexed { idx, btn ->
                         assertFalse("${k.name} display vs console[$idx]", overlaps(d, btn.rect))
                     }
                 }
             }
-            // Tablet default 1.50x renders 480x360 at 1:1 (480dp x 360dp)
+            // Tablet default 1.50x renders generous 4:3 (~540..600dp wide x ~405..450dp tall)
             if (k == FaceplateLayout.Kind.PAD_LANDSCAPE || k == FaceplateLayout.Kind.PAD_PORTRAIT) {
                 val def = FaceplateLayout.workstation(k, displayScale = 1.50f, srcW = 480, srcH = 360)
-                assertEquals("${k.name} 1.50x width", 480f, def.display.w, 0.05f)
-                assertEquals("${k.name} 1.50x height", 360f, def.display.h, 0.05f)
+                assertTrue("${k.name} 1.50x width ${def.display.w} in 540..600", def.display.w in 540f..600f)
+                assertTrue("${k.name} 1.50x height ${def.display.h} in 405..450", def.display.h in 405f..450f)
+                assertEquals("${k.name} 1.50x 4:3", 4f / 3f, def.display.w / def.display.h, 0.01f)
             }
         }
     }
 
     @Test
-    fun eightSimultaneousKnobsAndCompleteConsoleWithoutOverlaps() {
+    fun eightUnderScreenKnobsInOrderAndCompleteConsoleWithoutOverlaps() {
         for (k in FaceplateLayout.Kind.entries) {
-            val w = FaceplateLayout.workstation(k)
-            assertEquals("${k.name} left knobs", 4, w.leftKnobs.size)
-            assertEquals("${k.name} right knobs", 4, w.rightKnobs.size)
+            for (scale in DisplayScalePrefs.PRESETS) {
+                val w = FaceplateLayout.workstation(k, displayScale = scale)
+                assertEquals("${k.name} nav knobs", 4, w.navKnobs.size)
+                assertEquals("${k.name} under-LCD param knobs", 8, w.paramKnobs.size)
+                assertEquals("${k.name} part buttons T1..T4", 4, w.partButtons.size)
+                assertEquals("${k.name} perf buttons", 4, w.perfButtons.size)
 
-            val labels = w.consoleButtons.mapNotNull { (it.target as? FaceplateLayout.ConsoleTarget.Label)?.label }.toSet()
-            val actions = w.consoleButtons.mapNotNull { (it.target as? FaceplateLayout.ConsoleTarget.Action)?.action }.toSet()
-            assertEquals("${k.name} all 12 FM-1 grid buttons present", PanelLabel.GRID.toSet(), labels)
-            assertEquals("${k.name} HELP and PANIC present", FaceplateLayout.ConsoleAction.entries.toSet(), actions)
+                // All 8 param knobs sit strictly below displayBay
+                w.paramKnobs.forEachIndexed { idx, pk ->
+                    assertTrue(
+                        "${k.name} paramKnob[$idx] (${pk.minY}) below displayBay (${w.displayBay.maxY})",
+                        pk.minY >= w.displayBay.maxY - 0.01f,
+                    )
+                }
 
-            val allRects = mutableListOf<Pair<String, PRect>>()
-            w.leftKnobs.forEachIndexed { i, r -> allRects.add("leftKnob-$i" to r) }
-            w.rightKnobs.forEachIndexed { i, r -> allRects.add("rightKnob-$i" to r) }
-            w.consoleButtons.forEachIndexed { i, b -> allRects.add("console-$i" to b.rect) }
-            allRects.add("bankSwitch" to w.bankSwitch)
-            allRects.add("quickNav" to w.quickNav)
-            allRects.add("octWell" to w.octRect)
-            allRects.add("displayBay" to w.displayBay)
-            allRects.add("wheels" to w.wheels)
-            allRects.add("keybed" to w.keybed)
+                // Ordering: tablets single row K1..K8 left-to-right; phones 2x4 (row0 K1..K4, row1 K5..K8)
+                if (k == FaceplateLayout.Kind.PAD_LANDSCAPE || k == FaceplateLayout.Kind.PAD_PORTRAIT) {
+                    for (i in 0 until 7) {
+                        assertTrue(
+                            "${k.name} paramKnob[$i] left of [${i + 1}]",
+                            w.paramKnobs[i].maxX <= w.paramKnobs[i + 1].minX + 0.01f,
+                        )
+                    }
+                } else {
+                    for (i in 0 until 3) {
+                        assertTrue(
+                            "${k.name} paramKnob row0[$i] left of [${i + 1}]",
+                            w.paramKnobs[i].maxX <= w.paramKnobs[i + 1].minX + 0.01f,
+                        )
+                        assertTrue(
+                            "${k.name} paramKnob row1[${4 + i}] left of [${4 + i + 1}]",
+                            w.paramKnobs[4 + i].maxX <= w.paramKnobs[4 + i + 1].minX + 0.01f,
+                        )
+                    }
+                    assertTrue(
+                        "${k.name} paramKnob row0 above row1",
+                        w.paramKnobs[0].maxY <= w.paramKnobs[4].minY + 0.01f,
+                    )
+                }
 
-            for ((name, rect) in allRects) {
-                assertTrue("${k.name} $name inside ref", insideRef(rect, k.ref.w, k.ref.h))
-            }
-            for (i in allRects.indices) {
-                for (j in i + 1 until allRects.size) {
-                    val (n1, r1) = allRects[i]
-                    val (n2, r2) = allRects[j]
-                    assertFalse("${k.name} $n1 overlaps $n2 ($r1 vs $r2)", overlaps(r1, r2))
+                val labels = w.consoleButtons.mapNotNull { (it.target as? FaceplateLayout.ConsoleTarget.Label)?.label }.toSet()
+                val actions = w.consoleButtons.mapNotNull { (it.target as? FaceplateLayout.ConsoleTarget.Action)?.action }.toSet()
+                assertEquals("${k.name} all 12 FM-1 grid buttons present", PanelLabel.GRID.toSet(), labels)
+                assertEquals("${k.name} HELP and PANIC present", FaceplateLayout.ConsoleAction.entries.toSet(), actions)
+
+                val allRects = mutableListOf<Pair<String, PRect>>()
+                w.navKnobs.forEachIndexed { i, r -> allRects.add("navKnob-$i" to r) }
+                w.paramKnobs.forEachIndexed { i, r -> allRects.add("paramKnob-$i" to r) }
+                w.partButtons.forEachIndexed { i, r -> allRects.add("part-$i" to r) }
+                w.perfButtons.forEachIndexed { i, r -> allRects.add("perf-$i" to r) }
+                w.consoleButtons.forEachIndexed { i, b -> allRects.add("console-$i" to b.rect) }
+                allRects.add("bankSwitch" to w.bankSwitch)
+                allRects.add("quickNav" to w.quickNav)
+                allRects.add("engineSwitcher" to w.engineSwitcher)
+                allRects.add("octWell" to w.octRect)
+                allRects.add("displayBay" to w.displayBay)
+                allRects.add("wheels" to w.wheels)
+                allRects.add("keybed" to w.keybed)
+
+                for ((name, rect) in allRects) {
+                    assertTrue("${k.name} scale=$scale $name inside ref ($rect)", insideRef(rect, k.ref.w, k.ref.h))
+                }
+                for (i in allRects.indices) {
+                    for (j in i + 1 until allRects.size) {
+                        val (n1, r1) = allRects[i]
+                        val (n2, r2) = allRects[j]
+                        assertFalse("${k.name} scale=$scale $n1 overlaps $n2 ($r1 vs $r2)", overlaps(r1, r2))
+                    }
                 }
             }
         }

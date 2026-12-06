@@ -300,8 +300,8 @@ class FaceplateLayoutTest {
         ui.move(1); assertEquals(FaceplateUi.Page.SCREEN, ui.page)
         ui.move(1); assertEquals(FaceplateUi.Page.SCREEN, ui.page)
         ui.move(-1); assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
-        assertEquals("REMOTE FM1", FaceplateUi.word(null))
-        assertEquals("REMOTE FM1", FaceplateUi.word("  "))
+        assertEquals("FRANKENLUCCA STUDIO", FaceplateUi.word(null))
+        assertEquals("FRANKENLUCCA STUDIO", FaceplateUi.word("  "))
         assertEquals("CHORALROOT", FaceplateUi.word("ChoralRoot"))
     }
 
@@ -496,5 +496,34 @@ class KnobPrecisionAndTouchModeTest {
         telemetry.update(0, intArrayOf(0, 2, 0))
         assertEquals(0f, telemetry.vuL, 0.001f)
         assertEquals(0f, telemetry.vuR, 0.001f)
+    }
+
+    @Test fun workstationDefault43DimsAndSysexWiring() {
+        val sentSysex = mutableListOf<ByteArray>()
+        val fake = object : PanelEngine {
+            override fun event(type: Int, index: Int, value: Int) = true
+            override fun matrixButton(label: Int) = label
+            override fun matrixEncoder(role: Int) = role
+            override fun panel(out: IntArray) = 0
+            override fun preview(have: Int, buf: ByteBuffer) = have
+            override val buttonNamesGen get() = 1
+            override fun buttonNames() = ButtonNames.STANDARD
+            override fun sysexIn(bytes: ByteArray): Boolean {
+                sentSysex.add(bytes.copyOf())
+                return true
+            }
+        }
+        // Before any frame arrives (frames == 0 on 240x240 initial state) or 320x320/<=0 -> 480x360 (4:3)
+        assertEquals(480 to 360, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(240, 240, 0))
+        assertEquals(480 to 360, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(320, 320, 2))
+        assertEquals(480 to 360, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(0, 0, 2))
+        // Once a core explicitly emits frames at another aspect, Workstation switches cleanly
+        assertEquals(240 to 240, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(240, 240, 1))
+        assertEquals(480 to 272, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(480, 272, 1))
+
+        val sysex = com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx.tapTempo()
+        assertTrue(fake.sysexIn(sysex))
+        assertEquals(1, sentSysex.size)
+        assertTrue(sentSysex[0].contentEquals(sysex))
     }
 }

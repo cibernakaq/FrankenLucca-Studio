@@ -6,12 +6,15 @@ import com.quixotic7.remotefm1.ui.faceplate.DualKeybedGeometry
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
 import com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode
 import com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore
+import com.quixotic7.remotefm1.ui.faceplate.KeybedTheme
+import com.quixotic7.remotefm1.ui.faceplate.KeybedThemeStore
 import com.quixotic7.remotefm1.ui.faceplate.KeybedZoomPrefs
 import com.quixotic7.remotefm1.ui.faceplate.MidiNoteUtil
 import com.quixotic7.remotefm1.ui.faceplate.PRect
 import com.quixotic7.remotefm1.ui.faceplate.PSize
 import com.quixotic7.remotefm1.ui.faceplate.PitchModSpec
 import com.quixotic7.remotefm1.ui.theme.MemPrefs
+import com.quixotic7.remotefm1.ui.theme.ThemeTokens
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,7 +88,12 @@ class DualKeybedTest {
                         s.rect.midX,
                         0.02f,
                     )
-                    assertTrue("sharp above natural", s.rect.maxY < below.rect.minY)
+                    assertEquals("sharp anchored flush at top rail", below.rect.minY, s.rect.minY, 0.02f)
+                    val heightRatio = s.rect.h / below.rect.h
+                    assertTrue("sharp height ratio $heightRatio ~0.60", heightRatio in 0.55f..0.65f)
+                    val pitch = above.rect.minX - below.rect.minX
+                    val widthRatio = s.rect.w / pitch
+                    assertTrue("sharp width ratio $widthRatio ~0.58", widthRatio in 0.54f..0.62f)
                 }
                 // Never place a sharp after E or B
                 for (n in nats) {
@@ -130,9 +138,15 @@ class DualKeybedTest {
                 val ki = dual.keys[i]
                 val st = dual.rows[ki.row].stage
                 assertTrue("${kind.name} key inside row stage", ki.rect.minX >= st.minX - 0.1f && ki.rect.maxX <= st.maxX + 0.1f)
-                assertTrue("${kind.name} key vertical inside row stage", ki.rect.minY >= st.minY - 0.1f && ki.rect.maxY <= st.maxY + 0.1f)
+                assertTrue(
+                    "${kind.name} key below top rail and inside row stage",
+                    ki.rect.minY >= st.minY + dual.rows[ki.row].railHeight - 0.1f && ki.rect.maxY <= st.maxY + 0.1f,
+                )
                 for (j in i + 1 until dual.keys.size) {
-                    assertFalse("${kind.name} key collision", overlaps(ki.rect, dual.keys[j].rect))
+                    val kj = dual.keys[j]
+                    if (ki.row != kj.row || ki.natural == kj.natural) {
+                        assertFalse("${kind.name} key collision", overlaps(ki.rect, kj.rect))
+                    }
                 }
             }
         }
@@ -155,7 +169,10 @@ class DualKeybedTest {
         val dual = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 15)
         val topC4 = dual.keys.first { it.row == 0 && it.natural }
         val botC3 = dual.keys.first { it.row == 1 && it.natural }
+        val topCs4 = dual.keys.first { it.row == 0 && !it.natural }
         assertEquals(60, dual.keyAt(topC4.rect.midX, topC4.rect.midY)?.midiNote)
+        assertEquals(60, dual.keyAt(topC4.rect.minX + topC4.rect.w * 0.25f, topC4.rect.minY + 4f)?.midiNote)
+        assertEquals(61, dual.keyAt(topCs4.rect.midX, topCs4.rect.midY)?.midiNote)
         assertEquals(48, dual.keyAt(botC3.rect.midX, botC3.rect.midY)?.midiNote)
     }
 
@@ -210,5 +227,79 @@ class DualKeybedTest {
         assertEquals(28, KeybedZoomPrefs.stepBy(28, 2))
         assertEquals(8, KeybedZoomPrefs.stepBy(8, -2))
         KeybedSettingsStore.resetForTest(isTablet = true)
+    }
+
+    @Test
+    fun keybedThemePersistenceAndDefaults() {
+        KeybedThemeStore.resetForTest()
+        assertEquals(KeybedTheme.CLASSIC_IVORY, KeybedThemeStore.current)
+        assertEquals("ivory", KeybedTheme.CLASSIC_IVORY.raw)
+        assertEquals(5, KeybedTheme.entries.size)
+        assertEquals(5, KeybedTheme.entries.map { it.raw }.toSet().size)
+        assertEquals(5, KeybedTheme.entries.map { it.label }.toSet().size)
+
+        // Parsing & fallback
+        assertEquals(KeybedTheme.DARK_SYNTH, KeybedTheme.of("OBSIDIAN"))
+        assertEquals(KeybedTheme.WARM_AMBER, KeybedTheme.of(" amber "))
+        assertEquals(KeybedTheme.CLASSIC_IVORY, KeybedTheme.of("unknown-theme"))
+        assertEquals(KeybedTheme.CLASSIC_IVORY, KeybedTheme.of(null))
+
+        val prefs = MemPrefs()
+        assertEquals(KeybedTheme.CLASSIC_IVORY, KeybedTheme.load(prefs))
+
+        for (kt in KeybedTheme.entries) {
+            KeybedThemeStore.select(prefs, kt)
+            assertEquals(kt, KeybedThemeStore.current)
+            assertEquals(kt.raw, prefs.getString(KeybedTheme.PREF_KEY, null))
+
+            KeybedThemeStore.resetForTest()
+            assertEquals(KeybedTheme.CLASSIC_IVORY, KeybedThemeStore.current)
+            KeybedThemeStore.ensureLoaded(prefs)
+            assertEquals(kt, KeybedThemeStore.current)
+        }
+        KeybedThemeStore.resetForTest()
+    }
+
+    @Test
+    fun keybedThemePaletteContrast() {
+        val tokensJson = javaClass.classLoader?.getResourceAsStream("tokens.json")?.bufferedReader()?.use { it.readText() }
+            ?: ThemeTokens.FALLBACK
+        val tokens = ThemeTokens(tokensJson)
+        assertTrue(tokens.presets.isNotEmpty())
+
+        for (chassis in tokens.presets) {
+            for (kt in KeybedTheme.entries) {
+                val p = kt.paletteFor(chassis)
+                // Natural keys must always be brighter than sharp keys
+                assertTrue(
+                    "${kt.name} on ${chassis.name}: whiteTop (${p.whiteTop}) brighter than blackBottom (${p.blackBottom})",
+                    p.whiteTop.luminance > p.blackBottom.luminance,
+                )
+                // Note labels on natural keys must satisfy WCAG AA (>= 4.5:1)
+                val labelContrast = p.whiteBottom.contrast(p.whiteLabel)
+                assertTrue(
+                    "${kt.name} on ${chassis.name}: whiteBottom vs whiteLabel contrast=$labelContrast >= 4.5",
+                    labelContrast >= 4.5,
+                )
+                // White vs Black key contrast
+                val keyHierarchyContrast = p.whiteTop.contrast(p.blackBottom)
+                val minHierarchy = if (kt == KeybedTheme.DARK_SYNTH) 1.5 else 5.0
+                assertTrue(
+                    "${kt.name} on ${chassis.name}: whiteTop vs blackBottom contrast=$keyHierarchyContrast >= $minHierarchy",
+                    keyHierarchyContrast >= minHierarchy,
+                )
+                if (kt == KeybedTheme.HIGH_CONTRAST) {
+                    assertTrue("HC white/black >= 15:1", p.whiteBottom.contrast(p.blackBottom) >= 15.0)
+                    assertTrue("HC label >= 15:1", labelContrast >= 15.0)
+                }
+            }
+        }
+
+        // MATCH_CHASSIS adapts its keybed surfaces and felt rail to different chassis themes
+        if (tokens.presets.size >= 2) {
+            val a = KeybedTheme.MATCH_CHASSIS.paletteFor(tokens.presets[0])
+            val b = KeybedTheme.MATCH_CHASSIS.paletteFor(tokens.presets[1])
+            assertTrue("MATCH_CHASSIS adapts rail/white surface across presets", a.railColor != b.railColor || a.whiteTop != b.whiteTop)
+        }
     }
 }

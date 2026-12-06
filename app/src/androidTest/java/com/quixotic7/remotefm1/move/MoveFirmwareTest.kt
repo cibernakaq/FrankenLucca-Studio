@@ -17,6 +17,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.quixotic7.remotefm1.RfmEngine
 import com.quixotic7.remotefm1.firmware.AvailableFirmware
 import com.quixotic7.remotefm1.firmware.CoreInfo
+import com.quixotic7.remotefm1.firmware.FirmwareTestFiles
 import com.quixotic7.remotefm1.firmware.InstallState
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -88,26 +89,26 @@ class MoveFirmwareTest {
     /** the core's firmware state: caps, active, the view's track, slot 0, the list's length */
     private fun head(): List<String> = MoveNative.testFw(h).lineSequence().first().split(' ')
 
-    private fun ambFile(): File {
-        val f = File(dir, "amb-1.3.rfm1")
-        if (!f.isFile) {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
-                f.outputStream().use { i.copyTo(it) }
-            }
-        }
-        return f
-    }
+    private fun frankenluccaFile(): File =
+        FirmwareTestFiles.copyAsset(ctx, FirmwareTestFiles.FRANKENLUCCA_ASSET, File(dir, FirmwareTestFiles.FRANKENLUCCA_FILE))
 
     private fun setup(extra: List<MoveFw> = emptyList(), vol: Float? = null): Host {
         dir = File(ctx.cacheDir, "move-fw-test-${System.nanoTime()}").apply { mkdirs() }
-        val amb = ambFile()
+        val fl = frankenluccaFile()
         val e = RfmEngine(null)
         engine = e
         assertTrue(e.testLoadEcho())
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_CALLER)
         val cores = listOf(
-            CoreInfo("amb", coreID = "amb", name = "AMB-1", version = "1.3", kind = "wasm", path = amb.path),
+            CoreInfo(
+                FirmwareTestFiles.FRANKENLUCCA_ID,
+                coreID = FirmwareTestFiles.FRANKENLUCCA_ID,
+                name = FirmwareTestFiles.FRANKENLUCCA_NAME,
+                version = FirmwareTestFiles.FRANKENLUCCA_VERSION,
+                kind = "wasm",
+                path = fl.path,
+            ),
             CoreInfo("choralroot", coreID = "choralroot", name = "ChoralRoot", version = "0.26.1", kind = "wasm"),
             CoreInfo("felucca", coreID = "felucca", name = "Felucca", version = "1.6.1", kind = "wasm"),
         )
@@ -141,8 +142,8 @@ class MoveFirmwareTest {
         for (t in listOf(42, 41)) { cc(t, 127); cc(t, 0) }
         step(1200)
         assertEquals("Tracks 2 and 3: nothing", listOf("0", "0"), head().subList(1, 3))
-        // AMB-1's pad (All: the installed ones in the list's order), the jog's click: FW_LOAD to the app
-        val cell = ids.indexOf("amb")
+        // FrankenLucca Unleashed's pad (All: the installed ones in the list's order), the jog's click: FW_LOAD to the app
+        val cell = ids.indexOf(FirmwareTestFiles.FRANKENLUCCA_ID)
         assertTrue(cell >= 0)
         val pad = 68 + (3 - cell / 8) * 8 + cell % 8
         press(MoveNative.note(pad, 100)); press(MoveNative.note(pad, 0))
@@ -150,16 +151,16 @@ class MoveFirmwareTest {
         cc(3, 127); cc(3, 0)
         var asked: Pair<String, (String?) -> Unit>? = null
         await("FW_LOAD") { asked = host.loads.poll(); asked != null }
-        assertEquals("amb", asked!!.first)
+        assertEquals(FirmwareTestFiles.FRANKENLUCCA_ID, asked!!.first)
         // the app's load: the .rfm1 core into the engine (on this, the core thread), then done
         val e = engine!!
         val targetPath = host.cores.first { it.id == asked!!.first }.path
         assertEquals(null, e.loadWasm(targetPath))
         assertTrue(e.boot())
-        host.playing = "amb"
+        host.playing = FirmwareTestFiles.FRANKENLUCCA_ID
         asked!!.second(null)
-        await("slot 0 said back") { head()[3] == "amb" }
-        assertEquals("amb", e.status().optString("core_id"))
+        await("slot 0 said back") { head()[3] == FirmwareTestFiles.FRANKENLUCCA_ID }
+        assertEquals(FirmwareTestFiles.FRANKENLUCCA_ID, e.status().optString("core_id"))
         // the library blob (FW_LIBRARY on a flush) kept in the app's file, and the next core starts from it
         link!!.flush()
         val lib = File(dir, "library.bin")
@@ -168,7 +169,7 @@ class MoveFirmwareTest {
         assertEquals("RMVL", String(b, 0, 4))
         val h2 = MoveNative.create(null, b)
         extra += h2
-        assertEquals("the stored library's slot 0", "amb", MoveNative.testFw(h2).lineSequence().first().split(' ')[3])
+        assertEquals("the stored library's slot 0", FirmwareTestFiles.FRANKENLUCCA_ID, MoveNative.testFw(h2).lineSequence().first().split(' ')[3])
         assertEquals("0", MoveNative.testFw(h2).lineSequence().first().split(' ')[0])
     }
 

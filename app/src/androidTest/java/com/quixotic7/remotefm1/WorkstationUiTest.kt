@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -38,6 +39,7 @@ import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
 import com.quixotic7.remotefm1.ui.faceplate.PitchModSpec
 import com.quixotic7.remotefm1.ui.faceplate.ScreenProtector
 import com.quixotic7.remotefm1.ui.faceplate.WORKSTATION_MACROS
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.theme.ThemeTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -45,6 +47,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 /** Compose instrumentation tests for Workstation Desktop controls, wheels, and double-tap no-op behavior. */
 @RunWith(AndroidJUnit4::class)
@@ -87,19 +90,36 @@ class WorkstationFaceplateUiTest {
     }
 
     @Test
-    fun eightKnobsToggleBetweenPanel8AndMacros1To8() {
+    fun eightKnobsToggleBetweenParam8AndMacros1To8WhileNavKnobsStayVisible() {
         val ui = FaceplateUi()
         val (e, _) = showPadWorkstation(ui)
 
         rule.onNodeWithTag("bank-panel").assertIsDisplayed()
         rule.onNodeWithTag("bank-macros").assertIsDisplayed()
-        for (lbl in listOf("Master", "Select", "Presets", "Algorithm", "KN1", "KN2", "KN3", "KN4")) {
+        for (lbl in listOf("Master", "Select", "Presets", "Algorithm", "KN1", "KN2", "KN3", "KN4", "K5", "K6", "K7", "K8")) {
             rule.onNodeWithTag("knob-$lbl").assertIsDisplayed()
         }
+
+        // Drag K5 upward -> emits WorkstationSysEx.knobRow2(0, delta > 0)
+        rule.onNodeWithTag("knob-K5").performTouchInput {
+            val d = 1.dp.toPx()
+            down(center)
+            for (i in 1..6) moveTo(center + Offset(0f, -6f * d * i))
+            up()
+        }
+        tick()
+        assertTrue(
+            "Expected Row 2 SysEx (subop 0, k=0) emitted by K5",
+            e.sysexEvents.any { b -> b.size == 10 && b[6] == 0.toByte() && b[7] == 0.toByte() && (b[8].toInt() and 0xFF) > 64 },
+        )
 
         rule.onNodeWithTag("bank-macros").performClick()
         tick()
         assertEquals(FaceplateUi.KnobBank.MACROS, ui.knobBank)
+        // Always-accessible Master/Nav knobs stay visible even in MACROS 1-8 mode!
+        for (lbl in listOf("Master", "Select", "Presets", "Algorithm")) {
+            rule.onNodeWithTag("knob-$lbl").assertIsDisplayed()
+        }
         for (spec in WORKSTATION_MACROS) {
             rule.onNodeWithTag("knob-macro-${spec.label}").assertIsDisplayed()
         }
@@ -124,6 +144,48 @@ class WorkstationFaceplateUiTest {
         tick()
         assertEquals(FaceplateUi.KnobBank.PANEL, ui.knobBank)
         rule.onNodeWithTag("knob-KN1").assertIsDisplayed()
+        rule.onNodeWithTag("knob-K5").assertIsDisplayed()
+    }
+
+    @Test
+    fun quickEngineSwitcherAndFlagshipPerformanceStripEmitSysEx() {
+        val ui = FaceplateUi()
+        val (e, _) = showPadWorkstation(ui)
+
+        rule.onNodeWithTag("engine-prev").assertIsDisplayed().performClick()
+        tick()
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.enginePrev()) })
+
+        rule.onNodeWithTag("engine-next").assertIsDisplayed().performClick()
+        tick()
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.engineNext()) })
+
+        // Open 56-engine picker overlay and select VA PRO (id = 56)
+        rule.onNodeWithTag("engine-picker").assertIsDisplayed().performClick()
+        tick()
+        rule.onNodeWithTag("engine-picker-overlay").assertIsDisplayed()
+        rule.onNodeWithTag("engine-item-56").performScrollTo().performClick()
+        tick()
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.engineSet(56)) })
+        assertEquals(56, ui.selectedEngineId)
+
+        // Part select T1..T4 + LATCH / TAP / MUTATE / UNDO
+        for (p in 0 until 4) {
+            rule.onNodeWithTag("part-t${p + 1}").assertIsDisplayed().performTouchInput { down(center); up() }
+            tick()
+            assertTrue("Expected partSelect($p)", e.sysexEvents.any { it.contentEquals(WorkstationSysEx.partSelect(p)) })
+            assertEquals(p, ui.selectedPart)
+        }
+
+        rule.onNodeWithTag("perf-latch").assertIsDisplayed().performTouchInput { down(center); up() }
+        rule.onNodeWithTag("perf-tap").assertIsDisplayed().performTouchInput { down(center); up() }
+        rule.onNodeWithTag("perf-mutate").assertIsDisplayed().performTouchInput { down(center); up() }
+        rule.onNodeWithTag("perf-undo").assertIsDisplayed().performTouchInput { down(center); up() }
+        tick()
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.arpLatch(null)) })
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.tapTempo()) })
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.mutate()) })
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.undo()) })
     }
 
     @Test
@@ -204,6 +266,33 @@ class WorkstationFaceplateUiTest {
 
         ui.toggleExpandedDisplay(feed)
         assertTrue(ui.expandedDisplay)
+    }
+
+    @Test
+    fun displayBayAndDisplayPreserve4To3AspectAndDualKeybedRenders() {
+        val layout = FaceplateLayout.workstation(FaceplateLayout.Kind.PAD_LANDSCAPE)
+        assertTrue(layout.display.w <= layout.displayBay.w + 0.01f)
+        assertTrue(layout.display.h <= layout.displayBay.h + 0.01f)
+        assertEquals(4f / 3f, layout.display.w / layout.display.h, 0.02f)
+
+        val (e, _) = showPadWorkstation()
+        val displayNode = rule.onNodeWithContentDescription("FM-1 display").assertIsDisplayed().fetchSemanticsNode()
+        val bounds = displayNode.boundsInRoot
+        assertTrue("FM-1 display has non-empty bounds: $bounds", bounds.width > 10f && bounds.height > 10f)
+        val aspect = bounds.width / bounds.height
+        assertTrue("Expected 4:3 FM-1 display aspect, got $aspect ($bounds)", abs(aspect - (4f / 3f)) < 0.05f)
+
+        rule.onNodeWithTag("dual-keybed", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("compact-keybed-bar", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("keybed", useUnmergedTree = true).assertIsDisplayed().performTouchInput {
+            down(Offset(width * 0.5f, height * 0.85f))
+            up()
+        }
+        tick()
+        assertTrue(
+            "Expected DualKeybed touch to emit EV_KEY or MIDI note",
+            e.of(RfmEngine.EV_KEY).isNotEmpty() || e.midiEvents.isNotEmpty(),
+        )
     }
 }
 

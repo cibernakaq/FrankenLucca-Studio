@@ -45,6 +45,7 @@ class VersionGuardTest {
         assertTrue(isAtLeast("0.4.0", "0.4.0", expectedParts = 3))
         assertTrue(isAtLeast("0.4.1", "0.4.0", expectedParts = 3))
         assertTrue(isAtLeast("0.5.0", "0.4.0", expectedParts = 3))
+        assertTrue(isAtLeast("0.6.0", "0.6.0", expectedParts = 3))
         assertTrue(isAtLeast("0.10.0", "0.4.0", expectedParts = 3))
         assertTrue(isAtLeast("1.0.0", "0.4.1", expectedParts = 3))
         assertTrue(isAtLeast("v0.4.1", "0.4.1", expectedParts = 3))
@@ -53,6 +54,7 @@ class VersionGuardTest {
         assertTrue(isAtLeast("0.40", "0.40", expectedParts = 2))
         assertTrue(isAtLeast("0.41", "0.40", expectedParts = 2))
         assertTrue(isAtLeast("0.50", "0.40", expectedParts = 2))
+        assertTrue(isAtLeast("0.60", "0.40", expectedParts = 2))
         assertTrue(isAtLeast("v0.41", "0.41", expectedParts = 2))
     }
 
@@ -67,6 +69,7 @@ class VersionGuardTest {
 
     @Test
     fun versionCodeMonotonicity() {
+        assertTrue(12 >= 12)
         assertTrue(10 >= 9)
         assertTrue(9 >= 9)
         assertFalse(8 >= 9)
@@ -116,5 +119,7 @@ class VersionGuardTest {
             )
         )
         assertEquals(true, rfm.getInt("current_code") >= rfm.getInt("min_expected_code"))
+        assertTrue(isAtLeast(rfm.getString("min_expected_name"), "0.6.0", expectedParts = 3))
+        assertTrue(rfm.getInt("min_expected_code") >= 12)
     }
 }

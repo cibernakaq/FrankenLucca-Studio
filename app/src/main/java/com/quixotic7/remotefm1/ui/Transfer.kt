@@ -74,7 +74,7 @@ object Transfers {
                     val data = TransferFile.make(m.stateLib, cur, lib.files.value, { f -> runCatching { lib.path(f.sha256).readBytes() }.getOrNull() },
                         device, app)
                     val dir = File(ctx.cacheDir, "share/transfer").apply { listFiles()?.forEach { it.delete() }; mkdirs() }
-                    val f = File(dir, "RemoteFM1 from ${device.replace("/", "-")} ${LocalDate.now()}.${TransferFile.EXTENSION}")
+                    val f = File(dir, "FrankenLucca Studio from ${device.replace("/", "-")} ${LocalDate.now()}.${TransferFile.EXTENSION}")
                     DataFiles.writeAtomic(f, data)
                     f
                 }

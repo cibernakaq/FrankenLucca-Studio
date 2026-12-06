@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.quixotic7.remotefm1.firmware.FirmwareTestFiles
 import org.json.JSONObject
 import org.junit.After
 import org.junit.AfterClass
@@ -155,24 +156,17 @@ class LinkTest {
         r.put("sessions", status().getInt("sessions")).put("runs", status().getInt("runs")).put("pass", true)
     }
 
-    private fun ambFile(): File {
-        val f = File(ctx.cacheDir, "linktest-amb-1.3.rfm1")
-        if (!f.isFile || f.length() != 214_629L) {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
-                f.outputStream().use { i.copyTo(it) }
-            }
-        }
-        return f
-    }
+    private fun frankenluccaFile(): File =
+        FirmwareTestFiles.frankenlucca(ctx, "linktest-${FirmwareTestFiles.FRANKENLUCCA_FILE}")
 
-    /** Core mode: AMB-1 (.rfm1) on the fake panel; a key on the fake reaches it and makes sound, its screen reaches the fake */
+    /** Core mode: FrankenLucca Unleashed (.rfm1) on the fake panel; a key on the fake reaches it and makes sound, its screen reaches the fake */
     @Test
     fun coreRunsOnTheFakePanel() {
         name = "core_on_fake"
         val l = fakeLink()
         val e = RfmEngine(l)
         engine = e
-        assertEquals(null, e.loadWasm(ambFile().path))
+        assertEquals(null, e.loadWasm(frankenluccaFile().path))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_AUDIO)
         e.setOffline(true)
@@ -413,7 +407,7 @@ class LinkTest {
         r.put("pass", true)
     }
 
-    /** AMB-1 (.rfm1) on the virtual unit over AMidi: a key there plays the core */
+    /** FrankenLucca Unleashed (.rfm1) on the virtual unit over AMidi: a key there plays the core */
     @Test
     fun virtualCoreKeyPlays() {
         name = "virtual_core"
@@ -422,7 +416,7 @@ class LinkTest {
         link = l
         val e = RfmEngine(l)
         engine = e
-        assertEquals(null, e.loadWasm(ambFile().path))
+        assertEquals(null, e.loadWasm(frankenluccaFile().path))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_AUDIO)
         e.setOffline(true)

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 RemoteFM1 contributors
-// Ported in part from RemoteFM1IOS edf2039 RFMKit/Tests/RFMKitTests/WasmTests.swift (the loader's refusals, AMB-1's
-// checks and texts, AMB-1 boots, draws and sounds, Felucca and ChoralRoot repeat bit for bit in a second instance,
-// instances share nothing, a power cycle re-instantiates) and ImportTests.swift (the library with the real loader,
-// an imported Felucca next to the built-in one). A4's "done when": the Melodee and Felucca .rfm1 from the catalog
-// (the real feeds) install and play next to the built-in cores. Plus the render cost per buffer of each .rfm1
-// through the render-ahead ring, and a thumbnail captured from a running firmware.
+// Ported in part from RemoteFM1IOS edf2039 RFMKit/Tests/RFMKitTests/WasmTests.swift (the loader's refusals,
+// FrankenLucca Unleashed's checks and texts, boots, draws and sounds, Felucca and ChoralRoot repeat bit for bit in
+// a second instance, instances share nothing, a power cycle re-instantiates) and ImportTests.swift (the library
+// with the real loader, an imported Felucca next to the built-in one). A4's "done when": the Melodee and Felucca
+// .rfm1 from the catalog (the real feeds) install and play next to the built-in cores. Plus the render cost per
+// buffer of each .rfm1 through the render-ahead ring, and a thumbnail captured from a running firmware.
 //
-// The .rfm1 files: AMB-1 from the test APK's assets (iOS's fixture); Felucca, ChoralRoot and Melodee from
+// The .rfm1 files: FrankenLucca Unleashed from the test APK's assets; Felucca, ChoralRoot and Melodee from
 // files/test-rfm1 (scripts/emu_firmwaretest.sh pushes them), else downloaded once through FirmwareStore from the
 // feeds (size and SHA-256 checked). Numbers go into files/firmwaretest.json, one object per test.
 package com.quixotic7.remotefm1.firmware
@@ -123,44 +123,45 @@ class FirmwareTest {
         dir.deleteRecursively()
     }
 
-    @Test fun ambChecksAndTexts() {
-        name = "amb_check"
-        val p = amb().path
+    @Test fun frankenluccaChecksAndTexts() {
+        name = "frankenlucca_check"
+        val p = frankenlucca().path
         val t0 = SystemClock.elapsedRealtimeNanos()
         val i = Rfm1Native.check(p).getOrThrow()
         val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
-        assertEquals("amb", i.id)
-        assertEquals("AMB-1", i.name)
-        assertEquals("1.3", i.version)
-        assertEquals("MPL-2.0", i.license)
-        assertEquals(AMB_SHA, i.sha256)
+        assertEquals(FirmwareTestFiles.FRANKENLUCCA_ID, i.id)
+        assertEquals(FirmwareTestFiles.FRANKENLUCCA_NAME, i.name)
+        assertEquals(FirmwareTestFiles.FRANKENLUCCA_VERSION, i.version)
+        assertEquals("GPL-3.0-only", i.license)
+        assertEquals(FRANKENLUCCA_SHA, i.sha256)
         assertEquals(6, i.abi)
-        assertEquals(8 * 1048576, i.memoryBytes)
-        assertEquals(214_629L, i.fileSize)
-        assertEquals(AMB_SHA, Rfm1Native.sha256(p))
-        assertTrue(Rfm1Native.text(p, "manifest").contains("\"Charles Vestal\""))
-        assertTrue(Rfm1Native.text(p, "license.0").startsWith("MPL-2.0"))
-        assertTrue(Rfm1Native.text(p, "license.2").startsWith("GPL-3.0-only"))
-        assertEquals("", Rfm1Native.text(p, "license.9"))
+        assertEquals(32 * 1048576, i.memoryBytes)
+        assertTrue(i.isVirtual)
+        assertTrue(i.usesFolder)
+        assertEquals(FirmwareTestFiles.assetSize(FirmwareTestFiles.FRANKENLUCCA_ASSET), i.fileSize)
+        assertEquals(FRANKENLUCCA_SHA, Rfm1Native.sha256(p))
+        assertTrue(Rfm1Native.text(p, "manifest").contains("\"frankenlucca_unleashed\""))
+        assertTrue(Rfm1Native.text(p, "license.0").startsWith("GPL-3.0-only"))
+        assertEquals("", Rfm1Native.text(p, "license.99"))
         r.put("check_ms", ms).put("instantiate_ms", i.loadUs / 1000.0).put("pass", true)
     }
 
     // ---- running
 
-    @Test fun ambBootsDrawsAndSounds() {
-        name = "amb_plays"
-        WasmCoreUnderTest(amb().path).use { c ->
+    @Test fun frankenluccaBootsDrawsAndSounds() {
+        name = "frankenlucca_plays"
+        WasmCoreUnderTest(frankenlucca().path).use { c ->
             c.boot()
             val s0 = c.status
             assertEquals("wasm", s0.getString("kind"))
-            assertEquals("amb", s0.getString("core_id"))
+            assertEquals(FirmwareTestFiles.FRANKENLUCCA_ID, s0.getString("core_id"))
             assertEquals(0, s0.getInt("slot"))
             assertEquals(1, s0.getInt("booted"))
             val a = c.chord()
             val s = c.status
             assertEquals(0, s.getInt("halted"))
-            assertTrue("amb drew nothing", s.getInt("lcd_writes") > 0)
-            assertTrue("amb is silent (rms ${a.rms})", a.rms > 0.0005)
+            assertTrue("frankenlucca_unleashed drew nothing", s.getInt("lcd_writes") > 0)
+            assertTrue("frankenlucca_unleashed is silent (rms ${a.rms})", a.rms > 0.0005)
             assertNotEquals(0, c.lcd)
             r.put("rms", a.rms).put("peak", a.peak).put("lcd_writes", s.getInt("lcd_writes")).put("pass", true)
         }
@@ -273,7 +274,7 @@ class FirmwareTest {
     /** the power cycle re-instantiates from the same bytes (iOS testPowerCycleReinstantiates) */
     @Test fun powerCycleReinstantiates() {
         name = "power_cycle"
-        WasmCoreUnderTest(amb().path).use { c ->
+        WasmCoreUnderTest(frankenlucca().path).use { c ->
             c.boot()
             c.run(500)
             assertEquals(null, c.e.powerCycle())
@@ -294,44 +295,40 @@ class FirmwareTest {
         val dir = File(ctx.cacheDir, "test-library").also { it.deleteRecursively() }
         val lib = FirmwareLibrary(dir, Rfm1Native)
         lib.sync()
-        val a = lib.import(amb())
+        val a = lib.import(frankenlucca())
         assertEquals(null, a.error)
-        assertEquals("AMB-1", a.name)
+        assertEquals(FirmwareTestFiles.FRANKENLUCCA_NAME, a.name)
         val bad = lib.import("junk".toByteArray().inputStream(), "junk.rfm1")
         assertTrue(bad.error!!, bad.error!!.startsWith("not a WebAssembly module"))
         assertFalse(bad.error!!.contains(".import-"))
         assertEquals(1, lib.files.value.size)
-        val labelsFile = File(ctx.cacheDir, "test-labels-core.rfm1").apply {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/labels_core.rfm1").use { i ->
-                outputStream().use { i.copyTo(it) }
-            }
-        }
+        val labelsFile = FirmwareTestFiles.labelsCore(ctx, "test-labels-core.rfm1")
         val lc = lib.import(labelsFile)
         assertEquals(null, lc.error)
-        assertEquals(5, lib.details(AMB_SHA).licenses.size)
+        assertEquals(15, lib.details(FRANKENLUCCA_SHA).licenses.size)
 
         assertEquals(0, RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir))
         val cat = CorePicker.catalog(emptyList(), lib.cores())
-        val wasmAmb = cat.first { it.imported && it.firmwareID == "amb" }
-        assertEquals("wasm", wasmAmb.kind)
-        assertEquals("rfm1:" + wasmAmb.sha256, wasmAmb.id)
-        assertEquals(a.version, wasmAmb.version)
+        val wasmFl = cat.first { it.imported && it.firmwareID == FirmwareTestFiles.FRANKENLUCCA_ID }
+        assertEquals("wasm", wasmFl.kind)
+        assertEquals("rfm1:" + wasmFl.sha256, wasmFl.id)
+        assertEquals(a.version, wasmFl.version)
         assertEquals(cat.size, cat.map { it.id }.toSet().size)
         assertEquals(cat.first().id, CorePicker.pick(null, cat))
-        assertEquals(CoreRef.Resolved(wasmAmb.id, "", true), CoreRef(wasmAmb).resolve(cat))
+        assertEquals(CoreRef.Resolved(wasmFl.id, "", true), CoreRef(wasmFl).resolve(cat))
         val out = JSONObject()
         RfmEngine().use { e ->
-            assertEquals(null, e.loadWasm(wasmAmb.path))
+            assertEquals(null, e.loadWasm(wasmFl.path))
             assertTrue(e.boot())
             e.setClock(RfmEngine.CLOCK_CALLER)
             e.run(1500)
             e.event(RfmEngine.EV_KEY, WasmCoreUnderTest.KEY_D4, 1)
             val au = e.run(1000)
             assertEquals("wasm", e.status().getString("kind"))
-            assertTrue("${wasmAmb.title} is silent", au.rms > 0.0005)
+            assertTrue("${wasmFl.title} is silent", au.rms > 0.0005)
             out.put("wasm", au.rms)
         }
-        r.put("amb_rms", out).put("pass", true)
+        r.put("frankenlucca_rms", out).put("pass", true)
         dir.deleteRecursively()
     }
 
@@ -396,7 +393,7 @@ class FirmwareTest {
         val thumbs = FirmwareThumbs(dir)
         val cap = ThumbCapture(thumbs)
         assertTrue(FirmwareThumbs.android(ctx).exists("felucca"))         // (shipped)
-        WasmCoreUnderTest(amb().path).use { c ->
+        WasmCoreUnderTest(frankenlucca().path).use { c ->
             c.boot()
             val rgba = ByteArray(240 * 240 * 4)
             var have = 0
@@ -404,10 +401,10 @@ class FirmwareTest {
             for (ms in 0 until 6000 step 100) {
                 c.run(100)
                 have = c.e.preview(have, rgba)
-                if (cap.frame(rgba, "test-amb", true, ms / 1000.0)) written = ms
+                if (cap.frame(rgba, "test-frankenlucca", true, ms / 1000.0)) written = ms
             }
             assertTrue("no thumbnail written", written in 3000..5000)
-            val png = thumbs.png("test-amb")!!
+            val png = thumbs.png("test-frankenlucca")!!
             val bm = BitmapFactory.decodeByteArray(png, 0, png.size)
             assertEquals(240, bm.width)
             assertEquals(240, bm.height)
@@ -418,15 +415,7 @@ class FirmwareTest {
 
     // ---- the files
 
-    private fun amb(): File {
-        val f = File(ctx.cacheDir, "amb-1.3.rfm1")
-        if (!f.isFile || f.length() != 214_629L) {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
-                f.outputStream().use { i.copyTo(it) }
-            }
-        }
-        return f
-    }
+    private fun frankenlucca(): File = FirmwareTestFiles.frankenlucca(ctx)
 
     /** files/test-rfm1/<id>-*.rfm1 (pushed), else the feeds' copy downloaded once into cache/test-rfm1 */
     private fun rfm1(id: String): File {
@@ -448,7 +437,7 @@ class FirmwareTest {
 
     companion object {
         const val TAG = "RFMFirmwareTest"
-        const val AMB_SHA = "ccacdb2801a8ac39aa86128f1650b071775c4fa131446011189f77a34961f053"
+        const val FRANKENLUCCA_SHA = "fc096ab060440b8e36431391d893809fb909f3688b3a3ee3017aa0c401b62246"
         private var feeds: FirmwareStore? = null
 
         @Synchronized

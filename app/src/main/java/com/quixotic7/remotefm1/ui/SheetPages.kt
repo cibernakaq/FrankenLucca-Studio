@@ -69,6 +69,8 @@ import com.quixotic7.remotefm1.ui.faceplate.DisplayScale
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScaleStore
 import com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode
 import com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore
+import com.quixotic7.remotefm1.ui.faceplate.KeybedTheme
+import com.quixotic7.remotefm1.ui.faceplate.KeybedThemeStore
 import com.quixotic7.remotefm1.ui.faceplate.KeybedZoomPrefs
 import com.quixotic7.remotefm1.ui.faceplate.KnobPrecision
 import com.quixotic7.remotefm1.ui.sheet.FirmwareEntry
@@ -351,7 +353,7 @@ private fun AboutPage(a: AppUi) {
                 Text(v, style = ui(12, 500).copy(fontFamily = FontFamily.Monospace))
             }
         }
-        SheetSectionTitle("RemoteFM1")
+        SheetSectionTitle("FrankenLucca Studio")
         SheetNote(text)
         a.firmware.delete(c)?.let { del -> Box(Modifier.padding(top = 12.dp)) { SheetButton("Delete ${c.name} ${c.version}") { del(); a.page = SheetPageId.FIRMWARE } } }
     }
@@ -369,7 +371,7 @@ private fun StatesPage(a: AppUi) {
         SheetSectionTitle(c?.let { "${it.name} ${it.version}" } ?: "Firmware", top = 12)
         StatesList(a, c?.name ?: "", d.states)
         SheetNote("A state is the firmware's memory (its patches, banks, sequences) with MASTER, the octave and the keys' " +
-                  "touch, under a name. A state saved here opens in RemoteFM1 on an iPhone or iPad, and the other way. " +
+                  "touch, under a name. A state saved here opens in FrankenLucca Studio or RemoteFM1 on an iPhone or iPad, and the other way. " +
                   "Loading keeps a safety copy of the current memory first. Share… sends one as a .rfm1state file.")
         SheetList(Modifier.padding(top = 12.dp)) {
             SheetRow("Safety copies", value = "${d.safetyCopies.size}", divider = false) { a.page = SheetPageId.SAFETY; a.saveOpen = false }
@@ -605,6 +607,7 @@ private fun SettingsPage(a: AppUi) {
     val isTablet = a.deviceWord == "tablet"
     remember(prefs) { DisplayScaleStore.ensureLoaded(prefs) }
     remember(prefs, isTablet) { KeybedSettingsStore.ensureLoaded(prefs, isTablet = isTablet) }
+    remember(prefs) { KeybedThemeStore.ensureLoaded(prefs) }
     SheetPage("Settings", back = { a.page = null }) {
         BackgroundSection(a)
         SheetSectionTitle("Display")
@@ -633,6 +636,10 @@ private fun SettingsPage(a: AppUi) {
             KeybedZoomStepperRow(
                 value = KeybedSettingsStore.visibleNaturalsPerRow,
                 onChange = { KeybedSettingsStore.setZoom(prefs, it) },
+            )
+            KeybedThemePickerRow(
+                selected = KeybedThemeStore.current,
+                onSelect = { KeybedThemeStore.select(prefs, it) },
             )
             SheetToggle("Step numbers on the keys", a.ui.stepNumbers, tag = "toggle-steps") { a.useStepNumbers(it) }
             SheetToggle("Expressive touch velocity", ms.expressiveVelocity, divider = false, tag = "toggle-expressivevel") {
@@ -754,6 +761,37 @@ private fun KeybedZoomStepperRow(
             ) {
                 Glyph("plus", if (canPlus) Palette.sheetText else Palette.sheetDim, 13)
             }
+        }
+    }
+}
+
+@Composable
+private fun KeybedThemePickerRow(
+    selected: KeybedTheme,
+    onSelect: (KeybedTheme) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .divider(true)
+            .testTag("keybed-theme")
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Keyboard theme", Modifier.weight(1f), style = ui(15, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(selected.label, style = ui(13, 500, Palette.sheetMuted2), maxLines = 1)
+        }
+        ChipPicker(
+            options = KeybedTheme.entries.map { it.raw to it.label },
+            selected = selected.raw,
+            tag = "keybed-theme",
+        ) { raw ->
+            onSelect(KeybedTheme.of(raw))
         }
     }
 }

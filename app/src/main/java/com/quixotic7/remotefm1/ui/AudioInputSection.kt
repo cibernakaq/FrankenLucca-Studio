@@ -37,7 +37,7 @@ fun AudioInputSection(a: AppUi, c: FirmwareEntry) {
             ain.set(c.firmwareId, true)
             note = ""
         } else {
-            note = "RemoteFM1 may not use the microphone. Allow it in Settings › Apps › RemoteFM1 › Permissions."
+            note = "FrankenLucca Studio may not use the microphone. Allow it in Settings › Apps › FrankenLucca Studio › Permissions."
         }
         tick++
         m.audioInChanged()

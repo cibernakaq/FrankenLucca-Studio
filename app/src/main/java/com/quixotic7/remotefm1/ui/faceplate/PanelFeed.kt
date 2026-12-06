@@ -63,6 +63,8 @@ interface PanelEngine {
     fun buttonNames(): ButtonNames
     /** (A6) one channel message to the engine's MIDI in (toFirmware: straight to the firmware's) */
     fun midiIn(bytes: ByteArray, toFirmware: Boolean) {}
+    /** (A6/Workstation) one whole SysEx (F0 .. F7) straight to the firmware's MIDI in */
+    fun sysexIn(bytes: ByteArray): Boolean = false
 }
 
 /** the app's engine as the faceplate sees it */
@@ -82,6 +84,7 @@ class EnginePanel(private val e: RfmEngine) : PanelEngine {
     override val buttonNamesGen get() = e.buttonNamesGen
     override fun buttonNames(): ButtonNames = PanelFeed.parseNames(e.buttonNamesText())
     override fun midiIn(bytes: ByteArray, toFirmware: Boolean) { e.midiIn(bytes, toFirmware = toFirmware) }
+    override fun sysexIn(bytes: ByteArray): Boolean = e.sysexIn(bytes)
 }
 
 /** LED brightness (fm1core.h FM1P_LED_*) as the faceplate draws it */
@@ -371,6 +374,12 @@ class PanelFeed(host: PanelEngine?) {
     fun midiToFirmware(bytes: ByteArray) {
         if (bytes.isEmpty()) return
         host?.midiIn(bytes, true)
+    }
+
+    /** one whole SysEx frame (F0 .. F7) straight to the firmware's MIDI in */
+    fun sysexToFirmware(bytes: ByteArray): Boolean {
+        if (bytes.size < 2 || bytes[0] != 0xF0.toByte() || bytes.last() != 0xF7.toByte()) return false
+        return host?.sysexIn(bytes) == true
     }
 
     /** MASTER's pickup mark: a pot (0..1023) waiting to reach MASTER; first: say so (the OMX-27's K5) */

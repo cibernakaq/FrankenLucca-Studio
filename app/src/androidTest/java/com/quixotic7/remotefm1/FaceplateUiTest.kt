@@ -47,6 +47,7 @@ import java.nio.ByteBuffer
 class RecordingEngine : PanelEngine {
     val events = mutableListOf<Triple<Int, Int, Int>>()
     val midiEvents = mutableListOf<Pair<ByteArray, Boolean>>()
+    val sysexEvents = mutableListOf<ByteArray>()
     var names = ButtonNames.STANDARD
     var gen = 1
     override fun event(type: Int, index: Int, value: Int): Boolean { events.add(Triple(type, index, value)); return true }
@@ -57,6 +58,7 @@ class RecordingEngine : PanelEngine {
     override val buttonNamesGen get() = gen
     override fun buttonNames() = names
     override fun midiIn(bytes: ByteArray, toFirmware: Boolean) { midiEvents.add(bytes.copyOf() to toFirmware) }
+    override fun sysexIn(bytes: ByteArray): Boolean { sysexEvents.add(bytes.copyOf()); return true }
     fun of(type: Int) = events.filter { it.first == type }
 }
 
@@ -193,7 +195,8 @@ class AppScreenTest {
     private fun ensureImportedWasm(m: AppModel): String {
         m.catalog.firstOrNull()?.let { return it.id }
         val imp = InstrumentationRegistry.getInstrumentation().context.assets
-            .open("firmware/amb-1.3.rfm1").use { m.fw.library.import(it, "amb-1.3.rfm1") }
+            .open(com.quixotic7.remotefm1.firmware.FirmwareTestFiles.FRANKENLUCCA_ASSET)
+            .use { m.fw.library.import(it, com.quixotic7.remotefm1.firmware.FirmwareTestFiles.FRANKENLUCCA_FILE) }
         org.junit.Assert.assertNull(imp.error)
         m.refreshCatalog()
         return imp.key

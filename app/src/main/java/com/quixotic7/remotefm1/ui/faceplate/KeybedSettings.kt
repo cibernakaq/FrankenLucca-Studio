@@ -8,6 +8,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.quixotic7.remotefm1.ui.theme.Rgb
+import com.quixotic7.remotefm1.ui.theme.Theme
+import kotlin.math.hypot
+import kotlin.math.min
 
 /** Workstation keybed mode: Compact Test (default for external controller use) vs Dual-Row 8-Octave keyboard. */
 enum class HostKeybedMode(val raw: String, val label: String) {
@@ -63,6 +67,204 @@ object KeybedZoomPrefs {
     }
 }
 
+/** Pure-Kotlin color palette for rendering physical-inspired synthesizer keys. */
+data class KeybedPalette(
+    val wellBg: Rgb,
+    val railColor: Rgb,
+    val railShadow: Rgb,
+    val whiteTop: Rgb,
+    val whiteBottom: Rgb,
+    val whiteLip: Rgb,
+    val whiteBorder: Rgb,
+    val whiteLabel: Rgb,
+    val whitePressedTop: Rgb,
+    val whitePressedBottom: Rgb,
+    val blackTop: Rgb,
+    val blackBottom: Rgb,
+    val blackBevel: Rgb,
+    val blackHighlight: Rgb,
+    val blackLabel: Rgb,
+    val blackPressedTop: Rgb,
+    val blackPressedBottom: Rgb,
+    val activeGlow: Rgb,
+)
+
+/** Independent visual theme for the Workstation synthesizer keybed. */
+enum class KeybedTheme(val raw: String, val label: String) {
+    CLASSIC_IVORY("ivory", "Classic Ivory"),
+    MATCH_CHASSIS("chassis", "Match Chassis"),
+    DARK_SYNTH("obsidian", "Dark Obsidian"),
+    WARM_AMBER("amber", "Warm Amber"),
+    HIGH_CONTRAST("hc", "High Contrast");
+
+    /** Resolves the keybed surface, rail, bevel, label, and glow colors for [chassis]. */
+    fun paletteFor(chassis: Theme): KeybedPalette = when (this) {
+        CLASSIC_IVORY -> KeybedPalette(
+            wellBg = rgb("#181412"),
+            railColor = rgb("#8B1E2B"),
+            railShadow = rgb("#100B09"),
+            whiteTop = rgb("#FAF6EE"),
+            whiteBottom = rgb("#EFE8D8"),
+            whiteLip = rgb("#C9BFA9"),
+            whiteBorder = rgb("#B8AE98"),
+            whiteLabel = rgb("#4A4338"),
+            whitePressedTop = rgb("#EDE3CE"),
+            whitePressedBottom = rgb("#FBE4BF"),
+            blackTop = rgb("#2B2928"),
+            blackBottom = rgb("#151413"),
+            blackBevel = rgb("#090808"),
+            blackHighlight = rgb("#5A5550"),
+            blackLabel = rgb("#EAE2D3"),
+            blackPressedTop = rgb("#403932"),
+            blackPressedBottom = rgb("#26211B"),
+            activeGlow = rgb("#E86E2A"),
+        )
+        MATCH_CHASSIS -> matchChassisPalette(chassis)
+        DARK_SYNTH -> KeybedPalette(
+            wellBg = rgb("#0A0D12"),
+            railColor = rgb("#145E63"),
+            railShadow = rgb("#06080B"),
+            whiteTop = rgb("#3A4252"),
+            whiteBottom = rgb("#2C3340"),
+            whiteLip = rgb("#1B2029"),
+            whiteBorder = rgb("#4A5366"),
+            whiteLabel = rgb("#DCE4F0"),
+            whitePressedTop = rgb("#374C57"),
+            whitePressedBottom = rgb("#26444D"),
+            blackTop = rgb("#14171D"),
+            blackBottom = rgb("#080A0E"),
+            blackBevel = rgb("#030406"),
+            blackHighlight = rgb("#4E5A70"),
+            blackLabel = rgb("#E2E8F0"),
+            blackPressedTop = rgb("#1F353D"),
+            blackPressedBottom = rgb("#12242B"),
+            activeGlow = rgb("#2DD4BF"),
+        )
+        WARM_AMBER -> KeybedPalette(
+            wellBg = rgb("#1A120C"),
+            railColor = rgb("#C66A14"),
+            railShadow = rgb("#120C07"),
+            whiteTop = rgb("#FBF2DF"),
+            whiteBottom = rgb("#EFE0C3"),
+            whiteLip = rgb("#C9B28B"),
+            whiteBorder = rgb("#B49B74"),
+            whiteLabel = rgb("#4D351E"),
+            whitePressedTop = rgb("#F3DFBA"),
+            whitePressedBottom = rgb("#FFE1A3"),
+            blackTop = rgb("#4B2E1B"),
+            blackBottom = rgb("#2C190D"),
+            blackBevel = rgb("#180D06"),
+            blackHighlight = rgb("#7A4F32"),
+            blackLabel = rgb("#F7E8CE"),
+            blackPressedTop = rgb("#684127"),
+            blackPressedBottom = rgb("#432715"),
+            activeGlow = rgb("#F59E0B"),
+        )
+        HIGH_CONTRAST -> KeybedPalette(
+            wellBg = rgb("#000000"),
+            railColor = rgb("#B91C1C"),
+            railShadow = rgb("#000000"),
+            whiteTop = rgb("#FFFFFF"),
+            whiteBottom = rgb("#F4F4F4"),
+            whiteLip = rgb("#BDBDBD"),
+            whiteBorder = rgb("#1A1A1A"),
+            whiteLabel = rgb("#000000"),
+            whitePressedTop = rgb("#FFF3A1"),
+            whitePressedBottom = rgb("#FFE066"),
+            blackTop = rgb("#1E1E1E"),
+            blackBottom = rgb("#000000"),
+            blackBevel = rgb("#000000"),
+            blackHighlight = rgb("#A3A3A3"),
+            blackLabel = rgb("#FFFFFF"),
+            blackPressedTop = rgb("#4A4A4A"),
+            blackPressedBottom = rgb("#262626"),
+            activeGlow = rgb("#FFD600"),
+        )
+    }
+
+    companion object {
+        const val PREF_KEY = "rfm1.keybedTheme"
+        val DEFAULT: KeybedTheme = CLASSIC_IVORY
+
+        fun of(raw: String?): KeybedTheme =
+            entries.firstOrNull { it.raw.equals(raw?.trim(), ignoreCase = true) } ?: DEFAULT
+
+        fun load(prefs: SharedPreferences?): KeybedTheme =
+            of(prefs?.getString(PREF_KEY, null))
+
+        fun save(prefs: SharedPreferences?, theme: KeybedTheme) {
+            prefs?.edit()?.putString(PREF_KEY, theme.raw)?.apply()
+        }
+
+        private fun rgb(hex: String): Rgb = Rgb.hex(hex)!!
+
+        private fun matchChassisPalette(chassis: Theme): KeybedPalette {
+            val bodyLab = chassis.body.lab
+            val keyLab = chassis.key.lab
+            val ledLab = chassis.led.lab
+            val wellBg = chassis.bed.lightness(-12.0)
+            val railSrc = if (hypot(bodyLab.a, bodyLab.b) > 12.0) bodyLab else ledLab
+            val whiteTop = Rgb.fromLab(92.0, bodyLab.a * 0.18, bodyLab.b * 0.18)
+            val whiteBottom = Rgb.fromLab(86.0, bodyLab.a * 0.24, bodyLab.b * 0.24)
+            val activeGlow = if (chassis.led.contrast(whiteBottom) < 2.2) {
+                Rgb.fromLab(min(ledLab.l, 58.0), ledLab.a * 1.15, ledLab.b * 1.15)
+            } else {
+                chassis.led
+            }
+            return KeybedPalette(
+                wellBg = wellBg,
+                railColor = Rgb.fromLab(34.0, railSrc.a * 0.85, railSrc.b * 0.85),
+                railShadow = wellBg.lightness(-8.0),
+                whiteTop = whiteTop,
+                whiteBottom = whiteBottom,
+                whiteLip = Rgb.fromLab(69.0, bodyLab.a * 0.30, bodyLab.b * 0.30),
+                whiteBorder = Rgb.fromLab(56.0, bodyLab.a * 0.28, bodyLab.b * 0.28),
+                whiteLabel = Rgb.fromLab(24.0, bodyLab.a * 0.22, bodyLab.b * 0.22),
+                whitePressedTop = Rgb.fromLab(84.0, bodyLab.a * 0.20 + ledLab.a * 0.30, bodyLab.b * 0.20 + ledLab.b * 0.30),
+                whitePressedBottom = Rgb.fromLab(78.0, bodyLab.a * 0.20 + ledLab.a * 0.45, bodyLab.b * 0.20 + ledLab.b * 0.45),
+                blackTop = Rgb.fromLab(24.0, keyLab.a * 0.42, keyLab.b * 0.42),
+                blackBottom = Rgb.fromLab(13.0, keyLab.a * 0.38, keyLab.b * 0.38),
+                blackBevel = Rgb.fromLab(6.0, keyLab.a * 0.28, keyLab.b * 0.28),
+                blackHighlight = Rgb.fromLab(40.0, keyLab.a * 0.45, keyLab.b * 0.45),
+                blackLabel = Theme.NEAR_WHITE,
+                blackPressedTop = Rgb.fromLab(32.0, keyLab.a * 0.35 + ledLab.a * 0.35, keyLab.b * 0.35 + ledLab.b * 0.35),
+                blackPressedBottom = Rgb.fromLab(20.0, keyLab.a * 0.35 + ledLab.a * 0.40, keyLab.b * 0.35 + ledLab.b * 0.40),
+                activeGlow = activeGlow,
+            )
+        }
+    }
+}
+
+/** Observable state holder for [KeybedTheme] persisted under "rfm1.keybedTheme". */
+object KeybedThemeStore {
+    var current by mutableStateOf(KeybedTheme.DEFAULT)
+        private set
+    private var loaded = false
+
+    fun ensureLoaded(prefs: SharedPreferences?) {
+        if (!loaded && prefs != null) {
+            reload(prefs)
+        }
+    }
+
+    fun reload(prefs: SharedPreferences?) {
+        if (prefs == null) return
+        current = KeybedTheme.load(prefs)
+        loaded = true
+    }
+
+    fun select(prefs: SharedPreferences?, theme: KeybedTheme) {
+        current = theme
+        loaded = true
+        KeybedTheme.save(prefs, theme)
+    }
+
+    internal fun resetForTest() {
+        current = KeybedTheme.DEFAULT
+        loaded = false
+    }
+}
+
 /** Observable state holder bridging Settings (`SheetPages`) and Workstation faceplate (`Faceplate`). */
 object KeybedSettingsStore {
     var mode by mutableStateOf(HostKeybedMode.DEFAULT)
@@ -72,6 +274,7 @@ object KeybedSettingsStore {
     private var loaded = false
 
     fun ensureLoaded(prefs: SharedPreferences?, isTablet: Boolean = true) {
+        KeybedThemeStore.ensureLoaded(prefs)
         if (!loaded) {
             if (prefs != null) {
                 reload(prefs, isTablet)
@@ -86,6 +289,7 @@ object KeybedSettingsStore {
         if (prefs == null) return
         mode = HostKeybedMode.load(prefs)
         visibleNaturalsPerRow = KeybedZoomPrefs.read(prefs, tablet = isTablet)
+        KeybedThemeStore.reload(prefs)
         loaded = true
     }
 
@@ -105,6 +309,7 @@ object KeybedSettingsStore {
     internal fun resetForTest(isTablet: Boolean = true) {
         mode = HostKeybedMode.DEFAULT
         visibleNaturalsPerRow = KeybedZoomPrefs.defaultFor(isTablet)
+        KeybedThemeStore.resetForTest()
         loaded = false
     }
 }

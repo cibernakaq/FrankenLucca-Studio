@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 RemoteFM1 contributors
-// How heavy .rfm1 firmwares play in real time (the testers' JIANT, Rainbow Mode, X0X, Ravel; Felucca for comparison):
-// each loaded, booted and played through the Oboe output for some seconds with PLAY pressed and a chord held, read
-// as the app reads it (status every 66 ms, the screen every 16 ms). With the instrumentation argument guard=1 the
-// app's PerfGuard drives the engine as AppModel does (headroom, screen rate, the core thread's priority); guard=0 is
-// the engine left at its defaults (the app before PerfGuard). Numbers per firmware into files/perftest.json:
-// underruns and silent frames, the core thread's load and longest wake, frame()'s longest / average, redraws per
-// second, frame() calls deferred, the latency, and the offline speed (how many times real time the core renders).
+// How heavy .rfm1 firmwares play in real time (FrankenLucca Unleashed bundled in androidTest/assets, plus any pushed
+// JIANT, Rainbow Mode, X0X, Ravel, Felucca): each loaded, booted and played through the Oboe output for some seconds
+// with PLAY pressed and a chord held, read as the app reads it (status every 66 ms, the screen every 16 ms). With the
+// instrumentation argument guard=1 the app's PerfGuard drives the engine as AppModel does (headroom, screen rate, the
+// core thread's priority); guard=0 is the engine left at its defaults (the app before PerfGuard). Numbers per firmware
+// into files/perftest.json: underruns and silent frames, the core thread's load and longest wake, frame()'s longest /
+// average, redraws per second, frame() calls deferred, the latency, and the offline speed (how many times real time
+// the core renders).
 //
-// The .rfm1 files: files/test-rfm1/<id>-*.rfm1 (scripts/emu_perftest.sh pushes them), else skipped.
+// Resolution order per id: files/test-rfm1/<id>-*.rfm1, /data/local/tmp/<id>*.rfm1, or bundled
+// assets/firmware/frankenlucca_unleashed-0.60.rfm1 (also overridable via -e rfm1 <path-or-id>).
 package com.quixotic7.remotefm1.firmware
 
 import android.os.SystemClock
@@ -35,20 +37,56 @@ class PerfTest {
     @Test fun heavyFirmwaresInRealTime() {
         val guardOn = args.getString("guard", "1") == "1"
         val seconds = args.getString("seconds", "12").toInt()
-        val ids = args.getString("ids", "jiant,rainbow,x0x,ravel,felucca").split(",")
+        val rfm1Arg = args.getString("rfm1")?.trim().orEmpty()
+        val idsArg = args.getString("ids")?.trim().orEmpty()
+        val ids = when {
+            rfm1Arg.isNotEmpty() && idsArg.isEmpty() -> listOf(rfm1Arg)
+            idsArg.isNotEmpty() -> idsArg.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            else -> listOf(FirmwareTestFiles.FRANKENLUCCA_ID, "jiant", "rainbow", "x0x", "ravel", "felucca")
+        }
         val buffer = args.getString("buffer", "0").toInt()        // (>0: a paced callback of this size, not Oboe)
         val slow = args.getString("slow", "1").toFloat()           // (a slower CPU: each chunk this many times as long)
         val all = JSONObject().put("guard", guardOn).put("seconds", seconds).put("buffer", buffer).put("slow", slow)
-        val dir = File(ctx.filesDir, "test-rfm1")
-        for (id in ids) {
-            val f = dir.listFiles()?.sortedBy { it.name }?.firstOrNull { it.name.startsWith("$id-") && it.name.endsWith(".rfm1") }
-            if (f == null) { all.put(id, JSONObject().put("skipped", "not pushed")); continue }
-            all.put(id, play(f, guardOn, PerfGuard(), seconds, buffer, slow))   // (a guard per engine, as the app's one per engine)
+        for (idOrPath in ids) {
+            val f = resolveRfm1(idOrPath)
+            val key = if (idOrPath.contains('/') || idOrPath.endsWith(".rfm1")) {
+                File(idOrPath).nameWithoutExtension.substringBefore('-')
+            } else {
+                idOrPath
+            }
+            if (f == null) { all.put(key, JSONObject().put("skipped", "not pushed")); continue }
+            all.put(key, play(f, guardOn, PerfGuard(), seconds, buffer, slow))   // (a guard per engine, as the app's one per engine)
             File(ctx.filesDir, "perftest.json").writeText(all.toString(2))
         }
         File(ctx.filesDir, "perftest.json").writeText(all.toString(2))
         Log.i(TAG, all.toString())
-        assumeTrue("nothing pushed", ids.any { all.getJSONObject(it).has("underruns") })
+        assumeTrue("nothing pushed", all.keys().asSequence().any { k ->
+            val v = all.opt(k)
+            v is JSONObject && v.has("underruns")
+        })
+    }
+
+    private fun resolveRfm1(idOrPath: String): File? {
+        if (idOrPath.contains('/') || idOrPath.endsWith(".rfm1")) {
+            val direct = File(idOrPath)
+            if (direct.isFile && direct.canRead()) return direct
+            if (idOrPath.contains(FirmwareTestFiles.FRANKENLUCCA_ID)) {
+                return FirmwareTestFiles.frankenlucca(ctx)
+            }
+            return null
+        }
+        val dir = File(ctx.filesDir, "test-rfm1")
+        dir.listFiles()?.sortedBy { it.name }
+            ?.firstOrNull { it.name.startsWith("$idOrPath-") && it.name.endsWith(".rfm1") }
+            ?.let { return it }
+        val tmpDir = File("/data/local/tmp")
+        tmpDir.listFiles()?.sortedBy { it.name }
+            ?.firstOrNull { it.isFile && it.canRead() && it.name.startsWith(idOrPath) && it.name.endsWith(".rfm1") }
+            ?.let { return it }
+        if (idOrPath == FirmwareTestFiles.FRANKENLUCCA_ID || idOrPath == "frankenlucca") {
+            return FirmwareTestFiles.frankenlucca(ctx)
+        }
+        return null
     }
 
     private fun play(f: File, guardOn: Boolean, guard: PerfGuard, seconds: Int, buffer: Int, slow: Float): JSONObject {

@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.quixotic7.remotefm1.firmware.FirmwareTestFiles
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -55,20 +56,13 @@ class AudioControlDeviceTest {
         }
     }
 
-    private fun ambPath(): String {
-        val f = java.io.File(ctx.cacheDir, "audioctl-amb-1.3.rfm1")
-        if (!f.isFile || f.length() != 214_629L) {
-            InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/amb-1.3.rfm1").use { i ->
-                f.outputStream().use { i.copyTo(it) }
-            }
-        }
-        return f.path
-    }
+    private fun frankenluccaPath(): String =
+        FirmwareTestFiles.frankenlucca(ctx, "audioctl-${FirmwareTestFiles.FRANKENLUCCA_FILE}").path
 
     @Before fun setUp() {
         assertEquals(0, RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir))
         e = RfmEngine()
-        assertNull(e.loadWasm(ambPath()))
+        assertNull(e.loadWasm(frankenluccaPath()))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_TIMER)
         val am = ctx.getSystemService(AudioManager::class.java)
