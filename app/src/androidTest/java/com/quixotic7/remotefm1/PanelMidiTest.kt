@@ -153,7 +153,7 @@ class PanelMidiTest {
         val feed = PanelFeed(null)
         val mode = MidiLearnMode(feed, null, store)
         val ui = FaceplateUi()
-        ui.page = FaceplateUi.Page.SCREEN
+        ui.page = FaceplateUi.Page.CONTROLS
         ui.sheetOpen = true
         store.bind("note:1:60", "PLAY")
         feed.keyDown(3)

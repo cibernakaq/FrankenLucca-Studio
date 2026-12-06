@@ -73,3 +73,113 @@ foreach(t rfm1cs_move rfm1cs_session rfm1cs_tcp moveremote moveremote_gfx)
 endforeach()
 target_sources(rfmcore PRIVATE ${R}/MoveLink.cpp ${R}/RFMMove.cpp ${R}/move_jni.cpp)
 target_link_libraries(rfmcore PRIVATE rfm1cs_session rfm1cs_tcp)
+
+# (Track G / Lote 3B) FrankenLucca Unleashed native ARM64 ABI 6 core (libfm1core_frankenlucca.so)
+get_filename_component(FL_ROOT "${RFM_ROOT}/../Felucca Unleashed" ABSOLUTE)
+get_filename_component(FM1_CFW_ROOT "${RFM_ROOT}/../FM-1 CFW 2 RFM1" ABSOLUTE)
+if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
+    set(FL_MI_DIR "${FL_ROOT}/firmware/src/unleashed/mi")
+    add_library(fl_mi_dsp STATIC
+        "${FL_MI_DIR}/mi_synth.cc"
+        "${FL_MI_DIR}/mi_fx.cc"
+        "${FL_MI_DIR}/stmlib/dsp/atan.cc"
+        "${FL_MI_DIR}/stmlib/dsp/units.cc"
+        "${FL_MI_DIR}/stmlib/utils/random.cc"
+        "${FL_MI_DIR}/plaits/resources.cc"
+        "${FL_MI_DIR}/plaits/dsp/chords/chord_bank.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine/bass_drum_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine/fm_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine/grain_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine/hi_hat_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine/modal_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine/noise_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine/particle_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine/snare_drum_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine/speech_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine/string_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine/virtual_analog_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine2/chiptune_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine2/phase_distortion_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine2/six_op_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine2/string_machine_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine2/virtual_analog_vcf_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/engine2/wave_terrain_engine.cc"
+        "${FL_MI_DIR}/plaits/dsp/fm/algorithms.cc"
+        "${FL_MI_DIR}/plaits/dsp/fm/dx_units.cc"
+        "${FL_MI_DIR}/plaits/dsp/physical_modelling/modal_voice.cc"
+        "${FL_MI_DIR}/plaits/dsp/physical_modelling/resonator.cc"
+        "${FL_MI_DIR}/plaits/dsp/physical_modelling/string.cc"
+        "${FL_MI_DIR}/plaits/dsp/physical_modelling/string_voice.cc"
+        "${FL_MI_DIR}/plaits/dsp/speech/lpc_speech_synth.cc"
+        "${FL_MI_DIR}/plaits/dsp/speech/lpc_speech_synth_controller.cc"
+        "${FL_MI_DIR}/plaits/dsp/speech/lpc_speech_synth_phonemes.cc"
+        "${FL_MI_DIR}/plaits/dsp/speech/lpc_speech_synth_words.cc"
+        "${FL_MI_DIR}/plaits/dsp/speech/naive_speech_synth.cc"
+        "${FL_MI_DIR}/plaits/dsp/speech/sam_speech_synth.cc"
+        "${FL_MI_DIR}/elements/resources.cc"
+        "${FL_MI_DIR}/elements/dsp/multistage_envelope.cc"
+        "${FL_MI_DIR}/elements/dsp/ominous_voice.cc"
+        "${FL_MI_DIR}/rings/resources.cc"
+        "${FL_MI_DIR}/rings/dsp/fm_voice.cc"
+        "${FL_MI_DIR}/rings/dsp/part.cc"
+        "${FL_MI_DIR}/rings/dsp/resonator.cc"
+        "${FL_MI_DIR}/rings/dsp/string.cc"
+        "${FL_MI_DIR}/braids/analog_oscillator.cc"
+        "${FL_MI_DIR}/braids/digital_oscillator.cc"
+        "${FL_MI_DIR}/braids/macro_oscillator.cc"
+        "${FL_MI_DIR}/braids/resources.cc"
+        "${FL_MI_DIR}/beads/resources.cc"
+        "${FL_MI_DIR}/beads/dsp/delay_clock.cc"
+        "${FL_MI_DIR}/beads/dsp/delay_controller.cc"
+        "${FL_MI_DIR}/beads/dsp/mu_law.cc"
+        "${FL_MI_DIR}/beads/dsp/processor.cc"
+        "${FL_MI_DIR}/beads/dsp/synth.cc"
+        "${FL_MI_DIR}/beads/dsp/trigger_generator.cc"
+        "${FL_MI_DIR}/clouds/resources.cc"
+        "${FL_MI_DIR}/clouds/dsp/correlator.cc"
+        "${FL_MI_DIR}/clouds/dsp/granular_processor.cc"
+        "${FL_MI_DIR}/clouds/dsp/mu_law.cc"
+        "${FL_MI_DIR}/clouds/dsp/pvoc/frame_transformation.cc"
+        "${FL_MI_DIR}/clouds/dsp/pvoc/phase_vocoder.cc"
+        "${FL_MI_DIR}/clouds/dsp/pvoc/stft.cc"
+        "${FL_MI_DIR}/warps/resources.cc"
+        "${FL_MI_DIR}/warps/dsp/filter_bank.cc"
+        "${FL_MI_DIR}/warps/dsp/modulator.cc"
+        "${FL_MI_DIR}/warps/dsp/oscillator.cc"
+        "${FL_MI_DIR}/warps/dsp/vocoder.cc"
+    )
+    set_target_properties(fl_mi_dsp PROPERTIES
+        CXX_STANDARD 14
+        CXX_STANDARD_REQUIRED ON
+        POSITION_INDEPENDENT_CODE ON
+    )
+    target_include_directories(fl_mi_dsp PRIVATE "${FL_MI_DIR}")
+    target_compile_definitions(fl_mi_dsp PRIVATE TEST=1 _USE_MATH_DEFINES)
+    target_compile_options(fl_mi_dsp PRIVATE -O3 -DNDEBUG -fno-exceptions -fno-rtti -w)
+
+    add_library(fm1core_frankenlucca SHARED
+        "${FL_ROOT}/daw/src/fl_android_native.c"
+        "${FM1_CFW_ROOT}/refs/FM1VST/core-glue/common/nor.c"
+    )
+    set_target_properties(fm1core_frankenlucca PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON
+    )
+    target_include_directories(fm1core_frankenlucca PRIVATE
+        "${FM1VST}/core-api"
+        "${FM1_CFW_ROOT}/refs/FM1VST/core-glue/common"
+        "${FM1_CFW_ROOT}/refs/FM1VST/core-glue/felucca_web"
+        "${FM1_CFW_ROOT}/glue/felucca_unleashed"
+        "${FL_ROOT}"
+        "${FL_ROOT}/build/gen"
+        "${FL_ROOT}/firmware/src"
+        "${FL_ROOT}/firmware/hal"
+        "${FL_ROOT}/firmware/bsp/chip"
+        "${FL_ROOT}/firmware/bsp/boards/fm1"
+    )
+    target_compile_options(fm1core_frankenlucca PRIVATE
+        -O3 -DNDEBUG -DFELUCCA_CPU2=1 -DFM1CORE_NATIVE_FS1=1 -Wall -Wno-unused-parameter
+    )
+    target_link_options(fm1core_frankenlucca PRIVATE -Wl,-z,max-page-size=16384)
+    target_link_libraries(fm1core_frankenlucca PRIVATE fl_mi_dsp m log)
+endif()

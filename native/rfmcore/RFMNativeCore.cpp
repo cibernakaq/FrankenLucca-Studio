@@ -5,10 +5,13 @@
 // decorator.
 #include "RFMCoreBackend.h"
 
+#include "RFMFileApi.h"
 #include "RFMRealtime.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 #include "RFMSlots.h"
 
@@ -49,12 +52,32 @@ namespace {
 
 std::string str(const char *s) { return s ? s : ""; }
 
+struct fm1core_fb_info_t {
+    uint32_t magic;
+    uint32_t version;
+    uint16_t max_w, max_h, width, height, stride, pad;
+    uint32_t writes, flags;
+    const uint16_t *px;
+};
+
+using fm1_fs_req_fn = int32_t (*)(int32_t, const char *, int32_t, int64_t, void *, int32_t, void *);
+using fm1_fs_poll_fn = int32_t (*)(int32_t, void *);
+using fm1_fs_cancel_fn = void (*)(int32_t, void *);
+using fm1_fs_changed_fn = int32_t (*)(void *);
+using fm1_fs_apply_fn = void (*)(void *);
+
 class NativeCore final : public CoreBackend {
 public:
     explicit NativeCore(SlotLoader::Slot *s) : slot_(s), c_(s->core)
     {
         lblEpoch_ = reinterpret_cast<uint32_t (*)(void)>(s->symbol("fm1core_labels_epoch"));
         lblText_ = reinterpret_cast<const char *(*)(int32_t)>(s->symbol("fm1core_label"));
+        fbFn_ = reinterpret_cast<const fm1core_fb_info_t *(*)(void)>(s->symbol("fm1core_fb"));
+        fbResizeFn_ = reinterpret_cast<int32_t (*)(int32_t, int32_t)>(s->symbol("fm1core_fb_resize"));
+        touchFn_ = reinterpret_cast<int32_t (*)(int32_t, int32_t, int32_t, int32_t)>(s->symbol("fm1core_touch"));
+        audioInFn_ = reinterpret_cast<void (*)(const int16_t *, uint32_t)>(s->symbol("fm1core_audio_in"));
+        setFsHostFn_ = reinterpret_cast<void (*)(void *, fm1_fs_req_fn, fm1_fs_poll_fn, fm1_fs_cancel_fn,
+                                                 fm1_fs_changed_fn, fm1_fs_apply_fn)>(s->symbol("fm1core_set_fs_host"));
         d_.id = str(c_->id);
         d_.name = str(c_->name);
         d_.version = str(c_->version);
@@ -86,8 +109,31 @@ public:
             q.writable = p.set != nullptr;
             params_.push_back(std::move(q));
         }
+        if (fbFn_ && fbResizeFn_) {
+            if (const fm1core_fb_info_t *fb = fbFn_()) {
+                if (fb->magic == kFb1Magic && fb->version == kFb1Version &&
+                    fb->max_w > 0 && fb->max_h > 0 && fb->max_w <= kFb1MaxW && fb->max_h <= kFb1MaxH) {
+                    hasFb1_ = true;
+                    fbMaxW_ = fb->max_w;
+                    fbMaxH_ = fb->max_h;
+                }
+            }
+        }
+        if (setFsHostFn_ && d_.id == "frankenlucca") {
+            fsMem_.resize(FS_MAX_PATH);
+            fs_ = std::make_unique<FileApi>("felucca_unleashed",
+                                            FsModes{FsModes::Read, FsModes::ReadWrite, FsModes::ReadWrite});
+            setFsHostFn_(this, &NativeCore::cbFsReq, &NativeCore::cbFsPoll, &NativeCore::cbFsCancel,
+                         &NativeCore::cbFsChanged, &NativeCore::cbFsApply);
+        }
     }
-    ~NativeCore() override { SlotLoader::shared().release(slot_); }   // (shutdown(), dlclose)
+    ~NativeCore() override
+    {
+        if (setFsHostFn_)
+            setFsHostFn_(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+        SlotLoader::shared().release(slot_);   // (shutdown(), dlclose)
+        fs_.reset();
+    }
 
     const CoreDesc &info() const override { return d_; }
     int slot() const override { return slot_->n; }
@@ -95,6 +141,51 @@ public:
 
     fm1panel_t *panel() override { return c_->panel; }
     uint8_t *flash() override { return c_->flash ? c_->flash() : nullptr; }
+    bool has_fb1() const override { return hasFb1_; }
+    bool fb1_caps(uint16_t *max_w, uint16_t *max_h) const override
+    {
+        if (!hasFb1_) {
+            if (max_w)
+                *max_w = 0;
+            if (max_h)
+                *max_h = 0;
+            return false;
+        }
+        if (max_w)
+            *max_w = fbMaxW_;
+        if (max_h)
+            *max_h = fbMaxH_;
+        return true;
+    }
+    bool fb1_read(uint32_t *w, uint32_t *h, uint32_t *writes, const uint16_t **px) override
+    {
+        if (!hasFb1_ || !fbFn_)
+            return false;
+        const fm1core_fb_info_t *fb = fbFn_();
+        if (!fb || fb->magic != kFb1Magic || fb->version != kFb1Version || !(fb->flags & kFb1FlagActive))
+            return false;
+        if (!fb->width || !fb->height || fb->width > fb->max_w || fb->height > fb->max_h ||
+            fb->width > kFb1MaxW || fb->height > kFb1MaxH || fb->stride != fb->width || !fb->px)
+            return false;
+        if (w)
+            *w = fb->width;
+        if (h)
+            *h = fb->height;
+        if (writes)
+            *writes = fb->writes;
+        if (px)
+            *px = fb->px;
+        return true;
+    }
+    bool fb1_resize(int32_t w, int32_t h) override
+    {
+        return hasFb1_ && fbResizeFn_ && fbResizeFn_(w, h) != 0;
+    }
+    bool has_touch1() const override { return touchFn_ != nullptr; }
+    int touch(int32_t kind, int32_t x, int32_t y, int32_t pointer_id) override
+    {
+        return touchFn_ && touchFn_(kind, x, y, pointer_id) != 0 ? 1 : 0;
+    }
 
     void options(const char *path, int no_flash, int save, int headless) override
     {
@@ -109,7 +200,32 @@ public:
     void tick(uint32_t ms) override { c_->tick(ms); }
     void frame() override { c_->frame(); }
     void idle() override { c_->idle(); }
-    void audio(int16_t *stereo, uint32_t frames) override { c_->audio(stereo, frames); }
+    int audio_in_mode() const override { return audioInFn_ ? 1 : 0; }
+    void set_audio_in(AudioIn *in) override { audioIn_ = in; }
+    void audio(int16_t *stereo, uint32_t frames) override
+    {
+        if (audioIn_ && audioInFn_) {
+            const uint32_t ep = audioIn_->epoch.load(std::memory_order_acquire);
+            if (ep != ainEpoch_) {
+                ainEpoch_ = ep;
+                const int st = audioIn_->state.load(std::memory_order_relaxed) == 1 ? 1 : 0;
+                if (st && !ainLive_)
+                    audioIn_->restart();
+                ainLive_ = st;
+            }
+            if (ainLive_) {
+                uint32_t rem = frames;
+                while (rem) {
+                    int16_t buf[2048 * 2];
+                    const uint32_t n = rem < 2048u ? rem : 2048u;
+                    audioIn_->pull(buf, n);
+                    audioInFn_(buf, n);
+                    rem -= n;
+                }
+            }
+        }
+        c_->audio(stereo, frames);
+    }
     int midi_in(uint32_t pkt) override { return c_->midi_in ? c_->midi_in(pkt) : 1; }
     int midi_out_take(uint32_t *pkt) override { return c_->midi_out_take ? c_->midi_out_take(pkt) : 0; }
     bool stats(uint32_t *shed, uint32_t *cpu) override
@@ -201,10 +317,166 @@ public:
     }
 
 private:
+    struct FsSlot {
+        int32_t id = 0;
+        int32_t op = 0;
+        void *dst = nullptr;
+        uint32_t cap = 0;
+        uint32_t off = 0;
+    };
+
+    static int32_t cbFsReq(int32_t op, const char *path, int32_t pathLen, int64_t offset, void *buf, int32_t len,
+                           void *ctx)
+    {
+        auto *self = static_cast<NativeCore *>(ctx);
+        return self ? self->fsReq(op, path, pathLen, offset, buf, len) : FS_ENOFOLDER;
+    }
+    static int32_t cbFsPoll(int32_t id, void *ctx)
+    {
+        auto *self = static_cast<NativeCore *>(ctx);
+        return self ? self->fsPoll(id) : FS_ENOFOLDER;
+    }
+    static void cbFsCancel(int32_t id, void *ctx)
+    {
+        if (auto *self = static_cast<NativeCore *>(ctx))
+            self->fsCancel(id);
+    }
+    static int32_t cbFsChanged(void *ctx)
+    {
+        auto *self = static_cast<NativeCore *>(ctx);
+        return self && self->fs_ ? self->fs_->changed() : 0;
+    }
+    static void cbFsApply(void *ctx)
+    {
+        if (auto *self = static_cast<NativeCore *>(ctx))
+            self->fsApply();
+    }
+
+    int32_t fsReq(int32_t op, const char *path, int32_t pathLen, int64_t offset, void *buf, int32_t len)
+    {
+        if (!fs_)
+            return FS_ENOFOLDER;
+        if (pathLen < 0 || len < 0)
+            return FS_EIO;
+        const uint32_t pLen = path && (uint32_t)pathLen <= FS_MAX_PATH ? (uint32_t)pathLen : 0u;
+        if (fsMem_.size() < FS_MAX_PATH)
+            fsMem_.resize(FS_MAX_PATH);
+        if (pLen)
+            std::memcpy(fsMem_.data(), path, pLen);
+
+        uint32_t need = 0;
+        if (op == FS_STAT)
+            need = len >= 16 ? 16u : 0u;
+        else if (op == FS_LIST || op == FS_READ || op == FS_WRITE)
+            need = std::min<uint32_t>((uint32_t)len, FS_MAX_LEN);
+        if (need && !buf)
+            return FS_EIO;
+
+        if (op == FS_WRITE) {
+            const uint32_t off = FS_MAX_PATH;
+            if (fsMem_.size() < off + need)
+                fsMem_.resize(off + need);
+            if (need)
+                std::memcpy(fsMem_.data() + off, buf, need);
+            return fs_->request(op, fsMem_.data(), (uint32_t)fsMem_.size(), 0,
+                                path ? (uint32_t)pathLen : 0u, offset, off, len);
+        }
+        if (op == FS_STAT || op == FS_LIST || op == FS_READ) {
+            if (fsSlots_.empty())
+                fsNextOff_ = FS_MAX_PATH;
+            const uint32_t off = fsNextOff_;
+            if (fsMem_.size() < off + need)
+                fsMem_.resize(off + need);
+            const int32_t id = fs_->request(op, fsMem_.data(), (uint32_t)fsMem_.size(), 0,
+                                            path ? (uint32_t)pathLen : 0u, offset, off, len);
+            if (id > 0) {
+                fsNextOff_ = off + need;
+                fsSlots_.push_back(FsSlot{id, op, buf, need, off});
+            }
+            return id;
+        }
+        return fs_->request(op, fsMem_.data(), (uint32_t)fsMem_.size(), 0,
+                            path ? (uint32_t)pathLen : 0u, offset, FS_MAX_PATH, len);
+    }
+
+    int32_t fsPoll(int32_t id)
+    {
+        if (!fs_)
+            return FS_ENOFOLDER;
+        const int32_t r = fs_->poll(id);
+        if (r == FS_PENDING)
+            return r;
+        for (auto it = fsSlots_.begin(); it != fsSlots_.end(); ++it) {
+            if (it->id != id)
+                continue;
+            if (r >= 0 && it->dst && it->cap > 0) {
+                if (it->op == FS_READ) {
+                    const uint32_t n = std::min<uint32_t>((uint32_t)r, it->cap);
+                    if (n)
+                        std::memcpy(it->dst, fsMem_.data() + it->off, n);
+                } else if (it->op == FS_STAT) {
+                    const uint32_t n = std::min<uint32_t>(16u, it->cap);
+                    std::memcpy(it->dst, fsMem_.data() + it->off, n);
+                } else if (it->op == FS_LIST) {
+                    uint32_t used = 0;
+                    const uint8_t *src = fsMem_.data() + it->off;
+                    for (int32_t i = 0; i < r && used + 2u <= it->cap; i++) {
+                        const uint32_t nameLen = src[used + 1u];
+                        if (used + 2u + nameLen > it->cap)
+                            break;
+                        used += 2u + nameLen;
+                    }
+                    if (used)
+                        std::memcpy(it->dst, src, used);
+                }
+            }
+            fsSlots_.erase(it);
+            break;
+        }
+        if (fsSlots_.empty())
+            fsNextOff_ = FS_MAX_PATH;
+        return r;
+    }
+
+    void fsCancel(int32_t id)
+    {
+        if (fs_)
+            fs_->cancel(id);
+        for (auto it = fsSlots_.begin(); it != fsSlots_.end(); ++it) {
+            if (it->id == id) {
+                fsSlots_.erase(it);
+                break;
+            }
+        }
+        if (fsSlots_.empty())
+            fsNextOff_ = FS_MAX_PATH;
+    }
+
+    void fsApply()
+    {
+        if (fs_)
+            fs_->apply(fsMem_.data(), (uint32_t)fsMem_.size());
+    }
+
     SlotLoader::Slot *slot_;
     const fm1core_t *c_;
     uint32_t (*lblEpoch_)(void) = nullptr;
     const char *(*lblText_)(int32_t) = nullptr;
+    const fm1core_fb_info_t *(*fbFn_)(void) = nullptr;
+    int32_t (*fbResizeFn_)(int32_t, int32_t) = nullptr;
+    int32_t (*touchFn_)(int32_t, int32_t, int32_t, int32_t) = nullptr;
+    void (*audioInFn_)(const int16_t *, uint32_t) = nullptr;
+    void (*setFsHostFn_)(void *, fm1_fs_req_fn, fm1_fs_poll_fn, fm1_fs_cancel_fn,
+                         fm1_fs_changed_fn, fm1_fs_apply_fn) = nullptr;
+    bool hasFb1_ = false;
+    uint16_t fbMaxW_ = 0, fbMaxH_ = 0;
+    AudioIn *audioIn_ = nullptr;
+    uint32_t ainEpoch_ = 0;
+    int ainLive_ = 0;
+    std::unique_ptr<FileApi> fs_;
+    std::vector<uint8_t> fsMem_;
+    std::vector<FsSlot> fsSlots_;
+    uint32_t fsNextOff_ = FS_MAX_PATH;
     CoreDesc d_;
     std::vector<CoreParam> params_;
 };
@@ -241,6 +513,8 @@ public:
     }
     void idle() override { in_->idle(); }
     void audio(int16_t *s, uint32_t n) override { in_->audio(s, n); }
+    int audio_in_mode() const override { return in_->audio_in_mode(); }
+    void set_audio_in(AudioIn *in) override { in_->set_audio_in(in); }
     int midi_in(uint32_t p) override { return in_->midi_in(p); }
     int midi_out_take(uint32_t *p) override { return in_->midi_out_take(p); }
     bool stats(uint32_t *s, uint32_t *c) override { return in_->stats(s, c); }

@@ -73,7 +73,7 @@ class WiringTest {
             m.select(f!!.key)
         }
         assertTrue("booted ${f!!.key}", until(20_000) { m.engineStatus.optInt("booted") != 0 && m.engineStatus.optString("kind") == "wasm" })
-        rule.onNodeWithTag("dot-full").performClick()
+        rule.onNodeWithTag("view-full").performClick()
         tick()
         val before = m.engine.status().optInt("keys_pressed")
         rule.onNodeWithTag("keybed").performTouchInput { down(Offset(width * 0.5f, height * 0.9f)) }

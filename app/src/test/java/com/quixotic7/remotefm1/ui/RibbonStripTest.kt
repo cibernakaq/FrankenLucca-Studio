@@ -36,8 +36,8 @@ class RibbonStripTest {
 
                 assertTrue("${kind.name} scale=$scale valid non-overlapping layout", w.hasValidNonOverlappingLayout())
 
-                // Height ergonomics: 24..30dp on tablet, 18..22dp on phone
-                val expectedHRange = if (isTablet) 24f..30f else 18f..22f
+                // Height ergonomics: 46..50dp on tablet, 28..32dp on phone
+                val expectedHRange = if (isTablet) 46f..50f else 28f..32f
                 assertTrue(
                     "${kind.name} ribbon height ${w.ribbonStrip.h} in $expectedHRange",
                     w.ribbonStrip.h in expectedHRange,
@@ -60,6 +60,8 @@ class RibbonStripTest {
                 assertFalse("${kind.name} ribbon vs octWell", overlaps(w.ribbonStrip, w.octRect))
                 assertFalse("${kind.name} ribbon vs keybed", overlaps(w.ribbonStrip, w.keybed))
                 assertFalse("${kind.name} ribbon vs displayBay", overlaps(w.ribbonStrip, w.displayBay))
+                assertFalse("${kind.name} ribbon vs viewSwitcher", overlaps(w.ribbonStrip, w.viewSwitcher))
+                assertFalse("${kind.name} ribbon vs surfaceSwitcher", overlaps(w.ribbonStrip, w.surfaceSwitcher))
                 w.perfButtons.forEachIndexed { idx, pr ->
                     assertFalse("${kind.name} ribbon vs perf[$idx]", overlaps(w.ribbonStrip, pr))
                 }

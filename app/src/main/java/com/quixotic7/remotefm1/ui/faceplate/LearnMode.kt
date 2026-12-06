@@ -119,7 +119,7 @@ class MidiLearnMode(val feed: PanelFeed, host: LearnEngine?, val store: MidiMapS
         if (ui != null) {
             ui.sheetOpen = false
             ui.editorOpen = false
-            if (ui.page == FaceplateUi.Page.SCREEN) ui.page = FaceplateUi.Page.FULL
+            if (ui.page != FaceplateUi.Page.FULL) ui.page = FaceplateUi.Page.FULL
         }
         feed.releaseAll()
         learn.start()

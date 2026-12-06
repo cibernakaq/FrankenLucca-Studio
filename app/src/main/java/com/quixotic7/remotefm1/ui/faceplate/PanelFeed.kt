@@ -117,8 +117,10 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
     private var telemEnabled = false
     private var lastBooted = false
     private var lastNamesGen = -1
+    private var firstTelemArrived = false
     private var dirty = false
     private var lastReqMs = -1L
+    private val armRetryMs = maxOf(throttleMs * 3L, 360L)
 
     fun requestRefresh(immediate: Boolean = false) {
         dirty = true
@@ -130,6 +132,7 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
         lastReqMs = -1L
         lastBooted = false
         lastNamesGen = -1
+        firstTelemArrived = false
         telemEnabled = false
         telemUi?.clearWorkstationTelemetry()
     }
@@ -143,20 +146,23 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
         sendSysEx: (ByteArray) -> Boolean,
         takeSysEx: () -> List<ByteArray>,
     ): Boolean {
-        if (booted && (!lastBooted || namesGen != lastNamesGen)) {
+        val ready = booted && namesGen > 0
+        if (ready && (!lastBooted || namesGen != lastNamesGen)) {
             lastBooted = true
             lastNamesGen = namesGen
+            firstTelemArrived = false
             telemUi?.clearWorkstationTelemetry()
             dirty = true
             lastReqMs = -1L
         } else if (!booted && lastBooted) {
             lastBooted = false
             lastNamesGen = -1
+            firstTelemArrived = false
             dirty = false
             telemUi?.clearWorkstationTelemetry()
         }
 
-        val allowed = booted && !telemPaused && !CoreCartTransport.running && canPollHost
+        val allowed = ready && !telemPaused && !CoreCartTransport.running && canPollHost
         if (allowed != telemEnabled) {
             telemEnabled = allowed
             setTelemEnabled(allowed)
@@ -167,10 +173,15 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
         }
         if (!allowed) return false
 
+        if (!firstTelemArrived && (lastReqMs < 0L || nowMs - lastReqMs >= armRetryMs)) {
+            dirty = true
+        }
+
         if (dirty && (lastReqMs < 0L || nowMs - lastReqMs >= throttleMs)) {
-            dirty = false
+            if (sendSysEx(WorkstationSysEx.requestTelem(arm = true))) {
+                dirty = false
+            }
             lastReqMs = nowMs
-            sendSysEx(WorkstationSysEx.requestTelem(arm = true))
         }
 
         var gotTelem = false
@@ -180,14 +191,17 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
             telemUi?.applyWorkstationReply(reply)
             when (reply) {
                 is WorkstationSysExReply.Telemetry -> {
+                    firstTelemArrived = true
                     telemUpdates++
                     gotTelem = true
                 }
                 is WorkstationSysExReply.Compare -> if (reply.ok) dirty = true
+                is WorkstationSysExReply.ResetAck -> if (reply.ok) dirty = true
                 is WorkstationSysExReply.Control -> {}
                 is WorkstationSysExReply.ModMatrixRange,
                 is WorkstationSysExReply.ModMatrixSlotUpdated,
-                is WorkstationSysExReply.ModMatrixCleared -> {}
+                is WorkstationSysExReply.ModMatrixCleared,
+                is WorkstationSysExReply.FxPadAck -> {}
             }
             onReply?.invoke(reply)
         }
@@ -513,7 +527,9 @@ class PanelFeed(
     fun sysexToFirmware(bytes: ByteArray): Boolean {
         if (bytes.size < 2 || bytes[0] != 0xF0.toByte() || bytes.last() != 0xF7.toByte()) return false
         val ok = host?.sysexIn(bytes) == true
-        if (ok && bytes.size >= 7 && bytes[4] == WorkstationSysEx.CMD_C && bytes[5] == WorkstationSysEx.CMD_P) {
+        val isCtrlOrReset = bytes.size >= 7 && bytes[4] == WorkstationSysEx.CMD_C &&
+            (bytes[5] == WorkstationSysEx.CMD_P || bytes[5] == WorkstationSysEx.CMD_RESET)
+        if (ok && isCtrlOrReset) {
             requestTelemRefresh()
         }
         return ok

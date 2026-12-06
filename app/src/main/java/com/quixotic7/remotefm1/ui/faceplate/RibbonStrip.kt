@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,6 +62,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.quixotic7.remotefm1.ui.theme.Palette
@@ -414,281 +416,296 @@ fun WorkstationRibbonStrip(
         }
     }
 
-    val corner = RoundedCornerShape(max(6f, 8f * scale).dp)
-    val padH = max(3f, 4f * scale)
-    val padV = max(2f, 2.5f * scale)
-    val fontSize = max(7.5f, 9f * scale)
+    val corner = RoundedCornerShape(max(7f, 10f * scale).dp)
     val shellBg = lerp(kp.wellBg.color, theme.bed.color, 0.28f)
-    val borderTint = if (controller.isDragging) glowAccent.copy(alpha = 0.55f) else theme.hi.color.copy(alpha = 0.18f)
+    val borderTint = if (controller.isDragging) glowAccent.copy(alpha = 0.62f) else theme.hi.color.copy(alpha = 0.22f)
 
-    Row(
+    BoxWithConstraints(
         modifier
             .clip(corner)
             .background(shellBg)
-            .border(1.dp, borderTint, corner)
-            .padding(horizontal = padH.dp, vertical = padV.dp)
+            .border(1.2.dp, borderTint, corner)
             .testTag("ribbon-strip"),
-        horizontalArrangement = Arrangement.spacedBy(max(3f, 5f * scale).dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 1. Left compact mode selector pill (cycles PITCH -> MOD -> XYZ -> SPICE)
-        val modePillCorner = RoundedCornerShape(50)
+        val tall = maxHeight.value >= 40f
+        val padH = if (tall) max(5f, 6f * scale) else max(3f, 4f * scale)
+        val padV = if (tall) max(3f, 4f * scale) else max(2f, 2.5f * scale)
+        val fontSize = if (tall) max(12f, 12.5f * scale) else max(9.5f, 10.5f * scale)
+        val minFontSize = if (tall) 10f else 8f
+        val modeMinW = if (tall) max(68f, 76f * scale) else max(54f, 60f * scale)
+        val readoutMinW = if (tall) max(66f, 76f * scale) else max(52f, 58f * scale)
+        val diceMinW = if (tall) max(62f, 70f * scale) else max(48f, 54f * scale)
+        val dotSize = if (tall) max(6f, 7f * scale) else max(5f, 5.5f * scale)
+
         Row(
             Modifier
-                .fillMaxHeight()
-                .widthIn(min = max(48f, 56f * scale).dp)
-                .clip(modePillCorner)
-                .background(theme.key.color.copy(alpha = 0.86f))
-                .border(1.dp, glowAccent.copy(alpha = 0.42f), modePillCorner)
-                .clickable(remember { MutableInteractionSource() }, null) {
-                    if (controller.mode == RibbonMode.PITCH && controller.pitchSigned != 0) {
-                        controller.releaseDrag { feed?.midiToFirmware(it) }
-                        scope.launch { pitchAnim.snapTo(0.5f) }
-                    }
-                    val next = controller.cycleMode()
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    feed?.toast?.show("Ribbon: ${next.title}", ToastCenter.Tone.NEUTRAL, 1.4)
-                }
-                .padding(horizontal = max(5f, 7f * scale).dp)
-                .testTag("ribbon-mode-pill")
-                .semantics {
-                    contentDescription = "Ribbon mode ${controller.mode.title}"
-                    role = Role.Button
-                },
+                .fillMaxSize()
+                .padding(horizontal = padH.dp, vertical = padV.dp),
+            horizontalArrangement = Arrangement.spacedBy(max(4f, 6f * scale).dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(max(3f, 4f * scale).dp),
         ) {
-            Box(
-                Modifier
-                    .size(max(4.5f, 5.5f * scale).dp)
-                    .clip(CircleShape)
-                    .background(if (controller.mode == RibbonMode.SPICE) Palette.sheetAccent else glowAccent),
-            )
-            BasicText(
-                controller.mode.badge,
-                style = TextStyle(
-                    fontFamily = RfmFonts.hardware,
-                    fontSize = dsp(fontSize),
-                    letterSpacing = dsp(fontSize * 0.06f),
-                    color = theme.keyText.color,
-                    textAlign = TextAlign.Center,
-                ),
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(fontSize)),
-            )
-        }
-
-        // 2. Interactive horizontal touch ribbon track (multi-pointer safe: tracks only its own pointer id)
-        val activeMode = controller.mode
-        val trackCorner = RoundedCornerShape(max(4f, 6f * scale).dp)
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(trackCorner)
-                .background(Color.Black.copy(alpha = 0.56f))
-                .border(
-                    1.dp,
-                    if (controller.isDragging) glowAccent.copy(alpha = 0.55f) else theme.hi.color.copy(alpha = 0.14f),
-                    trackCorner,
-                )
-                .testTag("ribbon-track")
-                .semantics { contentDescription = "${activeMode.title} touch ribbon" }
-                .pointerInput(activeMode, feed, controller) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        val trackPadPx = min(size.width * 0.03f, max(3f, size.height * 0.25f))
-                        var prevCenterSnap = controller.pitchSigned == 0
-                        var prevEdge = -1
-                        try {
-                            val initX = RibbonStripSpec.xToNormalized(down.position.x, size.width.toFloat(), trackPadPx)
-                            val initY = RibbonStripSpec.yToNormalized(down.position.y, size.height.toFloat(), 2f)
-                            if (activeMode == RibbonMode.PITCH) {
-                                scope.launch { pitchAnim.snapTo(initX) }
-                            }
-                            controller.applyDrag(initX, initY) { feed?.midiToFirmware(it) }
-                            while (true) {
-                                val ev = awaitPointerEvent(PointerEventPass.Main)
-                                val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!c.pressed) break
-                                c.consume()
-                                val nx = RibbonStripSpec.xToNormalized(c.position.x, size.width.toFloat(), trackPadPx)
-                                val ny = RibbonStripSpec.yToNormalized(c.position.y, size.height.toFloat(), 2f)
-                                if (activeMode == RibbonMode.PITCH) {
-                                    scope.launch { pitchAnim.snapTo(nx) }
-                                }
-                                controller.applyDrag(nx, ny) { feed?.midiToFirmware(it) }
-
-                                if (activeMode == RibbonMode.PITCH) {
-                                    val nowCenter = controller.pitchSigned == 0
-                                    if (nowCenter && !prevCenterSnap) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                    }
-                                    prevCenterSnap = nowCenter
-                                } else {
-                                    val v7 = when (activeMode) {
-                                        RibbonMode.MOD -> controller.modCc1
-                                        RibbonMode.SPICE -> controller.spiceCc16
-                                        RibbonMode.XYZ -> controller.xyzXCc74
-                                        RibbonMode.PITCH -> 64
-                                    }
-                                    val edge = if (v7 == 0 || v7 == 127) v7 else -1
-                                    if (edge != -1 && edge != prevEdge) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                    }
-                                    prevEdge = edge
-                                }
-                            }
-                        } finally {
-                            if (activeMode == RibbonMode.PITCH) {
-                                val startNorm = RibbonStripSpec.signedPitchToNormalized(controller.pitchSigned)
-                                controller.isDragging = false
-                                scope.launch {
-                                    try {
-                                        pitchAnim.snapTo(startNorm)
-                                        pitchAnim.animateTo(
-                                            targetValue = 0.5f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.65f,
-                                                stiffness = Spring.StiffnessMedium,
-                                            ),
-                                        ) {
-                                            val s = RibbonStripSpec.normalizedToSignedPitch(value)
-                                            if (s != controller.pitchSigned) {
-                                                controller.pitchSigned = s
-                                                feed?.midiToFirmware(RibbonStripSpec.pitchBendBytes(s))
-                                            }
-                                        }
-                                    } finally {
-                                        pitchAnim.snapTo(0.5f)
-                                        controller.releaseDrag { feed?.midiToFirmware(it) }
-                                    }
-                                }
-                            } else {
-                                controller.releaseDrag { feed?.midiToFirmware(it) }
-                            }
-                        }
-                    }
-                },
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val xNorm = if (activeMode == RibbonMode.PITCH) pitchAnim.value else controller.currentNormalizedX()
-                val zNorm = controller.currentNormalizedZ()
-                drawRibbonTrack(
-                    mode = activeMode,
-                    xNorm = xNorm,
-                    zNorm = zNorm,
-                    active = controller.isDragging,
-                    glowAccent = glowAccent,
-                    ledAccent = ledAccent,
-                    labelColor = theme.label.color,
-                )
-            }
-        }
-
-        // 3. LED cursor readout badge (tap in XYZ mode toggles Channel Aftertouch Z-axis)
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .widthIn(min = max(44f, 52f * scale).dp)
-                .clip(RoundedCornerShape(50))
-                .background(Color.Black.copy(alpha = 0.42f))
-                .border(
-                    1.dp,
-                    if (activeMode == RibbonMode.XYZ && controller.xyzAftertouchEnabled) {
-                        glowAccent.copy(alpha = 0.55f)
-                    } else {
-                        theme.label.color.copy(alpha = 0.14f)
-                    },
-                    RoundedCornerShape(50),
-                )
-                .then(
-                    if (activeMode == RibbonMode.XYZ) {
-                        Modifier.clickable(remember { MutableInteractionSource() }, null) {
-                            val at = controller.toggleXyzAftertouch()
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            feed?.toast?.show(
-                                if (at) "XYZ Z-Axis: CC 71 + Aftertouch" else "XYZ Z-Axis: CC 71 Resonance",
-                                ToastCenter.Tone.NEUTRAL,
-                                1.5,
-                            )
-                        }
-                    } else {
-                        Modifier
-                    }
-                )
-                .padding(horizontal = max(5f, 7f * scale).dp)
-                .testTag("ribbon-readout"),
-            contentAlignment = Alignment.Center,
-        ) {
-            BasicText(
-                controller.readoutText(),
-                style = TextStyle(
-                    fontFamily = RfmFonts.mono,
-                    fontSize = dsp(fontSize * 0.90f),
-                    color = if (controller.isDragging) glowAccent else ledAccent,
-                    textAlign = TextAlign.Center,
-                ),
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(fontSize * 0.95f)),
-            )
-        }
-
-        // 4. MiniFreak-inspired DICE tap pill (SPICE mode: tap = Mutate, long-press = Undo)
-        if (activeMode == RibbonMode.SPICE) {
-            val diceCorner = RoundedCornerShape(50)
-            val diceBg = if (diceFlash) {
-                lerp(theme.key.color, Palette.sheetAccent, 0.72f)
-            } else {
-                lerp(theme.key.color, Palette.sheetAccent, 0.22f)
-            }
-            Box(
+            // 1. Left mode selector pill (cycles PITCH -> MOD -> XYZ -> SPICE)
+            val modePillCorner = RoundedCornerShape(50)
+            Row(
                 Modifier
                     .fillMaxHeight()
-                    .widthIn(min = max(44f, 52f * scale).dp)
-                    .clip(diceCorner)
-                    .background(diceBg)
-                    .border(
-                        1.dp,
-                        if (diceFlash) Palette.sheetAccent else Palette.sheetAccent.copy(alpha = 0.60f),
-                        diceCorner,
-                    )
-                    .combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {
-                            diceFlash = true
-                            controller.triggerDiceTap { feed?.sysexToFirmware(it) == true }
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        },
-                        onLongClick = {
-                            diceFlash = true
-                            controller.triggerDiceUndo { feed?.sysexToFirmware(it) == true }
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            feed?.toast?.show("Dice Undo", ToastCenter.Tone.NEUTRAL, 1.4)
-                        },
-                    )
-                    .padding(horizontal = max(6f, 8f * scale).dp)
-                    .testTag("ribbon-dice-pill")
+                    .widthIn(min = modeMinW.dp)
+                    .clip(modePillCorner)
+                    .background(theme.key.color.copy(alpha = 0.90f))
+                    .border(1.2.dp, glowAccent.copy(alpha = 0.52f), modePillCorner)
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        if (controller.mode == RibbonMode.PITCH && controller.pitchSigned != 0) {
+                            controller.releaseDrag { feed?.midiToFirmware(it) }
+                            scope.launch { pitchAnim.snapTo(0.5f) }
+                        }
+                        val next = controller.cycleMode()
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        feed?.toast?.show("Ribbon: ${next.title}", ToastCenter.Tone.NEUTRAL, 1.4)
+                    }
+                    .padding(horizontal = if (tall) max(8f, 10f * scale).dp else max(5f, 7f * scale).dp)
+                    .testTag("ribbon-mode-pill")
                     .semantics {
-                        contentDescription = "Dice mutate, long press undo"
+                        contentDescription = "Ribbon mode ${controller.mode.title}"
                         role = Role.Button
                     },
-                contentAlignment = Alignment.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(max(4f, 5f * scale).dp, Alignment.CenterHorizontally),
             ) {
+                Box(
+                    Modifier
+                        .size(dotSize.dp)
+                        .clip(CircleShape)
+                        .background(if (controller.mode == RibbonMode.SPICE) Palette.sheetAccent else glowAccent),
+                )
                 BasicText(
-                    "DICE",
+                    controller.mode.badge,
                     style = TextStyle(
                         fontFamily = RfmFonts.hardware,
+                        fontWeight = FontWeight.Bold,
                         fontSize = dsp(fontSize),
                         letterSpacing = dsp(fontSize * 0.06f),
-                        color = if (diceFlash) Palette.sheetBackground else ledAccent,
+                        color = theme.keyText.color,
                         textAlign = TextAlign.Center,
                     ),
                     maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(fontSize)),
+                    autoSize = TextAutoSize.StepBased(minFontSize = dsp(minFontSize), maxFontSize = dsp(fontSize)),
                 )
+            }
+
+            // 2. Interactive horizontal touch ribbon track (multi-pointer safe: tracks only its own pointer id)
+            val activeMode = controller.mode
+            val trackCorner = RoundedCornerShape(max(5f, 7f * scale).dp)
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(trackCorner)
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .border(
+                        1.dp,
+                        if (controller.isDragging) glowAccent.copy(alpha = 0.62f) else theme.hi.color.copy(alpha = 0.16f),
+                        trackCorner,
+                    )
+                    .testTag("ribbon-track")
+                    .semantics { contentDescription = "${activeMode.title} touch ribbon" }
+                    .pointerInput(activeMode, feed, controller) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            val trackPadPx = min(size.width * 0.03f, max(3f, size.height * 0.22f))
+                            var prevCenterSnap = controller.pitchSigned == 0
+                            var prevEdge = -1
+                            try {
+                                val initX = RibbonStripSpec.xToNormalized(down.position.x, size.width.toFloat(), trackPadPx)
+                                val initY = RibbonStripSpec.yToNormalized(down.position.y, size.height.toFloat(), 2f)
+                                if (activeMode == RibbonMode.PITCH) {
+                                    scope.launch { pitchAnim.snapTo(initX) }
+                                }
+                                controller.applyDrag(initX, initY) { feed?.midiToFirmware(it) }
+                                while (true) {
+                                    val ev = awaitPointerEvent(PointerEventPass.Main)
+                                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!c.pressed) break
+                                    c.consume()
+                                    val nx = RibbonStripSpec.xToNormalized(c.position.x, size.width.toFloat(), trackPadPx)
+                                    val ny = RibbonStripSpec.yToNormalized(c.position.y, size.height.toFloat(), 2f)
+                                    if (activeMode == RibbonMode.PITCH) {
+                                        scope.launch { pitchAnim.snapTo(nx) }
+                                    }
+                                    controller.applyDrag(nx, ny) { feed?.midiToFirmware(it) }
+
+                                    if (activeMode == RibbonMode.PITCH) {
+                                        val nowCenter = controller.pitchSigned == 0
+                                        if (nowCenter && !prevCenterSnap) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        }
+                                        prevCenterSnap = nowCenter
+                                    } else {
+                                        val v7 = when (activeMode) {
+                                            RibbonMode.MOD -> controller.modCc1
+                                            RibbonMode.SPICE -> controller.spiceCc16
+                                            RibbonMode.XYZ -> controller.xyzXCc74
+                                            RibbonMode.PITCH -> 64
+                                        }
+                                        val edge = if (v7 == 0 || v7 == 127) v7 else -1
+                                        if (edge != -1 && edge != prevEdge) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        }
+                                        prevEdge = edge
+                                    }
+                                }
+                            } finally {
+                                if (activeMode == RibbonMode.PITCH) {
+                                    val startNorm = RibbonStripSpec.signedPitchToNormalized(controller.pitchSigned)
+                                    controller.isDragging = false
+                                    scope.launch {
+                                        try {
+                                            pitchAnim.snapTo(startNorm)
+                                            pitchAnim.animateTo(
+                                                targetValue = 0.5f,
+                                                animationSpec = spring(
+                                                    dampingRatio = 0.65f,
+                                                    stiffness = Spring.StiffnessMedium,
+                                                ),
+                                            ) {
+                                                val s = RibbonStripSpec.normalizedToSignedPitch(value)
+                                                if (s != controller.pitchSigned) {
+                                                    controller.pitchSigned = s
+                                                    feed?.midiToFirmware(RibbonStripSpec.pitchBendBytes(s))
+                                                }
+                                            }
+                                        } finally {
+                                            pitchAnim.snapTo(0.5f)
+                                            controller.releaseDrag { feed?.midiToFirmware(it) }
+                                        }
+                                    }
+                                } else {
+                                    controller.releaseDrag { feed?.midiToFirmware(it) }
+                                }
+                            }
+                        }
+                    },
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val xNorm = if (activeMode == RibbonMode.PITCH) pitchAnim.value else controller.currentNormalizedX()
+                    val zNorm = controller.currentNormalizedZ()
+                    drawRibbonTrack(
+                        mode = activeMode,
+                        xNorm = xNorm,
+                        zNorm = zNorm,
+                        active = controller.isDragging,
+                        glowAccent = glowAccent,
+                        ledAccent = ledAccent,
+                        labelColor = theme.label.color,
+                    )
+                }
+            }
+
+            // 3. LED cursor readout badge (tap in XYZ mode toggles Channel Aftertouch Z-axis)
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .widthIn(min = readoutMinW.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .border(
+                        1.dp,
+                        if (activeMode == RibbonMode.XYZ && controller.xyzAftertouchEnabled) {
+                            glowAccent.copy(alpha = 0.60f)
+                        } else {
+                            theme.label.color.copy(alpha = 0.18f)
+                        },
+                        RoundedCornerShape(50),
+                    )
+                    .then(
+                        if (activeMode == RibbonMode.XYZ) {
+                            Modifier.clickable(remember { MutableInteractionSource() }, null) {
+                                val at = controller.toggleXyzAftertouch()
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                feed?.toast?.show(
+                                    if (at) "XYZ Z-Axis: CC 71 + Aftertouch" else "XYZ Z-Axis: CC 71 Resonance",
+                                    ToastCenter.Tone.NEUTRAL,
+                                    1.5,
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = if (tall) max(8f, 10f * scale).dp else max(5f, 7f * scale).dp)
+                    .testTag("ribbon-readout"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    controller.readoutText(),
+                    style = TextStyle(
+                        fontFamily = RfmFonts.mono,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = dsp(fontSize * 0.90f),
+                        color = if (controller.isDragging) glowAccent else ledAccent,
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = dsp(minFontSize * 0.9f), maxFontSize = dsp(fontSize * 0.95f)),
+                )
+            }
+
+            // 4. MiniFreak-inspired DICE tap pill (SPICE mode: tap = Mutate, long-press = Undo)
+            if (activeMode == RibbonMode.SPICE) {
+                val diceCorner = RoundedCornerShape(50)
+                val diceBg = if (diceFlash) {
+                    lerp(theme.key.color, Palette.sheetAccent, 0.72f)
+                } else {
+                    lerp(theme.key.color, Palette.sheetAccent, 0.26f)
+                }
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .widthIn(min = diceMinW.dp)
+                        .clip(diceCorner)
+                        .background(diceBg)
+                        .border(
+                            1.2.dp,
+                            if (diceFlash) Palette.sheetAccent else Palette.sheetAccent.copy(alpha = 0.68f),
+                            diceCorner,
+                        )
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                diceFlash = true
+                                controller.triggerDiceTap { feed?.sysexToFirmware(it) == true }
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            },
+                            onLongClick = {
+                                diceFlash = true
+                                controller.triggerDiceUndo { feed?.sysexToFirmware(it) == true }
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                feed?.toast?.show("Dice Undo", ToastCenter.Tone.NEUTRAL, 1.4)
+                            },
+                        )
+                        .padding(horizontal = if (tall) max(8f, 10f * scale).dp else max(6f, 8f * scale).dp)
+                        .testTag("ribbon-dice-pill")
+                        .semantics {
+                            contentDescription = "Dice mutate, long press undo"
+                            role = Role.Button
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        "DICE",
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = dsp(fontSize),
+                            letterSpacing = dsp(fontSize * 0.06f),
+                            color = if (diceFlash) Palette.sheetBackground else ledAccent,
+                            textAlign = TextAlign.Center,
+                        ),
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(minFontSize), maxFontSize = dsp(fontSize)),
+                    )
+                }
             }
         }
     }
@@ -707,21 +724,21 @@ private fun DrawScope.drawRibbonTrack(
     val h = size.height
     if (w < 8f || h < 6f) return
 
-    val padX = min(w * 0.03f, max(3f * density, h * 0.25f))
+    val padX = min(w * 0.03f, max(3f * density, h * 0.22f))
     val usableW = max(4f, w - 2f * padX)
     val cx = padX + xNorm.coerceIn(0f, 1f) * usableW
     val midX = padX + 0.5f * usableW
 
-    // Subtle groove ticks (25%, 50%, 75%)
+    // Groove ticks (25%, 50%, 75%)
     for (frac in floatArrayOf(0.25f, 0.5f, 0.75f)) {
         val tx = padX + frac * usableW
         val isCenter = frac == 0.5f
-        val tickH = if (isCenter && mode == RibbonMode.PITCH) h * 0.76f else h * 0.44f
+        val tickH = if (isCenter && mode == RibbonMode.PITCH) h * 0.84f else h * 0.50f
         drawLine(
-            color = labelColor.copy(alpha = if (isCenter && mode == RibbonMode.PITCH) 0.58f else 0.20f),
+            color = labelColor.copy(alpha = if (isCenter && mode == RibbonMode.PITCH) 0.64f else 0.24f),
             start = Offset(tx, (h - tickH) * 0.5f),
             end = Offset(tx, (h + tickH) * 0.5f),
-            strokeWidth = if (isCenter && mode == RibbonMode.PITCH) 1.5f * density else 1f * density,
+            strokeWidth = if (isCenter && mode == RibbonMode.PITCH) 1.75f * density else 1.1f * density,
         )
     }
 
@@ -730,28 +747,35 @@ private fun DrawScope.drawRibbonTrack(
             val barLeft = min(midX, cx)
             val barRight = max(midX, cx)
             val barW = barRight - barLeft
-            val barH = max(3f * density, h * 0.36f)
+            val barH = max(4f * density, h * 0.44f)
             val barY = (h - barH) * 0.5f
             if (barW > 1f) {
                 drawRoundRect(
-                    color = glowAccent.copy(alpha = if (active) 0.34f else 0.22f),
-                    topLeft = Offset(barLeft, barY - 1.5f * density),
-                    size = Size(barW, barH + 3f * density),
+                    color = glowAccent.copy(alpha = if (active) 0.40f else 0.26f),
+                    topLeft = Offset(barLeft, barY - 2.5f * density),
+                    size = Size(barW, barH + 5f * density),
                     cornerRadius = CornerRadius(barH * 0.5f),
                 )
                 drawRoundRect(
-                    color = glowAccent.copy(alpha = if (active) 0.90f else 0.65f),
+                    color = glowAccent.copy(alpha = if (active) 0.92f else 0.70f),
                     topLeft = Offset(barLeft, barY),
                     size = Size(barW, barH),
                     cornerRadius = CornerRadius(barH * 0.5f),
                 )
             }
-            // Center detent notch diamond/line + cursor thumb
-            val thumbW = max(3f * density, min(8f * density, h * 0.28f))
-            val thumbH = h * 0.78f
+            // Taller glow cursor bar
+            val thumbW = max(4f * density, min(10f * density, h * 0.24f))
+            val thumbH = h * 0.88f
+            val thumbTop = (h - thumbH) * 0.5f
+            drawRoundRect(
+                color = glowAccent.copy(alpha = if (active) 0.52f else 0.30f),
+                topLeft = Offset(cx - thumbW * 0.5f - 2f * density, thumbTop - 1f * density),
+                size = Size(thumbW + 4f * density, thumbH + 2f * density),
+                cornerRadius = CornerRadius(thumbW * 0.6f),
+            )
             drawRoundRect(
                 color = if (abs(xNorm - 0.5f) <= RibbonStripSpec.DEFAULT_CENTER_DEADZONE) ledAccent else Color.White,
-                topLeft = Offset(cx - thumbW * 0.5f, (h - thumbH) * 0.5f),
+                topLeft = Offset(cx - thumbW * 0.5f, thumbTop),
                 size = Size(thumbW, thumbH),
                 cornerRadius = CornerRadius(thumbW * 0.5f),
             )
@@ -759,12 +783,18 @@ private fun DrawScope.drawRibbonTrack(
 
         RibbonMode.MOD -> {
             val fillW = max(0f, cx - padX)
-            val barH = max(3f * density, h * 0.42f)
+            val barH = max(4f * density, h * 0.48f)
             val barY = (h - barH) * 0.5f
             if (fillW > 1f) {
                 drawRoundRect(
+                    color = glowAccent.copy(alpha = if (active) 0.36f else 0.22f),
+                    topLeft = Offset(padX, barY - 2.5f * density),
+                    size = Size(fillW, barH + 5f * density),
+                    cornerRadius = CornerRadius(barH * 0.5f),
+                )
+                drawRoundRect(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(glowAccent.copy(alpha = 0.45f), glowAccent.copy(alpha = 0.92f)),
+                        colors = listOf(glowAccent.copy(alpha = 0.50f), glowAccent.copy(alpha = 0.95f)),
                         startX = padX,
                         endX = cx,
                     ),
@@ -773,11 +803,18 @@ private fun DrawScope.drawRibbonTrack(
                     cornerRadius = CornerRadius(barH * 0.5f),
                 )
             }
-            val thumbW = max(3f * density, min(7f * density, h * 0.26f))
-            val thumbH = h * 0.78f
+            val thumbW = max(4f * density, min(9f * density, h * 0.22f))
+            val thumbH = h * 0.88f
+            val thumbTop = (h - thumbH) * 0.5f
+            drawRoundRect(
+                color = glowAccent.copy(alpha = if (active) 0.52f else 0.30f),
+                topLeft = Offset(cx - thumbW * 0.5f - 2f * density, thumbTop - 1f * density),
+                size = Size(thumbW + 4f * density, thumbH + 2f * density),
+                cornerRadius = CornerRadius(thumbW * 0.6f),
+            )
             drawRoundRect(
                 color = if (active) Color.White else ledAccent,
-                topLeft = Offset(cx - thumbW * 0.5f, (h - thumbH) * 0.5f),
+                topLeft = Offset(cx - thumbW * 0.5f, thumbTop),
                 size = Size(thumbW, thumbH),
                 cornerRadius = CornerRadius(thumbW * 0.5f),
             )
@@ -790,7 +827,7 @@ private fun DrawScope.drawRibbonTrack(
             val zFillH = max(2f, h - cy)
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(glowAccent.copy(alpha = if (active) 0.45f else 0.28f), glowAccent.copy(alpha = 0.08f)),
+                    colors = listOf(glowAccent.copy(alpha = if (active) 0.48f else 0.30f), glowAccent.copy(alpha = 0.10f)),
                     startY = cy,
                     endY = h,
                 ),
@@ -799,43 +836,43 @@ private fun DrawScope.drawRibbonTrack(
             )
             // Crosshair lines
             drawLine(
-                color = glowAccent.copy(alpha = 0.48f),
+                color = glowAccent.copy(alpha = 0.56f),
                 start = Offset(padX, cy),
                 end = Offset(padX + usableW, cy),
-                strokeWidth = 1f * density,
+                strokeWidth = 1.4f * density,
             )
             drawLine(
-                color = glowAccent.copy(alpha = 0.48f),
+                color = glowAccent.copy(alpha = 0.56f),
                 start = Offset(cx, 2f * density),
                 end = Offset(cx, h - 2f * density),
-                strokeWidth = 1f * density,
+                strokeWidth = 1.4f * density,
             )
             // Dual-axis orb
-            val orbR = max(3f * density, min(h * 0.34f, (0.20f + 0.16f * z) * h))
+            val orbR = max(4f * density, min(h * 0.36f, (0.22f + 0.16f * z) * h))
             drawCircle(
-                color = glowAccent.copy(alpha = if (active) 0.45f else 0.28f),
-                radius = orbR * 1.55f,
+                color = glowAccent.copy(alpha = if (active) 0.50f else 0.32f),
+                radius = orbR * 1.75f,
                 center = Offset(cx, cy),
             )
             drawCircle(
                 color = if (active) Color.White else ledAccent,
-                radius = orbR * 0.75f,
+                radius = orbR * 0.78f,
                 center = Offset(cx, cy),
             )
             drawCircle(
                 color = glowAccent,
                 radius = orbR,
                 center = Offset(cx, cy),
-                style = Stroke(width = 1.2f * density),
+                style = Stroke(width = 1.5f * density),
             )
         }
 
         RibbonMode.SPICE -> {
             val spiceColor = lerp(glowAccent, Palette.sheetAccent, 0.55f)
             val segCount = 16
-            val segGap = 2f * density
+            val segGap = 2.5f * density
             val segW = max(2f, (usableW - segGap * (segCount - 1)) / segCount)
-            val segH = max(4f, h * 0.50f)
+            val segH = max(5f, h * 0.56f)
             val segY = (h - segH) * 0.5f
             val activeLevel = xNorm.coerceIn(0f, 1f)
             for (i in 0 until segCount) {
@@ -845,20 +882,27 @@ private fun DrawScope.drawRibbonTrack(
                 drawRoundRect(
                     color = if (lit) {
                         lerp(spiceColor, ledAccent, i.toFloat() / (segCount - 1).coerceAtLeast(1) * 0.45f)
-                            .copy(alpha = if (active) 0.95f else 0.78f)
+                            .copy(alpha = if (active) 0.96f else 0.82f)
                     } else {
-                        labelColor.copy(alpha = 0.14f)
+                        labelColor.copy(alpha = 0.16f)
                     },
                     topLeft = Offset(sx, segY),
                     size = Size(segW, segH),
-                    cornerRadius = CornerRadius(1.5f * density),
+                    cornerRadius = CornerRadius(2f * density),
                 )
             }
-            val thumbW = max(3f * density, min(7f * density, h * 0.26f))
-            val thumbH = h * 0.78f
+            val thumbW = max(4f * density, min(9f * density, h * 0.22f))
+            val thumbH = h * 0.88f
+            val thumbTop = (h - thumbH) * 0.5f
+            drawRoundRect(
+                color = Palette.sheetAccent.copy(alpha = if (active) 0.52f else 0.32f),
+                topLeft = Offset(cx - thumbW * 0.5f - 2f * density, thumbTop - 1f * density),
+                size = Size(thumbW + 4f * density, thumbH + 2f * density),
+                cornerRadius = CornerRadius(thumbW * 0.6f),
+            )
             drawRoundRect(
                 color = if (active) Color.White else Palette.sheetAccent,
-                topLeft = Offset(cx - thumbW * 0.5f, (h - thumbH) * 0.5f),
+                topLeft = Offset(cx - thumbW * 0.5f, thumbTop),
                 size = Size(thumbW, thumbH),
                 cornerRadius = CornerRadius(thumbW * 0.5f),
             )

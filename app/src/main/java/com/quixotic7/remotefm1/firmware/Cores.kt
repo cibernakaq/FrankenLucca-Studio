@@ -111,7 +111,7 @@ data class CoreRef(val kind: String = "native", val id: String, val version: Str
 
 object CorePicker {
     /** the cores' order in the picker and for a default: the first of these this build has */
-    val ORDER = listOf("choralroot", "felucca", "melodee", "fizz", "saadet", "boardwalk", "loom")
+    val ORDER = listOf("frankenlucca", "choralroot", "felucca", "melodee", "fizz", "saadet", "boardwalk", "loom")
 
     fun sorted(l: List<CoreInfo>): List<CoreInfo> =
         l.sortedWith(compareBy<CoreInfo>({ ORDER.indexOf(it.id).let { i -> if (i < 0) 99 else i } }, { it.id }))

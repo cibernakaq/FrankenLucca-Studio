@@ -12,8 +12,12 @@ import com.quixotic7.remotefm1.ui.faceplate.KnobPrecision
 import com.quixotic7.remotefm1.ui.faceplate.KnobSpec
 import com.quixotic7.remotefm1.ui.faceplate.PRect
 import com.quixotic7.remotefm1.ui.faceplate.PSize
+import com.quixotic7.remotefm1.ui.faceplate.PadLedStyle
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
 import com.quixotic7.remotefm1.ui.faceplate.WORKSTATION_MACROS
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
+import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -109,10 +113,13 @@ class WorkstationLayoutTest {
 
                     // Zero collisions with any control
                     assertFalse("${k.name} display vs keybed", overlaps(d, w.keybed))
+                    assertFalse("${k.name} display vs ribbonStrip", overlaps(d, w.ribbonStrip))
                     assertFalse("${k.name} display vs wheels", overlaps(d, w.wheels))
                     assertFalse("${k.name} display vs bankSwitch", overlaps(d, w.bankSwitch))
                     assertFalse("${k.name} display vs quickNav", overlaps(d, w.quickNav))
                     assertFalse("${k.name} display vs engineSwitcher", overlaps(d, w.engineSwitcher))
+                    assertFalse("${k.name} display vs viewSwitcher", overlaps(d, w.viewSwitcher))
+                    assertFalse("${k.name} display vs surfaceSwitcher", overlaps(d, w.surfaceSwitcher))
                     assertFalse("${k.name} display vs octWell", overlaps(d, w.octRect))
                     w.navKnobs.forEachIndexed { idx, kr ->
                         assertFalse("${k.name} display vs navKnob[$idx]", overlaps(d, kr))
@@ -198,10 +205,16 @@ class WorkstationLayoutTest {
                 allRects.add("bankSwitch" to w.bankSwitch)
                 allRects.add("quickNav" to w.quickNav)
                 allRects.add("engineSwitcher" to w.engineSwitcher)
+                allRects.add("viewSwitcher" to w.viewSwitcher)
+                allRects.add("surfaceSwitcher" to w.surfaceSwitcher)
                 allRects.add("octWell" to w.octRect)
                 allRects.add("displayBay" to w.displayBay)
                 allRects.add("wheels" to w.wheels)
+                allRects.add("ribbonStrip" to w.ribbonStrip)
                 allRects.add("keybed" to w.keybed)
+
+                assertTrue("${k.name} scale=$scale hasValidNonOverlappingLayout", w.hasValidNonOverlappingLayout())
+                assertFalse("${k.name} pageDots disabled", w.pageDots)
 
                 for ((name, rect) in allRects) {
                     assertTrue("${k.name} scale=$scale $name inside ref ($rect)", insideRef(rect, k.ref.w, k.ref.h))
@@ -250,5 +263,87 @@ class WorkstationLayoutTest {
         assertEquals(-135f, KnobSpec.ccAngle(0), 0.01f)
         assertEquals(135f, KnobSpec.ccAngle(127), 0.01f)
         assertEquals(80, KnobSpec.ccFromAngleDelta(64, 135f, KnobPrecision.FINE))
+    }
+
+    @Test
+    fun padLandscapeSwitchersPocketAndThickRibbonAndLowerKeybed() {
+        val w = FaceplateLayout.workstation(FaceplateLayout.Kind.PAD_LANDSCAPE)
+        assertTrue(w.hasValidNonOverlappingLayout())
+        assertFalse(w.pageDots)
+        // Switchers sit cleanly inside x=946..1170, y=492..566 pocket
+        assertTrue(w.viewSwitcher.minX >= 946f && w.viewSwitcher.maxX <= 1170f)
+        assertTrue(w.viewSwitcher.minY >= 492f && w.viewSwitcher.maxY <= 566f)
+        assertTrue(w.surfaceSwitcher.minX >= 946f && w.surfaceSwitcher.maxX <= 1170f)
+        assertTrue(w.surfaceSwitcher.minY >= 492f && w.surfaceSwitcher.maxY <= 566f)
+        assertFalse(overlaps(w.viewSwitcher, w.surfaceSwitcher))
+
+        assertEquals(PRect(144f, 608f, 1026f, 48f), w.ribbonStrip)
+        assertEquals(PRect(144f, 662f, 1026f, 154f), w.keybed)
+        assertEquals(PRect(24f, 610f, 108f, 206f), w.wheels)
+        // Extra clearance between paramKnobs and ribbonStrip
+        w.paramKnobs.forEach { pk ->
+            assertTrue("paramKnob maxY (${pk.maxY}) well above ribbon (${w.ribbonStrip.minY})", pk.maxY + 25f <= w.ribbonStrip.minY)
+        }
+    }
+
+    @Test
+    fun twoViewModesAndLegacyScreenMigrationAndProtocolBuilders() {
+        assertEquals(listOf(FaceplateUi.Page.FULL, FaceplateUi.Page.CONTROLS), FaceplateUi.Page.entries)
+        assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("screen"))
+        assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("full"))
+        assertEquals(FaceplateUi.Page.CONTROLS, FaceplateUi.Page.of("controls"))
+
+        val ui = FaceplateUi()
+        ui.move(1)
+        assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
+        ui.move(1)
+        assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
+        ui.move(-1)
+        assertEquals(FaceplateUi.Page.FULL, ui.page)
+
+        assertEquals(listOf(PadLedStyle.RAINBOW, PadLedStyle.FAMILY, PadLedStyle.BEAT_PULSE), PadLedStyle.entries)
+        assertEquals(PadLedStyle.FAMILY, PadLedStyle.RAINBOW.next())
+
+        ui.optimisticPartSelect(2)
+        assertEquals(2, ui.activePart)
+        assertEquals(2, ui.selectedPart)
+        ui.optimisticPartSelect(99)
+        assertEquals(3, ui.activePart)
+        assertEquals(3, ui.selectedPart)
+
+        // Reset op 116 (0x74)
+        val rp = WorkstationSysEx.resetPage()
+        val rg = WorkstationSysEx.resetGroup()
+        val rt = WorkstationSysEx.resetTrack()
+        assertEquals(0x74.toByte(), WorkstationSysEx.CMD_RESET)
+        assertEquals(0x74.toByte(), rp[5])
+        assertEquals(0.toByte(), rp[6])
+        assertEquals(1.toByte(), rg[6])
+        assertEquals(2.toByte(), rt[6])
+
+        // FX Pad op 117 (0x75)
+        val fx = WorkstationSysEx.fxPad(action = 1, pad = 7, fxId = 12)
+        assertEquals(0x75.toByte(), WorkstationSysEx.CMD_FX_PAD)
+        assertEquals(0x75.toByte(), fx[5])
+        assertEquals(1.toByte(), fx[6])
+        assertEquals(7.toByte(), fx[7])
+        assertEquals(12.toByte(), fx[8])
+
+        // Replies: ResetAck & FxPadAck
+        val resetReply = byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x74, 0x01, 0x02, 0x00, 0xF7.toByte())
+        val parsedReset = parseWorkstationSysExReply(resetReply) as WorkstationSysExReply.ResetAck
+        assertEquals(1, parsedReset.subop)
+        assertEquals(2, parsedReset.trk)
+        assertTrue(parsedReset.ok)
+        ui.applyWorkstationReply(parsedReset)
+        assertEquals(2, ui.activePart)
+
+        val fxReply = byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x75, 0x01, 0x07, 0x0C, 0x00, 0xF7.toByte())
+        val parsedFx = parseWorkstationSysExReply(fxReply) as WorkstationSysExReply.FxPadAck
+        assertEquals(1, parsedFx.action)
+        assertEquals(7, parsedFx.pad)
+        assertEquals(12, parsedFx.fxId)
+        assertTrue(parsedFx.ok)
+        ui.applyWorkstationReply(parsedFx)
     }
 }

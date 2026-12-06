@@ -64,6 +64,12 @@ import androidx.compose.ui.unit.sp
 import com.quixotic7.remotefm1.AudioRoute
 import com.quixotic7.remotefm1.AudioState
 import com.quixotic7.remotefm1.Mode
+import com.quixotic7.remotefm1.firmware.BenchmarkReport
+import com.quixotic7.remotefm1.firmware.BenchmarkStage
+import com.quixotic7.remotefm1.firmware.FirmwareCenter
+import com.quixotic7.remotefm1.firmware.TabletStressRunner
+import com.quixotic7.remotefm1.midi.MidiControllerProfile
+import com.quixotic7.remotefm1.midi.MidiControllerRegistry
 import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScale
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScaleStore
@@ -542,6 +548,7 @@ private fun MidiAudioPage(a: AppUi) {
         SheetNote("Keys from MIDI: notes on that channel (or any) play the keys, transposed by octaves. Notes on other " +
                   "channels, notes outside the keys, every note when Off, and whatever the learned knobs don't take go to " +
                   "the firmware's MIDI in.")
+        ConnectedControllerProfileCard(midi)
         Box(Modifier.onGloballyPositioned { knobsAt = it.positionInParent().y.toInt() }) {
             Column {
                 MidiMapSection(midi.store, ms.useLearnedMap, { midi.update(ms.copy(useLearnedMap = it)) }, a.feed.names,
@@ -674,9 +681,10 @@ private fun SettingsPage(a: AppUi) {
         SheetNote("An Ableton Move running Move Remote, over Wi-Fi, as this FM-1's controller and sequencer.")
         SheetSectionTitle("Diagnostics")
         SheetList {
-            SheetRow("Diagnostics", divider = false, tag = "row-diagnostics") { a.overlay = Overlay.DIAGNOSTICS }
+            SheetRow("Diagnostics", tag = "row-diagnostics") { a.overlay = Overlay.DIAGNOSTICS }
+            TabletStressBenchmarkRow(a)
         }
-        SheetNote("Diagnostics has the link, the core, the unit's HELLO_R and the test pattern mode.")
+        SheetNote("Diagnostics has the link, the core, the unit's HELLO_R, the test pattern mode, and the live Oboe Tablet Stress Benchmark.")
         SheetSectionTitle("Your data")
         SheetList {
             SheetRow(if (d.backingUp) "Backing up…" else "Back up everything", chevron = false) { if (!d.backingUp) d.backUp() }
@@ -756,6 +764,176 @@ private fun KeybedZoomStepperRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Glyph("plus", if (canPlus) Palette.sheetText else Palette.sheetDim, 13)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectedControllerProfileCard(midi: com.quixotic7.remotefm1.AppMidi) {
+    val overrideProfile = midi.controllerProfileOverride
+    val resolvedProfile = midi.resolvedControllerProfile()
+    val connectedDevices = midi.input.sources.filter { it.connected }.map { it.name }
+    val selectedKey = overrideProfile?.name ?: "AUTO"
+    val options: List<Pair<String, String>> = listOf("AUTO" to "Auto") +
+        MidiControllerRegistry.allProfiles().map { it.name to it.shortName }
+
+    SheetSectionTitle("Connected Controller Profile")
+    SheetList {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .divider(false)
+                .testTag("controller-profile-card")
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    if (overrideProfile == null) "Plug & Play Profile (Auto)" else "Controller Profile (Manual)",
+                    Modifier.weight(1f),
+                    style = ui(15, 600),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    resolvedProfile.shortName,
+                    style = ui(13, 600, Palette.sheetAccent),
+                    maxLines = 1,
+                )
+            }
+            Text(
+                if (connectedDevices.isEmpty()) {
+                    "Connected: None (Ch 1 follows active track T1..T4, Ch 10 pads ready)"
+                } else {
+                    "Connected: ${connectedDevices.joinToString(", ")}"
+                },
+                style = ui(12, 400, Palette.sheetMuted2),
+            )
+            Text(
+                resolvedProfile.summary,
+                style = ui(12, 400, Palette.sheetMuted),
+            )
+            ChipPicker(
+                options = options,
+                selected = selectedKey,
+                tag = "controller-profile",
+            ) { key ->
+                val next = if (key == "AUTO") null else MidiControllerProfile.entries.firstOrNull { it.name == key }
+                midi.setControllerProfile(next)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletStressBenchmarkRow(a: AppUi) {
+    val ctx = LocalContext.current
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    var running by remember { mutableStateOf(false) }
+    var stages by remember { mutableStateOf<List<BenchmarkStage>>(emptyList()) }
+    var report by remember { mutableStateOf<BenchmarkReport?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val activeReport = report
+    val activeError = errorMsg
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .divider(false)
+            .testTag("stress-benchmark-card")
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Tablet Stress Benchmark", style = ui(15, 600))
+                Text(
+                    if (running) {
+                        val last = stages.lastOrNull()
+                        if (last != null) {
+                            "Stage ${last.index}/${last.totalStages}: ${last.name} · ${last.coreLoadPct}% load · ${last.xruns} xruns"
+                        } else {
+                            "Running live Oboe stress stages (8→32 voices + SysEx storm)…"
+                        }
+                    } else if (activeReport != null) {
+                        activeReport.safeMaxSummary
+                    } else {
+                        "Tests real Oboe DSP headroom, voice polyphony, xruns, and SysEx load."
+                    },
+                    style = ui(12, 400, if (activeError != null) Palette.orange else Palette.sheetMuted2),
+                    modifier = Modifier.testTag("stress-benchmark-summary"),
+                )
+            }
+            SheetButton(
+                title = if (running) "Running…" else "Run",
+                enabled = !running,
+                tag = "btn-run-stress-benchmark",
+            ) {
+                val target = a.model.fw.loadTarget(a.model.selected)
+                    ?: a.model.catalog.firstOrNull()?.let { c ->
+                        if (c.imported) FirmwareCenter.LoadTarget.Wasm(c.path, c) else FirmwareCenter.LoadTarget.Native(c.id)
+                    }
+                if (target == null) {
+                    errorMsg = "No loaded or imported firmware core found."
+                    return@SheetButton
+                }
+                val (fwPath, useNative) = when (target) {
+                    is FirmwareCenter.LoadTarget.Wasm -> target.path to false
+                    is FirmwareCenter.LoadTarget.Native -> target.id to true
+                }
+                val didSuspend = a.model.mode == Mode.CORE && !a.model.suspended
+                if (didSuspend) a.model.suspendForBattery("stress benchmark")
+                running = true
+                stages = emptyList()
+                report = null
+                errorMsg = null
+                val nativeLibDir = ctx.applicationInfo.nativeLibraryDir
+                Thread({
+                    var res: BenchmarkReport? = null
+                    var err: String? = null
+                    try {
+                        res = TabletStressRunner.run(
+                            fwPath = fwPath,
+                            useNativeSo = useNative,
+                            onProgress = { stage ->
+                                mainHandler.post { stages = stages + stage }
+                            },
+                            nativeLibDir = nativeLibDir,
+                        )
+                    } catch (t: Throwable) {
+                        err = t.message ?: t.javaClass.simpleName
+                    } finally {
+                        mainHandler.post {
+                            if (didSuspend) a.model.resumeFromBattery()
+                            report = res
+                            errorMsg = err ?: res?.error
+                            running = false
+                        }
+                    }
+                }, "TabletStressBenchmark").apply { isDaemon = true }.start()
+            }
+        }
+        if (activeError != null) {
+            Text(activeError, style = ui(12, 500, Palette.orange), modifier = Modifier.testTag("stress-benchmark-error"))
+        }
+        if (stages.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (st in stages) {
+                    val mark = if (st.passed) "PASS" else "FAIL"
+                    Text(
+                        "${st.index}/${st.totalStages} ${st.name}: ${st.coreLoadPct}% load, peak ${st.coreMaxUs}µs, ${st.xruns} xruns [$mark]",
+                        style = ui(11, 400, if (st.passed) Palette.sheetMuted2 else Palette.orange),
+                    )
+                }
             }
         }
     }

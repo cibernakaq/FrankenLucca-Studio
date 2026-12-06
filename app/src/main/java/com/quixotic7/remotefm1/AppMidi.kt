@@ -17,13 +17,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.quixotic7.remotefm1.managers.UsbMidiDecoder
+import com.quixotic7.remotefm1.midi.Action
 import com.quixotic7.remotefm1.midi.ControllerInput
-import com.quixotic7.remotefm1.midi.LaunchkeyProfile
+import com.quixotic7.remotefm1.midi.ControllerTranslationState
+import com.quixotic7.remotefm1.midi.EncoderMode
 import com.quixotic7.remotefm1.midi.LearnEngine
+import com.quixotic7.remotefm1.midi.MidiControllerProfile
+import com.quixotic7.remotefm1.midi.MidiControllerRegistry
 import com.quixotic7.remotefm1.midi.MidiMapStore
 import com.quixotic7.remotefm1.midi.MidiMessage
 import com.quixotic7.remotefm1.midi.MidiMode
 import com.quixotic7.remotefm1.midi.MidiSettings
+import com.quixotic7.remotefm1.midi.TransportCommand
 import com.quixotic7.remotefm1.omx.OmxAndroidMidi
 import com.quixotic7.remotefm1.omx.OmxLink
 import com.quixotic7.remotefm1.omx.OmxMainClock
@@ -35,8 +40,12 @@ import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.LedLevel
 import com.quixotic7.remotefm1.ui.faceplate.MidiLearnMode
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
+import com.quixotic7.remotefm1.ui.faceplate.PanelKnob
 import com.quixotic7.remotefm1.ui.faceplate.ToastCenter
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
+import com.quixotic7.remotefm1.ui.faceplate.triggerMidiPanic
 import kotlinx.coroutines.delay
+import java.util.concurrent.ConcurrentHashMap
 
 class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: RfmLink, private val prefs: SharedPreferences) {
     val feed: PanelFeed = PanelFeed(
@@ -53,9 +62,18 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
     @Volatile private var currentSettings = settings
     @Volatile private var learnedSources: Set<String> = emptySet()
     @Volatile private var learnArmed = false
+    @Volatile var activeTrack: Int = 0
+    @Volatile private var profileOverrideVolatile: MidiControllerProfile? = loadControllerProfileOverride()
+    var controllerProfileOverride by mutableStateOf(profileOverrideVolatile)
+        private set
+    var detectedControllerProfile by mutableStateOf<MidiControllerProfile?>(null)
+        private set
+    private val controllerStates = ConcurrentHashMap<String, ControllerTranslationState>()
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     /** Optional main-thread mirror callback when a hardware macro CC (CC 56..63) arrives from a controller. */
     var onMacroCc: ((index: Int, value: Int) -> Unit)? = null
+    /** Optional main-thread mirror callback when a Row-2 controller knob (`K5..K8` -> slot `0..3`) turns. */
+    var onRow2Knob: ((slot: Int, delta: Int) -> Unit)? = null
     val input = ControllerInput(ctx, prefs) { b, n -> engine.midiIn(b, 0, n) }
     private val learnEngine = object : LearnEngine {
         override fun learn(armed: Boolean) {
@@ -103,34 +121,131 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         applySettings()
     }
 
+    private fun loadControllerProfileOverride(): MidiControllerProfile? {
+        val raw = prefs.getString(PREF_CONTROLLER_PROFILE, null)?.trim()
+        if (raw.isNullOrEmpty() || raw.equals("auto", ignoreCase = true)) return null
+        return MidiControllerProfile.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+    }
+
+    /** Persists a manual controller profile override, or `null` for automatic plug-and-play detection. */
+    fun setControllerProfile(profile: MidiControllerProfile?) {
+        profileOverrideVolatile = profile
+        controllerProfileOverride = profile
+        prefs.edit().putString(PREF_CONTROLLER_PROFILE, profile?.name ?: "auto").apply()
+    }
+
+    /** Returns the active profile (manual override, last MIDI RX detection, connected USB/BLE detection, or Generic CC). */
+    fun resolvedControllerProfile(): MidiControllerProfile {
+        controllerProfileOverride?.let { return it }
+        detectedControllerProfile?.let { return it }
+        val connected = input.sources.firstOrNull { it.connected }
+        return if (connected != null) MidiControllerRegistry.detect(connected.name) else MidiControllerProfile.GENERIC_CC
+    }
+
     private fun routeControllerMidi(desc: MidiDesc, bytes: ByteArray, len: Int) {
         if (len <= 0) return
         val msg = bytes.copyOf(len)
         val ms = currentSettings
-        val isLk = LaunchkeyProfile.isLaunchkey(desc)
+        val detected = MidiControllerRegistry.detect(desc)
+        if (detectedControllerProfile != detected) {
+            mainHandler.post { detectedControllerProfile = detected }
+        }
         val rawLearned = ms.useLearnedMap && MidiMessage.of(msg)?.source?.let { it in learnedSources } == true
         val autoMap = ms.launchkeyAutoMap && !learnArmed && !rawLearned
-
-        LaunchkeyProfile.panelButtonFor(msg, enabled = autoMap, isLaunchkeySource = isLk)?.let { ev ->
-            mainHandler.post {
-                if (ev.transport != LaunchkeyProfile.TransportAction.STOP ||
-                    !ev.down ||
-                    LedLevel.lit(feed.lights.playGreen)
-                ) {
-                    feed.button(ev.label, ev.down)
-                }
-            }
+        if (!autoMap) {
+            engine.midiIn(msg, 0, msg.size)
+            return
         }
 
-        val routed = LaunchkeyProfile.translate(msg, enabled = autoMap, isLaunchkeySource = isLk)
-        for (out in routed) {
-            engine.midiIn(out, 0, out.size)
-            if (out.size >= 3 && (out[0].toInt() and 0xF0) == 0xB0) {
-                val macroIdx = LaunchkeyProfile.macroIndexForMacroCc(out[1].toInt() and 0x7F)
-                if (macroIdx != null) {
-                    val value = out[2].toInt() and 0x7F
-                    onMacroCc?.let { cb -> mainHandler.post { cb(macroIdx, value) } }
+        val profile = profileOverrideVolatile ?: detected
+        val state = controllerStates.getOrPut(desc.displayName) { ControllerTranslationState() }
+        val actions = MidiControllerRegistry.translateMidiEvent(
+            profile = profile,
+            msg = msg,
+            activeTrack = activeTrack.coerceIn(0, 3),
+            followActiveTrackCh1 = true,
+            encoderMode = EncoderMode.ABSOLUTE,
+            state = state,
+            enabled = true,
+        )
+        for (action in actions) {
+            when (action) {
+                is Action.KnobTurn -> {
+                    val delta = action.delta.coerceIn(-24, 24)
+                    if (delta != 0) {
+                        if (action.knobIndex in 0..3) {
+                            val k = PanelKnob.KN[action.knobIndex]
+                            mainHandler.post { feed.turn(k, delta) }
+                        } else if (action.knobIndex in 4..7) {
+                            val slot = action.knobIndex - 4
+                            mainHandler.post {
+                                feed.sysexToFirmware(WorkstationSysEx.knobRow2(slot, delta))
+                                onRow2Knob?.invoke(slot, delta)
+                            }
+                        }
+                    }
                 }
+                is Action.Macro -> {
+                    val out = action.toMidiBytes()
+                    engine.midiIn(out, 0, out.size)
+                    onMacroCc?.let { cb -> mainHandler.post { cb(action.macroIndex, action.value) } }
+                }
+                is Action.TrackVolume -> {
+                    val out = action.toMidiBytes()
+                    engine.midiIn(out, 0, out.size)
+                }
+                is Action.DrumPad -> {
+                    val out = action.toMidiBytes()
+                    engine.midiIn(out, 0, out.size)
+                }
+                is Action.GridPad -> {
+                    val out = action.toMidiBytes()
+                    engine.midiIn(out, 0, out.size)
+                }
+                is Action.ArpSnapshot -> {
+                    val out = action.toMidiBytes()
+                    engine.midiIn(out, 0, out.size)
+                }
+                is Action.Note -> {
+                    val out = action.toMidiBytes()
+                    engine.midiIn(out, 0, out.size)
+                }
+                is Action.PitchBend -> {
+                    val out = action.toMidiBytes()
+                    engine.midiIn(out, 0, out.size)
+                }
+                is Action.ModWheel -> {
+                    val out = action.toMidiBytes()
+                    engine.midiIn(out, 0, out.size)
+                }
+                is Action.Sustain -> {
+                    val out = action.toMidiBytes()
+                    engine.midiIn(out, 0, out.size)
+                }
+                is Action.PassThrough -> {
+                    engine.midiIn(action.bytes, 0, action.bytes.size)
+                }
+                is Action.Transport -> {
+                    when (action.command) {
+                        TransportCommand.TAP -> if (action.down) {
+                            mainHandler.post { feed.sysexToFirmware(WorkstationSysEx.tapTempo()) }
+                        }
+                        TransportCommand.PANIC -> if (action.down) {
+                            mainHandler.post { triggerMidiPanic(feed) }
+                        }
+                        else -> action.toPanelLabel()?.let { label ->
+                            mainHandler.post {
+                                if (action.command != TransportCommand.STOP ||
+                                    !action.down ||
+                                    LedLevel.lit(feed.lights.playGreen)
+                                ) {
+                                    feed.button(label, action.down)
+                                }
+                            }
+                        }
+                    }
+                }
+                is Action.PickupPending -> {}
             }
         }
     }
@@ -209,9 +324,14 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
             while (engine.midiOutTake(packets) > 0) {}      // (nothing old)
         } else {
             val keepTelem = telemWanted && !com.quixotic7.remotefm1.cart.CoreCartTransport.running
-            engine.midiOutEnable(if (keepTelem) RfmEngine.MIDI_OUT_CLOCK else RfmEngine.MIDI_OUT_OFF)
+            engine.midiOutEnable(RfmEngine.MIDI_OUT_OFF)
+            while (engine.midiOutTake(packets) > 0) {}      // drain stale manager packets before restoring telemetry
             decoder = UsbMidiDecoder()
             telemDecoder = UsbMidiDecoder()
+            if (keepTelem) {
+                engine.midiOutEnable(RfmEngine.MIDI_OUT_CLOCK)
+                feed.requestTelemRefresh(immediate = true)
+            }
         }
     }
 
@@ -288,5 +408,9 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
             if (n < packets.size) break
         }
         return out ?: emptyList()
+    }
+
+    companion object {
+        const val PREF_CONTROLLER_PROFILE = "rfm1.controllerProfile"
     }
 }

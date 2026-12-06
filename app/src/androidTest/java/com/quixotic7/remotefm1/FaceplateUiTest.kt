@@ -166,7 +166,7 @@ class FaceplateUiTest {
     @Test fun pageDotsAndDeckSwitch() {
         val ui = FaceplateUi()
         show(FaceplateLayout.Kind.PHONE_PORTRAIT, 390, 844, ui)
-        rule.onNodeWithTag("dot-controls").performClick()
+        rule.onNodeWithTag("view-controls").performClick()
         tick()
         assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
         rule.onNodeWithTag("deck-keys").performClick()
@@ -234,7 +234,7 @@ class AppScreenTest {
     @Test fun aTouchKeyReachesTheCore() {
         val m = AppModel.peek()!!
         val key = ensureImportedWasm(m)
-        rule.onNodeWithTag("dot-full").performClick()
+        rule.onNodeWithTag("view-full").performClick()
         rule.runOnUiThread {
             if (m.source != Source.TABLET) m.useSource(Source.TABLET)
             if (m.selected != key) m.select(key)

@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -307,12 +308,83 @@ object KnobSpec {
         (accumDeg * precision.scale / DEGREES_PER_DETENT).toInt()
 }
 
+/** Shared bold hardware knob label with optional illuminated LED pill backdrop + perimeter glow. */
+@Composable
+fun KnobLabelBadge(
+    label: String,
+    widthDp: Float,
+    labelHeightDp: Float,
+    theme: Theme,
+    illuminated: Boolean = false,
+    glowColor: Color = theme.led.color,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current.density
+    val minFont = max(9.5f, labelHeightDp * 0.85f)
+    val pillH = labelHeightDp + 3f
+    val textColor = if (illuminated) lerp(theme.keyText.color, glowColor, 0.35f) else theme.label.color
+    Box(
+        modifier
+            .width(widthDp.dp)
+            .height(pillH.dp)
+            .then(
+                if (illuminated) {
+                    Modifier.drawBehind {
+                        val cr = 5f * density
+                        glowRoundRect(
+                            color = glowColor.copy(alpha = 0.44f),
+                            x = 0f,
+                            y = 0f,
+                            w = this.size.width,
+                            h = this.size.height,
+                            r = cr,
+                            blur = 5f * density,
+                        )
+                        drawRoundRect(
+                            color = lerp(theme.bed.color, Color.Black, 0.35f),
+                            topLeft = Offset.Zero,
+                            size = this.size,
+                            cornerRadius = CornerRadius(cr, cr),
+                        )
+                        drawRoundRect(
+                            color = glowColor.copy(alpha = 0.80f),
+                            topLeft = Offset.Zero,
+                            size = this.size,
+                            cornerRadius = CornerRadius(cr, cr),
+                            style = Stroke(width = 1f * density),
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            label,
+            Modifier.padding(horizontal = if (illuminated) 4.dp else 1.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(labelHeightDp),
+                letterSpacing = dsp(labelHeightDp * 0.04f),
+                color = textColor,
+                textAlign = TextAlign.Center,
+                shadow = if (illuminated) Shadow(glowColor.copy(alpha = 0.55f), blurRadius = 3f * density) else null,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(minFont), maxFontSize = dsp(labelHeightDp)),
+        )
+    }
+}
+
 /** a knob: its label above, the body; vertical drag (or Direct angular drag) turns it, a sideways swipe goes to [onSwipe] */
 @Composable
 fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifier: Modifier = Modifier,
              labelWidth: Float? = null, onSwipe: ((Int) -> Unit)? = null,
              labelOverride: String? = null, syncedNormVal: Int? = null) {
-    val lf = max(9f, rnd(size * 0.17f))
+    val lf = FaceplateLayout.knobLabelHeight(size)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
     var dragging by remember(knob) { mutableStateOf(false) }
@@ -329,6 +401,7 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
         if (!dragging) holdLocal = false
     }
     val shownLabel = labelOverride?.takeIf { it.isNotBlank() } ?: knob.label.uppercase()
+    val hasSyncedTelemetry = !labelOverride.isNullOrBlank() || (syncedNormVal != null && syncedNormVal in 0..127)
     val useSyncedRing = syncedNormVal != null && syncedNormVal in 0..127 && !dragging && !holdLocal
     Column(
         modifier
@@ -455,15 +528,15 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val lw = max(size, min(size + 28, labelWidth ?: (size + 28)) - 2)
-        BasicText(
-            shownLabel,
-            Modifier.width(lw.dp).height(lf.dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
-            style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(lf), letterSpacing = dsp(lf * 0.08f),
-                              color = theme.label.color, textAlign = TextAlign.Center),
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = dsp(lf * 0.5f), maxFontSize = dsp(lf)),
+        KnobLabelBadge(
+            label = shownLabel,
+            widthDp = lw,
+            labelHeightDp = lf,
+            theme = theme,
+            illuminated = hasSyncedTelemetry || dragging,
+            glowColor = theme.led.color,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(3.dp))
         Box(contentAlignment = Alignment.BottomCenter) {
             KnobBody(knob, size, theme, feed, syncedNormVal = if (useSyncedRing) syncedNormVal else null)
             val eff = feed.effectivePrecision
@@ -515,7 +588,7 @@ fun DrawScope.drawRotaryKnobCap(
     val ringPad = 4.5f * u
     val arcBox = Offset(ringPad, ringPad)
     val arcSize = Size(px - 2f * ringPad, px - 2f * ringPad)
-    val trackStroke = Stroke(3.6f * u, cap = StrokeCap.Round)
+    val trackStroke = Stroke(5.2f * u, cap = StrokeCap.Round)
     // Subtle outer LED track (-135..+135 in pointer space = 135..405 in Canvas degrees)
     drawArc(
         color = theme.ledOff.color.copy(alpha = 0.45f),
@@ -528,13 +601,13 @@ fun DrawScope.drawRotaryKnobCap(
     )
     if (arcStartDeg != null && arcSweepDeg != null && abs(arcSweepDeg) > 0.5f) {
         drawArc(
-            color = theme.led.color.copy(alpha = 0.28f),
+            color = theme.led.color.copy(alpha = 0.34f),
             startAngle = arcStartDeg,
             sweepAngle = arcSweepDeg,
             useCenter = false,
             topLeft = arcBox,
             size = arcSize,
-            style = Stroke(7.2f * u, cap = StrokeCap.Round),
+            style = Stroke(9.0f * u, cap = StrokeCap.Round),
         )
         drawArc(
             color = theme.led.color,
@@ -546,7 +619,7 @@ fun DrawScope.drawRotaryKnobCap(
             style = trackStroke,
         )
     }
-    val bodyInset = 7f * u
+    val bodyInset = 7.5f * u
     val r = px / 2f - bodyInset
     val c = Offset(px / 2f, px / 2f)
     drawCircle(Color.Black.copy(alpha = 0.30f), r, c + Offset(0f, max(2.5f, rnd(sizeDp * 0.055f)) * density))

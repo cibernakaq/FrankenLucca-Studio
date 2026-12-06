@@ -297,9 +297,10 @@ class FaceplateLayoutTest {
     @Test fun viewsAndWord() {
         val ui = FaceplateUi()
         ui.move(1); assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
-        ui.move(1); assertEquals(FaceplateUi.Page.SCREEN, ui.page)
-        ui.move(1); assertEquals(FaceplateUi.Page.SCREEN, ui.page)
-        ui.move(-1); assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
+        ui.move(1); assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
+        ui.move(-1); assertEquals(FaceplateUi.Page.FULL, ui.page)
+        ui.move(-1); assertEquals(FaceplateUi.Page.FULL, ui.page)
+        assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("screen"))
         assertEquals("FRANKENLUCCA STUDIO", FaceplateUi.word(null))
         assertEquals("FRANKENLUCCA STUDIO", FaceplateUi.word("  "))
         assertEquals("CHORALROOT", FaceplateUi.word("ChoralRoot"))

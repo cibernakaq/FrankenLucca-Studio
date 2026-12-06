@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -33,6 +34,7 @@ import com.quixotic7.remotefm1.ui.faceplate.FaceplateView
 import com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode
 import com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore
 import com.quixotic7.remotefm1.ui.faceplate.KeybedZoomPrefs
+import com.quixotic7.remotefm1.ui.faceplate.PadLedStyle
 import com.quixotic7.remotefm1.ui.faceplate.PanelChip
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
@@ -41,6 +43,7 @@ import com.quixotic7.remotefm1.ui.faceplate.ScreenProtector
 import com.quixotic7.remotefm1.ui.faceplate.WORKSTATION_MACROS
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.theme.ThemeTokens
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -62,9 +65,16 @@ class WorkstationFaceplateUiTest {
     }
 
     @Before
+    @After
     fun resetStores() {
         DisplayScaleStore.resetForTest()
         KeybedSettingsStore.resetForTest(isTablet = true)
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("rfm1", Context.MODE_PRIVATE).edit()
+            .remove(DisplayScale.PREF_KEY)
+            .remove(HostKeybedMode.PREF_KEY)
+            .remove(KeybedZoomPrefs.KEY)
+            .commit()
     }
 
     private fun tick(ms: Long = 300) = rule.mainClock.advanceTimeBy(ms)
@@ -294,6 +304,96 @@ class WorkstationFaceplateUiTest {
             e.of(RfmEngine.EV_KEY).isNotEmpty() || e.midiEvents.isNotEmpty(),
         )
     }
+
+    @Test
+    fun viewSwitcherAndSurfaceSwitcherSwitchPagesAndModes() {
+        val ui = FaceplateUi()
+        showPadWorkstation(ui)
+
+        rule.onNodeWithTag("view-switcher", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("surface-switcher", useUnmergedTree = true).assertIsDisplayed()
+
+        rule.onNodeWithTag("surface-dual8", useUnmergedTree = true).performClick()
+        tick()
+        assertEquals(HostKeybedMode.DUAL_ROW_8OCT, KeybedSettingsStore.mode)
+        rule.onNodeWithTag("dual-keybed-bar", useUnmergedTree = true).assertIsDisplayed()
+
+        rule.onNodeWithTag("surface-pads4x4", useUnmergedTree = true).performClick()
+        tick()
+        assertEquals(HostKeybedMode.PERF_PADS_4X4, KeybedSettingsStore.mode)
+        rule.onNodeWithTag("pads-4x4", useUnmergedTree = true).assertIsDisplayed()
+
+        rule.onNodeWithTag("surface-skiff16", useUnmergedTree = true).performClick()
+        tick()
+        assertEquals(HostKeybedMode.STEP_STRIP_16, KeybedSettingsStore.mode)
+        rule.onNodeWithTag("step-strip-16", useUnmergedTree = true).assertIsDisplayed()
+
+        rule.onNodeWithTag("surface-compact", useUnmergedTree = true).performClick()
+        tick()
+        assertEquals(HostKeybedMode.COMPACT_TEST, KeybedSettingsStore.mode)
+
+        rule.onNodeWithTag("view-controls", useUnmergedTree = true).performClick()
+        tick()
+        assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
+        rule.onNodeWithTag("view-full", useUnmergedTree = true).performClick()
+        tick()
+        assertEquals(FaceplateUi.Page.FULL, ui.page)
+    }
+
+    @Test
+    fun quickResetTapAndLongPressDialogEmitSysEx() {
+        val ui = FaceplateUi()
+        val (e, _) = showPadWorkstation(ui)
+
+        rule.onNodeWithTag("quick-reset", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        assertTrue(
+            "Tap RST sends resetPage()",
+            e.sysexEvents.any { it.contentEquals(WorkstationSysEx.resetPage()) },
+        )
+
+        rule.onNodeWithTag("quick-reset", useUnmergedTree = true).performTouchInput { longClick() }
+        tick()
+        rule.onNodeWithTag("reset-dialog").assertIsDisplayed()
+        rule.onNodeWithTag("reset-track-btn").performClick()
+        tick()
+        assertTrue(
+            "Reset Track Sound sends resetTrack(0)",
+            e.sysexEvents.any { it.contentEquals(WorkstationSysEx.resetTrack(0)) },
+        )
+    }
+
+    @Test
+    fun pads4x4ProSamplesFxPadsAndLedStyle() {
+        val ui = FaceplateUi()
+        val (e, _) = showPadWorkstation(ui)
+
+        rule.onNodeWithTag("surface-pads4x4", useUnmergedTree = true).performClick()
+        tick()
+        rule.onNodeWithTag("pads-mode-sample", useUnmergedTree = true).performClick()
+        tick()
+        rule.onNodeWithTag("pads-sample-bank", useUnmergedTree = true).assertIsDisplayed()
+
+        rule.onNodeWithTag("pads-mode-fx", useUnmergedTree = true).performClick()
+        tick()
+        rule.onNodeWithTag("pads-fx-latch", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("pads-grid", useUnmergedTree = true).performTouchInput {
+            down(Offset(width * 0.1f, height * 0.1f))
+            up()
+        }
+        tick()
+        assertTrue(
+            "FX pad press/release sends op 117 ON/OFF SysEx",
+            e.sysexEvents.any { it.contentEquals(WorkstationSysEx.fxPad(0, 0, 0)) } &&
+                e.sysexEvents.any { it.contentEquals(WorkstationSysEx.fxPad(1, 0, 0)) },
+        )
+
+        val beforeStyle = ui.padLedStyle
+        rule.onNodeWithTag("pads-led-style", useUnmergedTree = true).performClick()
+        tick()
+        assertEquals(beforeStyle.next(), ui.padLedStyle)
+        assertTrue(ui.padLedStyle != PadLedStyle.RAINBOW || beforeStyle != PadLedStyle.BEAT_PULSE)
+    }
 }
 
 /** End-to-end MainActivity Compose UI checks for Emulator-Only 0.5.0, Display Scale, Themes, and Keybed settings. */
@@ -304,6 +404,7 @@ class WorkstationAppUiTest {
     private fun tick(ms: Long = 400) = rule.mainClock.advanceTimeBy(ms)
 
     @Before
+    @After
     fun setup() {
         DisplayScaleStore.resetForTest()
         KeybedSettingsStore.resetForTest(isTablet = true)

@@ -227,7 +227,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
         val a = RfmEngine.cores().getJSONArray("cores")
         cores = (0 until a.length()).map { a.getJSONObject(it) }.sortedBy { ORDER.indexOf(it.getString("id")).let { i -> if (i < 0) 99 else i } }
-        fw.start(emptyList())
+        fw.start(CoreInfo.builtInList(RfmEngine.cores()))
         catalog = fw.catalog.value
         fw.wireStore(changed = {
             main.post {
@@ -549,7 +549,11 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         runCatching { fw.adoptBuiltInFlash(selected) { d, id, v, from, to -> history.record(d, id, v, FlashHistory.Reason.BeforeUpdate(from, to)) } }
         runCatching { safety.checkVersion(selected) }
         val err = when (val t = fw.loadTarget(selected)) {
-            is FirmwareCenter.LoadTarget.Native -> engine.load(t.id)
+            is FirmwareCenter.LoadTarget.Native -> {
+                com.quixotic7.remotefm1.folder.RemoteFolderNative.start()
+                com.quixotic7.remotefm1.folder.RemoteFolderNative.sync()
+                engine.load(t.id)
+            }
             // (a Fantasy CFW) its rules, and its declared memory against what this device can give now, before wasm3
             // (the native loader checks the memory again against the same budget; the folder set as it is now)
             is FirmwareCenter.LoadTarget.Wasm -> com.quixotic7.remotefm1.firmware.FantasyCfw.refusal(java.io.File(t.path))
@@ -612,8 +616,12 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     }
 
     // ---- (E: ain1) the input on while the selected .rfm1 wants it, it is on for it, and the core plays with sound
-    /** the firmware [id]'s ain1 mode: 0 none (built-in cores), 1 wants, 2 needs */
-    fun audioInMode(id: String): Int = fw.core(id)?.takeIf { it.imported }?.let { audioIn.mode(it.path) } ?: 0
+    /** the firmware [id]'s ain1 mode: 0 none, 1 wants (e.g. FrankenLucca native/rfm1), 2 needs */
+    fun audioInMode(id: String): Int = fw.core(id)?.let {
+        if (it.imported) audioIn.mode(it.path)
+        else if (it.id == "frankenlucca") 1
+        else 0
+    } ?: 0
 
     /** (the Firmware page) the setting changed: the input follows at once */
     fun audioInChanged() = updateAudioIn()
@@ -902,7 +910,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         private const val KEY_USB_AUDIO = "usb_audio"
         private const val KEY_SOUND = "sound"
         /** the cores' order in the picker (RemoteFM1IOS CorePlayer.order) */
-        val ORDER = listOf("choralroot", "felucca", "melodee", "fizz", "saadet", "boardwalk", "loom")
+        val ORDER = listOf("frankenlucca", "choralroot", "felucca", "melodee", "fizz", "saadet", "boardwalk", "loom")
 
         @Volatile private var instance: AppModel? = null
 

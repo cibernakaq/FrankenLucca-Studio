@@ -49,7 +49,7 @@ class CoreTest {
             "${c.getString("id")} ${c.getString("version")}"
         }))
         result.put("scan_errors", cores.getString("errors"))
-        assertEquals("emulator-only build bundles zero native cores", 0, n)
+        assertTrue("hybrid build bundles native core 'frankenlucca'", n >= 1)
 
         val fwPath = frankenluccaFile().path
         RfmEngine().use { e ->
@@ -148,6 +148,31 @@ class CoreTest {
             result.put("reload_rms", Levels.rms(again!!))
             assertTrue("reload RMS ${Levels.rms(again)}", Levels.rms(again) > 0.0)
             result.put("pass", true)
+        }
+    }
+
+    @Test
+    fun frankenluccaNativeMultiCoreBootsAndPlays() {
+        val dir = ctx.applicationInfo.nativeLibraryDir
+        val n = RfmEngine.scan(dir)
+        assertTrue("expected native frankenlucca core, found $n", n >= 1)
+        RfmEngine().use { e ->
+            val err = e.load("frankenlucca")
+            assertNull("native load: $err", err)
+            assertTrue(e.boot())
+            assertNotNull("fb1 caps", e.fbCaps())
+            assertTrue("fbResize(480, 360)", e.fbResize(480, 360))
+            assertTrue("touch1 supported", e.hasTouch1())
+            val rate = 48000.0
+            e.renderOffline(rate.toInt() / 2, rate, 192)
+            assertTrue(e.key(KEY, true, 100))
+            val held = e.renderOffline(rate.toInt(), rate, 192)
+            e.key(KEY, false)
+            assertNotNull(held)
+            assertTrue("native held RMS > 0", Levels.rms(held!!) > 0.0)
+            val s = e.status()
+            assertEquals("native", s.getString("kind"))
+            assertEquals(1, s.getInt("booted"))
         }
     }
 

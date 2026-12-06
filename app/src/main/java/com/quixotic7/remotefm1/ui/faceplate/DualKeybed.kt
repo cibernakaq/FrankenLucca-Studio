@@ -131,6 +131,10 @@ object MidiNoteUtil {
             0.toByte(),
         )
     }
+
+    /** True when unshifted `COMPACT_TEST` can drive `EV_KEY` (0..26, following `song.sel`) rather than MIDI channel bytes. */
+    fun shouldUsePanelKey(mode: HostKeybedMode, compactOctShift: Int, hwIdx: Int): Boolean =
+        mode == HostKeybedMode.COMPACT_TEST && compactOctShift == 0 && hwIdx in 0 until HW_KEY_COUNT
 }
 
 private fun drnd(v: Float): Float = Math.round(v).toFloat()
@@ -435,8 +439,10 @@ fun DualKeybedView(
     visibleNaturalsPerRow: Int,
     onZoomChange: ((Int) -> Unit)? = null,
     keybedTheme: KeybedTheme = KeybedThemeStore.current,
+    activePart: Int = 0,
     modifier: Modifier = Modifier,
 ) {
+    val ch = activePart.coerceIn(0, 3)
     var compactOctShift by remember { mutableIntStateOf(0) }
     var holdEnabled by remember { mutableStateOf(false) }
     var panOffset by remember(mode, visibleNaturalsPerRow) { mutableFloatStateOf(-1f) }
@@ -459,11 +465,11 @@ fun DualKeybedView(
         val prev = touchedMidiCounts[midi] ?: 0
         touchedMidiCounts[midi] = prev + 1
         if (prev > 0) return
-        if (mode == HostKeybedMode.COMPACT_TEST && compactOctShift == 0 && hwIdx in 0 until MidiNoteUtil.HW_KEY_COUNT) {
+        if (MidiNoteUtil.shouldUsePanelKey(mode, compactOctShift, hwIdx)) {
             feed.key(hwIdx, true, vel)
         } else {
             val v = if (vel in 1..127) vel else 100
-            feed.midiToFirmware(MidiNoteUtil.noteOnBytes(midi, v))
+            feed.midiToFirmware(MidiNoteUtil.noteOnBytes(midi, v, channel = ch))
         }
     }
 
@@ -471,10 +477,10 @@ fun DualKeybedView(
         val prev = touchedMidiCounts[midi] ?: 0
         if (prev <= 1) {
             touchedMidiCounts.remove(midi)
-            if (mode == HostKeybedMode.COMPACT_TEST && compactOctShift == 0 && hwIdx in 0 until MidiNoteUtil.HW_KEY_COUNT) {
+            if (MidiNoteUtil.shouldUsePanelKey(mode, compactOctShift, hwIdx)) {
                 feed.key(hwIdx, false)
             } else {
-                feed.midiToFirmware(MidiNoteUtil.noteOffBytes(midi))
+                feed.midiToFirmware(MidiNoteUtil.noteOffBytes(midi, channel = ch))
             }
         } else {
             touchedMidiCounts[midi] = prev - 1
@@ -491,9 +497,14 @@ fun DualKeybedView(
             sendNoteOff(midi, hwIdx)
         }
         latchedMidi.clear()
+        for (midi in touchedMidiCounts.keys.toList()) {
+            val hwIdx = if (midi in MidiNoteUtil.HW_MIN_MIDI..MidiNoteUtil.HW_MAX_MIDI) midi - MidiNoteUtil.HW_MIN_MIDI else -1
+            touchedMidiCounts[midi] = 1
+            sendNoteOff(midi, hwIdx)
+        }
     }
 
-    DisposableEffect(mode, compactOctShift) {
+    DisposableEffect(mode, compactOctShift, ch) {
         onDispose {
             clearAllActiveNotes()
         }
@@ -667,7 +678,7 @@ fun DualKeybedView(
             Modifier
                 .place(g.touchStage)
                 .testTag("keybed")
-                .pointerInput(mode, compactOctShift) {
+                .pointerInput(mode, compactOctShift, ch) {
                     awaitPointerEventScope {
                         while (true) {
                             val ev = awaitPointerEvent()

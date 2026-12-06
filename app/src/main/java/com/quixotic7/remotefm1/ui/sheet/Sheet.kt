@@ -198,16 +198,15 @@ fun RowScope.SourceCard(title: String, sub: String, selected: Boolean, dot: Colo
     }
 }
 
-/** the View tiles: Full, Panel (Controls with the buttons), Keys (Controls with the keys), Screen */
+/** the View tiles: Full, Panel (Controls with the buttons), Keys (Controls with the keys) */
 @Composable
 fun ViewTiles(ui: FaceplateUi, pick: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (t in listOf("Full", "Panel", "Keys", "Screen")) {
+        for (t in listOf("Full", "Panel", "Keys")) {
             val on = when (t) {
                 "Full" -> ui.page == FaceplateUi.Page.FULL
                 "Panel" -> ui.page == FaceplateUi.Page.CONTROLS && ui.deck == FaceplateUi.Deck.BUTTONS
-                "Keys" -> ui.page == FaceplateUi.Page.CONTROLS && ui.deck == FaceplateUi.Deck.KEYS
-                else -> ui.page == FaceplateUi.Page.SCREEN
+                else -> ui.page == FaceplateUi.Page.CONTROLS && ui.deck == FaceplateUi.Deck.KEYS
             }
             val shape = RoundedCornerShape(18.dp)
             Column(
@@ -217,8 +216,7 @@ fun ViewTiles(ui: FaceplateUi, pick: () -> Unit = {}) {
                         when (t) {
                             "Full" -> ui.page = FaceplateUi.Page.FULL
                             "Panel" -> { ui.page = FaceplateUi.Page.CONTROLS; ui.deck = FaceplateUi.Deck.BUTTONS }
-                            "Keys" -> { ui.page = FaceplateUi.Page.CONTROLS; ui.deck = FaceplateUi.Deck.KEYS }
-                            else -> ui.page = FaceplateUi.Page.SCREEN
+                            else -> { ui.page = FaceplateUi.Page.CONTROLS; ui.deck = FaceplateUi.Deck.KEYS }
                         }
                         pick()
                     }
@@ -250,12 +248,11 @@ private fun Wire(t: String) {
                 }
                 Box(Modifier.width(48.dp).height(16.dp).background(acc, r))
             }
-            "Panel", "Keys" -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val s = if (t == "Panel") 22 else 20
                 Box(Modifier.size(s.dp).background(fg, r))
                 Box(Modifier.width(48.dp).height((40 - 4 - s).dp).background(if (t == "Panel") dim else acc, r))
             }
-            else -> Box(Modifier.size(38.dp).background(fg, RoundedCornerShape(4.dp)))
         }
     }
 }

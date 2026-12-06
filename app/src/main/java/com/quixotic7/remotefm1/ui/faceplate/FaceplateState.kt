@@ -123,7 +123,7 @@ fun smatDestLabel(index: Int): String = SMAT_DESTS.getOrElse(index) { "DST $inde
 fun smatCurveLabel(index: Int): String = SMAT_CURVES.getOrElse(index) { "CRV $index" }
 fun smatPolLabel(index: Int): String = SMAT_POLS.getOrElse(index) { "POL $index" }
 
-/** Decoded Workstation SysEx replies from FrankenLucca Unleashed (`ED_CRV` ops 112..115). */
+/** Decoded Workstation SysEx replies from FrankenLucca Unleashed (`ED_CRV` ops 112..117). */
 sealed class WorkstationSysExReply {
     /** `ED_CRV op 113` (`0x71`): live 8-slot parameter labels/values + active track/engine/arp/compare state. */
     data class Telemetry(
@@ -174,6 +174,21 @@ sealed class WorkstationSysExReply {
         val trk: Int,
         val ok: Boolean,
     ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 116` (`0x74`): reset page / group / track acknowledgement. */
+    data class ResetAck(
+        val subop: Int,
+        val trk: Int,
+        val ok: Boolean,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 117` (`0x75`): Instant FX Pad acknowledgement. */
+    data class FxPadAck(
+        val action: Int,
+        val pad: Int,
+        val fxId: Int,
+        val ok: Boolean,
+    ) : WorkstationSysExReply()
 }
 
 /**
@@ -182,6 +197,8 @@ sealed class WorkstationSysExReply {
  * - `op 113` (`0x71`): live telemetry (`0` = arm auto-push + reply, `1` = one-shot snapshot, `2` = disarm)
  * - `op 114` (`0x72`): Compare A/B (`0` = query, `1` = snapshot A, `2` = toggle A/B, `3` = discard A)
  * - `op 115` (`0x73`): SMAT 40 Mod Matrix bulk (`0` = read range, `1` = write slot, `2` = clear track)
+ * - `op 116` (`0x74`): Reset (`0` = page, `1` = group, `2` = track)
+ * - `op 117` (`0x75`): Instant FX Pad (`[action, pad, fxId]`)
  */
 object WorkstationSysEx {
     const val SYSEX_START: Byte = 0xF0.toByte()
@@ -194,6 +211,8 @@ object WorkstationSysEx {
     const val CMD_TELEM: Byte = 0x71 // 'q' (op 113)
     const val CMD_COMPARE: Byte = 0x72 // 'r' (op 114)
     const val CMD_SMAT: Byte = 0x73 // 's' (op 115)
+    const val CMD_RESET: Byte = 0x74 // 't' (op 116)
+    const val CMD_FX_PAD: Byte = 0x75 // 'u' (op 117)
 
     const val SUBOP_KNOB_ROW2 = 0
     const val SUBOP_ENGINE_STEP = 1
@@ -207,6 +226,10 @@ object WorkstationSysEx {
     const val SUBOP_SMAT_WRITE_SLOT = 1
     const val SUBOP_SMAT_CLEAR_TRK = 2
     const val SMAT_SLOT_COUNT = 40
+
+    const val SUBOP_RESET_PAGE = 0
+    const val SUBOP_RESET_GROUP = 1
+    const val SUBOP_RESET_TRACK = 2
 
     const val TELEM_MODE_ARM = 0
     const val TELEM_MODE_SNAPSHOT = 1
@@ -343,10 +366,26 @@ object WorkstationSysEx {
     fun smatClearTrack(trk: Int): ByteArray =
         cmdFrame(CMD_SMAT, SUBOP_SMAT_CLEAR_TRK, trk.coerceIn(0, 3))
 
+    /** Op 116 (`0x74`, subop 0): Reset active UI page parameters to defaults. */
+    fun resetPage(): ByteArray = cmdFrame(CMD_RESET, SUBOP_RESET_PAGE)
+
+    /** Op 116 (`0x74`, subop 1): Reset active parameter group to defaults. */
+    fun resetGroup(): ByteArray = cmdFrame(CMD_RESET, SUBOP_RESET_GROUP)
+
+    /** Op 116 (`0x74`, subop 2): Reset active track to init defaults. */
+    fun resetTrack(): ByteArray = cmdFrame(CMD_RESET, SUBOP_RESET_TRACK)
+
+    /** Op 116 (`0x74`, subop 2): Reset specified track [trk] (`0..3`) to init defaults. */
+    fun resetTrack(trk: Int): ByteArray = cmdFrame(CMD_RESET, SUBOP_RESET_TRACK, trk.coerceIn(0, 3))
+
+    /** Op 117 (`0x75`): Instant FX Pad trigger/toggle/query (`[action, pad, fxId]`). */
+    fun fxPad(action: Int, pad: Int, fxId: Int): ByteArray =
+        cmdFrame(CMD_FX_PAD, action.coerceIn(0, 127), pad.coerceIn(0, 127), fxId.coerceIn(0, 127))
+
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
 
-/** Pure Kotlin decoder for `ED_CRV` ops 112 (`0x70`), 113 (`0x71`), 114 (`0x72`), and 115 (`0x73`) SysEx replies. */
+/** Pure Kotlin decoder for `ED_CRV` ops 112 (`0x70`) .. 117 (`0x75`) SysEx replies. */
 fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
     if (msg.size < 8) return null
     if (msg[0] != WorkstationSysEx.SYSEX_START || msg[msg.lastIndex] != WorkstationSysEx.SYSEX_END) return null
@@ -497,16 +536,31 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 else -> null
             }
         }
+        WorkstationSysEx.CMD_RESET -> {
+            if (msg.size < 10) return null
+            val subop = msg[6].toInt() and 0x7F
+            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+            val ok = (msg[8].toInt() and 0x7F) == 0
+            WorkstationSysExReply.ResetAck(subop = subop, trk = trk, ok = ok)
+        }
+        WorkstationSysEx.CMD_FX_PAD -> {
+            if (msg.size < 11) return null
+            val action = msg[6].toInt() and 0x7F
+            val pad = msg[7].toInt() and 0x7F
+            val fxId = msg[8].toInt() and 0x7F
+            val ok = (msg[9].toInt() and 0x7F) == 0
+            WorkstationSysExReply.FxPadAck(action = action, pad = pad, fxId = fxId, ok = ok)
+        }
         else -> null
     }
 }
 
-/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..56, skipping retired DIGITAL=1). */
+/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..61, skipping retired DIGITAL=1). */
 data class FrankenLuccaEngine(val id: Int, val name: String, val family: String)
 
 data class FrankenLuccaFamily(val title: String, val engines: List<FrankenLuccaEngine>)
 
-/** All 56 selectable FrankenLucca Unleashed engines grouped in the 6 synthesis families (`engines.c` ENGINE_ORDER). */
+/** All 61 selectable FrankenLucca Unleashed engines grouped in the 6 synthesis families (`engines.c` ENGINE_ORDER). */
 val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
     FrankenLuccaFamily(
         "Analog & Bass",
@@ -523,6 +577,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(42, "HADES", "Analog & Bass"),
             FrankenLuccaEngine(18, "CS80", "Analog & Bass"),
             FrankenLuccaEngine(28, "ACID", "Analog & Bass"),
+            FrankenLuccaEngine(59, "BS-MONO", "Analog & Bass"),
             FrankenLuccaEngine(20, "SUPER", "Analog & Bass"),
             FrankenLuccaEngine(6, "TRIO", "Analog & Bass"),
         ),
@@ -545,10 +600,11 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(29, "WAVE", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(49, "DWAVE", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(53, "SURGE", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(57, "SEEDS", "Wavetable, Hybrid & Ensemble"),
+            FrankenLuccaEngine(61, "VITALIS", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(47, "HYBRID", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(17, "WSEQ", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(22, "VECTOR", "Wavetable, Hybrid & Ensemble"),
+            FrankenLuccaEngine(57, "SEEDS", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(15, "VPS", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(21, "TERRAIN", "Wavetable, Hybrid & Ensemble"),
             FrankenLuccaEngine(16, "STRINGS", "Wavetable, Hybrid & Ensemble"),
@@ -569,6 +625,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(25, "PL:LIT", "Mutable & Physical"),
             FrankenLuccaEngine(9, "PHYS", "Mutable & Physical"),
             FrankenLuccaEngine(51, "PHYS 2", "Mutable & Physical"),
+            FrankenLuccaEngine(58, "FRODHES", "Mutable & Physical"),
         ),
     ),
     FrankenLuccaFamily(
@@ -584,6 +641,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(52, "VOX PRO", "Sample, Granular & Vocal"),
             FrankenLuccaEngine(54, "VOX SING", "Sample, Granular & Vocal"),
             FrankenLuccaEngine(19, "DRONE", "Sample, Granular & Vocal"),
+            FrankenLuccaEngine(60, "GRIMM", "Sample, Granular & Vocal"),
             FrankenLuccaEngine(11, "NOISE", "Sample, Granular & Vocal"),
         ),
     ),
@@ -609,9 +667,33 @@ fun stepFrankenLuccaEngineId(currentId: Int?, dir: Int): Int {
     return FRANKENLUCCA_ENGINES[next].id
 }
 
+/** LED illumination style for the 4×4 RGB Performance Pads. */
+enum class PadLedStyle(val raw: String, val label: String) {
+    RAINBOW("rainbow", "Rainbow"),
+    FAMILY("family", "Family"),
+    BEAT_PULSE("beat_pulse", "Beat Pulse");
+
+    fun next(): PadLedStyle = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun of(raw: String?): PadLedStyle =
+            entries.firstOrNull { it.raw.equals(raw?.trim(), ignoreCase = true) } ?: RAINBOW
+    }
+}
+
 class FaceplateUi {
-    enum class Page(val raw: String) { FULL("full"), CONTROLS("controls"), SCREEN("screen");
-        companion object { fun of(s: String?) = entries.firstOrNull { it.raw == s } } }
+    enum class Page(val raw: String, val title: String) {
+        FULL("full", "Workstation"),
+        CONTROLS("controls", "Controls");
+
+        companion object {
+            fun of(s: String?): Page? = when (s?.trim()?.lowercase()) {
+                "full", "screen", "workstation", "ws" -> FULL
+                "controls", "ctrl" -> CONTROLS
+                else -> null
+            }
+        }
+    }
     enum class Deck(val raw: String) { BUTTONS("buttons"), KEYS("keys");
         companion object { fun of(s: String?) = entries.firstOrNull { it.raw == s } } }
     enum class KnobSet(val raw: String) { MAIN("main"), KN("kn");
@@ -623,6 +705,7 @@ class FaceplateUi {
     var deck by mutableStateOf(Deck.BUTTONS)
     var knobSet by mutableStateOf(KnobSet.MAIN)
     var knobBank by mutableStateOf(KnobBank.PANEL)
+    var padLedStyle by mutableStateOf(PadLedStyle.RAINBOW)
     var displayScale by mutableFloatStateOf(DisplayScalePrefs.DEFAULT)
     val macroValues = mutableStateListOf(64, 64, 64, 64, 64, 64, 64, 64)
     val macroLatched = mutableStateListOf(false, false, false, false, false, false, false, false)
@@ -678,6 +761,15 @@ class FaceplateUi {
         }
     }
 
+    /** Atomically updates both [selectedPart] and [activePart] immediately upon user part tap. */
+    fun optimisticPartSelect(part: Int) {
+        val clamped = part.coerceIn(0, 3)
+        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+            activePart = clamped
+            selectedPart = clamped
+        }
+    }
+
     /** Applies a decoded `ED_CRV` 112/113/114/115 reply from the running firmware. */
     fun applyWorkstationReply(reply: WorkstationSysExReply) {
         when (reply) {
@@ -726,6 +818,12 @@ class FaceplateUi {
                     }
                 }
             }
+            is WorkstationSysExReply.ResetAck -> {
+                if (reply.ok) {
+                    activePart = reply.trk.coerceIn(0, 3)
+                }
+            }
+            is WorkstationSysExReply.FxPadAck -> Unit
         }
     }
 

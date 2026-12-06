@@ -320,9 +320,14 @@ object FaceplateLayout {
             displayWidth = 404f, displayHeight = 229f)
     }
 
+    /** Readable knob label height in dp (bold hardware labels >= 10 dp compact, >= 11.5 dp normal). */
+    fun knobLabelHeight(size: Float): Float =
+        if (size >= 34f) max(11.5f, Math.round(size * 0.24f).toFloat())
+        else max(10f, Math.round(size * 0.25f).toFloat())
+
     /** the knob's cell: label above, the knob, room for its shadow (Knob.dc.html: size + 28 wide) */
     fun knobCell(size: Float): PSize {
-        val lf = max(9f, Math.round(size * 0.17f).toFloat())
+        val lf = knobLabelHeight(size)
         return PSize(size + 28, lf + 6 + size + 6)
     }
 
@@ -370,6 +375,8 @@ object FaceplateLayout {
         val bankSwitch: PRect,
         val quickNav: PRect,
         val engineSwitcher: PRect,
+        val viewSwitcher: PRect,
+        val surfaceSwitcher: PRect,
         val partButtons: List<PRect>,
         val perfButtons: List<PRect>,
         val consoleButtons: List<ConsoleButtonSlot>,
@@ -378,7 +385,7 @@ object FaceplateLayout {
         val ribbonStrip: PRect,
         val keybed: PRect,
         val keyWidth: Float?,
-        val pageDots: Boolean,
+        val pageDots: Boolean = false,
     ) {
         val octRect: PRect get() = PRect(octWell.x, octWell.y, octWell.width, octWell.height)
         val bottomGroupTop: Float get() = min(ribbonStrip.minY, min(wheels.minY, keybed.minY))
@@ -387,7 +394,7 @@ object FaceplateLayout {
 
         /** Named control bounding rectangles for pure-Kotlin collision and bounds verification. */
         fun namedControlRects(): List<Pair<String, PRect>> {
-            val out = ArrayList<Pair<String, PRect>>(40)
+            val out = ArrayList<Pair<String, PRect>>(44)
             navKnobs.forEachIndexed { i, r -> out.add("navKnob-$i" to r) }
             paramKnobs.forEachIndexed { i, r -> out.add("paramKnob-$i" to r) }
             partButtons.forEachIndexed { i, r -> out.add("part-$i" to r) }
@@ -396,6 +403,8 @@ object FaceplateLayout {
             out.add("bankSwitch" to bankSwitch)
             out.add("quickNav" to quickNav)
             out.add("engineSwitcher" to engineSwitcher)
+            out.add("viewSwitcher" to viewSwitcher)
+            out.add("surfaceSwitcher" to surfaceSwitcher)
             out.add("octWell" to octRect)
             out.add("displayBay" to displayBay)
             out.add("wheels" to wheels)
@@ -490,7 +499,7 @@ object FaceplateLayout {
                 val paramKnobSize = 46f
                 val navCell = knobCell(navKnobSize)
                 val paramCell = knobCell(paramKnobSize)
-                val navKnobs = grid2x2(44f, 82f, 24f, 4f, navCell)
+                val navKnobs = grid2x2(44f, 78f, 24f, 2f, navCell)
                 val paramKnobs = row8(262f, 500f, 670f, paramCell)
                 val leftModeLabels = listOf(
                     PanelLabel.EDIT, PanelLabel.ENV, PanelLabel.LFO,
@@ -531,15 +540,17 @@ object FaceplateLayout {
                     bankSwitch = PRect(462f, 472f, 270f, 24f),
                     quickNav = PRect(24f, 48f, 224f, 26f),
                     engineSwitcher = PRect(946f, 48f, 224f, 42f),
+                    viewSwitcher = PRect(946f, 494f, 224f, 32f),
+                    surfaceSwitcher = PRect(946f, 532f, 224f, 34f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,
                     consoleButtons = console,
                     octWell = Well(24f, 486f, 224f, 68f, 5f, 6f, 14f, 10f, 14f),
-                    wheels = PRect(24f, 574f, 108f, 216f),
-                    ribbonStrip = PRect(144f, 572f, 1026f, 26f),
-                    keybed = PRect(144f, 603f, 1026f, 187f),
+                    wheels = PRect(24f, 610f, 108f, 206f),
+                    ribbonStrip = PRect(144f, 608f, 1026f, 48f),
+                    keybed = PRect(144f, 662f, 1026f, 154f),
                     keyWidth = null,
-                    pageDots = true,
+                    pageDots = false,
                 )
             }
 
@@ -583,15 +594,17 @@ object FaceplateLayout {
                     bankSwitch = PRect(28f, 512f, 250f, 30f),
                     quickNav = PRect(290f, 512f, 516f, 30f),
                     engineSwitcher = PRect(244f, 632f, 276f, 38f),
+                    viewSwitcher = PRect(28f, 844f, 202f, 34f),
+                    surfaceSwitcher = PRect(244f, 844f, 562f, 34f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,
                     consoleButtons = console,
                     octWell = Well(28f, 788f, 202f, 48f, 5f, 6f, 14f, 10f, 14f),
-                    wheels = PRect(28f, 846f, 88f, 304f),
-                    ribbonStrip = PRect(126f, 842f, 680f, 28f),
-                    keybed = PRect(126f, 876f, 680f, 274f),
+                    wheels = PRect(28f, 886f, 88f, 290f),
+                    ribbonStrip = PRect(126f, 886f, 680f, 48f),
+                    keybed = PRect(126f, 940f, 680f, 236f),
                     keyWidth = null,
-                    pageDots = true,
+                    pageDots = false,
                 )
             }
 
@@ -610,17 +623,17 @@ object FaceplateLayout {
                     slot(PanelLabel.SAVE, 72f, 166f, 56f, 36f),
                     actionSlot(ConsoleAction.HELP, 132f, 166f, 56f, 36f),
                     actionSlot(ConsoleAction.PANIC, 192f, 166f, 56f, 36f),
-                    slot(PanelLabel.EDIT, 596f, 96f, 56f, 68f),
-                    slot(PanelLabel.ENV, 656f, 96f, 56f, 68f),
-                    slot(PanelLabel.LFO, 716f, 96f, 56f, 68f),
-                    slot(PanelLabel.FX, 776f, 96f, 56f, 68f),
-                    slot(PanelLabel.ARP, 596f, 172f, 56f, 68f),
-                    slot(PanelLabel.SEQ, 656f, 172f, 56f, 68f),
-                    slot(PanelLabel.SEL, 716f, 172f, 56f, 68f),
-                    slot(PanelLabel.GLO, 776f, 172f, 56f, 68f),
+                    slot(PanelLabel.EDIT, 596f, 87f, 56f, 44f),
+                    slot(PanelLabel.ENV, 656f, 87f, 56f, 44f),
+                    slot(PanelLabel.LFO, 716f, 87f, 56f, 44f),
+                    slot(PanelLabel.FX, 776f, 87f, 56f, 44f),
+                    slot(PanelLabel.ARP, 596f, 136f, 56f, 44f),
+                    slot(PanelLabel.SEQ, 656f, 136f, 56f, 44f),
+                    slot(PanelLabel.SEL, 716f, 136f, 56f, 44f),
+                    slot(PanelLabel.GLO, 776f, 136f, 56f, 44f),
                 )
-                val partButtons = row4Rects(12f, 206f, 236f, 56f, 36f)
-                val perfButtons = row4Rects(596f, 50f, 236f, 56f, 38f)
+                val partButtons = row4Rects(12f, 206f, 236f, 56f, 34f)
+                val perfButtons = row4Rects(596f, 47f, 236f, 56f, 34f)
 
                 Workstation(
                     kind = k,
@@ -633,16 +646,18 @@ object FaceplateLayout {
                     paramKnobs = paramKnobs,
                     navKnobSize = navKnobSize,
                     paramKnobSize = paramKnobSize,
-                    bankSwitch = PRect(596f, 20f, 236f, 24f),
+                    bankSwitch = PRect(596f, 20f, 236f, 22f),
                     quickNav = PRect(12f, 20f, 236f, 22f),
                     engineSwitcher = PRect(12f, 94f, 236f, 28f),
+                    viewSwitcher = PRect(596f, 186f, 236f, 24f),
+                    surfaceSwitcher = PRect(596f, 214f, 236f, 26f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,
                     consoleButtons = console,
                     octWell = Well(12f, 126f, 114f, 36f, 3f, 4f, 10f, 7f, 10f),
-                    wheels = PRect(12f, 248f, 64f, 136f),
-                    ribbonStrip = PRect(84f, 245f, 748f, 20f),
-                    keybed = PRect(84f, 268f, 748f, 116f),
+                    wheels = PRect(12f, 246f, 64f, 138f),
+                    ribbonStrip = PRect(84f, 246f, 748f, 28f),
+                    keybed = PRect(84f, 278f, 748f, 106f),
                     keyWidth = null,
                     pageDots = false,
                 )
@@ -699,15 +714,17 @@ object FaceplateLayout {
                     bankSwitch = PRect(12f, 266f, 174f, 26f),
                     quickNav = PRect(192f, 266f, 186f, 26f),
                     engineSwitcher = PRect(12f, 445f, 186f, 30f),
+                    viewSwitcher = PRect(12f, 602f, 114f, 26f),
+                    surfaceSwitcher = PRect(132f, 602f, 246f, 26f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,
                     consoleButtons = console,
                     octWell = Well(292f, 559f, 86f, 38f, 3f, 3f, 10f, 7f, 10f),
-                    wheels = PRect(12f, 606f, 48f, 198f),
-                    ribbonStrip = PRect(66f, 602f, 312f, 22f),
-                    keybed = PRect(66f, 628f, 312f, 176f),
+                    wheels = PRect(12f, 634f, 48f, 196f),
+                    ribbonStrip = PRect(66f, 634f, 312f, 30f),
+                    keybed = PRect(66f, 668f, 312f, 162f),
                     keyWidth = 38f,
-                    pageDots = true,
+                    pageDots = false,
                 )
             }
         }

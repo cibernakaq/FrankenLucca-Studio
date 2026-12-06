@@ -160,7 +160,6 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
             when (page) {
                 FaceplateUi.Page.FULL -> FullView(feed, ui, theme, chip, protector, k, w, h, chrome, onWord, openSheet)
                 FaceplateUi.Page.CONTROLS -> ControlsView(feed, ui, theme, chip, w, h, chrome, onWord, openSheet)
-                FaceplateUi.Page.SCREEN -> ScreenOnlyView(feed, ui, theme, chip, w, h, chrome, openSheet, onWord)
             }
         }
     }
@@ -383,17 +382,108 @@ fun Grabber(theme: Theme, width: Float, bar: Float, height: Float, open: () -> U
 }
 
 @Composable
-private fun PageDots(theme: Theme, ui: FaceplateUi, scale: Float, cx: Float, cy: Float) {
-    Row(Modifier.centredAt(cx, cy, 132f, 44f)) {
-        for (p in FaceplateUi.Page.entries) {
-            val on = ui.page == p
-            val dw by animateFloatAsState(if (on) 22f else 8f, tween(250), label = "dot")
-            Box(Modifier.size(44.dp).clickable(remember { MutableInteractionSource() }, null) { ui.page = p }
-                .semantics { contentDescription = when (p) { FaceplateUi.Page.FULL -> "Workstation view"; FaceplateUi.Page.CONTROLS -> "Controls view"; else -> "Screen view" } }
-                .testTag("dot-${p.raw}"),
-                contentAlignment = Alignment.Center) {
-                Box(Modifier.size((dw * scale).dp, (8 * scale).dp).clip(RoundedCornerShape(50))
-                    .background(theme.label.color.copy(alpha = if (on) 1f else 0.35f)))
+private fun ViewSwitcherPill(theme: Theme, ui: FaceplateUi, scale: Float, modifier: Modifier = Modifier) {
+    val pad = max(1.5f, 2f * scale)
+    val fontSize = max(7.5f, 9.5f * scale)
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.22f))
+            .border(1.dp, theme.label.color.copy(alpha = 0.16f), RoundedCornerShape(50))
+            .padding(pad.dp)
+            .testTag("view-switcher"),
+        horizontalArrangement = Arrangement.spacedBy(max(1.5f, 2f * scale).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for ((title, targetPage) in listOf("WS" to FaceplateUi.Page.FULL, "CTRL" to FaceplateUi.Page.CONTROLS)) {
+            val active = ui.page == targetPage
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(50))
+                    .background(if (active) theme.key.color else Color.Transparent)
+                    .clickable(remember { MutableInteractionSource() }, null) { ui.page = targetPage }
+                    .testTag("view-${targetPage.raw}")
+                    .semantics {
+                        contentDescription = "${targetPage.title} view"
+                        role = Role.Tab
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    title,
+                    Modifier.padding(horizontal = 3.dp),
+                    style = TextStyle(
+                        fontFamily = RfmFonts.hardware,
+                        fontSize = dsp(fontSize),
+                        letterSpacing = dsp(fontSize * 0.06f),
+                        color = if (active) theme.keyText.color else theme.label.color.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(fontSize)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SurfaceSwitcherPill(
+    theme: Theme,
+    mode: HostKeybedMode,
+    scale: Float,
+    onSelect: (HostKeybedMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pad = max(1.5f, 2f * scale)
+    val fontSize = max(7.0f, 9.0f * scale)
+    val items = listOf(
+        "KEYS" to HostKeybedMode.COMPACT_TEST,
+        "2ROW" to HostKeybedMode.DUAL_ROW_8OCT,
+        "PADS" to HostKeybedMode.PERF_PADS_4X4,
+        "SKIFF" to HostKeybedMode.STEP_STRIP_16,
+    )
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.22f))
+            .border(1.dp, theme.label.color.copy(alpha = 0.16f), RoundedCornerShape(50))
+            .padding(pad.dp)
+            .testTag("surface-switcher"),
+        horizontalArrangement = Arrangement.spacedBy(max(1.5f, 2f * scale).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for ((title, targetMode) in items) {
+            val active = mode == targetMode
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(50))
+                    .background(if (active) theme.key.color else Color.Transparent)
+                    .clickable(remember { MutableInteractionSource() }, null) { onSelect(targetMode) }
+                    .testTag("surface-${targetMode.raw}")
+                    .semantics {
+                        contentDescription = "${targetMode.label} surface"
+                        role = Role.Tab
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    title,
+                    Modifier.padding(horizontal = 2.dp),
+                    style = TextStyle(
+                        fontFamily = RfmFonts.hardware,
+                        fontSize = dsp(fontSize),
+                        letterSpacing = dsp(fontSize * 0.04f),
+                        color = if (active) theme.led.color else theme.label.color.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
+                )
             }
         }
     }
@@ -425,6 +515,8 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
     val L = FaceplateLayout.workstation(kind, displayScale = animatedScale, srcW = srcW, srcH = srcH)
     val m = FaceplateLayout.Mapper(kind.ref, PSize(w, h))
     val s = m.s
+    val ctx = LocalContext.current
+    val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     Box(Modifier.fillMaxSize()) {
         if (chrome && L.status != null) {
             StatusRow(theme, chip, L.status, m, ui.word, feed, onWord, openSheet)
@@ -438,6 +530,14 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         WorkstationNavKnobDeck(L.navKnobs, L.navKnobSize, m, theme, feed)
         WorkstationParamDeck(L.paramKnobs, L.paramKnobSize, m, theme, feed, ui)
         WorkstationEngineSwitcher(theme, feed, ui, s, Modifier.place(m.rect(L.engineSwitcher)))
+        ViewSwitcherPill(theme, ui, s, Modifier.place(m.rect(L.viewSwitcher)))
+        SurfaceSwitcherPill(
+            theme = theme,
+            mode = KeybedSettingsStore.mode,
+            scale = s,
+            onSelect = { KeybedSettingsStore.selectMode(prefs, it) },
+            modifier = Modifier.place(m.rect(L.surfaceSwitcher)),
+        )
         WorkstationPartStrip(L.partButtons, m, theme, feed, ui)
         WorkstationPerformanceStrip(L.perfButtons, m, theme, feed, ui)
         val dr = m.rect(L.display)
@@ -446,8 +546,6 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         val o = L.octWell
         OctWell(theme, feed, o.width * m.sx, o.height * m.sy, o.pad * s, o.gap * s, o.radius * s, o.buttonRadius * s,
                 o.font * s, Modifier.place(m.rect(o.x, o.y, o.width, o.height)))
-        val ctx = LocalContext.current
-        val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
         WorkstationWheelBay(theme, m.rect(L.wheels), s, feed)
         WorkstationRibbonStrip(
             theme = theme,
@@ -469,7 +567,6 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
             keybedTheme = KeybedThemeStore.current,
             modifier = Modifier.place(kr),
         )
-        if (chrome && L.pageDots) PageDots(theme, ui, s, w / 2, h - 18 * m.sy - 12)
         // the screen protector: its film over the display, its red tab beside the screen (the wide layouts only)
         if (kind.landscape) {
             val minSide = minOf(dr.w, dr.h)
@@ -619,7 +716,16 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
                 }
             }
         }
-        if (chrome) PageDots(theme, ui, s, w / 2, h - 18 * m.sy - 12)
+        if (chrome) {
+            val switcherCx = if (landscape) m.x(L.displayX) + (L.displayWidth * m.sx) / 2f else w / 2f
+            val switcherCy = minOf(h - 16f * m.sy, h - 14f)
+            ViewSwitcherPill(
+                theme = theme,
+                ui = ui,
+                scale = s,
+                modifier = Modifier.centredAt(switcherCx, switcherCy, 128f * s, 26f * s),
+            )
+        }
     }
 }
 
@@ -676,35 +782,5 @@ private fun DeckSwitch(theme: Theme, ui: FaceplateUi, scale: Float, modifier: Mo
                                                textAlign = TextAlign.Center))
             }
         }
-    }
-}
-
-// ---------------------------------------------------------------- Screen
-
-@Composable
-private fun ScreenOnlyView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, w: Float, h: Float,
-                           chrome: Boolean, openSheet: () -> Unit, onWord: (() -> Unit)? = null) {
-    val portrait = h >= w
-    val ref = if (portrait) FaceplateLayout.Kind.PHONE_PORTRAIT.ref else FaceplateLayout.Kind.PHONE_LANDSCAPE.ref
-    val m = FaceplateLayout.Mapper(ref, PSize(w, h), uniform = true)
-    val margin = 16 * m.s
-    val top = if (portrait) 0f else 22f
-    val availW = max(80f, w - 2 * margin)
-    val availH = max(48f, h - 2 * margin - 2 * top)
-    val srcW = feed.displayWidth.coerceAtLeast(1)
-    val srcH = feed.displayHeight.coerceAtLeast(1)
-    val box = DisplayGeometry.fitAspect(availW, availH, srcW, srcH)
-    Box(Modifier.fillMaxSize()) {
-        if (chrome) {
-            if (portrait && w < 600) {
-                StatusRow(theme, chip, FaceplateLayout.phoneStatus, m, ui.word, feed, onWord, openSheet)   // (F, iOS 836a983: the firmware's name)
-            } else if (portrait) {
-                StatusRow(theme, chip, FaceplateLayout.padStatus,
-                          FaceplateLayout.Mapper(FaceplateLayout.Kind.PAD_PORTRAIT.ref, PSize(w, h)), ui.word, feed, onWord, openSheet)
-            } else {
-                Grabber(theme, 88f, 40f, 20f, openSheet, Modifier.centredAt(w / 2, 22f, 88f, 44f))
-            }
-        }
-        ProtectedDisplay(feed, theme, box.w, ui, Modifier.centredAt(w / 2, h / 2, box.w, box.h), height = box.h)
     }
 }

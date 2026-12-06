@@ -57,9 +57,21 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
     LaunchedEffect(a) {
         snapshotFlow { a.current?.name }.collect { ui.firmwareName = it }
     }
+    LaunchedEffect(a, ui.activePart) {
+        a.model.midi.activeTrack = ui.activePart
+    }
     androidx.compose.runtime.DisposableEffect(a, ui) {
+        a.model.midi.activeTrack = ui.activePart
         a.model.midi.onMacroCc = { idx, value -> ui.setMacroValue(idx, value) }
-        onDispose { a.model.midi.onMacroCc = null }
+        a.model.midi.onRow2Knob = { slot, delta ->
+            if (slot in 0 until ui.row2Turns.size) {
+                ui.row2Turns[slot] = ui.row2Turns[slot] + delta
+            }
+        }
+        onDispose {
+            a.model.midi.onMacroCc = null
+            a.model.midi.onRow2Knob = null
+        }
     }
     // (G, iOS dc771c8) RemoteFM1 running in the app is a cartridge target while it runs
     LaunchedEffect(a) {

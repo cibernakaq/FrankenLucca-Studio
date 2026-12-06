@@ -69,6 +69,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
@@ -175,6 +176,47 @@ fun triggerCompareLongPress(
 fun triggerCompareLongPress(feed: PanelFeed, ui: FaceplateUi): ByteArray =
     triggerCompareLongPress(ui, { feed.sysexToFirmware(it) }, { feed.requestTelemRefresh(immediate = true) })
 
+/** Tap `RST`: resets active UI page parameters (`ED_CRV op 116 subop 0`). */
+fun triggerResetPage(
+    feed: PanelFeed,
+    sendSysEx: (ByteArray) -> Boolean = { feed.sysexToFirmware(it) },
+    refreshTelem: () -> Unit = { feed.requestTelemRefresh(immediate = true) },
+): ByteArray {
+    val frame = WorkstationSysEx.resetPage()
+    sendSysEx(frame)
+    refreshTelem()
+    feed.toast.show("Reset active page", ToastCenter.Tone.NEUTRAL, 1.4)
+    return frame
+}
+
+/** Resets active parameter group (`ED_CRV op 116 subop 1`). */
+fun triggerResetGroup(
+    feed: PanelFeed,
+    sendSysEx: (ByteArray) -> Boolean = { feed.sysexToFirmware(it) },
+    refreshTelem: () -> Unit = { feed.requestTelemRefresh(immediate = true) },
+): ByteArray {
+    val frame = WorkstationSysEx.resetGroup()
+    sendSysEx(frame)
+    refreshTelem()
+    feed.toast.show("Reset parameter group", ToastCenter.Tone.NEUTRAL, 1.4)
+    return frame
+}
+
+/** Resets active track sound to init defaults (`ED_CRV op 116 subop 2`). */
+fun triggerResetTrack(
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    sendSysEx: (ByteArray) -> Boolean = { feed.sysexToFirmware(it) },
+    refreshTelem: () -> Unit = { feed.requestTelemRefresh(immediate = true) },
+): ByteArray {
+    val trk = ui.activePart.coerceIn(0, 3)
+    val frame = WorkstationSysEx.resetTrack(trk)
+    sendSysEx(frame)
+    refreshTelem()
+    feed.toast.show("Reset Track T${trk + 1} sound", ToastCenter.Tone.NEUTRAL, 1.5)
+    return frame
+}
+
 /** Hardware-style bank pill toggling the 8 under-LCD rotary knobs between PARAM 8 and MACROS 1-8. */
 @Composable
 fun WorkstationBankPill(theme: Theme, ui: FaceplateUi, scale: Float, modifier: Modifier = Modifier) {
@@ -220,7 +262,7 @@ fun WorkstationBankPill(theme: Theme, ui: FaceplateUi, scale: Float, modifier: M
     }
 }
 
-/** Slim quick-access strip for MASTER, SELECT, VALUE (PRESETS), CMP A/B, and SMAT 40 MOD GRID regardless of active knob bank. */
+/** Slim quick-access strip for MASTER, SELECT, VALUE (PRESETS), CMP A/B, SMAT 40 MOD GRID, and RST. */
 @Composable
 fun WorkstationQuickNavBar(
     theme: Theme,
@@ -231,6 +273,7 @@ fun WorkstationQuickNavBar(
 ) {
     val fontSize = max(7.5f, 9.5f * scale)
     val corner = RoundedCornerShape(50)
+    var resetDialogOpen by remember { mutableStateOf(false) }
     Row(
         modifier
             .clip(corner)
@@ -247,7 +290,7 @@ fun WorkstationQuickNavBar(
             feed = feed,
             fontSize = fontSize,
             tag = "quick-select",
-            modifier = Modifier.weight(0.92f).fillMaxHeight(),
+            modifier = Modifier.weight(0.88f).fillMaxHeight(),
         )
         QuickEncoderPill(
             label = "VAL",
@@ -256,27 +299,34 @@ fun WorkstationQuickNavBar(
             feed = feed,
             fontSize = fontSize,
             tag = "quick-presets",
-            modifier = Modifier.weight(0.92f).fillMaxHeight(),
+            modifier = Modifier.weight(0.88f).fillMaxHeight(),
         )
         QuickMasterPill(
             theme = theme,
             feed = feed,
             fontSize = fontSize,
-            modifier = Modifier.weight(0.98f).fillMaxHeight(),
+            modifier = Modifier.weight(0.94f).fillMaxHeight(),
         )
         QuickComparePill(
             theme = theme,
             feed = feed,
             ui = ui,
             fontSize = fontSize,
-            modifier = Modifier.weight(0.78f).fillMaxHeight(),
+            modifier = Modifier.weight(0.74f).fillMaxHeight(),
         )
         QuickModGridPill(
             theme = theme,
             feed = feed,
             ui = ui,
             fontSize = fontSize,
-            modifier = Modifier.weight(0.78f).fillMaxHeight(),
+            modifier = Modifier.weight(0.72f).fillMaxHeight(),
+        )
+        QuickResetPill(
+            theme = theme,
+            feed = feed,
+            fontSize = fontSize,
+            onOpenDialog = { resetDialogOpen = true },
+            modifier = Modifier.weight(0.70f).fillMaxHeight(),
         )
     }
     if (ui.modGridOpen) {
@@ -285,6 +335,172 @@ fun WorkstationQuickNavBar(
             feed = feed,
             ui = ui,
             onDismiss = { ui.modGridOpen = false },
+        )
+    }
+    if (resetDialogOpen) {
+        WorkstationResetDialog(
+            theme = theme,
+            feed = feed,
+            ui = ui,
+            onDismiss = { resetDialogOpen = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QuickResetPill(
+    theme: Theme,
+    feed: PanelFeed,
+    fontSize: Float,
+    onOpenDialog: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(theme.bed.color.copy(alpha = 0.55f))
+            .border(1.dp, Palette.recGlyph.copy(alpha = 0.35f), RoundedCornerShape(50))
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                    triggerResetPage(feed)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onOpenDialog()
+                },
+            )
+            .testTag("quick-reset")
+            .semantics { contentDescription = "Reset page or long press for reset options"; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            "RST",
+            Modifier.padding(horizontal = 2.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(fontSize * 0.90f),
+                letterSpacing = dsp(fontSize * 0.04f),
+                color = theme.label.color.copy(alpha = 0.92f),
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.0f), maxFontSize = dsp(fontSize * 0.92f)),
+        )
+    }
+}
+
+@Composable
+private fun WorkstationResetDialog(
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    onDismiss: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val trkNum = ui.activePart.coerceIn(0, 3) + 1
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .widthIn(min = 240.dp, max = 340.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Palette.sheetBackground)
+                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(16.dp))
+                .padding(16.dp)
+                .testTag("reset-dialog"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BasicText(
+                "RESET (TRACK T$trkNum)",
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontSize = dsp(13f),
+                    letterSpacing = dsp(0.8f),
+                    color = Palette.sheetText,
+                ),
+            )
+            BasicText(
+                "Choose reset scope for the active firmware patch.",
+                style = TextStyle(
+                    fontFamily = RfmFonts.ui,
+                    fontSize = dsp(12f),
+                    color = Palette.sheetMuted2,
+                ),
+            )
+            Spacer(Modifier.height(2.dp))
+            ResetOptionButton(
+                title = "Reset Page",
+                accent = theme.led.color,
+                tag = "reset-page-btn",
+            ) {
+                triggerResetPage(feed)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onDismiss()
+            }
+            ResetOptionButton(
+                title = "Reset Group",
+                accent = Palette.sheetAccent,
+                tag = "reset-group-btn",
+            ) {
+                triggerResetGroup(feed)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onDismiss()
+            }
+            ResetOptionButton(
+                title = "Reset Track Sound",
+                accent = Palette.recGlyph,
+                tag = "reset-track-btn",
+            ) {
+                triggerResetTrack(feed, ui)
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onDismiss()
+            }
+            ResetOptionButton(
+                title = "Cancel",
+                accent = Palette.sheetMuted,
+                isCancel = true,
+                tag = "reset-cancel-btn",
+            ) {
+                onDismiss()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResetOptionButton(
+    title: String,
+    accent: Color,
+    isCancel: Boolean = false,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isCancel) Color.White.copy(alpha = 0.06f) else Palette.sheetRaised)
+            .border(1.dp, if (isCancel) Palette.sheetBorder else accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+            .clickable(remember { MutableInteractionSource() }, null) { onClick() }
+            .testTag(tag)
+            .semantics { contentDescription = title; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            title,
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(12f),
+                letterSpacing = dsp(0.5f),
+                color = if (isCancel) Palette.sheetMuted2 else Palette.sheetText,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
         )
     }
 }
@@ -1146,7 +1362,7 @@ fun WorkstationEngineSwitcher(
                     ui.enginePickerOpen = !ui.enginePickerOpen
                 }
                 .testTag("engine-picker")
-                .semantics { contentDescription = "Open 56-engine picker"; role = Role.Button },
+                .semantics { contentDescription = "Open ${FRANKENLUCCA_ENGINES.size}-engine picker"; role = Role.Button },
             contentAlignment = Alignment.Center,
         ) {
             BasicText(
@@ -1220,8 +1436,9 @@ fun WorkstationPartStrip(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
-                        ui.selectedPart = part
+                        ui.optimisticPartSelect(part)
                         feed.sysexToFirmware(WorkstationSysEx.partSelect(part))
+                        feed.requestTelemRefresh(immediate = true)
                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         while (true) {
                             val ev = awaitPointerEvent(PointerEventPass.Main)
