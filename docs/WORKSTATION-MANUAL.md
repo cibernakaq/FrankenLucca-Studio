@@ -1,8 +1,8 @@
-# FrankenLucca Studio Workstation Manual (`1.1.1`)
+# FrankenLucca Studio Workstation Manual (`1.1.2`)
 
-**FrankenLucca Studio** transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.11`)**.
+**FrankenLucca Studio** (`1.1.2`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.12`)**.
 
-This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface, MIDI controller profile, synthesis engine (`64` selectable), Virtual Carts folder layout, adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, and stress benchmark in **FrankenLucca Studio `1.1.1`**. See also the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**.
+This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface, MIDI controller profile (including **Novation Launchkey 49 MK4 bidirectional DAW feedback**), synthesis engine (`64` selectable), Virtual Carts folder layout, adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, stress benchmark, and open-source support architecture in **FrankenLucca Studio `1.1.2`**. See also the **[Live `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**.
 
 ---
 
@@ -213,6 +213,16 @@ FrankenLucca Studio automatically detects your connected hardware (or lets you p
 
 > **Soft Pickup & Relative Encoders:** `ControllerTranslationState` supports soft-pickup (`PickupPending` prevents parameter jumps when switching banks or patches with absolute pots) and relative detent formats (`REL64`, `REL2C`, `RELSIGN`). Direct `CC 56..63` (Macros 1–8), `CC 80..83` (Track Volumes), and `CC 90` (`0..7` Arp Snapshots) also work across profiles.
 
+### Novation Launchkey 49 MK4 Bidirectional DAW Feedback (`LaunchkeyProfile` + `LaunchkeyDawFeedback`)
+When a **Novation Launchkey MK4** (`25/37/49/61` or `Mini MK4`) is connected over USB, FrankenLucca Studio automatically discovers the controller's dedicated **DAW port** (strictly separate from the standalone MIDI port so keys, pitch bend, and mod wheel remain untouched):
+
+- **DAW Mode Handshake:** Sends `9F 0C 7F` on connect to activate DAW Mode and `9F 0C 00` when disconnecting or disabling sync.
+- **True 7-Bit RGB Pad SysEx (`0x14` MK4 / `0x13` Mini MK4):** Streams `F0 00 20 29 02 <modelId> 01 43 <padId> <R> <G> <B> F7` (`0..127` RGB per channel, throttled `<= 30 Hz` with frame deduplication) so all 16 hardware pads dynamically mirror your active **Theme** (`Stellar Freak`, `Leviathan Teal`, `Titanium MK2`, etc.), **Active Track (`T1..T4`)**, and **Surface Mode** (`SCALE`, `DRUM`, `SMPL`, `FX`, `ARP`, `WP`).
+- **Live OLED Display SysEx (`0x20` & `0x21`):**
+  - **Stationary (`0x20`):** Shows active Track + Engine on Line 1 and active Preset / Page on Line 2.
+  - **Temporary (`0x21`):** Shows live Macro / Encoder parameter labels and values while turning encoders or changing pages.
+- **Settings Toggle (`MIDI & audio`):** Use **`Launchkey MK4 LEDs & OLED`** (`MidiSettings.launchkeyDawSync` in `MidiSheet`) to enable or disable hardware LED/OLED feedback at any time.
+
 ### MIDI Learn Mode (`Knobs from MIDI › Learn`)
 1. Open **MIDI & audio › Knobs from MIDI › Learn**. The sheet closes and outlines all 22 learnable faceplate controls (7 encoders, `MASTER`, 14 buttons).
 2. Tap any outlined control on the faceplate, then move a knob, slider, or pad on your MIDI controller to bind it immediately (`midi-map.json`).
@@ -314,3 +324,18 @@ Open **Settings › Diagnostics › Tablet Stress Benchmark** and tap **Run** to
 Each stage reports `core_load_pct`, `core_avg_us`, `core_max_us`, `xruns`, `underruns`, and `buffer_size`, concluding with a **`safeMaxSummary`** and backend recommendation (`native_so` vs `wasm3`).
 
 For detailed audio stream metrics, open **Settings › Diagnostics › Diagnostics** to inspect Oboe API/sharing/burst stats, `RFMAudioCtl` open/close counters, `PerfGuard` headroom, MIDI device logs, and link status.
+
+---
+
+## 11. Open-Source Sustainability & Support (`Settings › Support & Community`)
+
+FrankenLucca Studio keeps **100% of its `GPL-3.0-only` codebase, all 64 synthesis engines, MIDI controller profiles, `Sound Lab`, and `NATIVE MC` backend completely unlocked**—with zero subscriptions, zero paywalls, and zero nag modals during playing (`SupportCommunity.kt`).
+
+Inside **Settings › Support & Community** (and on the project showcase **[`#support`](https://cibernakaq.github.io/Felucca-Unleashed/#support)**), the project documents **4 transparent funding modes**:
+
+1. **Direct Patronage (GitHub Sponsors):** Monthly or one-time backing via [GitHub Sponsors](https://github.com/sponsors/cibernakaq) *(verified active channel)*.
+2. **Community Feature Bounties:** Transparent roadmap goals and community feature priorities in [GitHub Discussions](https://github.com/cibernakaq/Felucca-Unleashed/discussions).
+3. **Optional Studio Sound Packs:** Curated artist presets and expansions while keeping 100% of core source code `GPL-3.0-only`.
+4. **Corporate / Hardware Sponsorship:** Bronze, Silver, and Gold tiers for audio hardware and open-source studio partners (`Ko-fi` and `Polar.sh` links remain gated in the UI until creator accounts are verified).
+
+On post-v1.0 builds, a discreet card inside the pull-down sheet appears at most every 15 days (never over the playing faceplate) with **`Support / Donate`**, **`Remind in 15 days`**, and **`Don't show again`** actions.

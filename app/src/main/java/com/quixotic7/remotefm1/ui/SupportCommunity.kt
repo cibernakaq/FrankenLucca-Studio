@@ -39,20 +39,130 @@ import com.quixotic7.remotefm1.ui.sheet.divider
 import com.quixotic7.remotefm1.ui.sheet.ui
 import com.quixotic7.remotefm1.ui.theme.Palette
 
+/** Verified funding channel metadata gated by readiness flags so dead links never surface in the UI. */
+data class FundingChannel(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val url: String,
+    val tag: String,
+    val active: Boolean,
+)
+
+/** Transparent open-source sustainability mode displayed in the Support & Community sheet. */
+data class FundingMode(
+    val number: Int,
+    val title: String,
+    val summary: String,
+    val statusLabel: String,
+    val url: String? = null,
+    val tag: String? = null,
+)
+
 /**
- * Policy constants and version gating for the ethical post-v1.0 community support notice.
+ * Policy constants, channel readiness gating, and 4-mode sustainability definitions
+ * for the ethical post-v1.0 community support notice.
  * Inactive whenever [BuildConfig.VERSION_NAME] (or passed `versionName`) is `<= 1.0.0`.
  */
 object SupportNoticePolicy {
     const val FIFTEEN_DAYS_MS: Long = 15L * 24L * 60L * 60L * 1000L
 
+    // Channel readiness flags: only verified active channels appear as clickable buttons.
+    const val GITHUB_SPONSORS_ACTIVE = true
+    const val KOFI_ACTIVE = false
+    const val POLAR_ACTIVE = false
+
     const val URL_GITHUB_SPONSORS = "https://github.com/sponsors/cibernakaq"
     const val URL_KOFI = "https://ko-fi.com/cibernakaq"
     const val URL_POLAR = "https://polar.sh/cibernakaq"
+    const val URL_BOUNTIES_DISCUSSIONS = "https://github.com/cibernakaq/Felucca-Unleashed/discussions"
     const val URL_EXPANSION_PACKS = "https://github.com/cibernakaq/Felucca-Unleashed/releases"
 
     const val CORE_LICENSE_NOTE =
         "100% open-source GPL-3.0-only core. Every synth engine, MIDI profile, Sound Lab tool, and Native MC backend stays completely unlocked with zero nag modals."
+
+    val allFundingChannels: List<FundingChannel> = listOf(
+        FundingChannel(
+            id = "github_sponsors",
+            title = "GitHub Sponsors",
+            subtitle = "Direct patronage (@cibernakaq)",
+            url = URL_GITHUB_SPONSORS,
+            tag = "support-link-github",
+            active = GITHUB_SPONSORS_ACTIVE,
+        ),
+        FundingChannel(
+            id = "kofi",
+            title = "Ko-fi",
+            subtitle = "Tip jar",
+            url = URL_KOFI,
+            tag = "support-link-kofi",
+            active = KOFI_ACTIVE,
+        ),
+        FundingChannel(
+            id = "polar",
+            title = "Polar.sh Feature Goals",
+            subtitle = "Community bounties",
+            url = URL_POLAR,
+            tag = "support-link-polar",
+            active = POLAR_ACTIVE,
+        ),
+        FundingChannel(
+            id = "bounties",
+            title = "Community Feature Bounties",
+            subtitle = "Roadmap goals in Discussions",
+            url = URL_BOUNTIES_DISCUSSIONS,
+            tag = "support-link-bounties",
+            active = true,
+        ),
+        FundingChannel(
+            id = "expansion_packs",
+            title = "Optional Studio Sound Packs",
+            subtitle = "Curated banks & packs",
+            url = URL_EXPANSION_PACKS,
+            tag = "support-link-packs",
+            active = true,
+        ),
+    )
+
+    /** Only verified, live funding channels; prevents 404/403 dead links in Settings. */
+    val activeFundingChannels: List<FundingChannel>
+        get() = allFundingChannels.filter { it.active }
+
+    /** Explicit 4-mode open-source sustainability architecture. */
+    val fundingModes: List<FundingMode> = listOf(
+        FundingMode(
+            number = 1,
+            title = "1. Direct Patronage (GitHub Sponsors)",
+            summary = "Monthly or one-time backing for core C/C++ DSP, firmware & Android Studio.",
+            statusLabel = if (GITHUB_SPONSORS_ACTIVE) "Live now" else "Pending",
+            url = if (GITHUB_SPONSORS_ACTIVE) URL_GITHUB_SPONSORS else null,
+            tag = "funding-mode-1",
+        ),
+        FundingMode(
+            number = 2,
+            title = "2. Community Feature Bounties",
+            summary = "Public roadmap priorities and feature goals discussed with contributors.",
+            statusLabel = "GitHub Discussions",
+            url = URL_BOUNTIES_DISCUSSIONS,
+            tag = "funding-mode-2",
+        ),
+        FundingMode(
+            number = 3,
+            title = "3. Optional Studio Sound Packs",
+            summary = "Modest-cost artist presets & banks while keeping 100% of code GPL-3.0-only.",
+            statusLabel = "Releases",
+            url = URL_EXPANSION_PACKS,
+            tag = "funding-mode-3",
+        ),
+        FundingMode(
+            number = 4,
+            title = "4. Corporate / Hardware Sponsorship",
+            summary = "Bronze, Silver & Gold tiers for audio hardware and open-source studio partners.",
+            statusLabel = if (GITHUB_SPONSORS_ACTIVE) "GitHub Sponsors" else "Contact",
+            url = if (GITHUB_SPONSORS_ACTIVE) URL_GITHUB_SPONSORS else null,
+            tag = "funding-mode-4",
+        ),
+    )
 
     /**
      * Returns `true` only when [versionName] is strictly greater than `"1.0.0"` (e.g. `"1.0.1"`, `"1.1.0"`, `"2.0.0"`).
@@ -276,25 +386,54 @@ fun SupportAndCommunitySection(
         )
         Box(Modifier.height(10.dp))
     }
-    val links = listOf(
-        Triple("GitHub Sponsors", "cibernakaq", "support-link-github" to SupportNoticePolicy.URL_GITHUB_SPONSORS),
-        Triple("Ko-fi", "Tip jar", "support-link-kofi" to SupportNoticePolicy.URL_KOFI),
-        Triple("Polar.sh Feature Goals", "Community bounties", "support-link-polar" to SupportNoticePolicy.URL_POLAR),
-        Triple("Original Expansion Packs", "Optional sound banks", "support-link-packs" to SupportNoticePolicy.URL_EXPANSION_PACKS),
-    )
+    val channels = SupportNoticePolicy.activeFundingChannels
     SheetList {
-        links.forEachIndexed { idx, (title, subtitle, tagAndUrl) ->
-            val (tag, url) = tagAndUrl
+        channels.forEachIndexed { idx, channel ->
             SupportLinkRow(
-                title = title,
-                value = subtitle,
-                divider = idx < links.lastIndex,
-                tag = tag,
-                onClick = { runCatching { uri.openUri(url) } },
+                title = channel.title,
+                value = channel.subtitle,
+                divider = idx < channels.lastIndex,
+                tag = channel.tag,
+                onClick = { runCatching { uri.openUri(channel.url) } },
+            )
+        }
+    }
+    Box(Modifier.height(10.dp))
+    SheetList {
+        SupportNoticePolicy.fundingModes.forEachIndexed { idx, mode ->
+            FundingModeRow(
+                mode = mode,
+                divider = idx < SupportNoticePolicy.fundingModes.lastIndex,
+                onClick = mode.url?.let { url -> { runCatching { uri.openUri(url) } } },
             )
         }
     }
     SheetNote(SupportNoticePolicy.CORE_LICENSE_NOTE)
+}
+
+@Composable
+private fun FundingModeRow(
+    mode: FundingMode,
+    divider: Boolean,
+    onClick: (() -> Unit)?,
+) {
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .divider(divider)
+        .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base }
+        .let { base -> if (mode.tag != null) base.testTag(mode.tag) else base }
+        .padding(horizontal = 16.dp, vertical = 10.dp)
+    Column(rowModifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(mode.title, Modifier.weight(1f), style = ui(14, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(mode.statusLabel, style = ui(12, 500, Palette.sheetMuted2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(mode.summary, style = ui(12, 400, Palette.sheetMuted))
+    }
 }
 
 @Composable

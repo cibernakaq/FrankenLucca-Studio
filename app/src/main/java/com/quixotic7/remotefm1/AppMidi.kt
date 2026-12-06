@@ -21,6 +21,9 @@ import com.quixotic7.remotefm1.midi.Action
 import com.quixotic7.remotefm1.midi.ControllerInput
 import com.quixotic7.remotefm1.midi.ControllerTranslationState
 import com.quixotic7.remotefm1.midi.EncoderMode
+import com.quixotic7.remotefm1.midi.LaunchkeyDawFeedback
+import com.quixotic7.remotefm1.midi.LaunchkeyDawState
+import com.quixotic7.remotefm1.midi.LaunchkeyProfile
 import com.quixotic7.remotefm1.midi.LearnEngine
 import com.quixotic7.remotefm1.midi.MidiControllerProfile
 import com.quixotic7.remotefm1.midi.MidiControllerRegistry
@@ -44,6 +47,7 @@ import com.quixotic7.remotefm1.ui.faceplate.PanelKnob
 import com.quixotic7.remotefm1.ui.faceplate.ToastCenter
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.triggerMidiPanic
+import com.quixotic7.remotefm1.ui.theme.ThemeTokens
 import kotlinx.coroutines.delay
 import java.util.concurrent.ConcurrentHashMap
 
@@ -86,6 +90,13 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
     val omxTarget = PanelOmxTarget(feed)
     val omx: OmxLink
     val move: com.quixotic7.remotefm1.move.MoveLink
+    val launchkeyDaw = LaunchkeyDawFeedback(ctx)
+    var launchkeyDawStatus by mutableStateOf<String?>(null)
+        private set
+    @Volatile private var dawStateProvider: (() -> LaunchkeyDawState?)? = null
+    @Volatile private var dawParamLabelProvider: ((Int) -> String?)? = null
+    private var lastDawPageName: String? = null
+    private val fallbackTheme by lazy { ThemeTokens(ThemeTokens.FALLBACK).presets[0] }
 
     init {
         store.follow { e, sp ->
@@ -110,6 +121,9 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         omx.auto()
         move = makeMove(ctx)
         move.auto()
+        launchkeyDaw.onStatusChanged = { label -> mainHandler.post { launchkeyDawStatus = label } }
+        launchkeyDaw.start()
+        launchkeyDaw.setEnabled(settings.launchkeyDawSync)
     }
 
     // ---------------------------------------------------------------- the settings (iOS CorePlayer.midiSettings)
@@ -183,16 +197,29 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
                                 onRow2Knob?.invoke(slot, delta)
                             }
                         }
+                        if (profile == MidiControllerProfile.NOVATION_LK_MK4 || LaunchkeyProfile.isLaunchkey(desc)) {
+                            val label = dawParamLabelProvider?.invoke(action.knobIndex)
+                                ?: LaunchkeyProfile.MACRO_NAMES.getOrElse(action.knobIndex) { "K${action.knobIndex + 1}" }
+                            val valText = action.value?.toString() ?: "${if (action.delta > 0) "+" else ""}${action.delta}"
+                            launchkeyDaw.showTempParam(label, valText)
+                        }
                     }
                 }
                 is Action.Macro -> {
                     val out = action.toMidiBytes()
                     engine.midiIn(out, 0, out.size)
                     onMacroCc?.let { cb -> mainHandler.post { cb(action.macroIndex, action.value) } }
+                    if (profile == MidiControllerProfile.NOVATION_LK_MK4 || LaunchkeyProfile.isLaunchkey(desc)) {
+                        val label = LaunchkeyProfile.MACRO_NAMES.getOrElse(action.macroIndex) { "MAC ${action.macroIndex + 1}" }
+                        launchkeyDaw.showTempParam(label, "${action.value}")
+                    }
                 }
                 is Action.TrackVolume -> {
                     val out = action.toMidiBytes()
                     engine.midiIn(out, 0, out.size)
+                    if (profile == MidiControllerProfile.NOVATION_LK_MK4 || LaunchkeyProfile.isLaunchkey(desc)) {
+                        launchkeyDaw.showTempParam("T${action.trackIndex + 1} VOL", "${action.value}")
+                    }
                 }
                 is Action.DrumPad -> {
                     val out = action.toMidiBytes()
@@ -205,6 +232,9 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
                 is Action.ArpSnapshot -> {
                     val out = action.toMidiBytes()
                     engine.midiIn(out, 0, out.size)
+                    if (profile == MidiControllerProfile.NOVATION_LK_MK4 || LaunchkeyProfile.isLaunchkey(desc)) {
+                        launchkeyDaw.showTempParam("ARP SNAP", "SLOT ${action.slot + 1}")
+                    }
                 }
                 is Action.Note -> {
                     val out = action.toMidiBytes()
@@ -254,6 +284,28 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         val m = settings
         engine.setMidi(m.keyChannel.engineValue, m.transpose, m.keyNotesToFirmware, m.useLearnedMap)
         link.setKeyTouch(m.keyTouchFlags)
+        launchkeyDaw.setEnabled(m.launchkeyDawSync)
+    }
+
+    /** Attaches live UI state & slot-label providers for Launchkey MK4 DAW pad & OLED feedback. */
+    fun attachUiState(stateProvider: () -> LaunchkeyDawState?, paramLabelProvider: (Int) -> String?) {
+        dawStateProvider = stateProvider
+        dawParamLabelProvider = paramLabelProvider
+    }
+
+    /** Periodic main-thread sync pushing updated Theme/Track/Surface/OLED frames to Launchkey MK4 DAW port. */
+    fun syncLaunchkeyDaw(nowMs: Long = android.os.SystemClock.elapsedRealtime()) {
+        val state = dawStateProvider?.invoke() ?: LaunchkeyDawState(
+            theme = fallbackTheme,
+            activeTrack = activeTrack.coerceIn(0, 3),
+        )
+        val prevPage = lastDawPageName
+        if (prevPage != null && prevPage != state.pageName) {
+            launchkeyDaw.showTempParam("PAGE", state.pageName, nowMs)
+        }
+        lastDawPageName = state.pageName
+        launchkeyDaw.syncState(state, nowMs)
+        launchkeyDaw.tick(nowMs)
     }
 
     /** Learn: the sheet closes, the faceplate picks controls (a MIDI input on: All when it was None) */
@@ -262,8 +314,8 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         learn.start(ui)
     }
 
-    /** the app going away: the OMX's LEDs and screen cleared, the Move's project saved */
-    fun willClose() { omx.willClose(); move.flush() }
+    /** the app going away: the OMX's LEDs and screen cleared, the Move's project saved, Launchkey DAW disabled */
+    fun willClose() { omx.willClose(); move.flush(); launchkeyDaw.willClose() }
 
     private fun makeMove(ctx: Context): com.quixotic7.remotefm1.move.MoveLink {
         val p = object : com.quixotic7.remotefm1.move.MovePrefs {

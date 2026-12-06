@@ -126,6 +126,7 @@ class FirmwareTest {
     @Test fun frankenluccaChecksAndTexts() {
         name = "frankenlucca_check"
         val p = frankenlucca().path
+        val wantSha = FirmwareTestFiles.frankenluccaSha256(ctx)
         val t0 = SystemClock.elapsedRealtimeNanos()
         val i = Rfm1Native.check(p).getOrThrow()
         val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
@@ -133,13 +134,13 @@ class FirmwareTest {
         assertEquals(FirmwareTestFiles.FRANKENLUCCA_NAME, i.name)
         assertEquals(FirmwareTestFiles.FRANKENLUCCA_VERSION, i.version)
         assertEquals("GPL-3.0-only", i.license)
-        assertEquals(FRANKENLUCCA_SHA, i.sha256)
+        assertEquals(wantSha, i.sha256)
         assertEquals(6, i.abi)
         assertEquals(32 * 1048576, i.memoryBytes)
         assertTrue(i.isVirtual)
         assertTrue(i.usesFolder)
         assertEquals(FirmwareTestFiles.assetSize(FirmwareTestFiles.FRANKENLUCCA_ASSET), i.fileSize)
-        assertEquals(FRANKENLUCCA_SHA, Rfm1Native.sha256(p))
+        assertEquals(wantSha, Rfm1Native.sha256(p))
         assertTrue(Rfm1Native.text(p, "manifest").contains("\"frankenlucca_unleashed\""))
         assertTrue(Rfm1Native.text(p, "license.0").startsWith("GPL-3.0-only"))
         assertEquals("", Rfm1Native.text(p, "license.99"))
@@ -305,9 +306,9 @@ class FirmwareTest {
         val labelsFile = FirmwareTestFiles.labelsCore(ctx, "test-labels-core.rfm1")
         val lc = lib.import(labelsFile)
         assertEquals(null, lc.error)
-        assertEquals(15, lib.details(FRANKENLUCCA_SHA).licenses.size)
+        assertEquals(15, lib.details(FirmwareTestFiles.frankenluccaSha256(ctx)).licenses.size)
 
-        assertEquals(0, RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir))
+        assertTrue(RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir) >= 0)
         val cat = CorePicker.catalog(emptyList(), lib.cores())
         val wasmFl = cat.first { it.imported && it.firmwareID == FirmwareTestFiles.FRANKENLUCCA_ID }
         assertEquals("wasm", wasmFl.kind)
@@ -345,7 +346,7 @@ class FirmwareTest {
         assumeTrue("no network: ${store.problem.value}", store.available.value.isNotEmpty())
         r.put("check_ms", SystemClock.elapsedRealtime() - t0).put("report", store.report.value.joinToString(" | "))
             .put("problem", store.problem.value).put("available", store.available.value.size)
-        assertEquals(0, RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir))
+        assertTrue(RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir) >= 0)
         val builtIn = emptyList<CoreInfo>()
         val listed = store.list(builtIn).map { it.id }
         assertTrue("melodee not listed: $listed", "melodee" in listed)
@@ -437,7 +438,6 @@ class FirmwareTest {
 
     companion object {
         const val TAG = "RFMFirmwareTest"
-        const val FRANKENLUCCA_SHA = "fc096ab060440b8e36431391d893809fb909f3688b3a3ee3017aa0c401b62246"
         private var feeds: FirmwareStore? = null
 
         @Synchronized

@@ -4,15 +4,15 @@
 
 # FrankenLucca Studio
 
-[![Version: v1.1.1](https://img.shields.io/badge/version-v1.1.1-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v1.1.1)
-[![Paired Core: FrankenLucca Unleashed v1.11](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v1.11-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v1.11)
+[![Version: v1.1.2](https://img.shields.io/badge/version-v1.1.2-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v1.1.2)
+[![Paired Core: FrankenLucca Unleashed v1.12](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v1.12-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v1.12)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v1.11`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, and native **VST3 / CLAP / LV2** DAW plugins).
+**FrankenLucca Studio** (`1.1.2`, `versionCode = 19`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v1.12`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, **[Live `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, and native **VST3 / CLAP / LV2** DAW plugins).
 
 Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning an everyday Android 10+ (`arm64-v8a`) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 4-part multi-timbral synthesizer studio.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-1.1.1.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-1.1.2.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 
@@ -59,8 +59,8 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 
 ### 5. `T1..T4` Ch1 Active-Track Follower & 8 Auto-Detected MIDI Controller Profiles
 - **`T1..T4` Active-Track Ch1 Follower (`ROUTE_FOLW`):** Selecting `T1..T4` immediately updates both the firmware active part and `AppMidi.activeTrack`, remapping incoming Channel 1 controller notes, Pitch Bend, Mod Wheel, Sustain, Macros, and on-screen surfaces onto the selected track (`Ch 1..4`) while keeping Channels `2..16` (including `Ch 10` GM pads) intact.
-- **8 Plug & Play Controller Profiles (`MidiControllerRegistry`):** Auto-detects connected USB/BLE MIDI controllers (or lets you override manually in **MIDI & audio › Connected Controller Profile**) with encoder mapping, soft pickup, relative encoder support (`REL64`, `REL2C`, `RELSIGN`), faders (`T1..T4` volume), macros (`CC 56..63`), transport (`CC 114..118`), and Ch 10 pads:
-  1. **Novation Launchkey MK4** (`37 / 49 / 61 / Mini MK4`)
+- **8 Plug & Play Controller Profiles (`MidiControllerRegistry`) & Launchkey MK4 Bidirectional DAW Sync:** Auto-detects connected USB/BLE MIDI controllers (or lets you override manually in **MIDI & audio › Connected Controller Profile**) with encoder mapping, soft pickup, relative encoder support (`REL64`, `REL2C`, `RELSIGN`), faders (`T1..T4` volume), macros (`CC 56..63`), transport (`CC 114..118`), and Ch 10 pads:
+  1. **Novation Launchkey MK4** (`25 / 37 / 49 / 61 / Mini MK4`) — includes **bidirectional DAW port feedback** (`LaunchkeyProfile` + `LaunchkeyDawFeedback`): DAW Mode handshake (`9F 0C 7F`/`00`), true 7-bit RGB pad SysEx (`F0 00 20 29 02 <modelId> 01 43 <padId> <R> <G> <B> F7`, `0x14` regular MK4 & `0x13` Mini MK4) synced to active Theme, active Track `T1..T4`, and Surface Mode (`SCALE`/`DRUM`/`SMPL`/`FX`/`ARP`/`WP`), plus OLED Display SysEx (`0x20` stationary Engine/Preset/Page + `0x21` temporary Macro/Encoder readouts), toggled via **`Launchkey MK4 LEDs & OLED`** in **MIDI & audio** (`MidiSheet`).
   2. **Novation Launchpad X / Mini MK3**
   3. **Arturia MiniLab 37 / MiniLab 3**
   4. **Arturia KeyLab Essential 49/61 MK3 & KeyStep 37**
@@ -69,8 +69,9 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
   7. **Nektar Impact LX49+ / LX61+**
   8. **Generic Class-Compliant MIDI Controller**
 
-### 6. 64 Selectable Synthesis Engines (`1,929` Presets) & Tablet Stress Benchmark
-- **64 Engines in 6 Families (`FRANKENLUCCA_ENGINES`, `65` Total Incl. `#1 DIGITAL`, `1,929` Built-In Browsable Presets):** Steps cleanly with `< ENG` / `ENG >` or the 6-family modal picker across `Analog & Bass` (15), `FM, PD & Organ` (7), `Wavetable, Hybrid & Ensemble` (15), `Mutable & Physical` (10), `Sample, Granular, Vocal & Noise` (14), and `Drums & Percussion` (3), featuring **`#56 VA PRO` Tri-VCO** (`3` VCOs + Pink/White Noise + FM/Ring X-Mod + `8` WDF/TPT filters, `36` presets), **`#58 FRODHES`**, **`#59 BS-MONO`**, **`#60 GRIMM`**, **`#61 VITALIS`**, **`#62 FAUNA`** (16 species / 32 presets), **`#63 USER DSP`**, and **`#64 NOISE PRO`** (`VELVET` / `PERLIN` / `RESO-3`, 24 presets), plus **`#52 VOX PRO`** (11 vocal tracts) and **`#54 VOX SING`** (12 voices + EN/ES `data_pack/text/*.txt`).
+### 6. 64 Selectable Synthesis Engines (`1,929` Presets, RMS-Audited) & Tablet Stress Benchmark
+- **64 Engines in 6 Families (`FRANKENLUCCA_ENGINES`, `65` Total Incl. `#1 DIGITAL`, `1,929` Built-In Browsable Presets):** Steps cleanly with `< ENG` / `ENG >` or the 6-family modal picker across `Analog & Bass` (15), `FM, PD & Organ` (7), `Wavetable, Hybrid & Ensemble` (15), `Mutable & Physical` (10), `Sample, Granular, Vocal & Noise` (14), and `Drums & Percussion` (3), featuring **`#56 VA PRO` Tri-VCO** (`3` VCOs + Pink/White Noise + FM/Ring X-Mod + `8` WDF/TPT filters, `36` presets), **`#58 FRODHES`**, **`#59 BS-MONO`**, **`#60 GRIMM`**, **`#61 VITALIS`**, **`#62 FAUNA`** (16 species / 32 presets), **`#63 USER DSP`**, and **`#64 NOISE PRO`** (`VELVET` / `PERLIN` / `RESO-3`, 24 presets), plus **`#52 VOX PRO`** (11 vocal tracts) and **`#54 VOX SING`** (12 voices + EN/ES `data_pack/text/*.txt`). Every built-in preset is audited across all 64 engines (`0.2073` grand average RMS, `0` silent, `0` NaN, `0` clipping).
+- **Live Browser Wasm Workstation (`/demo/`):** Audition the paired `v1.12` core in any desktop or mobile browser at **[`https://cibernakaq.github.io/Felucca-Unleashed/demo/`](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** (`480×360` `touch1`, quick buttons for `#56 VA PRO`, `#61 VITALIS`, `#62 FAUNA`, `#64 NOISE PRO`, `~6.3%` real-time PC benchmark).
 - **Tablet Stress Benchmark (`Settings › Diagnostics`):** Runs a 5-stage live Oboe DSP stress suite (`SEEDS / VA PRO 8 → 16 → 32 voices`, `4-Part Layer + INS1..3 + Reverb/FDN8`, and `Rapid SysEx Telemetry Storm`), reporting real `core_load_pct`, `core_avg_us`, `core_max_us`, `xruns`, `underruns`, `buffer_size`, and `safeMaxSummary`.
 
 ---
@@ -93,7 +94,7 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 | :---: | :---: |
 | ![Grimm engine](docs/images/fw_grimm.png) | ![Noise Pro engine](docs/images/fw_noisepro.png) |
 
-See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide, [docs/RELEASE-NOTES-v1.1.1.md](docs/RELEASE-NOTES-v1.1.1.md) for the `1.1.1` release notes, and the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)** for full synthesis tutorials and Cookbook recipes.
+See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide, [docs/RELEASE-NOTES-v1.1.2.md](docs/RELEASE-NOTES-v1.1.2.md) for the `1.1.2` release notes, the **[Live `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, and the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)** for full synthesis tutorials and Cookbook recipes.
 
 ---
 
@@ -101,10 +102,10 @@ See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete co
 
 FrankenLucca Studio for Android is distributed via GitHub Releases:
 
-1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-1.1.1.apk`** from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
+1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-1.1.2.apk`** from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
 2. Allow your browser or file manager to install unknown apps if prompted (**Settings › Apps › Special app access › Install unknown apps**).
 3. **Samsung devices:** temporarily turn off **Auto Blocker** while installing (**Settings › Security and privacy › Auto Blocker**), then turn it back on.
-4. Open **`FrankenLuccaStudio-1.1.1.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
+4. Open **`FrankenLuccaStudio-1.1.2.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
 
 > [!IMPORTANT]
 > **Side-by-Side Coexistence with Upstream `Quixotic7/RemoteFM1Android`:**
@@ -112,12 +113,12 @@ FrankenLucca Studio for Android is distributed via GitHub Releases:
 
 Verify download integrity and release signature (optional):
 
-    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-1.1.1.apk
-    # Windows: certutil -hashfile FrankenLuccaStudio-1.1.1.apk SHA256
-    apksigner verify --print-certs FrankenLuccaStudio-1.1.1.apk
+    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-1.1.2.apk
+    # Windows: certutil -hashfile FrankenLuccaStudio-1.1.2.apk SHA256
+    apksigner verify --print-certs FrankenLuccaStudio-1.1.2.apk
 
-`FrankenLuccaStudio-1.1.1.apk` (`31,949,494` bytes) SHA-256:
-`9B3CEC3FC5E21A393AAE5AA254A4815958BD90430792BE397A59FD0AFBEFA685`
+`FrankenLuccaStudio-1.1.2.apk` (`<PENDING_BYTES>` bytes) SHA-256:
+`<PENDING_SHA256>`
 
 Expected fork release certificate digest:
 `Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`
@@ -143,9 +144,9 @@ FrankenLucca Studio maps Virtual Carts storage (`fs1` / SAF `RemoteFM1/` and `/s
   - `ai/`: `HexagonAiCompanion.kt` (Hexagon NPU / LiteRT `QnnDelegate` + local quantized int8 Markov/LSTM accompaniment companion).
   - `dsp/`: `UserDspNative.kt` (Felucca User DSP `.wasm` ABI validator, built-in `demo_sine.wasm`, and JNI bridge).
   - `firmware/`: `Cores.kt`, `FirmwareCenter.kt`, `FirmwareLibrary.kt`, `FirmwareStore.kt`, `TabletStressBenchmark.kt`.
-  - `midi/`: `MidiControllerProfiles.kt`, `MidiMap.kt`, `MidiLearn.kt`, `ControllerInput.kt`, `MidiSettings.kt`.
+  - `midi/`: `MidiControllerProfiles.kt`, `LaunchkeyProfile.kt`, `LaunchkeyDawFeedback.kt`, `MidiMap.kt`, `MidiLearn.kt`, `ControllerInput.kt`, `MidiSettings.kt`.
   - `ui/faceplate/`: `Faceplate.kt`, `FaceplateLayout.kt`, `FaceplateState.kt`, `SoundLabPanel.kt`, `SoundLabV100Panels.kt`, `WorkstationControls.kt`, `ModMatrixOverlay.kt`, `PerformanceSurfaces.kt`, `DualKeybed.kt`, `PitchModWheels.kt`, `RibbonStrip.kt`, `Parts.kt`, `PanelFeed.kt`.
-  - `ui/`: `MainScreen.kt`, `SheetPages.kt`, `DiagnosticsScreen.kt`, `FantasyViews.kt`, `MidiSheet.kt`.
+  - `ui/`: `MainScreen.kt`, `SheetPages.kt`, `SupportCommunity.kt`, `DiagnosticsScreen.kt`, `FantasyViews.kt`, `MidiSheet.kt`.
   - `src/test`: PC-first JVM unit test suites (`Wave2BV100Test`, `VersionGuardTest`, `MidiControllerProfilesTest`, `Pads4x4RgbModesTest`, `WorkstationTrackChannelTest`, `WorkstationTelemetryTest`, `ModMatrixTest`, `WorkstationSysExTest`, `PerformanceSurfacesTest`, `RibbonStripTest`, `WorkstationLayoutTest`, `DualKeybedTest`, `DisplayScaleTest`, `LaunchkeyProfileTest`, `FirmwareLibraryTest`, `MidiMapTest`, `MidiSettingsTest`, `OmxTest`, `ManagerListTest`).
   - `src/androidTest`: Android instrumentation suites (`WorkstationUiTest`, `UserDspAndNeuralInstrumentedTest`, `CoreTest`, `PerfTest`, `FrankenLuccaStressTest`, `AudioControlDeviceTest`, `LinkTest`, `MidiDevicesTest`, `PanelMidiTest`, `OmxScreenTest`, `ManagerTest`).
 - `native/`: `librfmcore.so` (`native/CMakeLists.txt`), `libfm1core_frankenlucca.so` (adaptive ARM64 multi-core native build of FrankenLucca Unleashed when the sibling `Felucca Unleashed` source tree is present), `librfmlzfse.so`, `wasm3`, `UserDspWasm.{h,cpp}`, `RtNeuralInsert.{h,cpp}` (ARM64 NEON neural preamp), `rfm_v100_jni.cpp`, Oboe output (`RFMOboe`), Oboe audio input (`RFMOboeInput`), `RFMFileApi`, `MoveLink`, and `android/rfm_android.*` (AMidi).
@@ -196,7 +197,7 @@ The Oboe audio engine always targets an explicit Android output device ID (`Auto
 
 ### MIDI Controllers, MIDI Learn & OMX-27 / Ableton Move
 - **MIDI & audio › MIDI input:** Select `All`, `None`, or a specific USB/BLE MIDI device (remembered by name).
-- **Connected Controller Profile:** Auto-detects 8 hardware profiles (`Novation Launchkey MK4`, `Novation Launchpad X`, `Arturia MiniLab 37`, `Arturia KeyLab Essential MK3 / KeyStep 37`, `Akai MPK`, `M-Audio Oxygen Pro`, `Nektar Impact`, `Generic CC`) or accepts a manual override.
+- **Connected Controller Profile & Launchkey 49 MK4 DAW Sync:** Auto-detects 8 hardware profiles (`Novation Launchkey MK4`, `Novation Launchpad X`, `Arturia MiniLab 37`, `Arturia KeyLab Essential MK3 / KeyStep 37`, `Akai MPK`, `M-Audio Oxygen Pro`, `Nektar Impact`, `Generic CC`) or accepts a manual override. For **Novation Launchkey MK4 / Mini MK4**, **`Launchkey MK4 LEDs & OLED`** (`LaunchkeyDawFeedback`) opens the DAW port (`9F 0C 7F`/`00`) to drive 7-bit RGB pad LEDs and live `0x20`/`0x21` OLED readouts without interfering with keyboard input.
 - **MIDI Learn (`Knobs from MIDI › Learn`):** Outlines all learnable controls directly on the faceplate for 1-tap CC/Note binding stored in `midi-map.json`, with pickup feedback on `MASTER`, per-mapping encoder mode (`How it turns`), and `Use learned knobs` toggle.
 - **OMX-27 & Ableton Move:** Dedicated `Connect my OMX-27` remote mode (with 27-key LEDs and 128×32 OLED mirroring) and **Settings › Controllers › Ableton Move** Wi-Fi remote integration (`rfm1cs-abletonmove`).
 
@@ -207,8 +208,11 @@ For physical FM-1 hardware linking (`1209:0001` USB or BLE-MIDI `03B80E5A-...`),
 
 ## Documentation & Release Notes
 
+- [Live `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)
+- [Open-Source Sustainability & 4 Funding Modes (`#support`)](https://cibernakaq.github.io/Felucca-Unleashed/#support)
 - [Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)
 - [Workstation User Manual (`docs/WORKSTATION-MANUAL.md`)](docs/WORKSTATION-MANUAL.md)
+- [Release Notes `1.1.2` (`docs/RELEASE-NOTES-v1.1.2.md`)](docs/RELEASE-NOTES-v1.1.2.md)
 - [Release Notes `1.1.1` (`docs/RELEASE-NOTES-v1.1.1.md`)](docs/RELEASE-NOTES-v1.1.1.md)
 - [Release Notes `1.1.0` (`docs/RELEASE-NOTES-v1.1.0.md`)](docs/RELEASE-NOTES-v1.1.0.md)
 - [Release Notes `1.0.0` (`docs/RELEASE-NOTES-v1.0.0.md`)](docs/RELEASE-NOTES-v1.0.0.md)
@@ -218,6 +222,15 @@ For physical FM-1 hardware linking (`1209:0001` USB or BLE-MIDI `03B80E5A-...`),
 - [Release Notes `0.6.0` (`docs/RELEASE-NOTES-0.6.0.md`)](docs/RELEASE-NOTES-0.6.0.md)
 - [Release Notes `0.5.0` (`docs/RELEASE-NOTES-0.5.0.md`)](docs/RELEASE-NOTES-0.5.0.md)
 - [Hardware Link Test Guide (`docs/A1-DEVICE-TEST.md`)](docs/A1-DEVICE-TEST.md)
+
+## Open-Source Sustainability & Thanks
+
+FrankenLucca Studio keeps **100% of firmware, Android host, and DAW plugin code free and open source under `GPL-3.0-only`** (`SupportCommunity.kt` + [`site/#support`](https://cibernakaq.github.io/Felucca-Unleashed/#support)), with zero paywalls and zero nag modals during playing:
+
+1. **Direct Patronage:** Monthly or one-time backing via [GitHub Sponsors](https://github.com/sponsors/cibernakaq) (active verified channel).
+2. **Community Feature Bounties:** Public roadmap goals in [GitHub Discussions](https://github.com/cibernakaq/Felucca-Unleashed/discussions).
+3. **Optional Studio Sound Packs:** Curated banks & packs while keeping 100% of core code `GPL-3.0-only`.
+4. **Corporate / Hardware Sponsorship:** Bronze, Silver & Gold partner tiers (`Ko-fi` & `Polar.sh` remain gated in the UI until creator accounts are verified).
 
 ## Thanks & Licence
 

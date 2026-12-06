@@ -53,6 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.quixotic7.remotefm1.AppMidi
+import com.quixotic7.remotefm1.AppModel
 import com.quixotic7.remotefm1.midi.ControllerInput
 import com.quixotic7.remotefm1.midi.KeyChannel
 import com.quixotic7.remotefm1.midi.MidiMap
@@ -159,10 +161,38 @@ fun MidiModeList(store: MidiMapStore, src: String) {
               "guesses it; change it if the knob jumps or turns the wrong way.")
 }
 
+/** Launchkey MK4 / Mini MK4 DAW Port SysEx RGB LEDs & OLED Display toggle card. */
+@Composable
+fun LaunchkeyDawSyncCard(midi: AppMidi, top: Int = 12) {
+    val ms = midi.settings
+    val status = midi.launchkeyDawStatus
+    SheetList(Modifier.padding(top = top.dp)) {
+        SheetToggle(
+            title = "Launchkey MK4 LEDs & OLED",
+            on = ms.launchkeyDawSync,
+            divider = false,
+            tag = "toggle-launchkey-daw-sync",
+        ) { on ->
+            midi.update(ms.copy(launchkeyDawSync = on))
+        }
+    }
+    SheetNote(
+        if (!ms.launchkeyDawSync) {
+            "Launchkey MK4 DAW SysEx feedback (RGB pads and OLED display) is off."
+        } else if (status != null) {
+            "DAW port synced: $status (RGB pads + OLED)."
+        } else {
+            "Syncs Launchkey MK4 / Mini MK4 RGB pad colors and OLED display over the DAW port without touching keys."
+        },
+        if (ms.launchkeyDawSync && status != null) Palette.linkedDot else Palette.sheetMuted,
+    )
+}
+
 /** Knobs from MIDI: Learn, Use learned knobs, Knob speed, the mappings, Clear all */
 @Composable
 fun MidiMapSection(store: MidiMapStore, useMap: Boolean?, setUseMap: (Boolean) -> Unit, names: ButtonNames,
                    pickMode: (String) -> Unit, learn: () -> Unit, top: Int = 20) {
+    AppModel.peek()?.midi?.let { LaunchkeyDawSyncCard(it) }
     store.gen
     val maps = store.mappings
     var confirming by remember { mutableStateOf(false) }

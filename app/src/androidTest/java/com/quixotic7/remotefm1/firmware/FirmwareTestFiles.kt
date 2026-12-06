@@ -5,6 +5,7 @@ package com.quixotic7.remotefm1.firmware
 import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * Shared androidTest helper for copying bundled `.rfm1` firmware assets into cache with
@@ -20,6 +21,7 @@ object FirmwareTestFiles {
     const val LABELS_CORE_FILE = "labels_core.rfm1"
 
     private val expectedSizes = HashMap<String, Long>()
+    private val expectedSha256s = HashMap<String, String>()
 
     @Synchronized
     fun assetSize(assetPath: String): Long {
@@ -38,6 +40,30 @@ object FirmwareTestFiles {
         expectedSizes[assetPath] = total
         return total
     }
+
+    @Synchronized
+    fun assetSha256(assetPath: String): String {
+        expectedSha256s[assetPath]?.let { return it }
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        InstrumentationRegistry.getInstrumentation().context.assets.open(assetPath).use { input ->
+            val buf = ByteArray(16384)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+                total += n
+            }
+        }
+        check(total > 0L) { "Asset $assetPath is empty" }
+        expectedSizes.putIfAbsent(assetPath, total)
+        val hex = digest.digest().joinToString("") { "%02x".format(it) }
+        expectedSha256s[assetPath] = hex
+        return hex
+    }
+
+    @Suppress("UNUSED_PARAMETER")
+    fun frankenluccaSha256(ctx: Context): String = assetSha256(FRANKENLUCCA_ASSET)
 
     @Synchronized
     fun copyAsset(ctx: Context, assetPath: String, outFile: File): File {

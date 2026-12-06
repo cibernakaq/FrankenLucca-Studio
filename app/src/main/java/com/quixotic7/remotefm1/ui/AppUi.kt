@@ -15,11 +15,16 @@ import com.quixotic7.remotefm1.AppModel
 import com.quixotic7.remotefm1.LinkState
 import com.quixotic7.remotefm1.Mode
 import com.quixotic7.remotefm1.Source
+import com.quixotic7.remotefm1.midi.LaunchkeyDawState
+import com.quixotic7.remotefm1.midi.LaunchkeyProfile
 import com.quixotic7.remotefm1.ui.faceplate.DisplayToneStore
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
+import com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode
+import com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore
 import com.quixotic7.remotefm1.ui.faceplate.PanelChip
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.ScreenProtector
+import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
 import com.quixotic7.remotefm1.ui.sheet.DataPagesModel
 import com.quixotic7.remotefm1.ui.sheet.FM1PagesModel
 import com.quixotic7.remotefm1.ui.sheet.FirmwareEntry
@@ -169,6 +174,49 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
             "bluetooth" -> overlay = Overlay.BLUETOOTH
             "settings" -> { page = SheetPageId.SETTINGS; ui.sheetOpen = true }
         }
+        val weakUi = java.lang.ref.WeakReference(this)
+        model.midi.attachUiState(
+            stateProvider = {
+                val u = weakUi.get() ?: return@attachUiState null
+                val activeTheme = u.skin?.theme ?: u.themes.current
+                val engineName = frankenLuccaEngineById(u.ui.liveEngineId)?.name
+                    ?: u.current?.name
+                    ?: u.ui.word
+                val surfaceMode = when (KeybedSettingsStore.mode) {
+                    HostKeybedMode.PERF_PADS_4X4 -> when {
+                        u.ui.liveEngineId in setOf(10, 34, 40) -> LaunchkeyProfile.LaunchkeySurfaceMode.DRUM
+                        u.ui.arpLatchActive -> LaunchkeyProfile.LaunchkeySurfaceMode.ARP
+                        else -> LaunchkeyProfile.LaunchkeySurfaceMode.SCALE
+                    }
+                    HostKeybedMode.STEP_STRIP_16 -> LaunchkeyProfile.LaunchkeySurfaceMode.SKIFF
+                    HostKeybedMode.COMPACT_TEST, HostKeybedMode.DUAL_ROW_8OCT -> LaunchkeyProfile.LaunchkeySurfaceMode.KEYS
+                }
+                val pageName = when {
+                    u.ui.modGridOpen -> "MOD MATRIX"
+                    u.ui.soundLabOpen -> "SOUND LAB"
+                    u.ui.knobBank == FaceplateUi.KnobBank.MACROS -> "MACROS"
+                    u.ui.knobSet == FaceplateUi.KnobSet.KN -> "KN1-4"
+                    else -> u.ui.page.title.uppercase()
+                }
+                val presetName = when {
+                    u.model.mode == Mode.PATTERN -> "TEST PATTERN"
+                    u.ui.compareShowingA -> "COMPARE A"
+                    u.ui.arpLatchActive -> "ARP LATCH"
+                    else -> KeybedSettingsStore.mode.label.uppercase()
+                }
+                LaunchkeyDawState(
+                    theme = activeTheme,
+                    activeTrack = u.ui.activePart.coerceIn(0, 3),
+                    surfaceMode = surfaceMode,
+                    engineName = engineName,
+                    presetName = presetName,
+                    pageName = pageName,
+                )
+            },
+            paramLabelProvider = { idx ->
+                weakUi.get()?.ui?.slotTelem?.getOrNull(idx)?.label?.takeIf { it.isNotBlank() }
+            },
+        )
     }
 
     val current: FirmwareEntry? get() = firmware.entries.firstOrNull { it.id == model.selected }

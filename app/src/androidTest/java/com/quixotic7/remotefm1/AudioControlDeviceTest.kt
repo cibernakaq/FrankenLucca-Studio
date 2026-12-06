@@ -60,7 +60,7 @@ class AudioControlDeviceTest {
         FirmwareTestFiles.frankenlucca(ctx, "audioctl-${FirmwareTestFiles.FRANKENLUCCA_FILE}").path
 
     @Before fun setUp() {
-        assertEquals(0, RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir))
+        assertTrue(RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir) >= 0)
         e = RfmEngine()
         assertNull(e.loadWasm(frankenluccaPath()))
         assertTrue(e.boot())

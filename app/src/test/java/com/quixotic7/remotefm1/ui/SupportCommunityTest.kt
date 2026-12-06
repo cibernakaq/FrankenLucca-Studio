@@ -107,6 +107,42 @@ class SupportCommunityTest {
     }
 
     @Test
+    fun activeFundingChannelsGatesDisabledPlatformsAndExposesGithubSponsors() {
+        assertTrue(SupportNoticePolicy.GITHUB_SPONSORS_ACTIVE)
+        assertFalse(SupportNoticePolicy.KOFI_ACTIVE)
+        assertFalse(SupportNoticePolicy.POLAR_ACTIVE)
+
+        val active = SupportNoticePolicy.activeFundingChannels
+        val activeIds = active.map { it.id }.toSet()
+        val activeUrls = active.map { it.url }.toSet()
+
+        assertTrue("GitHub Sponsors must be active", "github_sponsors" in activeIds)
+        assertTrue(SupportNoticePolicy.URL_GITHUB_SPONSORS in activeUrls)
+        assertFalse("Ko-fi must be gated off while KOFI_ACTIVE=false", "kofi" in activeIds)
+        assertFalse("Polar must be gated off while POLAR_ACTIVE=false", "polar" in activeIds)
+        assertFalse(SupportNoticePolicy.URL_KOFI in activeUrls)
+        assertFalse(SupportNoticePolicy.URL_POLAR in activeUrls)
+        assertTrue(active.all { it.active && it.url.startsWith("https://") })
+    }
+
+    @Test
+    fun fundingModesDefinesAllFourOpenSourceSustainabilityModes() {
+        val modes = SupportNoticePolicy.fundingModes
+        assertEquals(4, modes.size)
+        assertEquals(listOf(1, 2, 3, 4), modes.map { it.number })
+        assertEquals(
+            listOf(
+                "1. Direct Patronage (GitHub Sponsors)",
+                "2. Community Feature Bounties",
+                "3. Optional Studio Sound Packs",
+                "4. Corporate / Hardware Sponsorship",
+            ),
+            modes.map { it.title },
+        )
+        assertTrue(SupportNoticePolicy.CORE_LICENSE_NOTE.contains("GPL-3.0-only"))
+    }
+
+    @Test
     fun engineTableHas64SelectableEnginesIncludingNoisePro() {
         assertEquals(64, FRANKENLUCCA_ENGINES.size)
         assertEquals(6, FRANKENLUCCA_ENGINE_FAMILIES.size)

@@ -10,7 +10,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -99,9 +98,13 @@ class FantasyCfwTest {
         assertNull(FantasyCfw.refusal(module(plain, host = emptyList(), pad = 16 shl 20)))
     }
 
+    private fun findRepoFile(vararg relativePaths: String): File? =
+        relativePaths.flatMap { listOf(File(it), File("app", it)) }.firstOrNull { it.isFile }
+
     @Test fun ripplesManifest() {
-        val f = File("/Volumes/Q7Media-2025/Projects/Github/ChoralRootFM1/FM1VST/.claude/worktrees/virtual-carts/build-rfm1/rfm1/ripple-0.4.rfm1")
-        assumeTrue("ripple-0.4.rfm1 not on this machine", f.isFile)
+        val f = findRepoFile("src/androidTest/assets/fantasy/ripple-0.4.rfm1")
+            ?: File("/Volumes/Q7Media-2025/Projects/Github/ChoralRootFM1/FM1VST/.claude/worktrees/virtual-carts/build-rfm1/rfm1/ripple-0.4.rfm1")
+        assertTrue("ripple-0.4.rfm1 not found", f.isFile)
         val s = FantasyCfw.scan(f)!!
         assertNull(FantasyCfw.refusal(s))
         val i = FantasyCfw.info(s)
@@ -110,6 +113,29 @@ class FantasyCfwTest {
         assertEquals(16L shl 20, i.memoryBytes)
         assertEquals(setOf("fs_request", "fs_poll", "fs_changed"), s.hostImports.toSet())     // (ripple has no fs_cancel)
         assertEquals("reads code, data · writes data", i.access)
+    }
+
+    @Test fun frankenluccaManifest() {
+        val f = findRepoFile("src/main/assets/frankenlucca_unleashed.rfm1")
+            ?: listOf("src/main/assets", "app/src/main/assets", "src/androidTest/assets/firmware", "app/src/androidTest/assets/firmware")
+                .map(::File)
+                .filter { it.isDirectory }
+                .flatMap { dir ->
+                    dir.listFiles { file ->
+                        file.isFile && file.name.startsWith("frankenlucca_unleashed") && file.name.endsWith(".rfm1")
+                    }?.toList().orEmpty()
+                }
+                .maxByOrNull { it.name }
+        assertNotNull("frankenlucca_unleashed*.rfm1 not found", f)
+        val s = FantasyCfw.scan(f!!)!!
+        assertNull(FantasyCfw.refusal(s))
+        val i = FantasyCfw.info(s)
+        assertTrue(i.virtual && i.usesFolder)
+        assertEquals(listOf("fs1"), i.needs)
+        assertEquals("r", i.folders["audio"])
+        assertEquals("rw", i.folders["data"])
+        assertTrue(s.hostImports.containsAll(listOf("fs_request", "fs_poll", "fs_changed")))
+        assertTrue(i.memoryBytes >= (32L shl 20))
     }
 
     @Test fun anUnknownNeedIsRefusedOnImport() {

@@ -22,14 +22,25 @@ object LzfseHost {
     private fun build(): Boolean {
         val src = listOf(File("../native/lzfse"), File("native/lzfse")).firstOrNull { File(it, "lzfse_jni.c").isFile }
             ?: return false
-        val home = File(System.getProperty("java.home"))
-        val inc = File(home, "include")
-        val os = if (System.getProperty("os.name").lowercase().contains("mac")) "darwin" else "linux"
-        if (!File(inc, "jni.h").isFile) return false
+        val osName = System.getProperty("os.name").orEmpty().lowercase()
+        val isWin = osName.contains("win")
+        val os = when {
+            isWin -> "win32"
+            osName.contains("mac") -> "darwin"
+            else -> "linux"
+        }
         val out = Files.createTempDirectory("rfm-lzfse").toFile()
-        val lib = File(out, if (os == "darwin") "librfmlzfse.dylib" else "librfmlzfse.so")
-        val cmd = mutableListOf("cc", "-O2", "-shared", "-fPIC", "-I${inc.path}", "-I${File(inc, os).path}", "-o", lib.path,
-            File(src, "lzfse_jni.c").path)
+        val includeFlags = resolveJniIncludes(os, isWin, out) ?: return false
+        val cc = resolveCompiler(isWin) ?: return false
+        val lib = File(out, when {
+            isWin -> "rfmlzfse.dll"
+            os == "darwin" -> "librfmlzfse.dylib"
+            else -> "librfmlzfse.so"
+        })
+        val cmd = mutableListOf(cc, "-O2", "-shared")
+        if (!isWin) cmd += "-fPIC"
+        cmd += includeFlags
+        cmd += listOf("-o", lib.path, File(src, "lzfse_jni.c").path)
         cmd += File(src, "src").listFiles()!!.filter { it.name.endsWith(".c") }.map { it.path }
         val ok = runCatching {
             val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
@@ -37,6 +48,61 @@ object LzfseHost {
             p.waitFor(120, TimeUnit.SECONDS) && p.exitValue() == 0 || run { System.err.println(log); false }
         }.getOrDefault(false)
         return ok && Lzfse.loadFrom(lib.path)
+    }
+
+    private fun resolveJniIncludes(os: String, isWin: Boolean, out: File): List<String>? {
+        val homes = listOfNotNull(System.getProperty("java.home"), System.getenv("JAVA_HOME"))
+            .flatMap { h ->
+                val f = File(h)
+                listOfNotNull(File(f, "include"), f.parentFile?.let { File(it, "include") })
+            }
+        val jdkInc = homes.firstOrNull { File(it, "jni.h").isFile && File(it, os).isDirectory }
+        if (jdkInc != null) return listOf("-I${jdkInc.path}", "-I${File(jdkInc, os).path}")
+        if (!isWin) return null
+
+        // Android Studio's JBR ships without include/jni.h; reuse NDK's jni.h in a temp include dir
+        // (isolated from NDK's Android libc headers) with Windows dllexport visibility.
+        val ndkJni = findAndroidSdk()?.let { sdk ->
+            File(sdk, "ndk").listFiles()
+                ?.sortedByDescending { it.name }
+                ?.map { File(it, "toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/jni.h") }
+                ?.firstOrNull { it.isFile }
+        } ?: return null
+        val incDir = File(out, "include").apply { mkdirs() }
+        val patched = ndkJni.readText().replace(
+            Regex("""#define\s+JNIEXPORT\b.*"""),
+            "#define JNIEXPORT __declspec(dllexport)"
+        )
+        File(incDir, "jni.h").writeText(patched)
+        return listOf("-I${incDir.path}")
+    }
+
+    private fun findAndroidSdk(): File? = listOfNotNull(
+        System.getenv("ANDROID_HOME"),
+        System.getenv("ANDROID_SDK_ROOT"),
+        File(System.getProperty("user.home"), "AppData/Local/Android/Sdk").path
+    ).map(::File).firstOrNull { File(it, "ndk").isDirectory }
+
+    private fun resolveCompiler(isWin: Boolean): String? {
+        if (!isWin) return "cc"
+        val fixed = listOf(
+            "C:\\Program Files\\LLVM\\bin\\clang.exe",
+            "C:\\Program Files (x86)\\LLVM\\bin\\clang.exe"
+        ).firstOrNull { File(it).isFile }
+        if (fixed != null) return fixed
+
+        val pathDirs = System.getenv("PATH")?.split(File.pathSeparator).orEmpty()
+        for (name in listOf("clang.exe", "gcc.exe", "cc.exe")) {
+            val hit = pathDirs.map { File(it, name) }.firstOrNull { it.isFile }
+            if (hit != null) return hit.path
+        }
+        return findAndroidSdk()?.let { sdk ->
+            File(sdk, "ndk").listFiles()
+                ?.sortedByDescending { it.name }
+                ?.map { File(it, "toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe") }
+                ?.firstOrNull { it.isFile }
+                ?.path
+        }
     }
 }
 

@@ -47,7 +47,9 @@ class MidiDevicesTest {
             rule.mainClock.advanceTimeBy(100)
             Thread.sleep(50)
         }
-        return false
+        var r = false
+        rule.runOnUiThread { r = ok() }
+        return r
     }
 
     private fun core() {
@@ -158,6 +160,7 @@ class MidiDevicesTest {
         // unplugged and back: it connects by itself
         FakeOmxService.enable(ctx, false)
         assertTrue("unplugged: ${omx.detail}", until(10_000) { !omx.active && omx.detail.contains("unplugged") })
+        until(2_000) { FakeOmxService.instance == null }
         FakeOmxService.enable(ctx, true)
         assertTrue("plugged in again: remote mode by itself (${omx.detail})", until(15_000) { omx.active })
         // Disconnect: the LEDs and the screen cleared; its port the MIDI input's again

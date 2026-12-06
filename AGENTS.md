@@ -24,3 +24,14 @@ Whenever cutting or publishing a release, **never stop after `git commit` / `git
 2. Ensure `../Felucca Unleashed/tools/sync_github_about.py --target all --sync-in-app` and `../Felucca Unleashed/tools/check_versions.py --target all` pass.
 3. Build signed `.\gradlew.bat releaseApk` (`build/release/FrankenLuccaStudio-<versionName>.apk`) and commit/push `origin/main` in both repositories (`RemoteFM1Android` and `Felucca-Unleashed`).
 4. Run `python "../Felucca Unleashed/tools/publish_releases.py" --target all` to generate `.sha256` / `SHA256SUMS.txt`, tag both repos (`v<fw_ver>` and `v<host_ver>`), verify GitHub Pages, and create **both** GitHub Releases (`cibernakaq/Felucca-Unleashed` and `cibernakaq/RemoteFM1Android`).
+
+# Audio Loudness & RMS Balance Policy
+
+Whenever any synthesis engine, preset, or audio DSP gain path is added or modified in `Felucca Unleashed`:
+
+1. **Mandatory 64-Engine RMS Audit:** Compile and run `../Felucca Unleashed/tests/test_all64_rms_audit.c` (linked against `build/host/mi_obj/mi_dsp.lib`) across all `64` selectable engines (`NENG_SHOWN`) and all `1,929+` built-in presets.
+2. **Loudness & Headroom Targets:** Every engine's average RMS must stay balanced within the `~0.10–0.28` target pocket (no engine `< 0.08` or `> 0.35` avg RMS), with `peak < 0.90`, `0` silent engines, `0` NaNs, and `0` clipping (`>= 0.98` / `> 32767`). Re-run affected engine unit tests after any gain adjustment.
+
+# Pending Author External Setup (Permanent Reminder)
+
+- `Polar.sh` (`https://polar.sh/cibernakaq`) returned HTTP `404` and `Ko-fi` (`https://ko-fi.com/cibernakaq`) returned HTTP `403`. The author/user still needs to create and verify those external creator accounts before uncommenting `.github/FUNDING.yml` and flipping `KOFI_ACTIVE` / `POLAR_ACTIVE` to `true` in `SupportCommunity.kt`.

@@ -48,6 +48,7 @@ data class MidiSettings(
     val touchMode: TouchMode = TouchMode.RELATIVE, // knob drag mode: Relative (detents from touch) or Direct (angular/sweep)
     val expressiveVelocity: Boolean = true,        // Y-position velocity on the on-screen touch keybed (36..127)
     val launchkeyAutoMap: Boolean = true,          // Plug & Play Novation Launchkey MK4 auto-mapping (CC 21..28 -> Macros CC 56..63)
+    val launchkeyDawSync: Boolean = true,          // Novation Launchkey MK4 DAW Port RGB LEDs & OLED display sync
 ) {
     /** rfmc_set_key_touch's flags (RFMC_TOUCH_VEL | RFMC_TOUCH_PRESS) */
     val keyTouchFlags: Int get() = if (keyTouch) 3 else 0
@@ -61,6 +62,7 @@ data class MidiSettings(
         .put("keyNotesToFirmware", keyNotesToFirmware).put("useLearnedMap", useLearnedMap).put("keyTouch", keyTouch)
         .put("touchMode", touchMode.raw).put("expressiveVelocity", expressiveVelocity)
         .put("launchkeyAutoMap", launchkeyAutoMap)
+        .put("launchkeyDawSync", launchkeyDawSync)
         .toString()
 
     companion object {
@@ -83,6 +85,7 @@ data class MidiSettings(
                 tm,
                 d.optBoolean("expressiveVelocity", true),
                 d.optBoolean("launchkeyAutoMap", true),
+                d.optBoolean("launchkeyDawSync", true),
             )
         }
     }

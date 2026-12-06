@@ -236,6 +236,7 @@ class OmxAndroidMidi(ctx: Context) : OmxTransport {
     }
 
     private val early = ArrayList<Pair<ByteArray, Double>>()   // sends before the port opened (this pair's)
+    @Volatile private var lastSendAtMs = 0L
 
     override fun close() {
         generation++
@@ -245,11 +246,15 @@ class OmxAndroidMidi(ctx: Context) : OmxTransport {
         reading = null
         val w = writing
         writing = null
-        // (messages already queued still go out: the port is closed after them)
-        out.post { w?.let { runCatching { it.close() } } }
         val ds = devices.values.toList()
         devices.clear()
-        out.post { ds.forEach { runCatching { it.close() } } }
+        // Wait past the latest delayed write (e.g. session.clear() chunks) before closing ports/devices.
+        val waitMs = (lastSendAtMs - android.os.SystemClock.uptimeMillis() + 4L).coerceAtLeast(0L)
+        val closeTask = Runnable {
+            w?.let { runCatching { it.close() } }
+            ds.forEach { runCatching { it.close() } }
+        }
+        if (waitMs > 0L) out.postDelayed(closeTask, waitMs) else out.post(closeTask)
     }
 
     override fun send(bytes: ByteArray, delayMs: Double) {
@@ -258,8 +263,11 @@ class OmxAndroidMidi(ctx: Context) : OmxTransport {
             if (opened) synchronized(early) { if (early.size < 256) early.add(bytes to delayMs) }
             return
         }
+        val dMs = delayMs.toLong().coerceAtLeast(0L)
+        val dueAt = android.os.SystemClock.uptimeMillis() + dMs
+        if (dueAt > lastSendAtMs) lastSendAtMs = dueAt
         val r = Runnable { runCatching { w.send(bytes, 0, bytes.size) } }
-        if (delayMs > 0) out.postDelayed(r, delayMs.toLong().coerceAtLeast(1)) else out.post(r)
+        if (delayMs > 0) out.postDelayed(r, dMs.coerceAtLeast(1L)) else out.post(r)
     }
 
     companion object { const val TAG = "RFMOmx" }

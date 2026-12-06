@@ -814,6 +814,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     private fun tick() {
         refresh()
         followMaster()                                          // (MASTER to the Move as its level)
+        midi.syncLaunchkeyDaw(SystemClock.elapsedRealtime())
         main.postDelayed({ tick() }, 66)
     }
 
