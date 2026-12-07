@@ -1,8 +1,8 @@
-# FrankenLucca Studio Workstation Manual (`2.1.0`)
+# FrankenLucca Studio Workstation Manual (`2.2.0`)
 
-**FrankenLucca Studio** (`2.1.0`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation embedding **FrankenLucca Unleashed (`v2.10`)**.
+**FrankenLucca Studio** (`2.2.0`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation embedding **FrankenLucca Unleashed (`v2.20`)**.
 
-This manual covers every faceplate control, view mode, `Sound Lab` tool, **`MIDI Files (.mid)` Studio** (`SheetPageId.MIDI_FILES` incl. **Hybrid `4 Synth + 12 GM Bus`** and `/data/soundfonts/gm_default.sf2`), performance surface (including taller **`PADS`** / **`SKIFF`** layouts and **`Always show touch strip`**), MIDI controller profile (including **Novation Launchkey 49 MK4 bidirectional DAW feedback**), synthesis engine (`64` selectable with Wave 2 DSP), Virtual Carts folder layout (`/data/soundfonts/` Data Pack 2 & `/data/midi/`), adaptive `NATIVE MC` `float32` ARM64 execution, `#63 USER DSP` `.wasm` sandbox, AI accompaniment companion, reset option, stress benchmark, and open-source support architecture in **FrankenLucca Studio `2.0.0`**. See also **[Tutorial 11 — Ordered Installation & Setup Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, the **[Turbo `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)**.
+This manual covers every faceplate control (including enlarged **`SEL -/+`** / **`VAL -/+`**, relocated **`2×3` utility deck**, and active **OLED Left/Right Side Rails**), **`STEP-1`** knob lock, **`VOC MIC` / `AUD FILE` (`WAV/MP3/FLAC/OGG`)** Vocoder input, **`Sound Lab`** tools (incl. Hexagon NPU **`#67 NEURAL`** latent synthesis), **`MIDI Files (.mid)` Studio**, performance surfaces, all **`67` synthesis engines** (`68` total), Virtual Carts (`/data/vocoder/`, `/data/soundfonts/`, `/data/midi/`), and adaptive `NATIVE MC` `float32` ARM64 execution in **FrankenLucca Studio `2.2.0`**. See also **[Tutorial 11 — Ordered Installation & Setup Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, the **[Turbo `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)**.
 
 ---
 
@@ -10,7 +10,7 @@ This manual covers every faceplate control, view mode, `Sound Lab` tool, **`MIDI
 
 FrankenLucca Studio adapts automatically to four form factors (`PAD_LANDSCAPE`, `PAD_PORTRAIT`, `PHONE_LANDSCAPE`, `PHONE_PORTRAIT`) and provides two interactive faceplate views toggled via the **`WS | CTRL`** pill (or a sideways background swipe):
 
-- **`WS` (Workstation View):** The complete studio faceplate. Displays the centered `4:3` (`480×360`) LCD, 4 dedicated navigation knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`), 8 under-LCD parameter/macro knobs, the quick-navigation bar (`SEL`, `VAL`, `MST %`, `CMP`, `MOD`, `RST`), `< ENG | ENGINE | ENG >` engine switcher, `T1..T4` track buttons, performance triggers (`LATCH`, `TAP`, `MUTATE`, `UNDO`), full firmware console buttons, `OCT -/+`, left-side Pitch Bend & Modulation wheels, horizontal `RibbonStrip`, and the bottom performance bay with its **`KEYS | 2ROW | PADS | SKIFF`** switcher.
+- **`WS` (Workstation View):** The complete studio faceplate. Displays the centered `4:3` (`480×360`) LCD flanked by active **Left/Right OLED Side Rails** (`PAGE -/+`, `PRST -/+`, `STEP-1`, `VOC MIC`, `AUD FILE`, `FINE`, `HOLD`, `SNAP`), 4 dedicated navigation knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`), 8 under-LCD parameter/macro knobs, enlarged **`SEL -/+` / `VAL -/+`** steppers alongside the relocated **`2×3` utility deck (`MST %`, `CMP`, `MOD`, `RST`, `LAB`)**, `< ENG | ENGINE | ENG >` (`67` engines), `T1..T4` track buttons, performance triggers (`LATCH`, `TAP`, `MUTATE`, `UNDO`), full console buttons, compact `OCT -/+`, left-side Pitch Bend & Modulation wheels, horizontal `RibbonStrip`, and the bottom performance bay with **`KEYS | 2ROW | PADS | SKIFF`**.
 - **`CTRL` (Controls View):** A focused view with an enlarged `4:3` LCD, a swipeable 4-knob row (`MAIN` | `KN 1–4` | `MACROS`), and a swipeable bottom deck (`BUTTONS` | `KEYS`).
 
 On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill sits directly above the **`KEYS | 2ROW | PADS | SKIFF`** surface switcher in the right-hand bay so you can switch layout density or performance surfaces without leaving your playing position.
@@ -27,7 +27,7 @@ On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill sits directly ab
 - **Link / Mode Chip:** Displays the active host mode (`NATIVE MC` or `NATIVE <N>C` when running adaptive multi-core native ARM64 `float32`, or `FM-1 linked` / `FM-1 in use` over USB) with a live status dot.
 - **Stereo VU & CPU Health Pill (`VuHealthPill`):** Displays dual-channel real-time output meters, overall CPU/core load percentage (`cpu%`), and audio underrun alerts. Tap the pill to view a live readout of CPU load, underruns, and active knob touch mode.
 - **Sheet Grabber:** Tap or swipe down on the centered handle to open the pull-down **Controls / Firmware / MIDI & audio / Settings** sheet.
-- **Knob Precision Pill (`1×` / `FINE` / `SFINE`):** Tap to cycle rotary precision (`1×`, `FINE`, `SFINE`); long-press to toggle directly between `1×` and `SFINE`.
+- **Knob Precision Pill (`1×` / `FINE` / `SFINE` / `STEP-1`):** Tap to cycle rotary precision (`1×`, `FINE`, `SFINE`, **`STEP-1`**); long-press to toggle directly. **`STEP-1`** locks rotary drags on `SELECT` and `PRESETS` into crisp single-step increments (`1-by-1` page and preset browsing) alongside hold-to-repeat **`PAGE -/+`** and **`PRST -/+`** OLED rail buttons.
 - **Firmware Wordmark:** Shows the active core name (e.g., `FRANKENLUCCA`). Tap to jump straight to the **Firmware** page.
 
 ### `4:3` (`480×360`) Interactive LCD (`touch1`)
@@ -51,12 +51,15 @@ Positioned beside the LCD in `WS` view so core navigation remains available rega
 - **`PRESETS`:** Browses presets, banks, engines, and values (`VAL`).
 - **`ALGORITHM`:** Adjusts active engine mode, algorithm, or secondary macro parameter.
 
-### Quick-Nav Bar (`WorkstationQuickNavBar`)
-- **`SEL - / +`:** Single-detent stepping for `SELECT`.
-- **`VAL - / +`:** Single-detent stepping for `PRESETS` / Value.
-- **`MST %`:** Horizontal/vertical drag pill for `MASTER` level with live percentage readout.
-- **`CMP` / `CMP A` / `CMP B` (`ED_CRV op 114`):** Hardware Compare A/B toggle. Tap once to capture Snapshot A; tap again to toggle between **`CMP A`** and **`CMP B`**; long-press at any time to capture a fresh Snapshot A.
-- **`MOD` (`ED_CRV op 115`):** Opens the visual **`SMAT 40` Mod Matrix Grid** overlay for the active track (`T1..T4`). Highlights when active modulation slots are routed.
+### Enlarged Stepper Bar, `2×3` Utility Deck & Active OLED Side Rails
+- **Enlarged `SEL -/+` & `VAL -/+` (`QuickNav`):** Dedicated full-height, wide touch-target steppers positioned cleanly over the `MASTER`/`SELECT` bay for comfortable `1-by-1` page and preset navigation without knob overshoot.
+- **`2×3` Utility Deck (`MST %`, `CMP`, `MOD`, `RST`, `LAB`):** Placed cleanly below `SEL`/`SAVE`/`GLO` alongside a compact **`OCT -/+`** pair:
+  - **`MST %`:** Drag pill for `MASTER` level (`0..1023`).
+  - **`CMP` (`ED_CRV op 114`):** Hardware Compare A/B toggle (long-press to capture fresh Snapshot A).
+  - **`MOD` (`ED_CRV op 115`):** Opens the visual **`SMAT 40` Mod Matrix Grid** overlay.
+- **Active OLED Left & Right Flank Rails (`leftBayRail` / `rightBayRail`):** Utilizes vertical screen flanks on `PAD_LANDSCAPE` for ergonomic thumb controls:
+  - **Left Rail:** Hold-to-repeat **`PAGE -/+`**, **`STEP-1`** knob-lock toggle, **`VOC MIC`** (`VOC_EXT` live microphone input), and **`AUD FILE`** (opens Android SAF picker for **`WAV`/`MP3`/`FLAC`/`OGG`** loaded directly into `/data/vocoder/` for `VOC_FILE`).
+  - **Right Rail:** Hold-to-repeat **`PRST -/+`**, **`FINE`**, **`HOLD`**, and **`SNAP`** (`Q1..Q4` / snapshot helper).
 - **`RST` (`ED_CRV op 116`):**
   - **1-Tap `RST`:** Resets the active UI page's parameters (`Reset Page`).
   - **Long-Press `RST`:** Opens the **`RESET (TRACK T1..T4)`** modal with **`Reset Page`**, **`Reset Group`**, and **`Reset Track Sound`** options.
@@ -79,7 +82,7 @@ Directly below the `4:3` display sit 8 simultaneous rotary knobs controlled by t
 - **Two-Finger Precision Modifier:** Touch a second finger anywhere on screen while turning a knob to temporarily engage **`FINE`** (from `1×`) or **`SFINE`** (from `FINE`/`SFINE`).
 
 ### Engine Switcher, Track Routing (`T1..T4`), Performance & Console Strips
-- **`< ENG | ENGINE | ENG >` (`WorkstationEngineSwitcher`):** Step backward or forward across all **64 selectable synthesis engines**, or tap the center engine pill to open the 6-family **64-Engine Modal Picker**.
+- **`< ENG | ENGINE | ENG >` (`WorkstationEngineSwitcher`):** Step backward or forward across all **67 selectable synthesis engines**, or tap the center engine pill to open the 6-family **67-Engine Modal Picker**.
 - **`T1`, `T2`, `T3`, `T4` (`WorkstationPartStrip`):** Selects the active track immediately (`WorkstationSysEx.partSelect` + `FaceplateUi.optimisticPartSelect`). When **Ch1 Active-Track Follower (`ROUTE_FOLW`)** is active, selecting `T1..T4` automatically routes incoming Channel 1 controller MIDI and on-screen playing surfaces to that track.
 - **Performance Strip:**
   - **`LATCH`:** Toggles Arpeggiator Hold/Latch (with live LED indicator synced to firmware state).

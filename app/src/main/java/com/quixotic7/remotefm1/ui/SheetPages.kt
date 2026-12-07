@@ -9,6 +9,8 @@
 package com.quixotic7.remotefm1.ui
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -45,6 +47,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +92,8 @@ import com.quixotic7.remotefm1.ui.faceplate.SoundLabPanel
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.commitV090Config
 import com.quixotic7.remotefm1.ui.faceplate.displayTonePresetToV090
+import com.quixotic7.remotefm1.ui.faceplate.stageVocoderAudioUri
+import kotlinx.coroutines.launch
 import com.quixotic7.remotefm1.ui.sheet.FirmwareEntry
 import com.quixotic7.remotefm1.ui.sheet.FirmwareThumb
 import com.quixotic7.remotefm1.ui.sheet.Glyph
@@ -158,6 +163,13 @@ private fun date(ms: Long): String = DateFormat.getDateTimeInstance(DateFormat.M
 @Composable
 private fun MainSheet(a: AppUi) {
     val m = a.model
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val vocoderAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch { stageVocoderAudioUri(ctx, uri, a.ui, a.feed) }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         SheetHeader("Controls") { a.closeSheet() }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
@@ -170,6 +182,13 @@ private fun MainSheet(a: AppUi) {
                 SheetRow("MIDI Files (.mid)", value = "Import / Export", tag = "row-midi-files") {
                     a.midiFileBack = null
                     a.page = SheetPageId.MIDI_FILES
+                }
+                SheetRow(
+                    "Vocoder Modulator (AUD FILE)",
+                    value = a.ui.vocoderDeck.fileName.ifBlank { "WAV · MP3 · FLAC · OGG" },
+                    tag = "row-vocoder-aud-file",
+                ) {
+                    vocoderAudioPicker.launch(arrayOf("audio/*", "audio/wav", "audio/x-wav", "audio/mpeg", "audio/flac", "audio/ogg"))
                 }
                 SheetRow("Audio output", value = AudioRoute.kindTitle(m.pickable, m.outputPick), divider = false, tag = "row-output-main") {
                     a.page = SheetPageId.AUDIO_OUTPUT
@@ -229,6 +248,13 @@ private fun DataRows(a: AppUi, from: SheetPageId?) {
 @Composable
 private fun FirmwarePage(a: AppUi) {
     val m = a.model
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val vocoderAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch { stageVocoderAudioUri(ctx, uri, a.ui, a.feed) }
+        }
+    }
     val all = a.firmware.entries
     val imported = all.filter { it.imported }
     val c = a.current
@@ -239,6 +265,16 @@ private fun FirmwarePage(a: AppUi) {
             SheetNote("${c.version}${if (c.imported) " · imported" else ""}${if (a.running) " · running" else ""}")
             PerfNote(a)                                         // (E: PerfGuard, a firmware too heavy here)
             AudioInputSection(a, c)                             // (E: ain1, iOS c47ac4f)
+            SheetList(Modifier.padding(top = 10.dp)) {
+                SheetRow(
+                    "Vocoder Modulator (AUD FILE)",
+                    value = a.ui.vocoderDeck.fileName.ifBlank { "Pick WAV / MP3 / FLAC / OGG" },
+                    divider = false,
+                    tag = "row-firmware-vocoder-aud-file",
+                ) {
+                    vocoderAudioPicker.launch(arrayOf("audio/*", "audio/wav", "audio/x-wav", "audio/mpeg", "audio/flac", "audio/ogg"))
+                }
+            }
         }
         SheetSectionTitle("This firmware", top = 12)
         SheetList {

@@ -83,6 +83,7 @@ if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
     add_library(fl_mi_dsp STATIC
         "${FL_MI_DIR}/mi_synth.cc"
         "${FL_MI_DIR}/mi_fx.cc"
+        "${FL_MI_DIR}/ul_neural_ddsp.cc"
         "${FL_MI_DIR}/stmlib/dsp/atan.cc"
         "${FL_MI_DIR}/stmlib/dsp/units.cc"
         "${FL_MI_DIR}/stmlib/utils/random.cc"
@@ -150,12 +151,19 @@ if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
         "${FL_MI_DIR}/warps/dsp/vocoder.cc"
     )
     set_target_properties(fl_mi_dsp PROPERTIES
-        CXX_STANDARD 14
+        CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON
         POSITION_INDEPENDENT_CODE ON
     )
-    target_include_directories(fl_mi_dsp PRIVATE "${FL_MI_DIR}")
-    target_compile_definitions(fl_mi_dsp PRIVATE TEST=1 _USE_MATH_DEFINES)
+    target_include_directories(fl_mi_dsp PRIVATE
+        "${FL_MI_DIR}"
+        "${FL_ROOT}/third_party"
+        "${FL_ROOT}/third_party/signalsmith-dsp"
+        "${FL_ROOT}/third_party/signalsmith-stretch"
+        "${FL_ROOT}/third_party/chowdsp_wdf/single_include"
+        "${FL_ROOT}/third_party/RTNeural"
+    )
+    target_compile_definitions(fl_mi_dsp PRIVATE TEST=1 _USE_MATH_DEFINES RTNEURAL_STL=1)
     target_compile_options(fl_mi_dsp PRIVATE -O3 -DNDEBUG -fno-exceptions -fno-rtti -w)
 
     add_library(fm1core_frankenlucca SHARED
@@ -177,6 +185,8 @@ if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
         "${FL_ROOT}/firmware/hal"
         "${FL_ROOT}/firmware/bsp/chip"
         "${FL_ROOT}/firmware/bsp/boards/fm1"
+        "${FL_ROOT}/third_party"
+        "${FL_ROOT}/third_party/audio_decoders"
     )
     target_compile_options(fm1core_frankenlucca PRIVATE
         -O3 -DNDEBUG -DFELUCCA_CPU2=1 -DFM1CORE_NATIVE_FS1=1 -Wall -Wno-unused-parameter

@@ -23,6 +23,7 @@ import com.quixotic7.remotefm1.ui.faceplate.PRect
 import com.quixotic7.remotefm1.ui.faceplate.PSize
 import com.quixotic7.remotefm1.ui.faceplate.PanelChip
 import com.quixotic7.remotefm1.ui.faceplate.PanelEngine
+import com.quixotic7.remotefm1.ui.faceplate.PanelKnob
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
 import com.quixotic7.remotefm1.ui.faceplate.ScreenProtector
 import com.quixotic7.remotefm1.ui.faceplate.TelemetryFeed
@@ -32,6 +33,7 @@ import com.quixotic7.remotefm1.ui.faceplate.VitalisWavetableMath
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
 import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
+import com.quixotic7.remotefm1.ui.faceplate.isKnobStepLocked
 import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
 import com.quixotic7.remotefm1.ui.theme.MemPrefs
 import com.quixotic7.remotefm1.ui.theme.Rgb
@@ -467,7 +469,19 @@ class KnobPrecisionAndTouchModeTest {
     @Test fun precisionCyclingAndTouchModeSerialization() {
         assertEquals(KnobPrecision.FINE, KnobPrecision.NORMAL.next())
         assertEquals(KnobPrecision.SUPER_FINE, KnobPrecision.FINE.next())
-        assertEquals(KnobPrecision.NORMAL, KnobPrecision.SUPER_FINE.next())
+        assertEquals(KnobPrecision.STEP_ONE, KnobPrecision.SUPER_FINE.next())
+        assertEquals(KnobPrecision.NORMAL, KnobPrecision.STEP_ONE.next())
+
+        // Step-1 lock applies strictly to PRESETS and SELECT, clamping a large flick to ±1 detent
+        assertTrue(isKnobStepLocked(PanelKnob.PRESETS, knobStepLock = true, precision = KnobPrecision.NORMAL))
+        assertTrue(isKnobStepLocked(PanelKnob.SELECT, knobStepLock = false, precision = KnobPrecision.STEP_ONE))
+        assertFalse(isKnobStepLocked(PanelKnob.MASTER, knobStepLock = true, precision = KnobPrecision.STEP_ONE))
+        assertEquals(0, KnobSpec.stepLockDetent(dy = -21f, alreadyStepped = false))
+        assertEquals(1, KnobSpec.stepLockDetent(dy = -22f, alreadyStepped = false))
+        assertEquals(0, KnobSpec.stepLockDetent(dy = -120f, alreadyStepped = true))
+        assertEquals(-1, KnobSpec.stepLockDetent(dy = 25f, alreadyStepped = false))
+        assertEquals(1, KnobSpec.stepLockAngularDetent(accumDeg = 30f, alreadyStepped = false))
+        assertEquals(0, KnobSpec.stepLockAngularDetent(accumDeg = 90f, alreadyStepped = true))
 
         val def = MidiSettings.fromJson("{}")
         assertEquals(TouchMode.RELATIVE, def.touchMode)

@@ -890,10 +890,16 @@ fun MbSplitterNeuralPanel(
     ui: FaceplateUi,
     feed: PanelFeed,
 ) {
+    val haptic = LocalHapticFeedback.current
     val trk = ui.activePart.coerceIn(0, 3)
     val st = ui.v100MbNeural
     val accent = Palette.sheetAccent
     val cyan = Color(0xFF3EE8C8)
+    val aiCaps = remember { HexagonAiCompanion.detectCapabilities() }
+    var latentStyle by remember { mutableStateOf(AiStyle.AMBIENT_FAUNA) }
+    var latentProfile by remember {
+        mutableStateOf(HexagonAiCompanion.synthesizeTimbreLatentProfile(AiStyle.AMBIENT_FAUNA, capabilities = aiCaps))
+    }
 
     fun commit(next: MbNeuralUiState) {
         ui.v100MbNeural = next
@@ -911,6 +917,43 @@ fun MbSplitterNeuralPanel(
             )
         )
         feed.neuralSet(next.nnModel, next.nnDrive / 100f, next.nnBias / 100f)
+    }
+
+    fun pushHexagonLatentToNeural(selectNeuralEngine: Boolean) {
+        val prof = HexagonAiCompanion.synthesizeTimbreLatentProfile(
+            style = latentStyle,
+            density = 65,
+            seed = ui.neuralLatentSyncSeq + 1,
+            capabilities = aiCaps,
+        )
+        latentProfile = prof
+        if (selectNeuralEngine) {
+            ui.selectedEngineId = WorkstationSysEx.NEURAL_ENGINE_ID
+            feed.sysexToFirmware(WorkstationSysEx.engineSet(WorkstationSysEx.NEURAL_ENGINE_ID))
+        }
+        val nextMb = st.copy(nnModel = prof.nnModel, nnDrive = prof.nnDrive, nnBias = prof.nnBias)
+        commit(nextMb)
+        feed.sysexToFirmware(
+            WorkstationSysEx.neuralTimbreLatent(
+                trk = trk,
+                styleId = prof.style.ordinal,
+                nnModel = prof.nnModel,
+                nnDrive = prof.nnDrive,
+                nnBias = prof.nnBias,
+                harmonicTilt = prof.harmonicTilt,
+                formantShift = prof.formantShift,
+                brightness = prof.brightness,
+                warmth = prof.warmth,
+                latent8 = prof.latent8,
+            )
+        )
+        ui.neuralLatentSyncSeq++
+        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        feed.toast.show(
+            "${prof.backend.badge} → #67 NEURAL (${prof.style.label})",
+            ToastCenter.Tone.OK,
+            1.8,
+        )
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -994,6 +1037,95 @@ fun MbSplitterNeuralPanel(
                 commit(st.copy(nnBias = it))
             }
         }
+
+        V100Card {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                V100SectionHeader("HEXAGON NPU · #67 NEURAL TIMBRE", cyan)
+                BasicText(
+                    aiCaps.backend.badge,
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9f), color = cyan),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (styleItem in AiStyle.entries) {
+                    val active = latentStyle == styleItem
+                    Box(
+                        Modifier
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (active) cyan else Palette.sheetRaised)
+                            .border(1.dp, if (active) cyan else Palette.sheetBorder, RoundedCornerShape(7.dp))
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                latentStyle = styleItem
+                                latentProfile = HexagonAiCompanion.synthesizeTimbreLatentProfile(styleItem, capabilities = aiCaps)
+                            }
+                            .padding(horizontal = 9.dp)
+                            .testTag("nn-latent-style-${styleItem.id}"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            styleItem.label,
+                            style = TextStyle(
+                                fontFamily = RfmFonts.hardware,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = dsp(9.5f),
+                                color = if (active) Color(0xFF0A1014) else Palette.sheetText,
+                            ),
+                        )
+                    }
+                }
+            }
+            BasicText(
+                "Latent8: [${latentProfile.latent8.joinToString(", ")}] · Tilt ${latentProfile.harmonicTilt} · Formant ${latentProfile.formantShift}",
+                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = Palette.sheetMuted2),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(cyan)
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            pushHexagonLatentToNeural(selectNeuralEngine = false)
+                        }
+                        .testTag("neural-sync-latent"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        "SYNC LATENT TO #67",
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Color(0xFF0A1014)),
+                    )
+                }
+                val isNeuralActive = ui.selectedEngineId == WorkstationSysEx.NEURAL_ENGINE_ID
+                Box(
+                    Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (isNeuralActive) accent else Palette.sheetRaised)
+                        .border(1.dp, if (isNeuralActive) accent else Palette.sheetBorder, RoundedCornerShape(9.dp))
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            pushHexagonLatentToNeural(selectNeuralEngine = true)
+                        }
+                        .padding(horizontal = 10.dp)
+                        .testTag("neural-select-engine"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        if (isNeuralActive) "#67 ACTIVE" else "USE #67 NEURAL",
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = dsp(9.5f),
+                            color = if (isNeuralActive) Palette.sheetBackground else Palette.sheetText,
+                        ),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1042,6 +1174,42 @@ fun UserDspAndAiPanel(
     }
     DisposableEffect(aiPlayer) {
         onDispose { aiPlayer.stop() }
+    }
+
+    fun syncAiTimbreToNeural(selectEngine: Boolean = false) {
+        val prof = HexagonAiCompanion.synthesizeTimbreLatentProfile(
+            style = aiStyle,
+            scale = aiScale,
+            rootNote = aiRoot,
+            density = aiDensity,
+            seed = aiSeed,
+            capabilities = aiCaps,
+        )
+        if (selectEngine) {
+            ui.selectedEngineId = WorkstationSysEx.NEURAL_ENGINE_ID
+            feed.sysexToFirmware(WorkstationSysEx.engineSet(WorkstationSysEx.NEURAL_ENGINE_ID))
+        }
+        val curMb = ui.v100MbNeural.copy(nnModel = prof.nnModel, nnDrive = prof.nnDrive, nnBias = prof.nnBias)
+        ui.v100MbNeural = curMb
+        feed.neuralSet(prof.nnModel, prof.nnDrive / 100f, prof.nnBias / 100f)
+        feed.sysexToFirmware(
+            WorkstationSysEx.neuralTimbreLatent(
+                trk = trk,
+                styleId = prof.style.ordinal,
+                nnModel = prof.nnModel,
+                nnDrive = prof.nnDrive,
+                nnBias = prof.nnBias,
+                harmonicTilt = prof.harmonicTilt,
+                formantShift = prof.formantShift,
+                brightness = prof.brightness,
+                warmth = prof.warmth,
+                latent8 = prof.latent8,
+            )
+        )
+        ui.neuralLatentSyncSeq++
+        if (selectEngine || ui.selectedEngineId == WorkstationSysEx.NEURAL_ENGINE_ID) {
+            feed.toast.show("${prof.backend.badge} → #67 NEURAL (${prof.style.label})", ToastCenter.Tone.OK, 1.8)
+        }
     }
 
     fun loadWasmFile(bytes: ByteArray, name: String) {
@@ -1299,6 +1467,9 @@ fun UserDspAndAiPanel(
                         .clickable(remember { MutableInteractionSource() }, null) {
                             aiSeed += 1
                             aiPattern = HexagonAiCompanion.generatePattern(aiStyle, aiScale, aiRoot, aiDensity, aiSeed, capabilities = aiCaps)
+                            if (ui.selectedEngineId == WorkstationSysEx.NEURAL_ENGINE_ID) {
+                                syncAiTimbreToNeural(selectEngine = false)
+                            }
                             haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         }
                         .testTag("ai-generate-btn"),
@@ -1336,6 +1507,27 @@ fun UserDspAndAiPanel(
                         maxLines = 1,
                     )
                 }
+            }
+
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(cyan.copy(alpha = 0.16f))
+                    .border(1.dp, cyan.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        syncAiTimbreToNeural(selectEngine = true)
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                    .testTag("ai-sync-neural-btn"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    "PUSH TIMBRE LATENT → #67 NEURAL",
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = cyan),
+                    maxLines = 1,
+                )
             }
         }
     }

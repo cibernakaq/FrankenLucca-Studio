@@ -143,8 +143,8 @@ class SupportCommunityTest {
     }
 
     @Test
-    fun engineTableHas64SelectableEnginesIncludingNoisePro() {
-        assertEquals(64, FRANKENLUCCA_ENGINES.size)
+    fun engineTableHas67SelectableEnginesIncludingV220FrontierEngines() {
+        assertEquals(67, FRANKENLUCCA_ENGINES.size)
         assertEquals(6, FRANKENLUCCA_ENGINE_FAMILIES.size)
 
         val noisePro = frankenLuccaEngineById(64)
@@ -154,6 +154,18 @@ class SupportCommunityTest {
         val userDsp = frankenLuccaEngineById(63)
         assertEquals("USER DSP", userDsp?.name)
         assertEquals("Sample, Granular & Vocal", userDsp?.family)
+
+        val pulsar = frankenLuccaEngineById(65)
+        assertEquals("PULSAR", pulsar?.name)
+        assertEquals("Pulsar FOF", pulsar?.family)
+
+        val scanned = frankenLuccaEngineById(66)
+        assertEquals("SCANNED", scanned?.name)
+        assertEquals("Scanned 2D", scanned?.family)
+
+        val neural = frankenLuccaEngineById(67)
+        assertEquals("NEURAL", neural?.name)
+        assertEquals("RTNeural", neural?.family)
     }
 
     @Test

@@ -210,8 +210,11 @@ class WorkstationLayoutTest {
                 w.partButtons.forEachIndexed { i, r -> allRects.add("part-$i" to r) }
                 w.perfButtons.forEachIndexed { i, r -> allRects.add("perf-$i" to r) }
                 w.consoleButtons.forEachIndexed { i, b -> allRects.add("console-$i" to b.rect) }
-                allRects.add("bankSwitch" to w.bankSwitch)
+                    allRects.add("bankSwitch" to w.bankSwitch)
+                w.bankStepPrev?.let { allRects.add("bankStepPrev" to it) }
+                w.bankStepNext?.let { allRects.add("bankStepNext" to it) }
                 allRects.add("quickNav" to w.quickNav)
+                w.utilityDeck?.let { allRects.add("utilityDeck" to it) }
                 allRects.add("engineSwitcher" to w.engineSwitcher)
                 allRects.add("viewSwitcher" to w.viewSwitcher)
                 allRects.add("surfaceSwitcher" to w.surfaceSwitcher)
@@ -637,7 +640,7 @@ class WorkstationLayoutTest {
                     expPadsGeo.pads[0].rect.h > basePadsGeo.pads[0].rect.h + 4f,
                 )
 
-                val effSkiff = FaceplateLayout.effectiveKeybedRect(w, HostKeybedMode.STEP_STRIP_16, alwaysShowRibbon = false)
+        val effSkiff = FaceplateLayout.effectiveKeybedRect(w, HostKeybedMode.STEP_STRIP_16, alwaysShowRibbon = false)
                 val baseSkiffGeo = StepStrip16Geometry(PSize(w.keybed.w, w.keybed.h))
                 val expSkiffGeo = StepStrip16Geometry(PSize(effSkiff.w, effSkiff.h))
                 assertTrue(
@@ -646,5 +649,57 @@ class WorkstationLayoutTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun ergonomicRedistributionOledRailsUtilityDeckAndVocoderSysEx() {
+        // PAD_LANDSCAPE ergonomics
+        val padL = FaceplateLayout.workstation(FaceplateLayout.Kind.PAD_LANDSCAPE, displayScale = 1.50f)
+        assertTrue(padL.hasValidNonOverlappingLayout())
+        assertEquals(PRect(24f, 44f, 224f, 38f), padL.quickNav)
+        assertEquals(46f, padL.octWell.height, 0.01f)
+        assertTrue(padL.octWell.y >= 512f)
+        val util = padL.utilityDeck!!
+        assertEquals(24f, util.x, 0.01f)
+        assertEquals(224f, util.w, 0.01f)
+        assertTrue(util.minY >= 442f && util.maxY <= padL.octWell.y)
+        assertTrue(padL.bankStepPrev != null && padL.bankStepPrev!!.maxX <= padL.bankSwitch.minX)
+        assertTrue(padL.bankStepNext != null && padL.bankStepNext!!.minX >= padL.bankSwitch.maxX)
+
+        // OLED flank rails exist inside displayBay without touching display at 1.50x in Landscape and Portrait
+        for (k in listOf(FaceplateLayout.Kind.PAD_LANDSCAPE, FaceplateLayout.Kind.PAD_PORTRAIT)) {
+            val w = FaceplateLayout.workstation(k, displayScale = 1.50f, srcW = 480, srcH = 360)
+            val lr = w.leftBayRail!!
+            val rr = w.rightBayRail!!
+            assertTrue("${k.name} leftBayRail inside bay", lr.minX >= w.displayBay.minX && lr.maxX <= w.display.minX)
+            assertTrue("${k.name} rightBayRail inside bay", rr.minX >= w.display.maxX && rr.maxX <= w.displayBay.maxX)
+            assertFalse("${k.name} leftBayRail vs display", overlaps(lr, w.display))
+            assertFalse("${k.name} rightBayRail vs display", overlaps(rr, w.display))
+        }
+
+        // Auto-hide rails when wide 16:9 display fills bay horizontally at max zoom
+        val zoomedWide = FaceplateLayout.workstation(FaceplateLayout.Kind.PAD_LANDSCAPE, displayScale = 2.00f, srcW = 480, srcH = 272)
+        assertEquals(null, zoomedWide.leftBayRail)
+        assertEquals(null, zoomedWide.rightBayRail)
+
+        // Vocoder SysEx op 126 encode + decode
+        assertEquals(0, WorkstationSysEx.inferVocoderAudioFormat("voice.wav"))
+        assertEquals(1, WorkstationSysEx.inferVocoderAudioFormat("beat.MP3"))
+        assertEquals(2, WorkstationSysEx.inferVocoderAudioFormat("choir.flac"))
+        assertEquals(3, WorkstationSysEx.inferVocoderAudioFormat("speech.ogg"))
+
+        val loadFrame = WorkstationSysEx.vocoderLoadFile(trk = 1, relPath = "/data/vocoder/voc_mod.flac")
+        assertEquals(0x7E.toByte(), loadFrame[5])
+        assertEquals(1.toByte(), loadFrame[6])
+        assertEquals(1.toByte(), loadFrame[7])
+        assertEquals(2.toByte(), loadFrame[8])
+        val parsedLoad = parseWorkstationSysExReply(loadFrame) as WorkstationSysExReply.VocoderDeckState
+        assertTrue(parsedLoad.fileLoaded)
+        assertEquals(2, parsedLoad.fmt)
+
+        val micFrame = WorkstationSysEx.vocoderMicToggle(trk = 2, active = true)
+        val parsedMic = parseWorkstationSysExReply(micFrame) as WorkstationSysExReply.VocoderDeckState
+        assertTrue(parsedMic.micActive)
+        assertEquals(2, parsedMic.trk)
     }
 }

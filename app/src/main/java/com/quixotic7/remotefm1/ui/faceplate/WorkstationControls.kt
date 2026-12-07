@@ -7,6 +7,12 @@
 //   - Left-side Pitch/Mod wheel bay reservation for Lote 4
 package com.quixotic7.remotefm1.ui.faceplate
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -42,9 +48,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,12 +66,15 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -71,13 +82,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.quixotic7.remotefm1.AppModel
+import com.quixotic7.remotefm1.data.Incoming
+import com.quixotic7.remotefm1.folder.Fs
+import com.quixotic7.remotefm1.folder.RemoteFolderHost
 import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.color
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -263,7 +283,9 @@ fun WorkstationBankPill(theme: Theme, ui: FaceplateUi, scale: Float, modifier: M
     }
 }
 
-/** Slim quick-access strip for MASTER, SELECT, VALUE (PRESETS), CMP A/B, SMAT 40 MOD GRID, RST, and Sound Lab. */
+/**
+ * Dedicated ergonomic navigation stepper bar (`SEL − / +` and `VAL − / +` only) above `MASTER / SELECT`.
+ */
 @Composable
 fun WorkstationQuickNavBar(
     theme: Theme,
@@ -271,18 +293,16 @@ fun WorkstationQuickNavBar(
     ui: FaceplateUi,
     scale: Float,
     modifier: Modifier = Modifier,
-    onOpenSoundLab: () -> Unit = { ui.soundLabOpen = true },
 ) {
-    val fontSize = max(7.5f, 9.5f * scale)
-    val corner = RoundedCornerShape(50)
-    var resetDialogOpen by remember { mutableStateOf(false) }
+    val fontSize = max(9f, 11.5f * scale)
+    val corner = RoundedCornerShape(12.dp)
     Row(
         modifier
             .clip(corner)
-            .background(Color.Black.copy(alpha = 0.16f))
+            .background(Color.Black.copy(alpha = 0.18f))
             .border(1.dp, theme.label.color.copy(alpha = 0.14f), corner)
             .padding(horizontal = max(2.5f, 3.5f * scale).dp, vertical = max(2f, 2f * scale).dp),
-        horizontalArrangement = Arrangement.spacedBy(max(2f, 3f * scale).dp),
+        horizontalArrangement = Arrangement.spacedBy(max(3f, 4f * scale).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         QuickEncoderPill(
@@ -292,7 +312,7 @@ fun WorkstationQuickNavBar(
             feed = feed,
             fontSize = fontSize,
             tag = "quick-select",
-            modifier = Modifier.weight(0.84f).fillMaxHeight(),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
         )
         QuickEncoderPill(
             label = "VAL",
@@ -301,56 +321,89 @@ fun WorkstationQuickNavBar(
             feed = feed,
             fontSize = fontSize,
             tag = "quick-presets",
-            modifier = Modifier.weight(0.84f).fillMaxHeight(),
-        )
-        QuickMasterPill(
-            theme = theme,
-            feed = feed,
-            fontSize = fontSize,
-            modifier = Modifier.weight(0.90f).fillMaxHeight(),
-        )
-        QuickComparePill(
-            theme = theme,
-            feed = feed,
-            ui = ui,
-            fontSize = fontSize,
-            modifier = Modifier.weight(0.70f).fillMaxHeight(),
-        )
-        QuickModGridPill(
-            theme = theme,
-            feed = feed,
-            ui = ui,
-            fontSize = fontSize,
-            modifier = Modifier.weight(0.66f).fillMaxHeight(),
-        )
-        QuickResetPill(
-            theme = theme,
-            feed = feed,
-            fontSize = fontSize,
-            onOpenDialog = { resetDialogOpen = true },
-            modifier = Modifier.weight(0.60f).fillMaxHeight(),
-        )
-        QuickSceneMatrixPill(
-            theme = theme,
-            ui = ui,
-            fontSize = fontSize,
-            onOpen = {
-                ui.soundLabStartTab = 2
-                onOpenSoundLab()
-            },
-            modifier = Modifier.weight(0.62f).fillMaxHeight(),
-        )
-        QuickSoundLabPill(
-            theme = theme,
-            ui = ui,
-            fontSize = fontSize,
-            onOpen = {
-                ui.soundLabStartTab = 0
-                onOpenSoundLab()
-            },
-            modifier = Modifier.weight(0.62f).fillMaxHeight(),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
         )
     }
+}
+
+/**
+ * Balanced 2x3 (or compact 1x6) utility deck holding `MSTR`, `CMP`, `MOD`, `RST`, `SCN`, `LAB`
+ * plus the Workstation Mod Matrix, Sound Lab, and Reset overlays.
+ */
+@Composable
+fun WorkstationUtilityGrid(
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    bounds: PRect,
+    scale: Float,
+    modifier: Modifier = Modifier,
+    onOpenSoundLab: () -> Unit = { ui.soundLabOpen = true },
+) {
+    val isTwoByThree = bounds.h >= 44f
+    val fontSize = max(8f, if (isTwoByThree) 10f * scale else 8.5f * scale)
+    val corner = RoundedCornerShape(10.dp)
+    var resetDialogOpen by remember { mutableStateOf(false) }
+
+    Box(
+        modifier
+            .clip(corner)
+            .background(Color.Black.copy(alpha = 0.16f))
+            .border(1.dp, theme.label.color.copy(alpha = 0.14f), corner)
+            .padding(max(2f, 2.5f * scale).dp)
+            .testTag("utility-deck"),
+    ) {
+        if (isTwoByThree) {
+            val rowGap = max(3f, 3.5f * scale).dp
+            val colGap = max(3f, 3.5f * scale).dp
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(rowGap)) {
+                Row(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(colGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    QuickMasterPill(theme, feed, fontSize, Modifier.weight(1f).fillMaxHeight())
+                    QuickComparePill(theme, feed, ui, fontSize, Modifier.weight(1f).fillMaxHeight())
+                    QuickModGridPill(theme, feed, ui, fontSize, Modifier.weight(1f).fillMaxHeight())
+                }
+                Row(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(colGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    QuickResetPill(theme, feed, fontSize, { resetDialogOpen = true }, Modifier.weight(1f).fillMaxHeight())
+                    QuickSceneMatrixPill(theme, ui, fontSize, {
+                        ui.soundLabStartTab = 2
+                        onOpenSoundLab()
+                    }, Modifier.weight(1f).fillMaxHeight())
+                    QuickSoundLabPill(theme, ui, fontSize, {
+                        ui.soundLabStartTab = 0
+                        onOpenSoundLab()
+                    }, Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(max(2f, 3f * scale).dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                QuickMasterPill(theme, feed, fontSize, Modifier.weight(1.1f).fillMaxHeight())
+                QuickComparePill(theme, feed, ui, fontSize, Modifier.weight(1f).fillMaxHeight())
+                QuickModGridPill(theme, feed, ui, fontSize, Modifier.weight(0.95f).fillMaxHeight())
+                QuickResetPill(theme, feed, fontSize, { resetDialogOpen = true }, Modifier.weight(0.9f).fillMaxHeight())
+                QuickSceneMatrixPill(theme, ui, fontSize, {
+                    ui.soundLabStartTab = 2
+                    onOpenSoundLab()
+                }, Modifier.weight(0.92f).fillMaxHeight())
+                QuickSoundLabPill(theme, ui, fontSize, {
+                    ui.soundLabStartTab = 0
+                    onOpenSoundLab()
+                }, Modifier.weight(0.92f).fillMaxHeight())
+            }
+        }
+    }
+
     if (ui.modGridOpen) {
         ModMatrixOverlay(
             theme = theme,
@@ -745,6 +798,88 @@ private fun QuickComparePill(
     }
 }
 
+private const val STEP_DEBOUNCE_MS = 65L
+private const val STEP_HOLD_DELAY_MS = 380L
+private const val STEP_HOLD_REPEAT_MS = 110L
+
+/**
+ * Tactile stepper target with debounced single-step tap (`±1` detent guaranteed per click),
+ * long-press hold auto-repeat (`380 ms` initial delay, `110 ms` repeat), and subtle haptic tick.
+ */
+@Composable
+private fun StepRepeaterBox(
+    tag: String,
+    spoken: String,
+    modifier: Modifier = Modifier,
+    onStep: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val latestStep by rememberUpdatedState(onStep)
+    var lastStepMs by remember { mutableLongStateOf(0L) }
+    var pressed by remember { mutableStateOf(false) }
+
+    fun fireDebouncedStep(): Boolean {
+        val now = System.nanoTime() / 1_000_000L
+        if (now - lastStepMs < STEP_DEBOUNCE_MS) return false
+        lastStepMs = now
+        latestStep()
+        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        return true
+    }
+
+    Box(
+        modifier
+            .testTag(tag)
+            .semantics {
+                contentDescription = spoken
+                role = Role.Button
+                onClick {
+                    fireDebouncedStep()
+                    true
+                }
+            }
+            .pointerInput(tag) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    pressed = true
+                    fireDebouncedStep()
+                    var inside = true
+                    var repeatJob: Job? = scope.launch {
+                        delay(STEP_HOLD_DELAY_MS)
+                        while (pressed && inside) {
+                            latestStep()
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            delay(STEP_HOLD_REPEAT_MS)
+                        }
+                    }
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Main)
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) break
+                            inside = c.position.x in 0f..this.size.width.toFloat() &&
+                                c.position.y in 0f..this.size.height.toFloat()
+                            if (!inside) {
+                                repeatJob?.cancel()
+                                repeatJob = null
+                            }
+                            c.consume()
+                        }
+                    } finally {
+                        pressed = false
+                        repeatJob?.cancel()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
 @Composable
 private fun QuickEncoderPill(
     label: String,
@@ -755,51 +890,516 @@ private fun QuickEncoderPill(
     tag: String,
     modifier: Modifier = Modifier,
 ) {
-    val haptic = LocalHapticFeedback.current
     Row(
         modifier
-            .clip(RoundedCornerShape(50))
-            .background(theme.bed.color.copy(alpha = 0.55f))
+            .clip(RoundedCornerShape(10.dp))
+            .background(theme.bed.color.copy(alpha = 0.62f))
+            .border(1.dp, theme.label.color.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .weight(0.32f)
+        StepRepeaterBox(
+            tag = "$tag-minus",
+            spoken = "$label decrement",
+            modifier = Modifier
+                .weight(0.38f)
                 .fillMaxHeight()
-                .clickable(remember { MutableInteractionSource() }, null) {
-                    feed.turn(knob, -1)
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                },
-            contentAlignment = Alignment.Center,
+                .background(Color.White.copy(alpha = 0.04f)),
+            onStep = { feed.turn(knob, -1) },
         ) {
-            BasicText("−", style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(fontSize), color = theme.label.color))
+            BasicText(
+                "−",
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = dsp(fontSize * 1.15f),
+                    color = theme.keyText.color,
+                ),
+                maxLines = 1,
+            )
         }
         BasicText(
             label,
-            Modifier.weight(0.36f),
+            Modifier.weight(0.24f),
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(fontSize * 0.90f),
+                letterSpacing = dsp(fontSize * 0.04f),
+                color = theme.led.color,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(fontSize * 0.92f)),
+        )
+        StepRepeaterBox(
+            tag = "$tag-plus",
+            spoken = "$label increment",
+            modifier = Modifier
+                .weight(0.38f)
+                .fillMaxHeight()
+                .background(Color.White.copy(alpha = 0.04f)),
+            onStep = { feed.turn(knob, 1) },
+        ) {
+            BasicText(
+                "+",
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = dsp(fontSize * 1.15f),
+                    color = theme.keyText.color,
+                ),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Flanking `<` / `>` stepper button beside [WorkstationBankPill] for instant `K1..K8` page nudging. */
+@Composable
+fun WorkstationBankStepButton(
+    dir: Int,
+    theme: Theme,
+    feed: PanelFeed,
+    scale: Float,
+    modifier: Modifier = Modifier,
+) {
+    val isPrev = dir < 0
+    val glyph = if (isPrev) "<" else ">"
+    val tag = if (isPrev) "bank-step-prev" else "bank-step-next"
+    val spoken = if (isPrev) "Previous parameter page" else "Next parameter page"
+    val fontSize = max(9f, 11.5f * scale)
+    StepRepeaterBox(
+        tag = tag,
+        spoken = spoken,
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.24f))
+            .border(1.dp, theme.label.color.copy(alpha = 0.20f), RoundedCornerShape(50)),
+        onStep = { feed.turn(PanelKnob.SELECT, if (isPrev) -1 else 1) },
+    ) {
+        BasicText(
+            glyph,
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
                 fontSize = dsp(fontSize),
-                letterSpacing = dsp(fontSize * 0.05f),
+                color = theme.keyText.color,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+/** Stages a picked SAF audio URI (`WAV/MP3/FLAC/OGG`) into `/data/vocoder/voc_mod.<ext>` and notifies firmware. */
+suspend fun stageVocoderAudioUri(
+    ctx: Context,
+    uri: Uri,
+    ui: FaceplateUi,
+    feed: PanelFeed,
+) {
+    val result = withContext(Dispatchers.IO) {
+        runCatching {
+            val cr = ctx.contentResolver
+            val rawName = Incoming.name(cr, uri).ifBlank { "voc_mod.wav" }
+            val mime = cr.getType(uri).orEmpty()
+            val fmt = WorkstationSysEx.inferVocoderAudioFormat(if (rawName.contains('.')) rawName else mime)
+            val ext = WorkstationSysEx.vocoderExtensionForFormat(fmt)
+            val bytes = Incoming.read(cr, uri, max = 32 shl 20)
+            if (bytes.isEmpty()) error("Selected audio file is empty")
+
+            // 1. Always stage a local copy inside app filesDir/felucca_unleashed/vocoder/
+            val localDir = File(ctx.filesDir, "felucca_unleashed/vocoder").apply { mkdirs() }
+            for (oldExt in listOf("wav", "mp3", "flac", "ogg")) {
+                if (oldExt != ext) File(localDir, "voc_mod.$oldExt").delete()
+            }
+            File(localDir, "voc_mod.$ext").writeBytes(bytes)
+
+            // 2. Stream raw bytes into RemoteFM1/data/felucca_unleashed/vocoder/voc_mod.<ext> (fs1 /data/vocoder/)
+            val folder = RemoteFolderHost.folder
+            if (folder != null) {
+                folder.mkdir("data/felucca_unleashed/vocoder")
+                for (oldExt in listOf("wav", "mp3", "flac", "ogg")) {
+                    if (oldExt != ext) folder.delete("data/felucca_unleashed/vocoder/voc_mod.$oldExt")
+                }
+                val relPath = "data/felucca_unleashed/vocoder/voc_mod.$ext"
+                val chunkMax = Fs.MAX_LEN
+                var off = 0
+                while (off < bytes.size) {
+                    val len = min(chunkMax, bytes.size - off)
+                    val bb = ByteBuffer.wrap(bytes, off, len)
+                    val rc = folder.write(relPath, if (off == 0) -1L else off.toLong(), bb, len)
+                    if (rc < 0) error("fs1 write failed ($rc)")
+                    off += len
+                }
+                RemoteFolderHost.noteChanged()
+            }
+
+            Triple(rawName, "/data/vocoder/voc_mod.$ext", fmt)
+        }
+    }
+
+    result.onSuccess { (displayName, virtualPath, fmt) ->
+        ui.vocoderDeck = ui.vocoderDeck.copy(
+            fileLoaded = true,
+            fileName = displayName,
+            virtualPath = virtualPath,
+            fmt = fmt,
+        )
+        feed.sysexToFirmware(WorkstationSysEx.vocoderLoadFile(ui.activePart, virtualPath, fmt))
+        feed.toast.show("Vocoder FILE: $displayName → $virtualPath", ToastCenter.Tone.OK, 2.2)
+    }.onFailure { err ->
+        feed.toast.show("Vocoder file error: ${err.message ?: "unreadable"}", ToastCenter.Tone.NEUTRAL, 2.2)
+    }
+}
+
+/**
+ * Left & Right OLED Flank Rails placed in the unused vertical margins inside `displayBay`:
+ * - Left Rail: `PAGE −`, `PAGE +`, `PRST −`, `PRST +`, `STEP-1` lock toggle
+ * - Right Rail: `VOC MIC` (Oboe Mic-In toggle), `AUD FILE` (SAF picker), `FINE`, `HOLD`, `SNAP`
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun WorkstationOledFlankRails(
+    leftRect: PRect?,
+    rightRect: PRect?,
+    m: FaceplateLayout.Mapper,
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+
+    fun toggleMicAfterPermission() {
+        val model = AppModel.peek()
+        val nextOn = if (model != null) {
+            model.toggleVocoderMic()
+        } else {
+            !ui.vocoderDeck.micActive
+        }
+        ui.vocoderDeck = ui.vocoderDeck.copy(micActive = nextOn)
+        feed.sysexToFirmware(WorkstationSysEx.vocoderMicToggle(ui.activePart, nextOn))
+        feed.toast.show(
+            if (nextOn) "Vocoder Mic ON (Oboe live input)" else "Vocoder Mic OFF",
+            if (nextOn) ToastCenter.Tone.OK else ToastCenter.Tone.NEUTRAL,
+            1.8,
+        )
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            toggleMicAfterPermission()
+        } else {
+            feed.toast.show("Microphone permission required for VOC MIC", ToastCenter.Tone.NEUTRAL, 2.2)
+        }
+    }
+
+    val audioFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch { stageVocoderAudioUri(ctx, uri, ui, feed) }
+        }
+    }
+
+    if (leftRect != null) {
+        val mapped = m.rect(leftRect)
+        val compact = mapped.h < 160f
+        val fontSize = max(6.8f, min(10f, mapped.w * 0.19f))
+        Column(
+            Modifier
+                .place(mapped)
+                .testTag("oled-left-rail"),
+            verticalArrangement = Arrangement.spacedBy(max(3f, 5f * m.s).dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val pillMod = Modifier.fillMaxWidth().weight(1f)
+            if (compact) {
+                Row(pillMod, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    RailStepperPill("PG−", "rail-page-minus", "Previous page", theme, fontSize, Modifier.weight(1f).fillMaxHeight()) {
+                        feed.turn(PanelKnob.SELECT, -1)
+                    }
+                    RailStepperPill("PG+", "rail-page-plus", "Next page", theme, fontSize, Modifier.weight(1f).fillMaxHeight()) {
+                        feed.turn(PanelKnob.SELECT, 1)
+                    }
+                }
+                Row(pillMod, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    RailStepperPill("PR−", "rail-preset-minus", "Previous preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight()) {
+                        feed.turn(PanelKnob.PRESETS, -1)
+                    }
+                    RailStepperPill("PR+", "rail-preset-plus", "Next preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight()) {
+                        feed.turn(PanelKnob.PRESETS, 1)
+                    }
+                }
+                RailTogglePill(
+                    label = "STEP-1",
+                    active = ui.knobStepLock || feed.effectivePrecision == KnobPrecision.STEP_ONE,
+                    accent = Palette.sheetAccent,
+                    theme = theme,
+                    fontSize = fontSize,
+                    tag = "rail-step-lock",
+                    spoken = "Toggle 1-step knob lock",
+                    modifier = pillMod,
+                ) {
+                    ui.knobStepLock = !ui.knobStepLock
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    feed.toast.show(
+                        if (ui.knobStepLock) "STEP-1 Lock ON (PRESETS & SELECT)" else "STEP-1 Lock OFF",
+                        ToastCenter.Tone.NEUTRAL,
+                        1.5,
+                    )
+                }
+            } else {
+                RailStepperPill("PAGE −", "rail-page-minus", "Previous page", theme, fontSize, pillMod) {
+                    feed.turn(PanelKnob.SELECT, -1)
+                }
+                RailStepperPill("PAGE +", "rail-page-plus", "Next page", theme, fontSize, pillMod) {
+                    feed.turn(PanelKnob.SELECT, 1)
+                }
+                RailStepperPill("PRST −", "rail-preset-minus", "Previous preset", theme, fontSize, pillMod) {
+                    feed.turn(PanelKnob.PRESETS, -1)
+                }
+                RailStepperPill("PRST +", "rail-preset-plus", "Next preset", theme, fontSize, pillMod) {
+                    feed.turn(PanelKnob.PRESETS, 1)
+                }
+                RailTogglePill(
+                    label = "STEP-1",
+                    active = ui.knobStepLock || feed.effectivePrecision == KnobPrecision.STEP_ONE,
+                    accent = Palette.sheetAccent,
+                    theme = theme,
+                    fontSize = fontSize,
+                    tag = "rail-step-lock",
+                    spoken = "Toggle 1-step knob lock",
+                    modifier = pillMod,
+                ) {
+                    ui.knobStepLock = !ui.knobStepLock
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    feed.toast.show(
+                        if (ui.knobStepLock) "STEP-1 Lock ON (PRESETS & SELECT)" else "STEP-1 Lock OFF",
+                        ToastCenter.Tone.NEUTRAL,
+                        1.5,
+                    )
+                }
+            }
+        }
+    }
+
+    if (rightRect != null) {
+        val mapped = m.rect(rightRect)
+        val compact = mapped.h < 160f
+        val fontSize = max(6.8f, min(10f, mapped.w * 0.19f))
+        val micGranted = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val model = AppModel.peek()
+        val micActive = if (model != null) {
+            val fid = model.current?.firmwareID ?: "frankenlucca"
+            model.audioIn.isOn(fid) && model.audioIn.granted
+        } else {
+            ui.vocoderDeck.micActive
+        }
+        val fineActive = feed.effectivePrecision == KnobPrecision.FINE || feed.effectivePrecision == KnobPrecision.SUPER_FINE
+        Column(
+            Modifier
+                .place(mapped)
+                .testTag("oled-right-rail"),
+            verticalArrangement = Arrangement.spacedBy(max(3f, 5f * m.s).dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val pillMod = Modifier.fillMaxWidth().weight(1f)
+            RailTogglePill(
+                label = if (compact) "MIC" else "VOC MIC",
+                active = micActive,
+                accent = Palette.recGlyph,
+                theme = theme,
+                fontSize = fontSize,
+                tag = "rail-voc-mic",
+                spoken = "Toggle Vocoder live microphone",
+                modifier = pillMod,
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                if (!micGranted && AppModel.peek() != null) {
+                    micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    toggleMicAfterPermission()
+                }
+            }
+            RailTogglePill(
+                label = if (compact) "FILE" else "AUD FILE",
+                active = ui.vocoderDeck.fileLoaded,
+                accent = Color(0xFF3EE8C8),
+                theme = theme,
+                fontSize = fontSize,
+                tag = "rail-aud-file",
+                spoken = "Load Vocoder modulator audio file",
+                modifier = pillMod,
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                audioFileLauncher.launch(arrayOf("audio/*", "audio/wav", "audio/x-wav", "audio/mpeg", "audio/flac", "audio/ogg"))
+            }
+            RailTogglePill(
+                label = "FINE",
+                active = fineActive,
+                accent = Palette.sheetAccent,
+                theme = theme,
+                fontSize = fontSize,
+                tag = "rail-fine",
+                spoken = "Toggle Fine knob precision",
+                modifier = pillMod,
+            ) {
+                val next = if (feed.knobPrecision == KnobPrecision.FINE) KnobPrecision.NORMAL else KnobPrecision.FINE
+                feed.knobPrecision = next
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                feed.toast.show("Knob precision: ${next.label}", ToastCenter.Tone.NEUTRAL, 1.5)
+            }
+            if (mapped.h >= 210f) {
+                RailTogglePill(
+                    label = "HOLD",
+                    active = ui.arpLatchActive,
+                    accent = theme.led.color,
+                    theme = theme,
+                    fontSize = fontSize,
+                    tag = "rail-hold",
+                    spoken = "Toggle Arp Hold",
+                    modifier = pillMod,
+                ) {
+                    ui.arpLatchActive = !ui.arpLatchActive
+                    feed.sysexToFirmware(WorkstationSysEx.arpLatch(null))
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                RailTogglePill(
+                    label = "SNAP",
+                    active = ui.compareHasA,
+                    accent = theme.led.color,
+                    theme = theme,
+                    fontSize = fontSize,
+                    tag = "rail-snap",
+                    spoken = "Capture MANUAL panel snapshot",
+                    modifier = pillMod,
+                ) {
+                    triggerManualSnapshot(feed)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+            } else {
+                Box(
+                    pillMod
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (ui.arpLatchActive) lerp(theme.bed.color, theme.hi.color, 0.72f) else theme.bed.color.copy(alpha = 0.65f))
+                        .border(1.dp, if (ui.arpLatchActive) theme.led.color.copy(alpha = 0.75f) else theme.label.color.copy(alpha = 0.16f), RoundedCornerShape(9.dp))
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                ui.arpLatchActive = !ui.arpLatchActive
+                                feed.sysexToFirmware(WorkstationSysEx.arpLatch(null))
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            },
+                            onLongClick = {
+                                triggerManualSnapshot(feed)
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                        )
+                        .testTag("rail-hold")
+                        .semantics { contentDescription = "Hold arp latch or long press for snapshot"; role = Role.Button },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        "HOLD",
+                        Modifier.padding(horizontal = 2.dp),
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = dsp(fontSize),
+                            color = if (ui.arpLatchActive) theme.led.color else theme.keyText.color,
+                            textAlign = TextAlign.Center,
+                        ),
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RailStepperPill(
+    label: String,
+    tag: String,
+    spoken: String,
+    theme: Theme,
+    fontSize: Float,
+    modifier: Modifier = Modifier,
+    onStep: () -> Unit,
+) {
+    StepRepeaterBox(
+        tag = tag,
+        spoken = spoken,
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(theme.bed.color.copy(alpha = 0.65f))
+            .border(1.dp, theme.label.color.copy(alpha = 0.18f), RoundedCornerShape(9.dp)),
+        onStep = onStep,
+    ) {
+        BasicText(
+            label,
+            Modifier.padding(horizontal = 2.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(fontSize),
+                letterSpacing = dsp(fontSize * 0.03f),
                 color = theme.keyText.color,
                 textAlign = TextAlign.Center,
             ),
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
         )
-        Box(
-            Modifier
-                .weight(0.32f)
-                .fillMaxHeight()
-                .clickable(remember { MutableInteractionSource() }, null) {
-                    feed.turn(knob, 1)
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            BasicText("+", style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(fontSize), color = theme.label.color))
-        }
+    }
+}
+
+@Composable
+private fun RailTogglePill(
+    label: String,
+    active: Boolean,
+    accent: Color,
+    theme: Theme,
+    fontSize: Float,
+    tag: String,
+    spoken: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val bg = if (active) lerp(theme.bed.color, accent, 0.24f) else theme.bed.color.copy(alpha = 0.65f)
+    val border = if (active) accent.copy(alpha = 0.85f) else theme.label.color.copy(alpha = 0.18f)
+    val fg = if (active) accent else theme.keyText.color
+    Box(
+        modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(9.dp))
+            .clickable(remember { MutableInteractionSource() }, null) { onClick() }
+            .testTag(tag)
+            .semantics {
+                contentDescription = spoken
+                role = Role.Button
+                selected = active
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            label,
+            Modifier.padding(horizontal = 2.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(fontSize),
+                letterSpacing = dsp(fontSize * 0.03f),
+                color = fg,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
+        )
     }
 }
 
@@ -1134,9 +1734,11 @@ fun WorkstationNavKnobDeck(
     m: FaceplateLayout.Mapper,
     theme: Theme,
     feed: PanelFeed,
+    ui: FaceplateUi? = null,
 ) {
     val scaledSize = knobSize * m.s
     val cell = FaceplateLayout.knobCell(scaledSize)
+    val stepLock = ui?.knobStepLock == true || feed.effectivePrecision == KnobPrecision.STEP_ONE
     PanelKnob.MAIN.forEachIndexed { idx, knob ->
         val r = rects.getOrNull(idx) ?: return@forEachIndexed
         val mapped = m.rect(r)
@@ -1146,6 +1748,7 @@ fun WorkstationNavKnobDeck(
             theme = theme,
             feed = feed,
             labelWidth = mapped.w,
+            stepLock = stepLock,
             modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
         )
     }

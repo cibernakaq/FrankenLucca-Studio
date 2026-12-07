@@ -229,7 +229,7 @@ fun Modifier.swipe(go: (Int) -> Unit): Modifier = pointerInput(Unit) {
 
 @Composable
 private fun StatusRow(theme: Theme, chip: PanelChip, chipText: () -> String, spec: FaceplateLayout.Status, m: FaceplateLayout.Mapper,
-                      word: String, feed: PanelFeed, onWord: (() -> Unit)?, openSheet: () -> Unit) {
+                      word: String, feed: PanelFeed, ui: FaceplateUi?, onWord: (() -> Unit)?, openSheet: () -> Unit) {
     val y = m.y(spec.y)
     val h = m.len(32f)
     val s = m.s
@@ -244,7 +244,7 @@ private fun StatusRow(theme: Theme, chip: PanelChip, chipText: () -> String, spe
             Spacer(Modifier.weight(1f))
             Spacer(Modifier.width(((spec.barWidth + 12f) * s).dp))
             Spacer(Modifier.weight(1f))
-            PrecisionPill(theme, feed, spec.chipHeight * s, spec.chipFont * s)
+            PrecisionPill(theme, feed, spec.chipHeight * s, spec.chipFont * s, ui)
             Spacer(Modifier.width((6f * s).dp))
             BasicText(
                 word,
@@ -334,12 +334,15 @@ private fun VuHealthPill(theme: Theme, feed: PanelFeed, height: Float, font: Flo
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PrecisionPill(theme: Theme, feed: PanelFeed, height: Float, font: Float) {
+private fun PrecisionPill(theme: Theme, feed: PanelFeed, height: Float, font: Float, ui: FaceplateUi? = null) {
     val eff = feed.effectivePrecision
-    val active = eff != KnobPrecision.NORMAL
+    val stepLockActive = ui?.knobStepLock == true || eff == KnobPrecision.STEP_ONE
+    val active = eff != KnobPrecision.NORMAL || stepLockActive
     val bg = if (active) Palette.sheetAccent else Color.Black.copy(alpha = 0.16f)
     val fg = if (active) Palette.sheetBackground else theme.label.color
     val border = if (active) Palette.sheetAccent else theme.label.color.copy(alpha = 0.16f)
+    val shownBadge = if (ui?.knobStepLock == true && eff == KnobPrecision.NORMAL) KnobPrecision.STEP_ONE.badge else eff.badge
+    val shownLabel = if (ui?.knobStepLock == true && eff == KnobPrecision.NORMAL) KnobPrecision.STEP_ONE.label else eff.label
     Box(
         Modifier
             .height(height.dp)
@@ -352,6 +355,9 @@ private fun PrecisionPill(theme: Theme, feed: PanelFeed, height: Float, font: Fl
                 onClick = {
                     val next = feed.knobPrecision.next()
                     feed.knobPrecision = next
+                    if (next == KnobPrecision.NORMAL && ui?.knobStepLock == true) {
+                        ui.knobStepLock = false
+                    }
                     feed.toast.show("Knob precision: ${next.label}", ToastCenter.Tone.NEUTRAL, 1.8)
                 },
                 onLongClick = {
@@ -362,11 +368,11 @@ private fun PrecisionPill(theme: Theme, feed: PanelFeed, height: Float, font: Fl
             )
             .padding(horizontal = 8.dp)
             .testTag("precision-pill")
-            .semantics { contentDescription = "Knob precision ${eff.label}"; role = Role.Button },
+            .semantics { contentDescription = "Knob precision $shownLabel"; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
-            eff.badge,
+            shownBadge,
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontSize = dsp(font * 0.80f),
@@ -561,22 +567,38 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     Box(Modifier.fillMaxSize()) {
         if (chrome && L.status != null) {
-            StatusRow(theme, chip, chipText, L.status, m, ui.word, feed, onWord, openSheet)
+            StatusRow(theme, chip, chipText, L.status, m, ui.word, feed, ui, onWord, openSheet)
         } else if (chrome && L.grabber != null) {
             val gr = L.grabber
             Grabber(theme, gr.w * s, 40 * s, gr.h * s, openSheet,
                     Modifier.centredAt(w / 2, max(22f, m.y(gr.midY)), max(gr.w * s, 88f), max(gr.h * s, 44f)))
         }
+        L.bankStepPrev?.let { prevRect ->
+            WorkstationBankStepButton(-1, theme, feed, s, Modifier.place(m.rect(prevRect)))
+        }
         WorkstationBankPill(theme, ui, s, Modifier.place(m.rect(L.bankSwitch)))
+        L.bankStepNext?.let { nextRect ->
+            WorkstationBankStepButton(1, theme, feed, s, Modifier.place(m.rect(nextRect)))
+        }
         WorkstationQuickNavBar(
             theme = theme,
             feed = feed,
             ui = ui,
             scale = s,
             modifier = Modifier.place(m.rect(L.quickNav)),
-            onOpenSoundLab = { if (openSoundLab != null) openSoundLab() else ui.soundLabOpen = true },
         )
-        WorkstationNavKnobDeck(L.navKnobs, L.navKnobSize, m, theme, feed)
+        L.utilityDeck?.let { utilRect ->
+            WorkstationUtilityGrid(
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                bounds = utilRect,
+                scale = s,
+                modifier = Modifier.place(m.rect(utilRect)),
+                onOpenSoundLab = { if (openSoundLab != null) openSoundLab() else ui.soundLabOpen = true },
+            )
+        }
+        WorkstationNavKnobDeck(L.navKnobs, L.navKnobSize, m, theme, feed, ui)
         WorkstationParamDeck(L.paramKnobs, L.paramKnobSize, m, theme, feed, ui)
         WorkstationEngineSwitcher(theme, feed, ui, s, Modifier.place(m.rect(L.engineSwitcher)))
         ViewSwitcherPill(theme, ui, s, Modifier.place(m.rect(L.viewSwitcher)))
@@ -591,6 +613,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         WorkstationPerformanceStrip(L.perfButtons, m, theme, feed, ui)
         val dr = m.rect(L.display)
         ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h, tone = ui.displayTone)
+        WorkstationOledFlankRails(L.leftBayRail, L.rightBayRail, m, theme, feed, ui)
         WorkstationConsoleStrip(L.consoleButtons, m, theme, feed)
         val o = L.octWell
         OctWell(theme, feed, o.width * m.sx, o.height * m.sy, o.pad * s, o.gap * s, o.radius * s, o.buttonRadius * s,
@@ -652,7 +675,7 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
     }
     Box(Modifier.fillMaxSize()) {
         if (chrome && L.status != null) {
-            StatusRow(theme, chip, chipText, L.status, m, ui.word, feed, onWord, openSheet)
+            StatusRow(theme, chip, chipText, L.status, m, ui.word, feed, ui, onWord, openSheet)
         } else if (chrome && L.grabber != null) {
             val gr = L.grabber
             Grabber(theme, gr.w * s, 40 * s, gr.h * s, openSheet,
@@ -706,6 +729,7 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
                                  modDelta = if (isKn) v090.modDelta.getOrElse(i) { 0 } else 0,
                                  joinDir = if (isKn) v090.joinDir.getOrElse(i) { 0 } else 0,
                                  joinActive = joinActive,
+                                 stepLock = ui.knobStepLock || feed.effectivePrecision == KnobPrecision.STEP_ONE,
                                  modifier = Modifier.centredAt(m.x(L.knobRow.x) + i * (cell.w + gap) + cell.w / 2,
                                                                m.y(L.knobRow.y) + cell.h / 2, cell.w, cell.h))
                     }

@@ -10,6 +10,7 @@ import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.PadScale
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
+import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
 import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -196,6 +197,42 @@ class Wave2BV100Test {
         val p1 = HexagonAiCompanion.generatePattern(AiStyle.TECHNO, PadScale.MINOR, seed = 1, capabilities = fallbackCap)
         val p2 = HexagonAiCompanion.generatePattern(AiStyle.TECHNO, PadScale.MINOR, seed = 9, capabilities = fallbackCap)
         assertNotEquals(p1.events, p2.events)
+    }
+
+    @Test
+    fun hexagonAiSynthesizesNeuralTimbreLatentProfileAndSysEx() {
+        val caps = HexagonAiCompanion.detectCapabilities(
+            socModelOverride = "SM8850",
+            classExists = { it.contains("CompiledModel") || it.contains("QnnDelegate") },
+        )
+        for (style in AiStyle.entries) {
+            val prof = HexagonAiCompanion.synthesizeTimbreLatentProfile(style, PadScale.MINOR, rootNote = 2, density = 72, seed = 4, capabilities = caps)
+            assertEquals(8, prof.latent8.size)
+            assertTrue(prof.latent8.all { it in 0..127 })
+            assertTrue(prof.nnModel in 0..2)
+            assertTrue(prof.nnDrive in 0..100)
+            assertTrue(prof.nnBias in 0..100)
+
+            val frame = WorkstationSysEx.neuralTimbreLatent(
+                trk = 0,
+                styleId = style.ordinal,
+                nnModel = prof.nnModel,
+                nnDrive = prof.nnDrive,
+                nnBias = prof.nnBias,
+                harmonicTilt = prof.harmonicTilt,
+                formantShift = prof.formantShift,
+                brightness = prof.brightness,
+                warmth = prof.warmth,
+                latent8 = prof.latent8,
+            )
+            assertValidSysex(frame, 122)
+            val ui = FaceplateUi()
+            val reply = parseWorkstationSysExReply(frame) as WorkstationSysExReply.NeuralTimbreState
+            ui.applyWorkstationReply(reply)
+            assertEquals(prof.nnDrive, ui.v100MbNeural.nnDrive)
+            assertEquals(1, ui.neuralLatentSyncSeq)
+        }
+        assertEquals("NEURAL", frankenLuccaEngineById(WorkstationSysEx.NEURAL_ENGINE_ID)?.name)
     }
 
     @Test

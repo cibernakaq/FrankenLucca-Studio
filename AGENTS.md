@@ -37,8 +37,9 @@ Whenever publishing or updating either project (`FrankenLucca` or `FrankenLucca-
 
 Whenever any synthesis engine, preset, or audio DSP gain path is added or modified in `Felucca Unleashed`:
 
-1. **Mandatory 64-Engine RMS Audit:** Compile and run `../Felucca Unleashed/tests/test_all64_rms_audit.c` (linked against `build/host/mi_obj/mi_dsp.lib`) across all `64` selectable engines (`NENG_SHOWN`) and all `1,929+` built-in presets.
-2. **Loudness & Headroom Targets:** Every engine's average RMS must stay balanced within the `~0.10–0.28` target pocket (no engine `< 0.08` or `> 0.35` avg RMS), with `peak < 0.90`, `0` silent engines, `0` NaNs, and `0` clipping (`>= 0.98` / `> 32767`). Re-run affected engine unit tests after any gain adjustment.
+1. **Mandatory All-Engine RMS Audit:** Compile and run `../Felucca Unleashed/tests/test_all64_rms_audit.c` (linked against `build/host/mi_obj/mi_dsp.lib`) across all selectable engines (`NENG_SHOWN`) and all built-in presets.
+2. **Mandatory Complex-Preset Melody & Polyphonic Stress Audit:** Compile and run `../Felucca Unleashed/tests/test_all_engines_melody_poly_audit.c` (linked against `build/host/mi_obj/mi_dsp.lib`) testing every engine (`0..NENG_SHOWN-1`) on `1–2` of its heaviest/most complex presets with a single-note legato melody + rapid staccato retriggers + 4-note chord + 6-note cluster + parameter sweep, asserting `0` NaNs, `0` clipping, balanced solo/poly RMS, and click-free sustain/sweep derivative stability.
+3. **Loudness & Headroom Targets:** Every engine's average RMS must stay balanced within the `~0.10–0.28` target pocket (no engine `< 0.08` or `> 0.35` avg RMS), with `peak < 0.90`, `0` silent engines, `0` NaNs, and `0` clipping (`>= 0.98` / `> 32767`). Re-run affected engine unit tests after any gain adjustment.
 
 # Pending Author External Setup (Permanent Reminder)
 

@@ -87,6 +87,24 @@ data class AiAccompanimentPattern(
 }
 
 /**
+ * Quantized 8-dimensional timbre latent profile synthesized by [HexagonAiCompanion] for `#67 NEURAL`
+ * (`ED_CRV op 122 act 2`) and the host Neural Analog Insert (`NN-TUBE` / `NN-TAPE`).
+ */
+data class AiTimbreLatentProfile(
+    val style: AiStyle,
+    val backend: AiBackend,
+    val nnModel: Int,
+    val nnDrive: Int,
+    val nnBias: Int,
+    val harmonicTilt: Int,
+    val formantShift: Int,
+    val brightness: Int,
+    val warmth: Int,
+    val latent8: List<Int>,
+    val inferenceUs: Long,
+)
+
+/**
  * Clean-room Apache-2.0 quantized int8 Markov/LSTM weight tables and Hexagon NPU / LiteRT
  * runtime bridge for real-time 16-step accompaniment generation.
  */
@@ -398,6 +416,64 @@ object HexagonAiCompanion {
             backend = capabilities.backend,
             inferenceUs = elapsedUs,
             events = events,
+        )
+    }
+
+    /**
+     * Synthesizes a quantized 8-dimensional timbre latent profile for `#67 NEURAL` from the
+     * quantized int8 Markov/LSTM weight tables and accompaniment parameters.
+     */
+    fun synthesizeTimbreLatentProfile(
+        style: AiStyle,
+        scale: PadScale = PadScale.MINOR,
+        rootNote: Int = 0,
+        density: Int = 65,
+        seed: Int = 1,
+        capabilities: AiCapabilities = detectCapabilities(),
+    ): AiTimbreLatentProfile {
+        val t0 = System.nanoTime()
+        val markov = BASS_MARKOV_Q8.getValue(style)
+        val dens = density.coerceIn(10, 100)
+        val root = rootNote.coerceIn(0, 11)
+        val seedMix = (seed * 37 + scale.ordinal * 19 + root * 11) and 0x7F
+
+        val latent8 = (0 until 8).map { dim ->
+            val row = markov[dim % markov.size]
+            val colA = row[(dim + root) % row.size]
+            val colB = row[(dim * 2 + scale.ordinal) % row.size]
+            val raw = ((colA * 3 + colB * 2 + dens * 2 + seedMix) / 6)
+            raw.coerceIn(8, 127)
+        }
+
+        val baseCfg = when (style) {
+            AiStyle.AMBIENT -> intArrayOf(2, 28, 44, 52, 60, 58, 92)
+            AiStyle.TECHNO -> intArrayOf(1, 74, 62, 92, 54, 104, 48)
+            AiStyle.NEO_SOUL -> intArrayOf(2, 46, 56, 68, 72, 74, 88)
+            AiStyle.BREAKBEAT -> intArrayOf(1, 68, 58, 86, 64, 96, 54)
+            AiStyle.AMBIENT_FAUNA -> intArrayOf(2, 38, 48, 62, 78, 70, 84)
+        }
+        val nnModel = baseCfg[0]
+        val baseDrive = baseCfg[1]
+        val baseBias = baseCfg[2]
+        val tilt = baseCfg[3]
+        val formant = baseCfg[4]
+        val bright = baseCfg[5]
+        val warm = baseCfg[6]
+        val densOffset = ((dens - 65) / 5).coerceIn(-12, 12)
+        val elapsedUs = ((System.nanoTime() - t0) / 1000L).coerceAtLeast(1L)
+
+        return AiTimbreLatentProfile(
+            style = style,
+            backend = capabilities.backend,
+            nnModel = nnModel.coerceIn(0, 2),
+            nnDrive = (baseDrive + densOffset).coerceIn(0, 100),
+            nnBias = (baseBias + ((seed and 7) - 3)).coerceIn(0, 100),
+            harmonicTilt = (tilt + (latent8[0] - 64) / 4).coerceIn(0, 127),
+            formantShift = (formant + (latent8[1] - 64) / 4).coerceIn(0, 127),
+            brightness = (bright + (latent8[2] - 64) / 4).coerceIn(0, 127),
+            warmth = (warm + (latent8[3] - 64) / 4).coerceIn(0, 127),
+            latent8 = latent8,
+            inferenceUs = elapsedUs,
         )
     }
 }

@@ -271,6 +271,8 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.LfoChaosState,
                 is WorkstationSysExReply.DrawFltState,
                 is WorkstationSysExReply.MbNeuralState,
+                is WorkstationSysExReply.NeuralTimbreState,
+                is WorkstationSysExReply.VocoderDeckState,
                 is WorkstationSysExReply.SceneMatrixState,
                 is WorkstationSysExReply.UserDspState,
                 is WorkstationSysExReply.VaproTriVcoState,

@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
@@ -250,6 +251,8 @@ object KnobSpec {
     const val DIRECT_MASTER_SWEEP_POINTS = 110f
     const val CC_SWEEP_POINTS = 160f
     const val DIRECT_CC_SWEEP_POINTS = 80f
+    const val STEP_LOCK_THRESHOLD_POINTS = 22f
+    const val STEP_LOCK_ANGULAR_DEG = 24f
 
     fun angle(k: PanelKnob, f: KnobFeed): Float =
         if (k == PanelKnob.MASTER) -135f + f.master / 1023f * 270f else f.turns[k.ordinal] * DEGREES_PER_DETENT
@@ -319,6 +322,37 @@ object KnobSpec {
     /** detents from cumulative angular drag around the knob center */
     fun angularDetents(accumDeg: Float, precision: KnobPrecision = KnobPrecision.NORMAL): Int =
         (accumDeg * precision.scale / DEGREES_PER_DETENT).toInt()
+
+    /**
+     * Step-locked (`STEP-1`) vertical drag detent for `PRESETS` and `SELECT`: moving at least [thresholdDp]
+     * fires strictly 1 detent (`-1` or `+1`) and will never cascade multiple presets on a flick.
+     */
+    fun stepLockDetent(
+        dy: Float,
+        alreadyStepped: Boolean,
+        thresholdDp: Float = STEP_LOCK_THRESHOLD_POINTS,
+    ): Int {
+        if (alreadyStepped) return 0
+        return when {
+            dy <= -thresholdDp -> 1
+            dy >= thresholdDp -> -1
+            else -> 0
+        }
+    }
+
+    /** Step-locked (`STEP-1`) angular drag detent for Direct mode: fires at most ±1 detent per gesture. */
+    fun stepLockAngularDetent(
+        accumDeg: Float,
+        alreadyStepped: Boolean,
+        thresholdDeg: Float = STEP_LOCK_ANGULAR_DEG,
+    ): Int {
+        if (alreadyStepped) return 0
+        return when {
+            accumDeg >= thresholdDeg -> 1
+            accumDeg <= -thresholdDeg -> -1
+            else -> 0
+        }
+    }
 }
 
 /** Shared bold hardware knob label with optional illuminated LED pill backdrop + perimeter glow. */
@@ -397,12 +431,14 @@ fun KnobLabelBadge(
 fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifier: Modifier = Modifier,
              labelWidth: Float? = null, onSwipe: ((Int) -> Unit)? = null,
              labelOverride: String? = null, syncedNormVal: Int? = null,
-             modDelta: Int = 0, joinDir: Int = 0, joinActive: Boolean = false) {
+             modDelta: Int = 0, joinDir: Int = 0, joinActive: Boolean = false,
+             stepLock: Boolean = false) {
     val lf = FaceplateLayout.knobLabelHeight(size)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
     var dragging by remember(knob) { mutableStateOf(false) }
     var holdLocal by remember(knob) { mutableStateOf(false) }
+    val stepLockActive by rememberUpdatedState(isKnobStepLocked(knob, stepLock, feed.effectivePrecision))
     LaunchedEffect(dragging) {
         if (dragging) {
             holdLocal = true
@@ -434,6 +470,7 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
                     var anchorPos = down.position
                     var startMaster = feed.knobs.master
                     var sentDetents = 0
+                    var stepLockSent = false
                     var accumAngleDeg = 0f
                     var prevAngleDeg: Float? = null
                     var axis = 0 // 0=undecided, 1=vertical sweep, 2=sideways swipe, 3=direct angular
@@ -502,7 +539,7 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
                                 if (axis == 3) {
                                     val curDxC = (c.position.x - centerX) / density
                                     val curDyC = (c.position.y - centerY) / density
-                                    if (activePrecision == KnobPrecision.NORMAL) {
+                                    if (activePrecision == KnobPrecision.NORMAL || activePrecision == KnobPrecision.STEP_ONE) {
                                         feed.master(KnobSpec.directAngleMaster(curDxC, curDyC))
                                     } else {
                                         val curA = KnobSpec.pointerAngleDeg(curDxC, curDyC)
@@ -513,6 +550,23 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
                                     }
                                 } else {
                                     feed.master(KnobSpec.master(startMaster, dy, activePrecision, mode))
+                                }
+                            } else if (stepLockActive) {
+                                val lockedStep = if (axis == 3) {
+                                    val curDxC = (c.position.x - centerX) / density
+                                    val curDyC = (c.position.y - centerY) / density
+                                    val curA = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                                    val prevA = prevAngleDeg ?: curA
+                                    accumAngleDeg += KnobSpec.shortestAngleDelta(prevA, curA)
+                                    prevAngleDeg = curA
+                                    KnobSpec.stepLockAngularDetent(accumAngleDeg, stepLockSent)
+                                } else {
+                                    KnobSpec.stepLockDetent(dy, stepLockSent)
+                                }
+                                if (lockedStep != 0) {
+                                    feed.turn(knob, lockedStep)
+                                    stepLockSent = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 }
                             } else {
                                 val target = if (axis == 3) {
@@ -563,7 +617,8 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
                 joinActive = joinActive,
             )
             val eff = feed.effectivePrecision
-            if (dragging && eff != KnobPrecision.NORMAL) {
+            val showStepLockBadge = isKnobStepLocked(knob, stepLock, eff)
+            if (dragging && (eff != KnobPrecision.NORMAL || showStepLockBadge)) {
                 Box(
                     Modifier
                         .offset(y = 3.dp)
@@ -573,7 +628,7 @@ fun KnobView(knob: PanelKnob, size: Float, theme: Theme, feed: PanelFeed, modifi
                         .testTag("knob-precision-badge"),
                 ) {
                     BasicText(
-                        eff.badge,
+                        if (showStepLockBadge) KnobPrecision.STEP_ONE.badge else eff.badge,
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontSize = dsp(max(7f, rnd(size * 0.14f))),

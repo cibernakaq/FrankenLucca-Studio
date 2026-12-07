@@ -608,6 +608,37 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     /** (the Firmware page) the setting changed: the input follows at once */
     fun audioInChanged() = updateAudioIn()
 
+    /**
+     * Enables or disables live Oboe microphone input for the Vocoder (`VOC MIC` 1-tap toggle).
+     * When turning on (and `RECORD_AUDIO` is granted), ensures Core mode, sound on, and `CLOCK_AUDIO`.
+     */
+    fun setVocoderMic(on: Boolean): Boolean {
+        val c = fw.core(selected)
+        val fid = c?.firmwareID ?: "frankenlucca"
+        if (on && !audioIn.granted) {
+            audioIn.set(fid, false)
+            updateAudioIn()
+            return false
+        }
+        if (on) {
+            if (mode != Mode.CORE) useMode(Mode.CORE)
+            if (!soundOn) setSound(true)
+            if (booted != null) {
+                engine.clockSwap(RfmEngine.CLOCK_TIMER, RfmEngine.CLOCK_AUDIO)
+            }
+        }
+        audioIn.set(fid, on)
+        updateAudioIn()
+        return on
+    }
+
+    /** Toggles live Oboe microphone input for the Vocoder, returning the new active state. */
+    fun toggleVocoderMic(): Boolean {
+        val fid = fw.core(selected)?.firmwareID ?: "frankenlucca"
+        val currentlyOn = audioIn.isOn(fid) && audioIn.granted && (audioIn.live || soundOn)
+        return setVocoderMic(!currentlyOn)
+    }
+
     private fun updateAudioIn() {
         val c = fw.core(selected)
         val fid = c?.firmwareID ?: ""

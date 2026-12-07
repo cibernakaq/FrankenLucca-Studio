@@ -4,15 +4,15 @@
 
 # FrankenLucca Studio
 
-[![Version: 2.1.0](https://img.shields.io/badge/version-2.1.0-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v2.1.0)
-[![Paired Core: FrankenLucca Unleashed v2.10](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v2.10-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v2.10)
+[![Version: 2.2.0](https://img.shields.io/badge/version-2.2.0-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v2.2.0)
+[![Paired Core: FrankenLucca Unleashed v2.20](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v2.20-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v2.20)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** (`2.1.0`, `versionCode = 24`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v2.10`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core engine, alongside the **[Turbo Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)** and native **VST3 / CLAP / LV2** DAW + 2027+ ARM64 SBC bundles). External `.rfm1` firmware cartridges remain retired, while `wasm3` remains dedicated cleanly to `#63 USER DSP` user audio scripts (`UserDspWasm.cpp`).
+**FrankenLucca Studio** (`2.2.0`, `versionCode = 25`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v2.20`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core engine, alongside the **[Turbo Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)** and native **VST3 / CLAP / LV2** DAW + 2027+ ARM64 SBC bundles). External `.rfm1` firmware cartridges remain retired, while `wasm3` remains dedicated cleanly to `#63 USER DSP` user audio scripts (`UserDspWasm.cpp`).
 
 Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning an everyday Android 10+ (`arm64-v8a`) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 4-part multi-timbral synthesizer studio.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-2.1.0.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-2.2.0.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 

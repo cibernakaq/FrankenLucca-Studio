@@ -570,7 +570,36 @@ sealed class WorkstationSysExReply {
         val channelVols: List<Int>,
         val channelPans: List<Int>,
     ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 126` (`0x7E`): Vocoder FILE modulator deck / Oboe live mic state ack. */
+    data class VocoderDeckState(
+        val act: Int,
+        val trk: Int,
+        val fmt: Int,
+        val micActive: Boolean,
+        val fileLoaded: Boolean,
+        val ok: Boolean,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 122 act 2` (`0x7A 0x02`): `#67 NEURAL` Hexagon NPU latent timbre profile ack. */
+    data class NeuralTimbreState(
+        val trk: Int,
+        val styleId: Int,
+        val nnModel: Int,
+        val nnDrive: Int,
+        val nnBias: Int,
+        val ok: Boolean,
+    ) : WorkstationSysExReply()
 }
+
+/** Live Vocoder modulator deck state (SAF audio file path + Oboe Mic-In toggle). */
+data class VocoderDeckUiState(
+    val fileLoaded: Boolean = false,
+    val fileName: String = "",
+    val virtualPath: String = "",
+    val fmt: Int = 0,
+    val micActive: Boolean = false,
+)
 
 /** Live v1.0.0 Vitalis Dual-Warp & Cubic Smooth state (`ED_CRV op 119`). */
 data class VitalisDualUiState(
@@ -727,7 +756,17 @@ object WorkstationSysEx {
     const val CMD_SCENE_MATRIX: Byte = 0x7B // (op 123)
     const val CMD_USER_DSP: Byte = 0x7C // (op 124)
     const val CMD_MIDI_FILE: Byte = 0x7D // (op 125)
+    const val CMD_VOCODER: Byte = 0x7E // (op 126) Vocoder FILE modulator deck & Mic toggle
     const val CMD_VAPRO: Byte = 0x6A // (op 106)
+
+    const val NEURAL_ENGINE_ID = 67
+    const val SUBOP_VOCODER_QUERY = 0
+    const val SUBOP_VOCODER_LOAD_FILE = 1
+    const val SUBOP_VOCODER_MIC_TOGGLE = 2
+    const val VOC_FMT_WAV = 0
+    const val VOC_FMT_MP3 = 1
+    const val VOC_FMT_FLAC = 2
+    const val VOC_FMT_OGG = 3
 
     const val SUBOP_MIDI_IMPORT_APPLY = 0
     const val SUBOP_MIDI_EXPORT_PREP = 1
@@ -850,7 +889,7 @@ object WorkstationSysEx {
     fun enginePrev(): ByteArray = engineStep(-1)
     fun engineNext(): ByteArray = engineStep(1)
 
-    /** Subop 2: Set active track engine by FrankenLucca engine ID (0..64). */
+    /** Subop 2: Set active track engine by FrankenLucca engine ID (0..67). */
     fun engineSet(engineId: Int): ByteArray =
         frame(SUBOP_ENGINE_SET, engineId.coerceIn(0, 127))
 
@@ -1436,6 +1475,80 @@ object WorkstationSysEx {
     fun midiGmAllNotesOff(): ByteArray =
         cmdFrame(CMD_MIDI_FILE, SUBOP_MIDI_GM_CONFIG, MIDI_GM_ACT_ALL_NOTES_OFF)
 
+    /** Infers Vocoder modulator format code (`0=WAV, 1=MP3, 2=FLAC, 3=OGG`) from filename or MIME type. */
+    fun inferVocoderAudioFormat(nameOrMime: String): Int {
+        val s = nameOrMime.lowercase()
+        return when {
+            s.endsWith(".mp3") || s.contains("mpeg") || s.contains("mp3") -> VOC_FMT_MP3
+            s.endsWith(".flac") || s.contains("flac") -> VOC_FMT_FLAC
+            s.endsWith(".ogg") || s.endsWith(".oga") || s.endsWith(".opus") || s.contains("ogg") || s.contains("vorbis") -> VOC_FMT_OGG
+            else -> VOC_FMT_WAV
+        }
+    }
+
+    /** Canonical file extension for Vocoder format code (`0..3`). */
+    fun vocoderExtensionForFormat(fmt: Int): String = when (fmt) {
+        VOC_FMT_MP3 -> "mp3"
+        VOC_FMT_FLAC -> "flac"
+        VOC_FMT_OGG -> "ogg"
+        else -> "wav"
+    }
+
+    /**
+     * Op 126 (`0x7E`, sub=1): Notify firmware that a SAF modulator file was staged at `/data/vocoder/voc_mod.<ext>`
+     * so the Vocoder `FILE` modulator deck loads it immediately (`[126, 1, trk, fmt, ...ascii7(relPath)]`).
+     */
+    fun vocoderLoadFile(
+        trk: Int,
+        relPath: String = "/data/vocoder/voc_mod.wav",
+        fmt: Int = inferVocoderAudioFormat(relPath),
+    ): ByteArray {
+        val ascii = relPath.take(64).map { ch -> ch.code and 0x7F }
+        val args = IntArray(3 + ascii.size)
+        args[0] = SUBOP_VOCODER_LOAD_FILE
+        args[1] = trk.coerceIn(0, 3)
+        args[2] = fmt.coerceIn(VOC_FMT_WAV, VOC_FMT_OGG)
+        for (i in ascii.indices) args[3 + i] = ascii[i]
+        return cmdFrame(CMD_VOCODER, *args)
+    }
+
+    /** Op 126 (`0x7E`, sub=2): Notify firmware of Oboe live Vocoder Mic-In toggle (`[126, 2, trk, on(0/1)]`). */
+    fun vocoderMicToggle(trk: Int, active: Boolean): ByteArray =
+        cmdFrame(CMD_VOCODER, SUBOP_VOCODER_MIC_TOGGLE, trk.coerceIn(0, 3), if (active) 1 else 0)
+
+    /**
+     * Op 122 (`0x7A`, act=2): Push Hexagon NPU / quantized timbre latent profile to `#67 NEURAL`
+     * (`[122, 2, trk, styleId, nnModel, nnDrive, nnBias, tilt, formant, bright, warm, latent0..latent7]`).
+     */
+    fun neuralTimbreLatent(
+        trk: Int,
+        styleId: Int,
+        nnModel: Int,
+        nnDrive: Int,
+        nnBias: Int,
+        harmonicTilt: Int,
+        formantShift: Int,
+        brightness: Int,
+        warmth: Int,
+        latent8: List<Int>,
+    ): ByteArray {
+        val args = IntArray(18)
+        args[0] = 2
+        args[1] = trk.coerceIn(0, 3)
+        args[2] = styleId.coerceIn(0, 127)
+        args[3] = nnModel.coerceIn(0, 2)
+        args[4] = nnDrive.coerceIn(0, 100)
+        args[5] = nnBias.coerceIn(0, 100)
+        args[6] = harmonicTilt.coerceIn(0, 127)
+        args[7] = formantShift.coerceIn(0, 127)
+        args[8] = brightness.coerceIn(0, 127)
+        args[9] = warmth.coerceIn(0, 127)
+        for (i in 0 until 8) {
+            args[10 + i] = latent8.getOrElse(i) { 64 }.coerceIn(0, 127)
+        }
+        return cmdFrame(CMD_MB_NEURAL, *args)
+    }
+
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
 
@@ -1717,19 +1830,64 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
             WorkstationSysExReply.DrawFltState(act, trk, bandOrOn, gainP50, q, all16)
         }
         WorkstationSysEx.CMD_MB_NEURAL -> {
-            if (msg.size < 17) return null
-            WorkstationSysExReply.MbNeuralState(
-                act = msg[6].toInt() and 0x7F,
-                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
-                spltMode = (msg[8].toInt() and 0x7F).coerceIn(0, 2),
-                spltFreq = (msg[9].toInt() and 0x7F).coerceIn(0, 127),
-                loByp = (msg[10].toInt() and 0x7F) != 0,
-                convlIr = (msg[11].toInt() and 0x7F).coerceIn(0, 7),
-                convlDamp = (msg[12].toInt() and 0x7F).coerceIn(0, 100),
-                nnModel = (msg[13].toInt() and 0x7F).coerceIn(0, 2),
-                nnDrive = (msg[14].toInt() and 0x7F).coerceIn(0, 100),
-                nnBias = (msg[15].toInt() and 0x7F).coerceIn(0, 100),
-            )
+            if (msg.size < 13) return null
+            val act = msg[6].toInt() and 0x7F
+            if (act == 2) {
+                WorkstationSysExReply.NeuralTimbreState(
+                    trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                    styleId = msg[8].toInt() and 0x7F,
+                    nnModel = (msg[9].toInt() and 0x7F).coerceIn(0, 2),
+                    nnDrive = (msg[10].toInt() and 0x7F).coerceIn(0, 100),
+                    nnBias = (msg[11].toInt() and 0x7F).coerceIn(0, 100),
+                    ok = (msg[msg.lastIndex - 1].toInt() and 0x7F) == 0 || msg.size >= 24,
+                )
+            } else {
+                if (msg.size < 17) return null
+                WorkstationSysExReply.MbNeuralState(
+                    act = act,
+                    trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                    spltMode = (msg[8].toInt() and 0x7F).coerceIn(0, 2),
+                    spltFreq = (msg[9].toInt() and 0x7F).coerceIn(0, 127),
+                    loByp = (msg[10].toInt() and 0x7F) != 0,
+                    convlIr = (msg[11].toInt() and 0x7F).coerceIn(0, 7),
+                    convlDamp = (msg[12].toInt() and 0x7F).coerceIn(0, 100),
+                    nnModel = (msg[13].toInt() and 0x7F).coerceIn(0, 2),
+                    nnDrive = (msg[14].toInt() and 0x7F).coerceIn(0, 100),
+                    nnBias = (msg[15].toInt() and 0x7F).coerceIn(0, 100),
+                )
+            }
+        }
+        WorkstationSysEx.CMD_VOCODER -> {
+            if (msg.size < 10) return null
+            val act = msg[6].toInt() and 0x7F
+            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+            val arg = msg[8].toInt() and 0x7F
+            when (act) {
+                WorkstationSysEx.SUBOP_VOCODER_LOAD_FILE -> WorkstationSysExReply.VocoderDeckState(
+                    act = act,
+                    trk = trk,
+                    fmt = arg.coerceIn(0, 3),
+                    micActive = false,
+                    fileLoaded = true,
+                    ok = true,
+                )
+                WorkstationSysEx.SUBOP_VOCODER_MIC_TOGGLE -> WorkstationSysExReply.VocoderDeckState(
+                    act = act,
+                    trk = trk,
+                    fmt = 0,
+                    micActive = arg != 0,
+                    fileLoaded = false,
+                    ok = true,
+                )
+                else -> WorkstationSysExReply.VocoderDeckState(
+                    act = act,
+                    trk = trk,
+                    fmt = arg.coerceIn(0, 3),
+                    micActive = msg.size >= 11 && (msg[9].toInt() and 0x7F) != 0,
+                    fileLoaded = msg.size >= 12 && (msg[10].toInt() and 0x7F) != 0,
+                    ok = true,
+                )
+            }
         }
         WorkstationSysEx.CMD_SCENE_MATRIX -> {
             if (msg.size < 11) return null
@@ -2015,12 +2173,12 @@ object VitalisWavetableMath {
         buildHarmChunkFrames(slot, frame, IntArray(mags64.size) { mags64[it] })
 }
 
-/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..64, skipping retired DIGITAL=1). */
+/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..67, skipping retired DIGITAL=1). */
 data class FrankenLuccaEngine(val id: Int, val name: String, val family: String)
 
 data class FrankenLuccaFamily(val title: String, val engines: List<FrankenLuccaEngine>)
 
-/** All 64 selectable FrankenLucca Unleashed engines grouped in the 6 synthesis families (`engines.c` ENGINE_ORDER). */
+/** All 67 selectable FrankenLucca Unleashed engines grouped in the 6 synthesis families (`engines.c` ENGINE_ORDER). */
 val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
     FrankenLuccaFamily(
         "Analog & Bass",
@@ -2086,6 +2244,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(9, "PHYS", "Mutable & Physical"),
             FrankenLuccaEngine(51, "PHYS 2", "Mutable & Physical"),
             FrankenLuccaEngine(58, "FRODHES", "Mutable & Physical"),
+            FrankenLuccaEngine(66, "SCANNED", "Scanned 2D"),
             FrankenLuccaEngine(62, "FAUNA", "Mutable & Physical"),
         ),
     ),
@@ -2101,11 +2260,13 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(5, "VOICE", "Sample, Granular & Vocal"),
             FrankenLuccaEngine(52, "VOX PRO", "Sample, Granular & Vocal"),
             FrankenLuccaEngine(54, "VOX SING", "Sample, Granular & Vocal"),
+            FrankenLuccaEngine(65, "PULSAR", "Pulsar FOF"),
             FrankenLuccaEngine(19, "DRONE", "Sample, Granular & Vocal"),
             FrankenLuccaEngine(60, "GRIMM", "Sample, Granular & Vocal"),
             FrankenLuccaEngine(11, "NOISE", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(63, "USER DSP", "Sample, Granular & Vocal"),
             FrankenLuccaEngine(64, "NOISE PRO", "Sample, Granular & Vocal"),
+            FrankenLuccaEngine(63, "USER DSP", "Sample, Granular & Vocal"),
+            FrankenLuccaEngine(67, "NEURAL", "RTNeural"),
         ),
     ),
     FrankenLuccaFamily(
@@ -2194,6 +2355,9 @@ class FaceplateUi {
     var modGridOpen by mutableStateOf(false)
     var soundLabOpen by mutableStateOf(false)
     var soundLabStartTab by mutableIntStateOf(0)
+    var knobStepLock by mutableStateOf(false)
+    var vocoderDeck by mutableStateOf(VocoderDeckUiState())
+    var neuralLatentSyncSeq by mutableIntStateOf(0)
     var v090State by mutableStateOf(V090WorkstationState())
     var v100VitalisDual by mutableStateOf(VitalisDualUiState())
     var v100LfoIdx by mutableIntStateOf(0)
@@ -2433,6 +2597,25 @@ class FaceplateUi {
             is WorkstationSysExReply.MidiFileExportMeta,
             is WorkstationSysExReply.MidiFileChunk,
             is WorkstationSysExReply.MidiFileGmConfigAck -> Unit
+            is WorkstationSysExReply.VocoderDeckState -> {
+                if (reply.ok) {
+                    vocoderDeck = when (reply.act) {
+                        WorkstationSysEx.SUBOP_VOCODER_LOAD_FILE -> vocoderDeck.copy(fileLoaded = true, fmt = reply.fmt)
+                        WorkstationSysEx.SUBOP_VOCODER_MIC_TOGGLE -> vocoderDeck.copy(micActive = reply.micActive)
+                        else -> vocoderDeck.copy(fileLoaded = reply.fileLoaded, fmt = reply.fmt, micActive = reply.micActive)
+                    }
+                }
+            }
+            is WorkstationSysExReply.NeuralTimbreState -> {
+                if (reply.ok) {
+                    v100MbNeural = v100MbNeural.copy(
+                        nnModel = reply.nnModel,
+                        nnDrive = reply.nnDrive,
+                        nnBias = reply.nnBias,
+                    )
+                    neuralLatentSyncSeq++
+                }
+            }
         }
     }
 
@@ -2463,11 +2646,12 @@ class FaceplateUi {
     }
 }
 
-/** knob fine-tuning sensitivity multiplier (Waldorf-inspired Normal / Fine / Super Fine) */
+/** knob fine-tuning sensitivity multiplier (Waldorf-inspired Normal / Fine / Super Fine / 1-Step Lock) */
 enum class KnobPrecision(val raw: String, val badge: String, val label: String, val scale: Float) {
     NORMAL("1x", "1x", "Normal (1×)", 1.0f),
     FINE("fine", "FINE", "Fine (0.25×)", 0.25f),
-    SUPER_FINE("sfine", "SFINE", "Super Fine (0.10×)", 0.10f);
+    SUPER_FINE("sfine", "SFINE", "Super Fine (0.10×)", 0.10f),
+    STEP_ONE("step1", "1-STEP", "1-Step Lock (±1)", 1.0f);
 
     fun next(): KnobPrecision = entries[(ordinal + 1) % entries.size]
 
@@ -2475,6 +2659,11 @@ enum class KnobPrecision(val raw: String, val badge: String, val label: String, 
         fun of(raw: String?): KnobPrecision = entries.firstOrNull { it.raw.equals(raw, ignoreCase = true) } ?: NORMAL
     }
 }
+
+/** Returns true when [knob] should lock strictly to at most ±1 detent per gesture. */
+fun isKnobStepLocked(knob: PanelKnob, knobStepLock: Boolean, precision: KnobPrecision): Boolean =
+    (knob == PanelKnob.PRESETS || knob == PanelKnob.SELECT) &&
+        (knobStepLock || precision == KnobPrecision.STEP_ONE)
 
 /** the status chip: execution backend on tablet/phone or FM-1 hardware link status */
 enum class PanelChip(val text: String) {

@@ -142,13 +142,13 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun frankenLucca64EnginesIn6FamiliesCompleteAndUnique() {
+    fun frankenLucca67EnginesIn6FamiliesCompleteAndUnique() {
         assertEquals(6, FRANKENLUCCA_ENGINE_FAMILIES.size)
-        assertEquals(64, FRANKENLUCCA_ENGINES.size)
+        assertEquals(67, FRANKENLUCCA_ENGINES.size)
         val ids = FRANKENLUCCA_ENGINES.map { it.id }.toSet()
-        assertEquals(64, ids.size)
-        // Expected IDs: 0 and 2..64 (1 = retired DIGITAL)
-        val expected = (setOf(0) + (2..64).toSet())
+        assertEquals(67, ids.size)
+        // Expected IDs: 0 and 2..67 (1 = retired DIGITAL)
+        val expected = (setOf(0) + (2..67).toSet())
         assertEquals(expected, ids)
         assertNull(frankenLuccaEngineById(1))
         assertEquals("ANALOG", frankenLuccaEngineById(0)?.name)
@@ -164,8 +164,14 @@ class WorkstationSysExTest {
         assertEquals("Sample, Granular & Vocal", frankenLuccaEngineById(63)?.family)
         assertEquals("NOISE PRO", frankenLuccaEngineById(64)?.name)
         assertEquals("Sample, Granular & Vocal", frankenLuccaEngineById(64)?.family)
+        assertEquals("PULSAR", frankenLuccaEngineById(65)?.name)
+        assertEquals("Pulsar FOF", frankenLuccaEngineById(65)?.family)
+        assertEquals("SCANNED", frankenLuccaEngineById(66)?.name)
+        assertEquals("Scanned 2D", frankenLuccaEngineById(66)?.family)
+        assertEquals("NEURAL", frankenLuccaEngineById(67)?.name)
+        assertEquals("RTNeural", frankenLuccaEngineById(67)?.family)
 
-        // Wrap-around stepping covers all 64 engines
+        // Wrap-around stepping covers all 67 engines
         assertEquals(56, stepFrankenLuccaEngineId(0, 1))
         assertEquals(40, stepFrankenLuccaEngineId(0, -1))
         assertEquals(0, stepFrankenLuccaEngineId(40, 1))
@@ -278,9 +284,9 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun buildConfigMatchesHostV210VersionMetadata() {
-        assertEquals(24, BuildConfig.VERSION_CODE)
-        assertEquals("2.1.0", BuildConfig.VERSION_NAME)
+    fun buildConfigMatchesHostV220VersionMetadata() {
+        assertEquals(25, BuildConfig.VERSION_CODE)
+        assertEquals("2.2.0", BuildConfig.VERSION_NAME)
     }
 
     @Test
