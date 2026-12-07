@@ -4,15 +4,15 @@
 
 # FrankenLucca Studio
 
-[![Version: 2.4.0](https://img.shields.io/badge/version-2.4.0-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v2.4.0)
-[![Paired Core: FrankenLucca Unleashed v2.40](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v2.40-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v2.40)
+[![Version: 2.4.1](https://img.shields.io/badge/version-2.4.1-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v2.4.1)
+[![Paired Core: FrankenLucca Unleashed v2.41](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v2.41-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v2.41)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** (`2.4.0`, `versionCode = 29`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v2.40`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core engine + **Google AI Edge `LiteRT 2.4.1` Qualcomm QNN Hexagon HTP NPU**, alongside the **[Turbo Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)** and native **VST3 / CLAP / LV2** DAW + 2027+ ARM64 SBC bundles). External `.rfm1` firmware cartridges remain retired, while `wasm3` (`-O3 -ffast-math -fno-math-errno`) now powers a multi-ABI **Plugdata (`hvcc`) & Faust (`.wasm`) MIDI/MPE Host** inside `#63 USER DSP` (`UserDspWasm.cpp`).
+**FrankenLucca Studio** (`2.4.1`, `versionCode = 30`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v2.41`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core engine + **Google AI Edge `LiteRT 2.4.1` Qualcomm QNN Hexagon HTP NPU**, alongside the **[Turbo Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)** and native **VST3 / CLAP / LV2** DAW + 2027+ ARM64 SBC bundles). External `.rfm1` firmware cartridges remain retired, while `wasm3` (`-O3 -ffast-math -fno-math-errno`) powers a multi-ABI **Plugdata (`hvcc`) & Faust (`.wasm`) MIDI/MPE Host** inside `#63 USER DSP` (`UserDspWasm.cpp`).
 
 Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning a capable Android 10+ (`arm64-v8a`, recommended `8 GB+` RAM / octa-core `2.4 GHz+` w/ Snapdragon Hexagon NPU / Android 13+ ADPF) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 4-part multi-timbral synthesizer studio.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-2.4.0.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-2.4.1.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 
