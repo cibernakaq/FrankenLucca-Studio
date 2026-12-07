@@ -275,7 +275,8 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.UserDspState,
                 is WorkstationSysExReply.VaproTriVcoState,
                 is WorkstationSysExReply.MidiFileExportMeta,
-                is WorkstationSysExReply.MidiFileChunk -> {
+                is WorkstationSysExReply.MidiFileChunk,
+                is WorkstationSysExReply.MidiFileGmConfigAck -> {
                     onMidiFileReply?.invoke(reply)
                 }
                 is WorkstationSysExReply.MidiFileImportAck -> {

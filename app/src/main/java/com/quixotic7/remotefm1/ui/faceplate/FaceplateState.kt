@@ -555,6 +555,21 @@ sealed class WorkstationSysExReply {
             return result
         }
     }
+
+    /** `ED_CRV op 125 sub 3` (`0x7D 0x03`): 16-Channel GM Backing Bus configuration & status ack. */
+    data class MidiFileGmConfigAck(
+        val ok: Boolean,
+        val statusCode: Int,
+        val busEnabled: Boolean,
+        val masterVol: Int,
+        val activeVoices: Int,
+        val muteMask: Int,
+        val soloMask: Int,
+        val channelModes: List<Int>,
+        val channelProgs: List<Int>,
+        val channelVols: List<Int>,
+        val channelPans: List<Int>,
+    ) : WorkstationSysExReply()
 }
 
 /** Live v1.0.0 Vitalis Dual-Warp & Cubic Smooth state (`ED_CRV op 119`). */
@@ -717,6 +732,7 @@ object WorkstationSysEx {
     const val SUBOP_MIDI_IMPORT_APPLY = 0
     const val SUBOP_MIDI_EXPORT_PREP = 1
     const val SUBOP_MIDI_CHUNK_XFER = 2
+    const val SUBOP_MIDI_GM_CONFIG = 3
     const val MIDI_DIR_READ = 0
     const val MIDI_DIR_WRITE = 1
     const val MIDI_SRC_RX_BUF = 0
@@ -725,8 +741,22 @@ object WorkstationSysEx {
     const val MIDI_STRAT_AUTO = 0
     const val MIDI_STRAT_EXACT4 = 1
     const val MIDI_STRAT_MERGE_ROLE = 2
+    const val MIDI_STRAT_HYBRID_16CH = 3
     const val MIDI_TARGET_ACTIVE = 0x7F
     const val MIDI_CHUNK_RAW_BYTES = 96
+
+    const val MIDI_GM_ACT_QUERY = 0
+    const val MIDI_GM_ACT_SET_BUS = 1
+    const val MIDI_GM_ACT_SET_CH = 2
+    const val MIDI_GM_ACT_SET_MUTE_SOLO = 3
+    const val MIDI_GM_ACT_ALL_NOTES_OFF = 4
+
+    const val MIDI_GM_MODE_BUS = 0
+    const val MIDI_GM_MODE_T1 = 1
+    const val MIDI_GM_MODE_T2 = 2
+    const val MIDI_GM_MODE_T3 = 3
+    const val MIDI_GM_MODE_T4 = 4
+    const val MIDI_GM_MODE_MUTE = 5
 
     const val SUBOP_VAPRO_TRIVCO_SET = 4
     const val SUBOP_VAPRO_TRIVCO_GET = 5
@@ -1253,7 +1283,7 @@ object WorkstationSysEx {
             CMD_MIDI_FILE,
             SUBOP_MIDI_IMPORT_APPLY,
             srcMode.coerceIn(0, 2),
-            strat.coerceIn(0, 2),
+            strat.coerceIn(0, 3),
             if (assignEngines) 1 else 0,
             quantDiv.coerceIn(0, 3),
             if (splitLong) 1 else 0,
@@ -1357,6 +1387,54 @@ object WorkstationSysEx {
         }
         return frames
     }
+
+    /** Op 125 (`0x7D`, sub=3, act=0): Query 16-channel GM Backing Bus configuration & active voice count. */
+    fun midiGmQuery(): ByteArray =
+        cmdFrame(CMD_MIDI_FILE, SUBOP_MIDI_GM_CONFIG, MIDI_GM_ACT_QUERY)
+
+    /** Op 125 (`0x7D`, sub=3, act=1): Enable/disable GM Backing Bus and set backing master volume (`0..127`). */
+    fun midiGmSetBus(enabled: Boolean, masterVol: Int = 100): ByteArray = cmdFrame(
+        CMD_MIDI_FILE,
+        SUBOP_MIDI_GM_CONFIG,
+        MIDI_GM_ACT_SET_BUS,
+        if (enabled) 1 else 0,
+        masterVol.coerceIn(0, 127),
+    )
+
+    /** Op 125 (`0x7D`, sub=3, act=2): Configure per-channel mode (`0=BUS, 1..4=T1..T4, 5=MUTE`), GM program, volume, pan (`-64..63`). */
+    fun midiGmSetChannel(
+        ch: Int,
+        mode: Int,
+        prog: Int = 0,
+        vol: Int = 100,
+        pan: Int = 0,
+    ): ByteArray = cmdFrame(
+        CMD_MIDI_FILE,
+        SUBOP_MIDI_GM_CONFIG,
+        MIDI_GM_ACT_SET_CH,
+        ch.coerceIn(0, 15),
+        mode.coerceIn(0, 5),
+        prog.coerceIn(0, 127),
+        vol.coerceIn(0, 127),
+        pan.coerceIn(-64, 63) + 64,
+    )
+
+    /** Op 125 (`0x7D`, sub=3, act=3): Set 16-bit GM Backing Bus channel mute & solo bitmasks. */
+    fun midiGmSetMuteSolo(muteMask: Int, soloMask: Int): ByteArray = cmdFrame(
+        CMD_MIDI_FILE,
+        SUBOP_MIDI_GM_CONFIG,
+        MIDI_GM_ACT_SET_MUTE_SOLO,
+        muteMask and 0x7F,
+        (muteMask ushr 7) and 0x7F,
+        (muteMask ushr 14) and 0x03,
+        soloMask and 0x7F,
+        (soloMask ushr 7) and 0x7F,
+        (soloMask ushr 14) and 0x03,
+    )
+
+    /** Op 125 (`0x7D`, sub=3, act=4): Stop all sounding voices on the 16-channel GM Backing Bus. */
+    fun midiGmAllNotesOff(): ByteArray =
+        cmdFrame(CMD_MIDI_FILE, SUBOP_MIDI_GM_CONFIG, MIDI_GM_ACT_ALL_NOTES_OFF)
 
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
@@ -1801,6 +1879,36 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     } else {
                         null
                     }
+                }
+                WorkstationSysEx.SUBOP_MIDI_GM_CONFIG -> {
+                    if (msg.size < 82) return null
+                    val rc = msg[7].toInt() and 0x7F
+                    val busEnabled = (msg[8].toInt() and 0x7F) != 0
+                    val masterVol = (msg[9].toInt() and 0x7F).coerceIn(0, 127)
+                    val activeVoices = (msg[10].toInt() and 0x7F).coerceIn(0, 32)
+                    val muteMask = (msg[11].toInt() and 0x7F) or
+                        ((msg[12].toInt() and 0x7F) shl 7) or
+                        ((msg[13].toInt() and 0x03) shl 14)
+                    val soloMask = (msg[14].toInt() and 0x7F) or
+                        ((msg[15].toInt() and 0x7F) shl 7) or
+                        ((msg[16].toInt() and 0x03) shl 14)
+                    val modes = List(16) { ch -> (msg[17 + ch].toInt() and 0x7F).coerceIn(0, 5) }
+                    val progs = List(16) { ch -> msg[33 + ch].toInt() and 0x7F }
+                    val vols = List(16) { ch -> (msg[49 + ch].toInt() and 0x7F).coerceIn(0, 127) }
+                    val pans = List(16) { ch -> ((msg[65 + ch].toInt() and 0x7F) - 64).coerceIn(-64, 63) }
+                    WorkstationSysExReply.MidiFileGmConfigAck(
+                        ok = rc == 0,
+                        statusCode = rc,
+                        busEnabled = busEnabled,
+                        masterVol = masterVol,
+                        activeVoices = activeVoices,
+                        muteMask = muteMask,
+                        soloMask = soloMask,
+                        channelModes = modes,
+                        channelProgs = progs,
+                        channelVols = vols,
+                        channelPans = pans,
+                    )
                 }
                 else -> null
             }
@@ -2323,7 +2431,8 @@ class FaceplateUi {
             }
             is WorkstationSysExReply.MidiFileImportAck,
             is WorkstationSysExReply.MidiFileExportMeta,
-            is WorkstationSysExReply.MidiFileChunk -> Unit
+            is WorkstationSysExReply.MidiFileChunk,
+            is WorkstationSysExReply.MidiFileGmConfigAck -> Unit
         }
     }
 

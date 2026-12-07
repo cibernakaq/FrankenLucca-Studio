@@ -628,4 +628,54 @@ class SmfCodecAndMapperTest {
         assertEquals(2, decodedWriteAck.seq)
         assertEquals(rxLen, decodedWriteAck.rxLen)
     }
+
+    @Test
+    fun sixteenChannelHybrid16ChRoutes4HeroTracksAnd12GmBusChannels() {
+        val tracks16 = (0 until 16).map { ch ->
+            val name = when (ch) {
+                0 -> "Bass"
+                1 -> "Lead Solo"
+                2 -> "Piano Chords"
+                9 -> "Drums"
+                else -> "GM Backing ${ch + 1}"
+            }
+            val notes = when (ch) {
+                9 -> listOf(SmfNote(9, 36, 120, 0L, 120L), SmfNote(9, 42, 90, 120L, 120L), SmfNote(9, 38, 115, 240L, 120L))
+                0 -> listOf(SmfNote(0, 36, 110, 0L, 240L), SmfNote(0, 43, 105, 240L, 240L), SmfNote(0, 38, 108, 480L, 240L))
+                1 -> listOf(SmfNote(1, 76, 115, 0L, 240L), SmfNote(1, 79, 110, 240L, 240L), SmfNote(1, 81, 112, 480L, 240L))
+                2 -> listOf(SmfNote(2, 48, 90, 0L, 480L), SmfNote(2, 52, 90, 0L, 480L), SmfNote(2, 55, 90, 0L, 480L))
+                else -> listOf(SmfNote(ch, 50 + (ch % 10) * 2, 95, 0L, 480L))
+            }
+            val prog = when (ch) {
+                0 -> 33 // Fingered Bass
+                1 -> 80 // Lead 1 (Square)
+                2 -> 0  // Acoustic Grand Piano
+                9 -> 0
+                else -> (40 + ch * 3) and 0x7F
+            }
+            SmfTrack(
+                index = ch + 1,
+                name = name,
+                channelsUsed = setOf(ch),
+                programChanges = if (ch == 9) emptyList() else listOf(SmfProgramChange(0L, ch, prog)),
+                notes = notes,
+            )
+        }
+        val smf16 = SmfFile.parse(SmfFile.encode(tracks16, ppqn = 480, format = 1, bpm = 128.0))
+        assertEquals(MidiMappingStrategy.HYBRID_16CH, MidiProjectMapper.suggestedStrategyFor(smf16))
+
+        val plan = MidiProjectMapper.analyze(smf16, strategy = MidiMappingStrategy.HYBRID_16CH)
+        assertEquals(16, plan.sources.size)
+        assertEquals(12, plan.gmBusCount())
+        assertEquals(MidiTrackTarget.T1, plan.assignments["t1_ch0"])
+        assertEquals(MidiTrackTarget.T2, plan.assignments["t2_ch1"])
+        assertEquals(MidiTrackTarget.T3, plan.assignments["t3_ch2"])
+        assertEquals(MidiTrackTarget.T4, plan.assignments["t10_ch9"])
+
+        val res = MidiProjectMapper.mapToProject(smf16, plan)
+        assertEquals(12, res.gmBusSources.size)
+        assertEquals(12, res.telemetry.gmBusChannelCount)
+        assertEquals(16, res.normalizedSmf.tracks.size)
+        assertEquals(listOf("T1", "T2", "T3", "T4", "GM", "Off"), MidiTrackTarget.entries.map { it.label })
+    }
 }

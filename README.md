@@ -4,15 +4,15 @@
 
 # FrankenLucca Studio
 
-[![Version: v1.1.4](https://img.shields.io/badge/version-v1.1.4-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v1.1.4)
-[![Paired Core: FrankenLucca Unleashed v1.14](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v1.14-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v1.14)
+[![Version: v1.1.5](https://img.shields.io/badge/version-v1.1.5-brightgreen.svg)](https://github.com/cibernakaq/RemoteFM1Android/releases/tag/v1.1.5)
+[![Paired Core: FrankenLucca Unleashed v1.15](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v1.15-blue.svg)](https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v1.15)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** (`1.1.4`, `versionCode = 21`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v1.14`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, **[Live `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, and native **VST3 / CLAP / LV2** DAW plugins).
+**FrankenLucca Studio** (`1.1.5`, `versionCode = 22`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and paired with **[FrankenLucca Unleashed (`v1.15`)](https://github.com/cibernakaq/Felucca-Unleashed)** (`libfm1core_frankenlucca.so`, `.rfm1` WebAssembly, **[Android-Parity Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, and native **VST3 / CLAP / LV2** DAW plugins).
 
 Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning an everyday Android 10+ (`arm64-v8a`) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 4-part multi-timbral synthesizer studio.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-1.1.4.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-1.1.5.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 
@@ -69,14 +69,14 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
   7. **Nektar Impact LX49+ / LX61+**
   8. **Generic Class-Compliant MIDI Controller**
 
-### 6. 64 Selectable Synthesis Engines (`1,989` Audited Slots, `OCARNA`, `SAMPLE PRO` `.sf2`, 8v `DRONE`) & Tablet Stress Benchmark
-- **64 Engines in 6 Families (`FRANKENLUCCA_ENGINES`, `65` Total Incl. `#1 DIGITAL`, `1,989` Audited Preset Slots):** Steps cleanly with `< ENG` / `ENG >` or the 6-family modal picker across `Analog & Bass` (15), `FM, PD & Organ` (7), `Wavetable, Hybrid & Ensemble` (15), `Mutable & Physical` (10), `Sample, Granular, Vocal & Noise` (14), and `Drums & Percussion` (3). Paired `v1.14` builds on `v1.13` (`#51 PHYS 2` Helmholtz **`OCARNA`** + 6 Ocarina presets, `#12 SAMPLE` **`SAMPLE PRO`** 4-pt Cubic Hermite + TSVF + `.sf2` + Data Pack 2 `/data/soundfonts/`, `#19 DRONE` 8-voice polyphony) alongside `#56 VA PRO` Tri-VCO, `#58 FRODHES`, `#59 BS-MONO`, `#60 GRIMM`, `#61 VITALIS`, `#62 FAUNA`, `#63 USER DSP`, and `#64 NOISE PRO`. All `64` engines and `1,989` audit slots pass loudness and headroom verification (`grand_avg_rms = 0.2058`, `0` silent, `0` NaN, `0` clipping).
-- **Live Browser Wasm Workstation (`/demo/`):** Audition the paired `v1.14` core cleanly in any desktop or mobile browser at **[`https://cibernakaq.github.io/Felucca-Unleashed/demo/`](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** (`480×360` `touch1`, full MI C++ DSP linkage, quick buttons for `#56 VA PRO`, `#61 VITALIS`, `#62 FAUNA`, `#64 NOISE PRO`).
+### 6. 64 Selectable Synthesis Engines (`1,989` Audited Slots, Frontier DSP) & Tablet Stress Benchmark
+- **64 Engines in 6 Families (`FRANKENLUCCA_ENGINES`, `65` Total Incl. `#1 DIGITAL`, `1,989` Audited Preset Slots):** Steps cleanly with `< ENG` / `ENG >` or the 6-family modal picker across `Analog & Bass` (15), `FM, PD & Organ` (7), `Wavetable, Hybrid & Ensemble` (15), `Mutable & Physical` (10), `Sample, Granular, Vocal & Noise` (14), and `Drums & Percussion` (3). Paired `v1.15` adds **64-engine frontier DSP upgrades** (`PolyBLAMP` triangles, `sine_i` LUTs, `ADAA1` antiderivative saturators, `4-pt Cubic Hermite`, Constant-Power `sin/cos` panning, 5-band `FMX`/`HYPER8` mipmaps, selective `2×` oversampling, and `VITALIS PADsynth`), building on `#51 PHYS 2` Helmholtz `OCARNA`, `#12 SAMPLE` `SAMPLE PRO` `.sf2`, `#19 DRONE` 8v, `#56 VA PRO` Tri-VCO, `#61 VITALIS`, `#62 FAUNA`, `#63 USER DSP`, and `#64 NOISE PRO` (`grand_avg_rms = 0.1650`, `0` silent, `0` NaN, `0` clipping).
+- **Android-Parity Browser Wasm Workstation (`/demo/`):** Audition the paired `v1.15` core cleanly in any desktop or mobile browser at **[`https://cibernakaq.github.io/Felucca-Unleashed/demo/`](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** featuring a tablet-style `WS` layout (`KN1..K8`, `< ENG >`, `T1..T4`, `KEYS | 2ROW | PADS | SKIFF`, `PB/MOD`, `Stellar Freak` / `Leviathan` / `Titanium` themes, and `.mid` drop/load).
 - **Tablet Stress Benchmark (`Settings › Diagnostics`):** Runs a 5-stage live Oboe DSP stress suite (`SEEDS / VA PRO 8 → 16 → 32 voices`, `4-Part Layer + INS1..3 + Reverb/FDN8`, and `Rapid SysEx Telemetry Storm`), reporting real `core_load_pct`, `core_avg_us`, `core_max_us`, `xruns`, `underruns`, `buffer_size`, and `safeMaxSummary`.
 
-### 7. MIDI Files (`.mid`) Import & Export Studio (`SheetPageId.MIDI_FILES`, `ED_CRV op 125`)
+### 7. MIDI Files (`.mid`) Import & Export Studio (`16`-Ch GM Bus + `T1..T4`, `ED_CRV op 125`)
 - **Two Entry Points + `ACTION_VIEW` `.mid`/`.midi` Launch:** Open **Controls › MIDI Files (.mid)** or **MIDI & audio › MIDI Files (.mid)**, or tap any `.mid` / `.midi` file in an Android file manager to jump straight into the planner.
-- **1-, 4-, and 7+-Track Mapping (`MidiParser`, `MidiProjectMapper`, `MidiFileBridge`):** Handles Type 0 and Type 1 files with **`Quick 1-Tap Import`** (`Auto` / `T1..T4` for 1-track), `1:1` mapping (`2–4` tracks), and **`Smart 4-Track`**, **`Multi-Map`**, **`Merge Roles`** (Bass/Chords/Lead/Drums), and **`Long Song (>512)`** (auto-splitting arrangements `>512` steps across pattern slots + `SONG Chain`) for `7+`-track songs. Includes **`Assign GM → Synth Engines`** toggle, **`Clear unused tracks`**, **`Step Quantize`** (`Auto`, `1/16`, `1/8`, `1/4`), and live **`Resulting T1–T4 Preview`**.
+- **1-, 4-, and 5–16 Track Mapping (`Hybrid 4 Synth + 12 GM Bus`):** Keeps the **4 live synthesis tracks (`T1..T4`)** intact while routing remaining channels (`up to 16`) to **`ul_gm_bus`** (`32`-voice polyphonic SoundFont PCM backing supporting `/data/soundfonts/gm_default.sf2` + Data Pack 2 `.sf2` + algorithmic fallback), alongside **`Quick 1-Tap Import`**, **`Smart 4-Track`**, **`Multi-Map`**, **`Merge Roles`**, and **`Long Song (>512)`**, per-channel **`T1 | T2 | T3 | T4 | GM | Off`** chips, `Bus ON/OFF`, `Mute GM`, `Backing Vol`, and **`Assign GM → Synth Engines`**.
 - **Pattern & `SONG Chain` `.mid` Export:** Transfers Patterns or full `SONG Chain`s from the firmware over **`ED_CRV op 125`** in **`Type 1 (4 Tracks + Tempo)`** or **`Type 0 (Single Track)`**, with **`Save .mid File…`** (SAF `CreateDocument`), **`Share .mid…`** (`FileProvider`), and **`Save to Firmware /data/midi/`**.
 
 ---
@@ -99,18 +99,18 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 | :---: | :---: |
 | ![Grimm engine](docs/images/fw_grimm.png) | ![Noise Pro engine](docs/images/fw_noisepro.png) |
 
-See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide, [docs/RELEASE-NOTES-v1.1.4.md](docs/RELEASE-NOTES-v1.1.4.md) for the `1.1.4` release notes, the **[Live `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, and the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)** for full synthesis tutorials and Cookbook recipes.
+See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide, [docs/RELEASE-NOTES-v1.1.5.md](docs/RELEASE-NOTES-v1.1.5.md) for the `1.1.5` release notes, **[Tutorial 11 — Ordered Installation Guide](https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, the **[Android-Parity Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, and the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)** for full synthesis tutorials and Cookbook recipes.
 
 ---
 
 ## Install (Sideload)
 
-FrankenLucca Studio for Android is distributed via GitHub Releases:
+FrankenLucca Studio for Android is distributed via GitHub Releases (see **[Tutorial 11](https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/11_installation_setup_order_guide.md)** for the full ordered setup including Data Packs 1 & 2):
 
-1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-1.1.4.apk`** from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
+1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-1.1.5.apk`** from [**cibernakaq/RemoteFM1Android Releases**](https://github.com/cibernakaq/RemoteFM1Android/releases).
 2. Allow your browser or file manager to install unknown apps if prompted (**Settings › Apps › Special app access › Install unknown apps**).
 3. **Samsung devices:** temporarily turn off **Auto Blocker** while installing (**Settings › Security and privacy › Auto Blocker**), then turn it back on.
-4. Open **`FrankenLuccaStudio-1.1.4.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
+4. Open **`FrankenLuccaStudio-1.1.5.apk`**, tap **Install**, and optionally import additional `.rfm1` cores via **Firmware › Add firmware file…** or **Get more firmware**.
 
 > [!IMPORTANT]
 > **Side-by-Side Coexistence with Upstream `Quixotic7/RemoteFM1Android`:**
@@ -118,12 +118,12 @@ FrankenLucca Studio for Android is distributed via GitHub Releases:
 
 Verify download integrity and release signature (optional):
 
-    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-1.1.4.apk
-    # Windows: certutil -hashfile FrankenLuccaStudio-1.1.4.apk SHA256
-    apksigner verify --print-certs FrankenLuccaStudio-1.1.4.apk
+    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-1.1.5.apk
+    # Windows: certutil -hashfile FrankenLuccaStudio-1.1.5.apk SHA256
+    apksigner verify --print-certs FrankenLuccaStudio-1.1.5.apk
 
-`FrankenLuccaStudio-1.1.4.apk` (`32,308,438` bytes) SHA-256:
-`5c3910fad469705259aeb73a901f8fe9beba1265b8a13d53ac61ffd323a9f37e`
+`FrankenLuccaStudio-1.1.5.apk` (`32,385,434` bytes) SHA-256:
+`eecdaa3367c134668a737cfe66e59ccb8f07bf68c5c53c87e66c1a0d9e929e67`
 
 Expected fork release certificate digest:
 `Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`
@@ -219,6 +219,7 @@ For physical FM-1 hardware linking (`1209:0001` USB or BLE-MIDI `03B80E5A-...`),
 - [Open-Source Sustainability & 4 Funding Modes (`#support`)](https://cibernakaq.github.io/Felucca-Unleashed/#support)
 - [Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)
 - [Workstation User Manual (`docs/WORKSTATION-MANUAL.md`)](docs/WORKSTATION-MANUAL.md)
+- [Release Notes `1.1.5` (`docs/RELEASE-NOTES-v1.1.5.md`)](docs/RELEASE-NOTES-v1.1.5.md)
 - [Release Notes `1.1.4` (`docs/RELEASE-NOTES-v1.1.4.md`)](docs/RELEASE-NOTES-v1.1.4.md)
 - [Release Notes `1.1.3` (`docs/RELEASE-NOTES-v1.1.3.md`)](docs/RELEASE-NOTES-v1.1.3.md)
 - [Release Notes `1.1.2` (`docs/RELEASE-NOTES-v1.1.2.md`)](docs/RELEASE-NOTES-v1.1.2.md)

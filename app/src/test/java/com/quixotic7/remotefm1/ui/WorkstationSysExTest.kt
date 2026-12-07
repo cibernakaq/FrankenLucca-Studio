@@ -278,8 +278,79 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun buildConfigMatchesHostV114VersionMetadata() {
-        assertEquals(21, BuildConfig.VERSION_CODE)
-        assertEquals("1.1.4", BuildConfig.VERSION_NAME)
+    fun buildConfigMatchesHostV115VersionMetadata() {
+        assertEquals(22, BuildConfig.VERSION_CODE)
+        assertEquals("1.1.5", BuildConfig.VERSION_NAME)
+    }
+
+    @Test
+    fun op125Sub3GmBusFramingAndReplyDecoding() {
+        fun assertMidiFileFrame(bytes: ByteArray, expectedSubop: Int) {
+            assertTrue("Too short: ${bytes.size}", bytes.size >= 9)
+            assertEquals(0xF0.toByte(), bytes[0])
+            assertEquals(0x7D.toByte(), bytes[1])
+            assertEquals(0x46.toByte(), bytes[2])
+            assertEquals(0x4C.toByte(), bytes[3])
+            assertEquals(0x63.toByte(), bytes[4])
+            assertEquals(WorkstationSysEx.CMD_MIDI_FILE, bytes[5])
+            assertEquals(expectedSubop.toByte(), bytes[6])
+            assertEquals(0xF7.toByte(), bytes.last())
+            for (i in 1 until bytes.lastIndex) {
+                val v = bytes[i].toInt() and 0xFF
+                assertTrue("Payload byte $i ($v) must be 7-bit", v in 0..127)
+            }
+        }
+
+        val q = WorkstationSysEx.midiGmQuery()
+        assertMidiFileFrame(q, WorkstationSysEx.SUBOP_MIDI_GM_CONFIG)
+        assertEquals(WorkstationSysEx.MIDI_GM_ACT_QUERY.toByte(), q[7])
+
+        val setBus = WorkstationSysEx.midiGmSetBus(enabled = true, masterVol = 110)
+        assertMidiFileFrame(setBus, WorkstationSysEx.SUBOP_MIDI_GM_CONFIG)
+        assertEquals(1.toByte(), setBus[8])
+        assertEquals(110.toByte(), setBus[9])
+
+        val setCh = WorkstationSysEx.midiGmSetChannel(ch = 5, mode = WorkstationSysEx.MIDI_GM_MODE_BUS, prog = 48, vol = 95, pan = -20)
+        assertMidiFileFrame(setCh, WorkstationSysEx.SUBOP_MIDI_GM_CONFIG)
+        assertEquals(5.toByte(), setCh[8])
+        assertEquals(0.toByte(), setCh[9])
+        assertEquals(48.toByte(), setCh[10])
+        assertEquals(95.toByte(), setCh[11])
+        assertEquals(44.toByte(), setCh[12])
+
+        val ms = WorkstationSysEx.midiGmSetMuteSolo(muteMask = 0x9234, soloMask = 0x4002)
+        assertMidiFileFrame(ms, WorkstationSysEx.SUBOP_MIDI_GM_CONFIG)
+        assertEquals(0x34.toByte(), ms[8])
+        assertEquals(0x24.toByte(), ms[9])
+        assertEquals(0x02.toByte(), ms[10])
+
+        val reply = ByteArray(82)
+        reply[0] = 0xF0.toByte(); reply[1] = 0x7D; reply[2] = 0x46; reply[3] = 0x4C; reply[4] = 0x63
+        reply[5] = WorkstationSysEx.CMD_MIDI_FILE
+        reply[6] = WorkstationSysEx.SUBOP_MIDI_GM_CONFIG.toByte()
+        reply[7] = 0 // rc
+        reply[8] = 1 // busEnabled
+        reply[9] = 110 // masterVol
+        reply[10] = 18 // activeVoices
+        reply[11] = ms[8]; reply[12] = ms[9]; reply[13] = ms[10]
+        reply[14] = ms[11]; reply[15] = ms[12]; reply[16] = ms[13]
+        for (c in 0 until 16) {
+            reply[17 + c] = if (c == 5) 0 else 1
+            reply[33 + c] = (c * 4).toByte()
+            reply[49 + c] = 100
+            reply[65 + c] = if (c == 5) 44 else 64
+        }
+        reply[81] = 0xF7.toByte()
+
+        val decoded = parseWorkstationSysExReply(reply) as? WorkstationSysExReply.MidiFileGmConfigAck
+        assertTrue(decoded != null && decoded.ok)
+        assertTrue(decoded!!.busEnabled)
+        assertEquals(110, decoded.masterVol)
+        assertEquals(18, decoded.activeVoices)
+        assertEquals(0x9234, decoded.muteMask)
+        assertEquals(0x4002, decoded.soloMask)
+        assertEquals(0, decoded.channelModes[5])
+        assertEquals(20, decoded.channelProgs[5])
+        assertEquals(-20, decoded.channelPans[5])
     }
 }

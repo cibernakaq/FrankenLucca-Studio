@@ -49,10 +49,19 @@ class MidiFileBridgeTest {
         assertEquals(2, onePrep.targetTrack)
         assertArrayEquals(oneBytes, onePrep.bytes)
 
-        // 7-track SMF folds to 4 tracks and sends EXACT4 normalized SMF
+        // 7-track SMF defaults to HYBRID_16CH (4 Synth + GM Bus) preserving all 7 tracks
         val sevenBytes = buildSampleSmfBytes(7)
         val sevenPlan = bridge.loadBytes("full_band.mid", sevenBytes).getOrThrow()
         assertEquals(7, sevenPlan.sources.size)
+        assertEquals(MidiMappingStrategy.HYBRID_16CH, sevenPlan.strategy)
+        assertEquals(3, sevenPlan.gmBusCount())
+        val hybridPrep = bridge.preparePayloadForFirmware()!!
+        assertEquals(WorkstationSysEx.MIDI_STRAT_HYBRID_16CH, hybridPrep.strat)
+        val parsedHybrid = SmfFile.parse(hybridPrep.bytes)
+        assertEquals(7, parsedHybrid.tracks.count { it.notes.isNotEmpty() })
+
+        // Switching explicitly to AUTO_SMART folds 7 tracks to <= 4 tracks and sends EXACT4
+        bridge.updateStrategy(MidiMappingStrategy.AUTO_SMART)
         val sevenPrep = bridge.preparePayloadForFirmware()!!
         assertEquals(WorkstationSysEx.MIDI_STRAT_EXACT4, sevenPrep.strat)
         val parsedSeven = SmfFile.parse(sevenPrep.bytes)
@@ -200,5 +209,60 @@ class MidiFileBridgeTest {
         assertArrayEquals(exportPayload, exportRes.getOrThrow())
         assertNotNull(bridge.lastExportMeta)
         assertEquals(exportCrc, bridge.lastExportMeta!!.crc32)
+    }
+
+    @Test
+    fun gmBusOp125Sub3SysExRoundTripUpdatesBridgeState() = runBlocking {
+        val bridge = MidiFileBridge()
+        val poller = WorkstationTelemPoller(throttleMs = 0L)
+        val outbox = ArrayList<ByteArray>()
+
+        val fakeSend: (ByteArray) -> Boolean = { frame ->
+            if (frame.size >= 8 && frame[5] == WorkstationSysEx.CMD_MIDI_FILE &&
+                (frame[6].toInt() and 0x7F) == WorkstationSysEx.SUBOP_MIDI_GM_CONFIG
+            ) {
+                val act = frame[7].toInt() and 0x7F
+                val busOn = if (act == WorkstationSysEx.MIDI_GM_ACT_SET_BUS) (frame[8].toInt() and 1) else 1
+                val mVol = if (act == WorkstationSysEx.MIDI_GM_ACT_SET_BUS && frame.size > 10) (frame[9].toInt() and 0x7F) else 92
+                val muteLo = if (act == WorkstationSysEx.MIDI_GM_ACT_SET_MUTE_SOLO) (frame[8].toInt() and 0x7F) else 0x10
+                val reply = ByteArray(82)
+                reply[0] = 0xF0.toByte(); reply[1] = 0x7D; reply[2] = 0x46; reply[3] = 0x4C; reply[4] = 0x63
+                reply[5] = WorkstationSysEx.CMD_MIDI_FILE
+                reply[6] = WorkstationSysEx.SUBOP_MIDI_GM_CONFIG.toByte()
+                reply[7] = 0 // rc=0
+                reply[8] = busOn.toByte()
+                reply[9] = mVol.toByte()
+                reply[10] = 12 // activeVoices
+                reply[11] = muteLo.toByte(); reply[12] = 0; reply[13] = 0
+                reply[14] = 0; reply[15] = 0; reply[16] = 0
+                for (c in 0 until 16) {
+                    reply[17 + c] = if (c < 4) (c + 1).toByte() else 0
+                    reply[33 + c] = ((c * 5) and 0x7F).toByte()
+                    reply[49 + c] = 100
+                    reply[65 + c] = 64
+                }
+                reply[81] = 0xF7.toByte()
+                outbox.add(reply)
+                poller.poll(
+                    booted = true, namesGen = 1, nowMs = 200L, canPollHost = true,
+                    setTelemEnabled = {}, sendSysEx = { true },
+                    takeSysEx = { val cp = outbox.toList(); outbox.clear(); cp },
+                )
+            }
+            true
+        }
+
+        val res = bridge.sendGmConfig(
+            sendSysEx = fakeSend,
+            getListener = { poller.onMidiFileReply },
+            setListener = { poller.onMidiFileReply = it },
+            frame = WorkstationSysEx.midiGmSetBus(enabled = true, masterVol = 92),
+        )
+        assertTrue(res.isSuccess)
+        assertTrue(bridge.gmBusEnabled)
+        assertEquals(92, bridge.gmMasterVol)
+        assertEquals(12, bridge.gmActiveVoices)
+        assertEquals(0x10, bridge.gmMuteMask)
+        assertNotNull(bridge.lastGmConfig)
     }
 }

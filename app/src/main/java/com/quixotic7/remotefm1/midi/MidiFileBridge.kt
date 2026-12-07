@@ -99,6 +99,18 @@ class MidiFileBridge {
         private set
 
     var exportFormat by mutableIntStateOf(1) // 1 = Type 1, 0 = Type 0
+    var gmBusEnabled by mutableStateOf(false)
+        private set
+    var gmMasterVol by mutableIntStateOf(100)
+        private set
+    var gmMuteMask by mutableIntStateOf(0)
+        private set
+    var gmSoloMask by mutableIntStateOf(0)
+        private set
+    var gmActiveVoices by mutableIntStateOf(0)
+        private set
+    var lastGmConfig by mutableStateOf<WorkstationSysExReply.MidiFileGmConfigAck?>(null)
+        private set
     var isBusy by mutableStateOf(false)
         private set
     var progress by mutableFloatStateOf(0f)
@@ -141,27 +153,37 @@ class MidiFileBridge {
         loadedSmf = smf
         loadedRawBytes = rawBytes
         customAssignments = emptyMap()
-        strategy = MidiMappingStrategy.AUTO_SMART
+        strategy = MidiProjectMapper.suggestedStrategyFor(smf)
         quantizeMode = MidiQuantizeMode.AUTO
         assignGmEngines = true
         targetTrack = WorkstationSysEx.MIDI_TARGET_ACTIVE
         clearUnused = true
+        gmBusEnabled = strategy == MidiMappingStrategy.HYBRID_16CH
+        gmMuteMask = 0
+        gmSoloMask = 0
         lastError = ""
         val nextPlan = recomputePlan()!!
         val s = nextPlan.fileSummary
-        lastStatus = "Loaded $fileName · ${s.sourceCount} track(s) · ${s.bpm.toInt()} BPM · ${s.totalBars} bars"
+        val modeTag = if (strategy == MidiMappingStrategy.HYBRID_16CH) " · 4 Synth + GM Bus" else ""
+        lastStatus = "Loaded $fileName · ${s.sourceCount} track(s) · ${s.bpm.toInt()} BPM · ${s.totalBars} bars$modeTag"
         return nextPlan
     }
 
     fun updateStrategy(next: MidiMappingStrategy) {
         if (strategy == next && next != MidiMappingStrategy.CUSTOM_MULTI_MAP) return
         strategy = next
-        if (next != MidiMappingStrategy.CUSTOM_MULTI_MAP && next != MidiMappingStrategy.LONG_SONG_SPLIT) {
+        if (next != MidiMappingStrategy.CUSTOM_MULTI_MAP &&
+            next != MidiMappingStrategy.LONG_SONG_SPLIT &&
+            next != MidiMappingStrategy.HYBRID_16CH
+        ) {
             customAssignments = emptyMap()
         } else if (next == MidiMappingStrategy.CUSTOM_MULTI_MAP && customAssignments.isEmpty()) {
             customAssignments = plan?.assignments ?: emptyMap()
+        } else if (next == MidiMappingStrategy.HYBRID_16CH) {
+            customAssignments = emptyMap()
         }
-        recomputePlan()
+        val nextPlan = recomputePlan()
+        gmBusEnabled = next == MidiMappingStrategy.HYBRID_16CH || (nextPlan?.gmBusCount() ?: 0) > 0
     }
 
     fun updateQuantizeMode(mode: MidiQuantizeMode) {
@@ -192,26 +214,43 @@ class MidiFileBridge {
         val updated = LinkedHashMap(currentMap)
         updated[sourceId] = target
         customAssignments = updated
-        if (strategy != MidiMappingStrategy.LONG_SONG_SPLIT) {
+        if (target == MidiTrackTarget.GM_BUS && strategy != MidiMappingStrategy.HYBRID_16CH) {
+            strategy = MidiMappingStrategy.HYBRID_16CH
+        } else if (strategy != MidiMappingStrategy.LONG_SONG_SPLIT && strategy != MidiMappingStrategy.HYBRID_16CH) {
             strategy = MidiMappingStrategy.CUSTOM_MULTI_MAP
         }
-        recomputePlan()
+        val nextPlan = recomputePlan()
+        gmBusEnabled = strategy == MidiMappingStrategy.HYBRID_16CH || (nextPlan?.gmBusCount() ?: 0) > 0
+    }
+
+    fun updateGmMasterVolLocal(vol: Int) {
+        gmMasterVol = vol.coerceIn(0, 127)
+    }
+
+    fun updateGmChannelMuteLocal(ch: Int, muted: Boolean) {
+        if (ch !in 0..15) return
+        val bit = 1 shl ch
+        gmMuteMask = if (muted) (gmMuteMask or bit) else (gmMuteMask and bit.inv())
     }
 
     fun resetPlan() {
         customAssignments = emptyMap()
-        strategy = MidiMappingStrategy.AUTO_SMART
+        strategy = loadedSmf?.let { MidiProjectMapper.suggestedStrategyFor(it) } ?: MidiMappingStrategy.AUTO_SMART
         quantizeMode = MidiQuantizeMode.AUTO
         assignGmEngines = true
         targetTrack = WorkstationSysEx.MIDI_TARGET_ACTIVE
         clearUnused = true
+        gmBusEnabled = strategy == MidiMappingStrategy.HYBRID_16CH
+        gmMuteMask = 0
+        gmSoloMask = 0
         recomputePlan()
     }
 
     private fun recomputePlan(): MidiImportPlan? {
         val smf = loadedSmf ?: return null
         val activeCustom = if (strategy == MidiMappingStrategy.CUSTOM_MULTI_MAP ||
-            (strategy == MidiMappingStrategy.LONG_SONG_SPLIT && customAssignments.isNotEmpty())
+            ((strategy == MidiMappingStrategy.LONG_SONG_SPLIT || strategy == MidiMappingStrategy.HYBRID_16CH) &&
+                customAssignments.isNotEmpty())
         ) {
             customAssignments
         } else {
@@ -241,6 +280,25 @@ class MidiFileBridge {
         val quantDiv = curPreview.tracks.firstOrNull()?.stepDiv ?: MidiProjectMapper.SDIV_SIXTEENTH
         val splitLong = curPlan.strategy == MidiMappingStrategy.LONG_SONG_SPLIT
         val raw = loadedRawBytes
+
+        val isHybrid = curPlan.strategy == MidiMappingStrategy.HYBRID_16CH || curPlan.gmBusCount() > 0
+        if (isHybrid) {
+            val noSkipped = curPlan.sources.none { curPlan.assignments[it.sourceId] == MidiTrackTarget.SKIP }
+            val bytes = if (raw != null && raw.size <= MAX_FIRMWARE_SYSEX_CAP && noSkipped && customAssignments.isEmpty()) {
+                raw
+            } else {
+                curPreview.normalizedSmf.encode(targetFormat = 1)
+            }
+            return PreparedFirmwarePayload(
+                bytes = bytes,
+                strat = WorkstationSysEx.MIDI_STRAT_HYBRID_16CH,
+                assignEngines = curPlan.assignGmEngines,
+                quantDiv = quantDiv,
+                splitLong = splitLong,
+                targetTrack = WorkstationSysEx.MIDI_TARGET_ACTIVE,
+                clearUnused = clearUnused,
+            )
+        }
 
         val canUseRawDirect = raw != null &&
             raw.size <= MAX_FIRMWARE_SYSEX_CAP &&
@@ -379,6 +437,41 @@ class MidiFileBridge {
                 isBusy = false
             }
         }
+
+    /** Sends an `ED_CRV op 125 sub 3` GM Backing Bus command and updates local GM Bus state from the firmware reply. */
+    suspend fun sendGmConfig(feed: PanelFeed, frame: ByteArray): Result<WorkstationSysExReply.MidiFileGmConfigAck> =
+        sendGmConfig(
+            sendSysEx = { feed.sysexToFirmware(it) },
+            getListener = { feed.onMidiFileReply },
+            setListener = { feed.onMidiFileReply = it },
+            frame = frame,
+        )
+
+    internal suspend fun sendGmConfig(
+        sendSysEx: (ByteArray) -> Boolean,
+        getListener: () -> ((WorkstationSysExReply) -> Unit)?,
+        setListener: (((WorkstationSysExReply) -> Unit)?) -> Unit,
+        frame: ByteArray,
+    ): Result<WorkstationSysExReply.MidiFileGmConfigAck> = transferMutex.withLock {
+        return@withLock try {
+            val ack = sendAndAwait(sendSysEx, getListener, setListener, frame) { r ->
+                r is WorkstationSysExReply.MidiFileGmConfigAck
+            } as WorkstationSysExReply.MidiFileGmConfigAck
+            if (!ack.ok) {
+                throw IllegalStateException("Firmware rejected GM Bus config (rc=${ack.statusCode}).")
+            }
+            lastGmConfig = ack
+            gmBusEnabled = ack.busEnabled
+            gmMasterVol = ack.masterVol
+            gmMuteMask = ack.muteMask
+            gmSoloMask = ack.soloMask
+            gmActiveVoices = ack.activeVoices
+            Result.success(ack)
+        } catch (t: Throwable) {
+            lastError = t.message ?: "GM Bus SysEx failed."
+            Result.failure(t)
+        }
+    }
 
     /** Exports active pattern (`scope=0`) or Song Chain (`scope=1`) from firmware via `op 125 sub 1 + sub 2 dir 0`. */
     suspend fun exportFromFirmware(

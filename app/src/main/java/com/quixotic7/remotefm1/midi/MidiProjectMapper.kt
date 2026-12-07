@@ -18,12 +18,13 @@ enum class MidiRole(val label: String) {
     EMPTY("Empty"),
 }
 
-/** Strategy for mapping N MIDI tracks/channels onto Felucca's 4 timbral tracks (`T1..T4`). */
+/** Strategy for mapping N MIDI tracks/channels onto Felucca's 4 live synth tracks (`T1..T4`) + optional 16-ch GM Bus. */
 enum class MidiMappingStrategy(val label: String) {
     AUTO_SMART("Auto Smart 4-Track"),
     CUSTOM_MULTI_MAP("Pick / Merge Tracks"),
     MERGE_ROLES("Merge by Role"),
     LONG_SONG_SPLIT("Split Long Song"),
+    HYBRID_16CH("4 Synth + 12 GM Bus"),
 }
 
 /** Step grid quantization mode for `.mid` -> Felucca conversion. */
@@ -34,12 +35,13 @@ enum class MidiQuantizeMode(val label: String) {
     QUARTER("1/4"),
 }
 
-/** Target Felucca track slot (`T1..T4`) or excluded (`SKIP`). */
+/** Target Felucca track slot (`T1..T4`), `GM_BUS` backing synth, or excluded (`SKIP`). */
 enum class MidiTrackTarget(val trackIndex: Int, val label: String) {
     T1(0, "T1"),
     T2(1, "T2"),
     T3(2, "T3"),
     T4(3, "T4"),
+    GM_BUS(4, "GM"),
     SKIP(-1, "Off");
 
     companion object {
@@ -48,6 +50,7 @@ enum class MidiTrackTarget(val trackIndex: Int, val label: String) {
             1 -> T2
             2 -> T3
             3 -> T4
+            4 -> GM_BUS
             else -> SKIP
         }
     }
@@ -101,7 +104,9 @@ data class MidiImportPlan(
     val assignGmEngines: Boolean,
 ) {
     fun mergedCountFor(target: MidiTrackTarget): Int =
-        if (target == MidiTrackTarget.SKIP) 0 else assignments.values.count { it == target }
+        if (target == MidiTrackTarget.SKIP || target == MidiTrackTarget.GM_BUS) 0 else assignments.values.count { it == target }
+
+    fun gmBusCount(): Int = assignments.values.count { it == MidiTrackTarget.GM_BUS }
 }
 
 /** One Felucca sequencer step (`step_t` equivalent). */
@@ -160,6 +165,7 @@ data class MidiImportTelemetry(
     val mergedTrackCount: Int,
     val slotCount: Int,
     val overflowTruncatedSteps: Int,
+    val gmBusChannelCount: Int = 0,
 )
 
 /** Complete mapped result ready for firmware upload, SysEx `op 125` transfer, or `.mid` re-export. */
@@ -172,6 +178,7 @@ data class MidiImportResult(
     val songChain: List<FeluccaSongChainRow>,
     val normalizedSmf: SmfFile,
     val telemetry: MidiImportTelemetry,
+    val gmBusSources: List<MidiSourceChannelInfo> = emptyList(),
 )
 
 /**
@@ -286,6 +293,12 @@ object MidiProjectMapper {
         val notes: List<SmfNote>,
     )
 
+    /** Suggests `HYBRID_16CH` by default for 5..16 track multi-instrument arrangements, else `AUTO_SMART`. */
+    fun suggestedStrategyFor(smf: SmfFile): MidiMappingStrategy {
+        val count = extractSourceSlices(smf).size
+        return if (count in 5..16) MidiMappingStrategy.HYBRID_16CH else MidiMappingStrategy.AUTO_SMART
+    }
+
     /** Inspects [smf] and produces an interactive [MidiImportPlan] with smart default assignments. */
     fun analyze(
         smf: SmfFile,
@@ -301,7 +314,10 @@ object MidiProjectMapper {
         val stepsPerBar = ((16.0 * ts.numerator) / ts.denominator.coerceAtLeast(1)).roundToInt().coerceAtLeast(1)
         val totalBars = ceil(maxSixteenth.toDouble() / stepsPerBar).toInt().coerceAtLeast(1)
 
-        val effectiveStrategy = if (customAssignments != null && strategy != MidiMappingStrategy.LONG_SONG_SPLIT) {
+        val effectiveStrategy = if (customAssignments != null &&
+            strategy != MidiMappingStrategy.LONG_SONG_SPLIT &&
+            strategy != MidiMappingStrategy.HYBRID_16CH
+        ) {
             MidiMappingStrategy.CUSTOM_MULTI_MAP
         } else {
             strategy
@@ -313,6 +329,14 @@ object MidiProjectMapper {
                 infos.associate { s -> s.sourceId to (customAssignments?.get(s.sourceId) ?: base[s.sourceId] ?: MidiTrackTarget.SKIP) }
             }
             MidiMappingStrategy.MERGE_ROLES -> planMergeByRole(infos)
+            MidiMappingStrategy.HYBRID_16CH -> {
+                val base = planHybrid16Ch(infos)
+                if (customAssignments != null && customAssignments.isNotEmpty()) {
+                    infos.associate { s -> s.sourceId to (customAssignments[s.sourceId] ?: base[s.sourceId] ?: MidiTrackTarget.GM_BUS) }
+                } else {
+                    base
+                }
+            }
             MidiMappingStrategy.AUTO_SMART, MidiMappingStrategy.LONG_SONG_SPLIT -> {
                 if (customAssignments != null && customAssignments.isNotEmpty()) {
                     val base = planAutoSmart(infos)
@@ -387,10 +411,13 @@ object MidiProjectMapper {
 
         // Group source slices by target track index 0..3
         val sourcesPerTrack = Array(NTRK) { ArrayList<SourceSlice>() }
+        val gmBusSlices = ArrayList<SourceSlice>()
         for (info in plan.sources) {
             val tgt = plan.assignments[info.sourceId] ?: MidiTrackTarget.SKIP
             if (tgt.trackIndex in 0 until NTRK) {
                 sliceById[info.sourceId]?.let { sourcesPerTrack[tgt.trackIndex].add(it) }
+            } else if (tgt == MidiTrackTarget.GM_BUS) {
+                sliceById[info.sourceId]?.let { gmBusSlices.add(it) }
             }
         }
 
@@ -475,7 +502,30 @@ object MidiProjectMapper {
             emptyList()
         }
 
-        val normalizedSmf = if (songChain.isNotEmpty()) {
+        val isHybrid = plan.strategy == MidiMappingStrategy.HYBRID_16CH || gmBusSlices.isNotEmpty()
+        val normalizedSmf = if (isHybrid) {
+            val keptSlices = slices.filter { (plan.assignments[it.info.sourceId] ?: MidiTrackTarget.SKIP) != MidiTrackTarget.SKIP }
+            val safeBpm = smf.initialBpm.coerceIn(20.0, 400.0)
+            val mpq = (60_000_000.0 / safeBpm).roundToInt()
+            val smfTracks = keptSlices.mapIndexed { idx, sl ->
+                val ch = sl.info.channel.coerceIn(0, 15)
+                val progs = if (ch == 9 || sl.info.program !in 0..127) emptyList() else listOf(SmfProgramChange(0L, ch, sl.info.program))
+                SmfTrack(
+                    index = idx + 1,
+                    name = sl.info.name.ifBlank { "Track ${idx + 1}" },
+                    channelsUsed = setOf(ch),
+                    programChanges = progs,
+                    notes = sl.notes,
+                )
+            }
+            SmfFile(
+                format = 1,
+                ppqn = ppqn,
+                tracks = smfTracks,
+                tempoMap = listOf(SmfTempoEvent(0L, mpq, safeBpm)),
+                timeSignatures = listOf(SmfTimeSig(0L, ts.numerator.coerceIn(1, 32), ts.denominator)),
+            )
+        } else if (songChain.isNotEmpty()) {
             exportSongChainToSmf(
                 slots = slots,
                 songChain = songChain,
@@ -494,6 +544,8 @@ object MidiProjectMapper {
             )
         }
 
+        val gmBusChannelsUsed = gmBusSlices.map { it.info.channel }.toSet().size
+
         return MidiImportResult(
             bpm = smf.initialBpm,
             timeSigNum = ts.numerator,
@@ -509,7 +561,9 @@ object MidiProjectMapper {
                 mergedTrackCount = mergedTrackCount,
                 slotCount = slotCount,
                 overflowTruncatedSteps = overflowTruncatedSteps,
+                gmBusChannelCount = gmBusChannelsUsed,
             ),
+            gmBusSources = gmBusSlices.map { it.info },
         )
     }
 
@@ -925,6 +979,58 @@ object MidiProjectMapper {
                 MidiRole.LEAD -> MidiTrackTarget.T3
                 MidiRole.ARP_FX -> if (hasDrums) MidiTrackTarget.T3 else MidiTrackTarget.T4
                 MidiRole.EMPTY -> MidiTrackTarget.SKIP
+            }
+        }
+        return out
+    }
+
+    private fun planHybrid16Ch(sources: List<MidiSourceChannelInfo>): Map<String, MidiTrackTarget> {
+        if (sources.isEmpty()) return emptyMap()
+        if (sources.size <= NTRK) {
+            return sources.mapIndexed { idx, s -> s.sourceId to MidiTrackTarget.forTrackIndex(idx) }.toMap()
+        }
+
+        val out = LinkedHashMap<String, MidiTrackTarget>(sources.size)
+        val usedTracks = BooleanArray(NTRK)
+
+        val drumHero = sources.filter { it.role == MidiRole.DRUM }.maxByOrNull { it.noteCount }
+        if (drumHero != null) {
+            out[drumHero.sourceId] = MidiTrackTarget.T4
+            usedTracks[3] = true
+        }
+
+        val bassHero = sources.filter { it.role == MidiRole.BASS && it.sourceId !in out }.maxByOrNull { it.noteCount }
+        if (bassHero != null) {
+            out[bassHero.sourceId] = MidiTrackTarget.T1
+            usedTracks[0] = true
+        }
+
+        val leadHero = sources.filter { it.role == MidiRole.LEAD && it.sourceId !in out }.maxByOrNull { it.noteCount }
+        if (leadHero != null) {
+            out[leadHero.sourceId] = MidiTrackTarget.T2
+            usedTracks[1] = true
+        }
+
+        val chordHero = sources.filter { it.role == MidiRole.CHORDS_PAD && it.sourceId !in out }.maxByOrNull { it.noteCount }
+        if (chordHero != null) {
+            out[chordHero.sourceId] = MidiTrackTarget.T3
+            usedTracks[2] = true
+        }
+
+        // Fill any remaining free T1..T4 slots 1:1 with top active tracks
+        for (ti in 0 until NTRK) {
+            if (usedTracks[ti]) continue
+            val nextHero = sources.filter { it.sourceId !in out && it.role != MidiRole.EMPTY }.maxByOrNull { it.noteCount }
+            if (nextHero != null) {
+                out[nextHero.sourceId] = MidiTrackTarget.forTrackIndex(ti)
+                usedTracks[ti] = true
+            }
+        }
+
+        // Route ALL remaining tracks/channels (5..16) to 16-Channel GM Backing Bus
+        for (s in sources) {
+            if (s.sourceId !in out) {
+                out[s.sourceId] = MidiTrackTarget.GM_BUS
             }
         }
         return out

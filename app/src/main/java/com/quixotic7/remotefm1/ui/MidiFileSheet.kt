@@ -106,6 +106,7 @@ fun MidiFileSheetPage(a: AppUi) {
                     plan = plan,
                     preview = preview,
                     onApply = { scope.launch { bridge.importToFirmware(a.feed) } },
+                    onSendGmConfig = { frame -> scope.launch { bridge.sendGmConfig(a.feed, frame) } },
                 )
             }
 
@@ -231,6 +232,7 @@ private fun LoadedMidiImportPlanner(
     plan: MidiImportPlan,
     preview: MidiImportResult,
     onApply: () -> Unit,
+    onSendGmConfig: (ByteArray) -> Unit,
 ) {
     val summary = plan.fileSummary
     val sources = plan.sources
@@ -265,6 +267,7 @@ private fun LoadedMidiImportPlanner(
                 text = when {
                     sources.size <= 1 -> "1 Track"
                     sources.size <= 4 -> "${sources.size} Tracks"
+                    bridge.strategy == MidiMappingStrategy.HYBRID_16CH -> "${sources.size} Tracks (4+GM)"
                     else -> "${sources.size} Tracks (7+ Fold)"
                 },
                 bg = Palette.sheetRaised,
@@ -341,6 +344,7 @@ private fun LoadedMidiImportPlanner(
         Text("Mapping Strategy", Modifier.padding(top = 12.dp, bottom = 6.dp), style = ui(12, 600, Palette.sheetMuted))
         ChipPicker(
             options = listOf(
+                MidiMappingStrategy.HYBRID_16CH to "4 Synth + GM Bus",
                 MidiMappingStrategy.AUTO_SMART to "Smart 4-Track",
                 MidiMappingStrategy.CUSTOM_MULTI_MAP to "Multi-Map",
                 MidiMappingStrategy.MERGE_ROLES to "Merge Roles",
@@ -381,19 +385,53 @@ private fun LoadedMidiImportPlanner(
             }
         }
 
+        if (bridge.strategy == MidiMappingStrategy.HYBRID_16CH || plan.gmBusCount() > 0) {
+            GmBackingBusBar(
+                gmCount = plan.gmBusCount(),
+                busEnabled = bridge.gmBusEnabled,
+                masterVol = bridge.gmMasterVol,
+                muteMask = bridge.gmMuteMask,
+                activeVoices = bridge.gmActiveVoices,
+                onToggleBus = { en ->
+                    onSendGmConfig(WorkstationSysEx.midiGmSetBus(en, bridge.gmMasterVol))
+                },
+                onSetVol = { v ->
+                    bridge.updateGmMasterVolLocal(v)
+                    onSendGmConfig(WorkstationSysEx.midiGmSetBus(bridge.gmBusEnabled, v))
+                },
+                onToggleMuteAll = {
+                    val nextMute = if (bridge.gmMuteMask == 0xFFFF) 0 else 0xFFFF
+                    for (c in 0..15) bridge.updateGmChannelMuteLocal(c, nextMute != 0)
+                    onSendGmConfig(WorkstationSysEx.midiGmSetMuteSolo(nextMute, bridge.gmSoloMask))
+                },
+            )
+        }
+
         // Per-source Track & Role Planner
-        SheetSectionTitle("Track & Role Mapping (${sources.size} → T1–T4)", top = 16)
+        val mapTitle = if (bridge.strategy == MidiMappingStrategy.HYBRID_16CH || plan.gmBusCount() > 0) {
+            "Track & Role Mapping (${sources.size} → T1–T4 + GM)"
+        } else {
+            "Track & Role Mapping (${sources.size} → T1–T4)"
+        }
+        SheetSectionTitle(mapTitle, top = 16)
         SheetList {
             sources.forEachIndexed { idx, src ->
                 val target = plan.assignments[src.sourceId] ?: MidiTrackTarget.SKIP
                 val mergedCount = plan.mergedCountFor(target)
+                val isGmMuted = (bridge.gmMuteMask and (1 shl src.channel.coerceIn(0, 15))) != 0
                 SourceTrackMappingRow(
                     src = src,
                     target = target,
                     mergedCount = mergedCount,
                     assignGm = bridge.assignGmEngines,
+                    gmMuted = isGmMuted,
                     divider = idx < sources.size - 1,
                     onPickTarget = { nextTarget -> bridge.updateSourceTarget(src.sourceId, nextTarget) },
+                    onToggleGmMute = {
+                        val nextMuted = !isGmMuted
+                        bridge.updateGmChannelMuteLocal(src.channel, nextMuted)
+                        onSendGmConfig(WorkstationSysEx.midiGmSetMuteSolo(bridge.gmMuteMask, bridge.gmSoloMask))
+                    },
                 )
             }
         }
@@ -413,13 +451,103 @@ private fun LoadedMidiImportPlanner(
 }
 
 @Composable
+private fun GmBackingBusBar(
+    gmCount: Int,
+    busEnabled: Boolean,
+    masterVol: Int,
+    muteMask: Int,
+    activeVoices: Int,
+    onToggleBus: (Boolean) -> Unit,
+    onSetVol: (Int) -> Unit,
+    onToggleMuteAll: () -> Unit,
+) {
+    val allMuted = muteMask == 0xFFFF
+    Column(
+        Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Palette.sheetSurface)
+            .padding(12.dp)
+            .testTag("midi-gm-bus-bar"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "GM Backing Bus · $gmCount ch" + if (activeVoices > 0) " · ${activeVoices}v" else "",
+                style = ui(13, 700, Palette.sheetAccent),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    Modifier
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (allMuted) Palette.orange else Palette.sheetRaised)
+                        .clickable { onToggleMuteAll() }
+                        .testTag("midi-gm-mute-all")
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (allMuted) "Muted" else "Mute GM",
+                        style = ui(11, 700, if (allMuted) Palette.sheetBackground else Palette.sheetText),
+                    )
+                }
+                Box(
+                    Modifier
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (busEnabled) Palette.linkedDot else Palette.sheetRaised)
+                        .clickable { onToggleBus(!busEnabled) }
+                        .testTag("midi-gm-bus-enable")
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (busEnabled) "Bus ON" else "Bus OFF",
+                        style = ui(11, 700, if (busEnabled) Palette.sheetBackground else Palette.sheetText),
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Backing Vol", style = ui(11, 600, Palette.sheetMuted))
+            for ((v, label) in listOf(40 to "30%", 75 to "60%", 100 to "80%", 127 to "100%")) {
+                val active = kotlin.math.abs(masterVol - v) <= 14
+                Box(
+                    Modifier
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (active) Palette.sheetAccent else Palette.sheetRaised)
+                        .clickable { onSetVol(v) }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, style = ui(11, 700, if (active) Palette.sheetBackground else Palette.sheetText))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SourceTrackMappingRow(
     src: MidiSourceChannelInfo,
     target: MidiTrackTarget,
     mergedCount: Int,
     assignGm: Boolean,
+    gmMuted: Boolean,
     divider: Boolean,
     onPickTarget: (MidiTrackTarget) -> Unit,
+    onToggleGmMute: () -> Unit,
 ) {
     Column(
         Modifier
@@ -442,14 +570,20 @@ private fun SourceTrackMappingRow(
                 overflow = TextOverflow.Ellipsis,
             )
             RoleBadge(src.role)
-            if (mergedCount > 1 && target != MidiTrackTarget.SKIP) {
+            if (target == MidiTrackTarget.GM_BUS) {
+                BadgePill(
+                    text = if (gmMuted) "GM MUTE" else "GM SF2",
+                    bg = if (gmMuted) Palette.orange.copy(alpha = 0.2f) else Palette.linkedDot.copy(alpha = 0.16f),
+                    fg = if (gmMuted) Palette.orange else Palette.linkedDot,
+                )
+            } else if (mergedCount > 1 && target != MidiTrackTarget.SKIP) {
                 BadgePill("Merged ×$mergedCount", Palette.sheetAccent.copy(alpha = 0.16f), Palette.sheetAccent)
             }
         }
-        val engineLabel = if (assignGm) {
-            "#${src.suggestedEngine.engineId} ${src.suggestedEngine.engineName}"
-        } else {
-            "Keep track sound"
+        val engineLabel = when {
+            target == MidiTrackTarget.GM_BUS -> "GM SoundFont #${(src.program.coerceAtLeast(0))}"
+            assignGm -> "#${src.suggestedEngine.engineId} ${src.suggestedEngine.engineName}"
+            else -> "Keep track sound"
         }
         Text(
             "Ch ${src.channel + 1} · ${src.noteCount} notes · ${src.peakPolyphony}v peak · $engineLabel",
@@ -476,6 +610,23 @@ private fun SourceTrackMappingRow(
                     Text(
                         t.label,
                         style = ui(12, 700, if (on) Palette.sheetBackground else Palette.sheetText),
+                    )
+                }
+            }
+            if (target == MidiTrackTarget.GM_BUS) {
+                Box(
+                    Modifier
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (gmMuted) Palette.orange else Palette.sheetRaised)
+                        .clickable { onToggleGmMute() }
+                        .testTag("midi-src-${src.sourceId}-gm-mute")
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (gmMuted) "Muted" else "Mute",
+                        style = ui(11, 700, if (gmMuted) Palette.sheetBackground else Palette.sheetText),
                     )
                 }
             }
@@ -523,6 +674,7 @@ private fun PreviewTelemetryStrip(plan: MidiImportPlan, preview: MidiImportResul
         }
         val notesLine = buildString {
             append("${tel.keptNotes}/${tel.totalSourceNotes} notes kept")
+            if (tel.gmBusChannelCount > 0) append(" · +${tel.gmBusChannelCount} GM Bus ch")
             if (tel.droppedNotes > 0) append(" · ${tel.droppedNotes} dropped (>4v cap)")
             if (preview.songChain.isNotEmpty()) append(" · ${preview.songChain.size} chain slots")
             if (tel.overflowTruncatedSteps > 0) append(" · ${tel.overflowTruncatedSteps} overflow steps")
