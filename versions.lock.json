@@ -4,9 +4,9 @@
     "current": "2.30"
   },
   "remote_fm1_android": {
-    "min_expected_name": "2.3.0",
-    "min_expected_code": 27,
-    "current_name": "2.3.0",
-    "current_code": 27
+    "min_expected_name": "2.3.1",
+    "min_expected_code": 28,
+    "current_name": "2.3.1",
+    "current_code": 28
   }
 }

@@ -384,6 +384,7 @@ object FaceplateLayout {
         val wheels: PRect,
         val ribbonStrip: PRect,
         val keybed: PRect,
+        val keybedToggle: PRect,
         val keyWidth: Float?,
         val pageDots: Boolean = false,
         val utilityDeck: PRect? = null,
@@ -391,15 +392,26 @@ object FaceplateLayout {
         val bankStepNext: PRect? = null,
         val leftBayRail: PRect? = null,
         val rightBayRail: PRect? = null,
+        val hasWheelsAndKeybed: Boolean = true,
     ) {
         val octRect: PRect get() = PRect(octWell.x, octWell.y, octWell.width, octWell.height)
-        val bottomGroupTop: Float get() = min(ribbonStrip.minY, min(wheels.minY, keybed.minY))
-        val bottomGroupBottom: Float get() = max(keybed.maxY, max(wheels.maxY, ribbonStrip.maxY))
+        val bottomGroupTop: Float
+            get() = if (hasWheelsAndKeybed) {
+                min(ribbonStrip.minY, min(wheels.minY, keybed.minY))
+            } else {
+                ribbonStrip.minY
+            }
+        val bottomGroupBottom: Float
+            get() = if (hasWheelsAndKeybed) {
+                max(keybed.maxY, max(wheels.maxY, ribbonStrip.maxY))
+            } else {
+                ribbonStrip.maxY
+            }
         val bottomGroupHeight: Float get() = bottomGroupBottom - bottomGroupTop
 
         /** Named control bounding rectangles for pure-Kotlin collision and bounds verification. */
         fun namedControlRects(): List<Pair<String, PRect>> {
-            val out = ArrayList<Pair<String, PRect>>(48)
+            val out = ArrayList<Pair<String, PRect>>(50)
             navKnobs.forEachIndexed { i, r -> out.add("navKnob-$i" to r) }
             paramKnobs.forEachIndexed { i, r -> out.add("paramKnob-$i" to r) }
             partButtons.forEachIndexed { i, r -> out.add("part-$i" to r) }
@@ -413,11 +425,14 @@ object FaceplateLayout {
             out.add("engineSwitcher" to engineSwitcher)
             out.add("viewSwitcher" to viewSwitcher)
             out.add("surfaceSwitcher" to surfaceSwitcher)
+            out.add("keybedToggle" to keybedToggle)
             out.add("octWell" to octRect)
             out.add("displayBay" to displayBay)
-            out.add("wheels" to wheels)
             out.add("ribbonStrip" to ribbonStrip)
-            out.add("keybed" to keybed)
+            if (hasWheelsAndKeybed) {
+                out.add("wheels" to wheels)
+                out.add("keybed" to keybed)
+            }
             return out
         }
 
@@ -443,8 +458,12 @@ object FaceplateLayout {
     }
 
     /** True when the horizontal touch ribbon strip should be shown above the Workstation bottom surface. */
-    fun shouldShowRibbonStrip(mode: HostKeybedMode, alwaysShowRibbon: Boolean): Boolean =
-        alwaysShowRibbon || (mode != HostKeybedMode.PERF_PADS_4X4 && mode != HostKeybedMode.STEP_STRIP_16)
+    fun shouldShowRibbonStrip(
+        mode: HostKeybedMode,
+        alwaysShowRibbon: Boolean,
+        hideKeysAndWheels: Boolean = false,
+    ): Boolean =
+        hideKeysAndWheels || alwaysShowRibbon || (mode != HostKeybedMode.PERF_PADS_4X4 && mode != HostKeybedMode.STEP_STRIP_16)
 
     /**
      * Effective bottom surface rectangle in reference dp for [w] given [mode] and [alwaysShowRibbon].
@@ -452,13 +471,21 @@ object FaceplateLayout {
      * while preserving `keybed.x`, `keybed.w`, and `keybed.maxY`.
      */
     fun effectiveKeybedRect(w: Workstation, mode: HostKeybedMode, alwaysShowRibbon: Boolean): PRect {
-        if (shouldShowRibbonStrip(mode, alwaysShowRibbon)) return w.keybed
+        if (!w.hasWheelsAndKeybed) return PRect(0f, 0f, 0f, 0f)
+        if (shouldShowRibbonStrip(mode, alwaysShowRibbon, hideKeysAndWheels = false)) return w.keybed
         val y = min(w.ribbonStrip.y, w.keybed.y)
         return PRect(w.keybed.x, y, w.keybed.w, w.keybed.maxY - y)
     }
 
     /** Computes the scaled LCD rectangle centered inside [bay], preserving [srcW]:[srcH] (default 480:360) and never exceeding [bay]. */
-    fun workstationDisplayRect(bay: PRect, kind: Kind, displayScale: Float, srcW: Int = 480, srcH: Int = 360): PRect {
+    fun workstationDisplayRect(
+        bay: PRect,
+        kind: Kind,
+        displayScale: Float,
+        srcW: Int = 480,
+        srcH: Int = 360,
+        displayBoost: Float = 1.0f,
+    ): PRect {
         val scale = DisplayScalePrefs.sanitize(displayScale)
         val invalidOrEmptyShell = srcW <= 0 || srcH <= 0 || (srcW == 320 && srcH == 320)
         val effW = if (invalidOrEmptyShell) 480 else srcW
@@ -469,7 +496,7 @@ object FaceplateLayout {
         val baseW = when {
             sw > sh -> if (tablet) 368f else 160f
             else -> if (tablet) 280f else 136f
-        }
+        } * displayBoost
         val baseH = baseW * (sh / sw)
         val wantW = baseW * scale
         val wantH = baseH * scale
@@ -528,10 +555,83 @@ object FaceplateLayout {
         return PRect(railX, bay.y + 4f, railW, bay.h - 8f)
     }
 
-    fun workstation(k: Kind, displayScale: Float = DisplayScalePrefs.DEFAULT, srcW: Int = 480, srcH: Int = 360): Workstation {
+    fun workstation(
+        k: Kind,
+        displayScale: Float = DisplayScalePrefs.DEFAULT,
+        srcW: Int = 480,
+        srcH: Int = 360,
+        hideKeysAndWheels: Boolean = false,
+    ): Workstation {
         val scale = DisplayScalePrefs.sanitize(displayScale)
         return when (k) {
             Kind.PAD_LANDSCAPE -> {
+                if (hideKeysAndWheels) {
+                    val bay = PRect(262f, 46f, 670f, 540f)
+                    val disp = workstationDisplayRect(bay, k, scale, srcW, srcH, displayBoost = 1.25f)
+                    val navKnobSize = 60f
+                    val paramKnobSize = 54f
+                    val navCell = knobCell(navKnobSize)
+                    val paramCell = knobCell(paramKnobSize)
+                    val navKnobs = grid2x2(36f, 92f, 24f, 4f, navCell)
+                    val paramKnobs = row8(262f, 630f, 670f, paramCell)
+                    val leftModeLabels = listOf(
+                        PanelLabel.EDIT, PanelLabel.ENV, PanelLabel.LFO,
+                        PanelLabel.FX, PanelLabel.ARP, PanelLabel.SEQ,
+                        PanelLabel.SEL, PanelLabel.SAVE, PanelLabel.GLO,
+                    )
+                    val console = ArrayList<ConsoleButtonSlot>(15)
+                    leftModeLabels.forEachIndexed { idx, lbl ->
+                        val col = idx % 3
+                        val row = idx / 3
+                        console.add(slot(lbl, 24f + col * 76f, 278f + row * 72f, 72f, 66f))
+                    }
+                    console.add(slot(PanelLabel.HOME, 946f, 268f, 108f, 74f))
+                    console.add(actionSlot(ConsoleAction.HELP, 1062f, 268f, 108f, 74f))
+                    console.add(slot(PanelLabel.PLAY, 946f, 352f, 108f, 86f))
+                    console.add(slot(PanelLabel.REC, 1062f, 352f, 108f, 86f))
+                    console.add(actionSlot(ConsoleAction.PANIC, 946f, 448f, 224f, 86f))
+
+                    val partButtons = row4Rects(946f, 100f, 224f, 52f, 44f)
+                    val perfButtons = listOf(
+                        PRect(946f, 152f, 108f, 50f),
+                        PRect(1062f, 152f, 108f, 50f),
+                        PRect(946f, 208f, 108f, 50f),
+                        PRect(1062f, 208f, 108f, 50f),
+                    )
+                    return Workstation(
+                        kind = k,
+                        status = padStatus.copy(y = 14f, margin = 24f),
+                        grabber = null,
+                        displayBay = bay,
+                        display = disp,
+                        displayScale = scale,
+                        navKnobs = navKnobs,
+                        paramKnobs = paramKnobs,
+                        navKnobSize = navKnobSize,
+                        paramKnobSize = paramKnobSize,
+                        bankSwitch = PRect(462f, 592f, 270f, 28f),
+                        quickNav = PRect(24f, 46f, 224f, 40f),
+                        engineSwitcher = PRect(946f, 46f, 224f, 46f),
+                        viewSwitcher = PRect(946f, 544f, 118f, 38f),
+                        surfaceSwitcher = PRect(946f, 590f, 224f, 38f),
+                        partButtons = partButtons,
+                        perfButtons = perfButtons,
+                        consoleButtons = console,
+                        octWell = Well(24f, 594f, 224f, 54f, 4f, 6f, 13f, 9f, 13f),
+                        wheels = PRect(24f, 582f, 0f, 0f),
+                        ribbonStrip = PRect(24f, 736f, 1146f, 80f),
+                        keybed = PRect(24f, 816f, 0f, 0f),
+                        keybedToggle = PRect(1068f, 544f, 102f, 38f),
+                        keyWidth = null,
+                        pageDots = false,
+                        utilityDeck = PRect(24f, 498f, 224f, 86f),
+                        bankStepPrev = PRect(412f, 592f, 44f, 28f),
+                        bankStepNext = PRect(738f, 592f, 44f, 28f),
+                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 53f),
+                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 53f),
+                        hasWheelsAndKeybed = false,
+                    )
+                }
                 val bay = PRect(262f, 46f, 670f, 422f)
                 val disp = workstationDisplayRect(bay, k, scale, srcW, srcH)
                 val navKnobSize = 52f
@@ -579,7 +679,7 @@ object FaceplateLayout {
                     bankSwitch = PRect(462f, 472f, 270f, 24f),
                     quickNav = PRect(24f, 44f, 224f, 38f),
                     engineSwitcher = PRect(946f, 48f, 224f, 42f),
-                    viewSwitcher = PRect(946f, 494f, 224f, 32f),
+                    viewSwitcher = PRect(946f, 494f, 118f, 32f),
                     surfaceSwitcher = PRect(946f, 532f, 224f, 34f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,
@@ -588,6 +688,7 @@ object FaceplateLayout {
                     wheels = PRect(24f, 582f, 108f, 234f),
                     ribbonStrip = PRect(144f, 580f, 1026f, 48f),
                     keybed = PRect(144f, 634f, 1026f, 182f),
+                    keybedToggle = PRect(1068f, 494f, 102f, 32f),
                     keyWidth = null,
                     pageDots = false,
                     utilityDeck = PRect(24f, 444f, 224f, 62f),
@@ -599,6 +700,66 @@ object FaceplateLayout {
             }
 
             Kind.PAD_PORTRAIT -> {
+                if (hideKeysAndWheels) {
+                    val bay = PRect(28f, 60f, 778f, 576f)
+                    val disp = workstationDisplayRect(bay, k, scale, srcW, srcH, displayBoost = 1.25f)
+                    val navKnobSize = 58f
+                    val paramKnobSize = 64f
+                    val navCell = knobCell(navKnobSize)
+                    val paramCell = knobCell(paramKnobSize)
+                    val navKnobs = grid2x2(40f, 790f, 18f, 4f, navCell)
+                    val paramKnobs = row8(28f, 690f, 778f, paramCell)
+                    val consoleLabels = listOf(
+                        PanelLabel.EDIT, PanelLabel.ENV, PanelLabel.LFO, PanelLabel.FX, PanelLabel.ARP, PanelLabel.SEQ, PanelLabel.SEL,
+                        PanelLabel.SAVE, PanelLabel.GLO, PanelLabel.HOME, PanelLabel.PLAY, PanelLabel.REC,
+                    )
+                    val console = ArrayList<ConsoleButtonSlot>(14)
+                    val bw = 74f
+                    val gapX = (562f - 7f * bw) / 6f
+                    consoleLabels.forEachIndexed { idx, lbl ->
+                        val col = idx % 7
+                        val row = idx / 7
+                        console.add(slot(lbl, 244f + col * (bw + gapX), 842f + row * 62f, bw, 56f))
+                    }
+                    console.add(actionSlot(ConsoleAction.HELP, 244f + 5f * (bw + gapX), 904f, bw, 56f))
+                    console.add(actionSlot(ConsoleAction.PANIC, 244f + 6f * (bw + gapX), 904f, bw, 56f))
+
+                    val partButtons = row4Rects(528f, 790f, 278f, 65f, 44f)
+                    val perfButtons = row4Rects(244f, 972f, 562f, 134f, 48f)
+                    return Workstation(
+                        kind = k,
+                        status = padStatus.copy(y = 24f, margin = 28f),
+                        grabber = null,
+                        displayBay = bay,
+                        display = disp,
+                        displayScale = scale,
+                        navKnobs = navKnobs,
+                        paramKnobs = paramKnobs,
+                        navKnobSize = navKnobSize,
+                        paramKnobSize = paramKnobSize,
+                        bankSwitch = PRect(68f, 642f, 184f, 36f),
+                        quickNav = PRect(300f, 642f, 216f, 38f),
+                        engineSwitcher = PRect(244f, 790f, 276f, 44f),
+                        viewSwitcher = PRect(28f, 1028f, 202f, 42f),
+                        surfaceSwitcher = PRect(244f, 1028f, 420f, 42f),
+                        partButtons = partButtons,
+                        perfButtons = perfButtons,
+                        consoleButtons = console,
+                        octWell = Well(28f, 972f, 202f, 48f, 4f, 6f, 12f, 9f, 13f),
+                        wheels = PRect(28f, 886f, 0f, 0f),
+                        ribbonStrip = PRect(28f, 1090f, 778f, 86f),
+                        keybed = PRect(28f, 1176f, 0f, 0f),
+                        keybedToggle = PRect(672f, 1028f, 134f, 42f),
+                        keyWidth = null,
+                        pageDots = false,
+                        utilityDeck = PRect(524f, 642f, 282f, 40f),
+                        bankStepPrev = PRect(28f, 642f, 36f, 36f),
+                        bankStepNext = PRect(256f, 642f, 36f, 36f),
+                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 76f),
+                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 76f),
+                        hasWheelsAndKeybed = false,
+                    )
+                }
                 val bay = PRect(28f, 60f, 778f, 444f)
                 val disp = workstationDisplayRect(bay, k, scale, srcW, srcH)
                 val navKnobSize = 52f
@@ -640,7 +801,7 @@ object FaceplateLayout {
                     quickNav = PRect(300f, 508f, 216f, 36f),
                     engineSwitcher = PRect(244f, 632f, 276f, 38f),
                     viewSwitcher = PRect(28f, 844f, 202f, 34f),
-                    surfaceSwitcher = PRect(244f, 844f, 562f, 34f),
+                    surfaceSwitcher = PRect(244f, 844f, 420f, 34f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,
                     consoleButtons = console,
@@ -648,6 +809,7 @@ object FaceplateLayout {
                     wheels = PRect(28f, 886f, 88f, 290f),
                     ribbonStrip = PRect(126f, 886f, 680f, 48f),
                     keybed = PRect(126f, 940f, 680f, 236f),
+                    keybedToggle = PRect(672f, 844f, 134f, 34f),
                     keyWidth = null,
                     pageDots = false,
                     utilityDeck = PRect(524f, 508f, 282f, 36f),
@@ -659,6 +821,67 @@ object FaceplateLayout {
             }
 
             Kind.PHONE_LANDSCAPE -> {
+                if (hideKeysAndWheels) {
+                    val bay = PRect(258f, 20f, 328f, 194f)
+                    val disp = workstationDisplayRect(bay, k, scale, srcW, srcH, displayBoost = 1.25f)
+                    val navKnobSize = 28f
+                    val paramKnobSize = 30f
+                    val navCell = knobCell(navKnobSize)
+                    val paramCell = knobCell(paramKnobSize)
+                    val navKnobs = row4(12f, 46f, 236f, navCell)
+                    val paramKnobs = row4(258f, 218f, 328f, paramCell) + row4(258f, 272f, 328f, paramCell)
+                    val console = listOf(
+                        slot(PanelLabel.PLAY, 130f, 140f, 56f, 40f),
+                        slot(PanelLabel.REC, 190f, 140f, 56f, 40f),
+                        slot(PanelLabel.HOME, 12f, 186f, 56f, 40f),
+                        slot(PanelLabel.SAVE, 72f, 186f, 56f, 40f),
+                        actionSlot(ConsoleAction.HELP, 132f, 186f, 56f, 40f),
+                        actionSlot(ConsoleAction.PANIC, 192f, 186f, 56f, 40f),
+                        slot(PanelLabel.EDIT, 596f, 92f, 56f, 42f),
+                        slot(PanelLabel.ENV, 656f, 92f, 56f, 42f),
+                        slot(PanelLabel.LFO, 716f, 92f, 56f, 42f),
+                        slot(PanelLabel.FX, 776f, 92f, 56f, 42f),
+                        slot(PanelLabel.ARP, 596f, 140f, 56f, 42f),
+                        slot(PanelLabel.SEQ, 656f, 140f, 56f, 42f),
+                        slot(PanelLabel.SEL, 716f, 140f, 56f, 42f),
+                        slot(PanelLabel.GLO, 776f, 140f, 56f, 42f),
+                    )
+                    val partButtons = row4Rects(12f, 234f, 236f, 56f, 40f)
+                    val perfButtons = row4Rects(596f, 50f, 236f, 56f, 36f)
+                    return Workstation(
+                        kind = k,
+                        status = null,
+                        grabber = PRect(378f, 0f, 88f, 20f),
+                        displayBay = bay,
+                        display = disp,
+                        displayScale = scale,
+                        navKnobs = navKnobs,
+                        paramKnobs = paramKnobs,
+                        navKnobSize = navKnobSize,
+                        paramKnobSize = paramKnobSize,
+                        bankSwitch = PRect(625f, 20f, 178f, 24f),
+                        quickNav = PRect(12f, 18f, 236f, 24f),
+                        engineSwitcher = PRect(12f, 102f, 236f, 32f),
+                        viewSwitcher = PRect(596f, 222f, 118f, 26f),
+                        surfaceSwitcher = PRect(596f, 254f, 236f, 26f),
+                        partButtons = partButtons,
+                        perfButtons = perfButtons,
+                        consoleButtons = console,
+                        octWell = Well(12f, 140f, 114f, 40f, 3f, 4f, 10f, 7f, 10f),
+                        wheels = PRect(12f, 246f, 0f, 0f),
+                        ribbonStrip = PRect(12f, 332f, 820f, 52f),
+                        keybed = PRect(12f, 384f, 0f, 0f),
+                        keybedToggle = PRect(718f, 222f, 114f, 26f),
+                        keyWidth = null,
+                        pageDots = false,
+                        utilityDeck = PRect(596f, 188f, 236f, 28f),
+                        bankStepPrev = PRect(596f, 20f, 26f, 24f),
+                        bankStepNext = PRect(806f, 20f, 26f, 24f),
+                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 68f, minSpace = 44f),
+                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 68f, minSpace = 44f),
+                        hasWheelsAndKeybed = false,
+                    )
+                }
                 val bay = PRect(258f, 20f, 328f, 126f)
                 val disp = workstationDisplayRect(bay, k, scale, srcW, srcH)
                 val navKnobSize = 26f
@@ -700,7 +923,7 @@ object FaceplateLayout {
                     bankSwitch = PRect(625f, 20f, 178f, 22f),
                     quickNav = PRect(12f, 18f, 236f, 24f),
                     engineSwitcher = PRect(12f, 94f, 236f, 28f),
-                    viewSwitcher = PRect(596f, 193f, 236f, 21f),
+                    viewSwitcher = PRect(596f, 193f, 118f, 21f),
                     surfaceSwitcher = PRect(596f, 217f, 236f, 23f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,
@@ -709,6 +932,7 @@ object FaceplateLayout {
                     wheels = PRect(12f, 246f, 64f, 138f),
                     ribbonStrip = PRect(84f, 246f, 748f, 28f),
                     keybed = PRect(84f, 278f, 748f, 106f),
+                    keybedToggle = PRect(718f, 193f, 114f, 21f),
                     keyWidth = null,
                     pageDots = false,
                     utilityDeck = PRect(596f, 168f, 236f, 22f),
@@ -720,6 +944,77 @@ object FaceplateLayout {
             }
 
             Kind.PHONE_PORTRAIT -> {
+                if (hideKeysAndWheels) {
+                    val bay = PRect(12f, 72f, 366f, 264f)
+                    val disp = workstationDisplayRect(bay, k, scale, srcW, srcH, displayBoost = 1.25f)
+                    val navKnobSize = 28f
+                    val paramKnobSize = 30f
+                    val navCell = knobCell(navKnobSize)
+                    val paramCell = knobCell(paramKnobSize)
+                    val paramKnobs = row4(12f, 378f, 366f, paramCell) + row4(12f, 434f, 366f, paramCell)
+                    val navKnobs = row4(12f, 492f, 366f, navCell)
+                    val row0Labels = listOf(
+                        PanelLabel.EDIT, PanelLabel.ENV, PanelLabel.LFO, PanelLabel.FX,
+                        PanelLabel.ARP, PanelLabel.SEQ, PanelLabel.SEL, PanelLabel.GLO,
+                    )
+                    val console = ArrayList<ConsoleButtonSlot>(14)
+                    val row0Gap = (366f - 8f * 42f) / 7f
+                    row0Labels.forEachIndexed { i, lbl ->
+                        console.add(slot(lbl, 12f + i * (42f + row0Gap), 626f, 42f, 34f))
+                    }
+                    val row1Targets = listOf(
+                        ConsoleTarget.Label(PanelLabel.HOME),
+                        ConsoleTarget.Label(PanelLabel.SAVE),
+                        ConsoleTarget.Label(PanelLabel.PLAY),
+                        ConsoleTarget.Label(PanelLabel.REC),
+                        ConsoleTarget.Action(ConsoleAction.HELP),
+                        ConsoleTarget.Action(ConsoleAction.PANIC),
+                    )
+                    row1Targets.forEachIndexed { i, t ->
+                        val x = 12f + i * 46f
+                        console.add(
+                            when (t) {
+                                is ConsoleTarget.Label -> slot(t.label, x, 666f, 42f, 34f)
+                                is ConsoleTarget.Action -> actionSlot(t.action, x, 666f, 42f, 34f)
+                            }
+                        )
+                    }
+                    val partButtons = row4Rects(204f, 548f, 174f, 40f, 34f)
+                    val perfButtons = row4Rects(12f, 588f, 366f, 87f, 32f)
+                    return Workstation(
+                        kind = k,
+                        status = phoneStatus.copy(y = 36f),
+                        grabber = null,
+                        displayBay = bay,
+                        display = disp,
+                        displayScale = scale,
+                        navKnobs = navKnobs,
+                        paramKnobs = paramKnobs,
+                        navKnobSize = navKnobSize,
+                        paramKnobSize = paramKnobSize,
+                        bankSwitch = PRect(41f, 342f, 122f, 30f),
+                        quickNav = PRect(196f, 342f, 182f, 30f),
+                        engineSwitcher = PRect(12f, 548f, 186f, 34f),
+                        viewSwitcher = PRect(12f, 736f, 114f, 26f),
+                        surfaceSwitcher = PRect(132f, 736f, 162f, 26f),
+                        partButtons = partButtons,
+                        perfButtons = perfButtons,
+                        consoleButtons = console,
+                        octWell = Well(292f, 666f, 86f, 34f, 3f, 3f, 9f, 6f, 9f),
+                        wheels = PRect(12f, 634f, 0f, 0f),
+                        ribbonStrip = PRect(12f, 772f, 366f, 58f),
+                        keybed = PRect(12f, 830f, 0f, 0f),
+                        keybedToggle = PRect(298f, 736f, 80f, 26f),
+                        keyWidth = 38f,
+                        pageDots = false,
+                        utilityDeck = PRect(12f, 706f, 366f, 24f),
+                        bankStepPrev = PRect(12f, 342f, 26f, 30f),
+                        bankStepNext = PRect(166f, 342f, 26f, 30f),
+                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 54f, minSpace = 40f),
+                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 54f, minSpace = 40f),
+                        hasWheelsAndKeybed = false,
+                    )
+                }
                 val bay = PRect(12f, 72f, 366f, 188f)
                 val disp = workstationDisplayRect(bay, k, scale, srcW, srcH)
                 val navKnobSize = 24f
@@ -772,7 +1067,7 @@ object FaceplateLayout {
                     quickNav = PRect(196f, 264f, 182f, 28f),
                     engineSwitcher = PRect(12f, 445f, 186f, 30f),
                     viewSwitcher = PRect(12f, 608f, 114f, 22f),
-                    surfaceSwitcher = PRect(132f, 608f, 246f, 22f),
+                    surfaceSwitcher = PRect(132f, 608f, 162f, 22f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,
                     consoleButtons = console,
@@ -780,6 +1075,7 @@ object FaceplateLayout {
                     wheels = PRect(12f, 634f, 48f, 196f),
                     ribbonStrip = PRect(66f, 634f, 312f, 30f),
                     keybed = PRect(66f, 668f, 312f, 162f),
+                    keybedToggle = PRect(298f, 608f, 80f, 22f),
                     keyWidth = 38f,
                     pageDots = false,
                     utilityDeck = PRect(12f, 583f, 366f, 22f),

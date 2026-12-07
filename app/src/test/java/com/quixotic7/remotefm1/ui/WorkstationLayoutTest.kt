@@ -2,6 +2,8 @@
 // Copyright (C) 2026 RemoteFM1 contributors
 package com.quixotic7.remotefm1.ui
 
+import com.quixotic7.remotefm1.MidiDesc
+import com.quixotic7.remotefm1.midi.ControllerInput
 import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScalePrefs
 import com.quixotic7.remotefm1.ui.faceplate.DualKeybedGeometry
@@ -701,5 +703,79 @@ class WorkstationLayoutTest {
         val parsedMic = parseWorkstationSysExReply(micFrame) as WorkstationSysExReply.VocoderDeckState
         assertTrue(parsedMic.micActive)
         assertEquals(2, parsedMic.trk)
+    }
+
+    @Test
+    fun hideKeysAndWheelsLayoutExpandsDisplayAndRibbonWithoutOverlaps() {
+        for (k in FaceplateLayout.Kind.entries) {
+            for (scale in DisplayScalePrefs.PRESETS) {
+                val normal = FaceplateLayout.workstation(k, displayScale = scale, hideKeysAndWheels = false)
+                val hidden = FaceplateLayout.workstation(k, displayScale = scale, hideKeysAndWheels = true)
+
+                assertTrue("${k.name} scale=$scale normal valid", normal.hasValidNonOverlappingLayout())
+                assertTrue("${k.name} scale=$scale hidden valid", hidden.hasValidNonOverlappingLayout())
+                assertTrue("${k.name} scale=$scale normal hasWheelsAndKeybed", normal.hasWheelsAndKeybed)
+                assertFalse("${k.name} scale=$scale hidden omits wheels+keybed", hidden.hasWheelsAndKeybed)
+
+                // Ribbon strip stays visible (even for 4x4 PADS / SKIFF) and grows taller + wider when keys/wheels hide
+                assertTrue(FaceplateLayout.shouldShowRibbonStrip(HostKeybedMode.PERF_PADS_4X4, alwaysShowRibbon = false, hideKeysAndWheels = true))
+                assertTrue(
+                    "${k.name} scale=$scale hidden ribbon taller (${hidden.ribbonStrip.h} > ${normal.ribbonStrip.h})",
+                    hidden.ribbonStrip.h > normal.ribbonStrip.h + 10f,
+                )
+                assertTrue(
+                    "${k.name} scale=$scale hidden ribbon wider (${hidden.ribbonStrip.w} > ${normal.ribbonStrip.w})",
+                    hidden.ribbonStrip.w > normal.ribbonStrip.w + 10f,
+                )
+                assertTrue(
+                    "${k.name} scale=$scale expanded display bay (${hidden.displayBay.h} > ${normal.displayBay.h})",
+                    hidden.displayBay.h > normal.displayBay.h + 20f,
+                )
+            }
+            val defNormal = FaceplateLayout.workstation(k, displayScale = DisplayScalePrefs.DEFAULT, hideKeysAndWheels = false)
+            val defHidden = FaceplateLayout.workstation(k, displayScale = DisplayScalePrefs.DEFAULT, hideKeysAndWheels = true)
+            assertTrue(
+                "${k.name} default 1.50x display grows (${defHidden.display.w}x${defHidden.display.h} > ${defNormal.display.w}x${defNormal.display.h})",
+                defHidden.display.w * defHidden.display.h > defNormal.display.w * defNormal.display.h + 100f,
+            )
+        }
+
+        // Guard invariant: hiding requires a recognized functional MIDI keyboard
+        val ui = FaceplateUi()
+        assertFalse(ui.externalMidiKeyboardConnected)
+        ui.hideKeysAndWheels = true
+        assertFalse(ui.effectiveHideKeysAndWheels)
+        ui.externalMidiKeyboardConnected = true
+        assertTrue(ui.effectiveHideKeysAndWheels)
+        ui.externalMidiKeyboardConnected = false
+        assertFalse(ui.effectiveHideKeysAndWheels)
+
+        // Virtual MIDI apps (TYPE_VIRTUAL) must not unlock HIDE KB without a connected hardware USB/BLE keyboard
+        assertFalse(ControllerInput.hasFunctionalHardwareMidiInput(emptyList()))
+        assertFalse(
+            ControllerInput.hasFunctionalHardwareMidiInput(
+                listOf(
+                    ControllerInput.Source("MusiKraken", "MusiKraken", connected = true, error = "", type = MidiDesc.TYPE_VIRTUAL),
+                    ControllerInput.Source("MIDI Hub", "MIDI Hub", connected = true, error = "", type = MidiDesc.TYPE_VIRTUAL),
+                    ControllerInput.Source("Launchkey", "Launchkey MK4", connected = false, error = "", type = MidiDesc.TYPE_USB),
+                    ControllerInput.Source("KeyLab", "KeyLab", connected = true, error = "port busy", type = MidiDesc.TYPE_USB),
+                ),
+            ),
+        )
+        assertTrue(
+            ControllerInput.hasFunctionalHardwareMidiInput(
+                listOf(
+                    ControllerInput.Source("MusiKraken", "MusiKraken", connected = true, error = "", type = MidiDesc.TYPE_VIRTUAL),
+                    ControllerInput.Source("Launchkey", "Launchkey MK4", connected = true, error = "", type = MidiDesc.TYPE_USB),
+                ),
+            ),
+        )
+        assertTrue(
+            ControllerInput.hasFunctionalHardwareMidiInput(
+                listOf(
+                    ControllerInput.Source("BLE Synth KB", "BLE Synth KB", connected = true, error = "", type = MidiDesc.TYPE_BLUETOOTH),
+                ),
+            ),
+        )
     }
 }

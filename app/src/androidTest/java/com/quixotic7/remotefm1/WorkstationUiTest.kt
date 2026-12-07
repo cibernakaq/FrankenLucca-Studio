@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -456,6 +458,42 @@ class WorkstationFaceplateUiTest {
 
         rule.onNodeWithTag("sound-lab-close").performClick()
         tick()
+    }
+
+    @Test
+    fun keybedHideToggleAlwaysVisibleDisabledWithoutMidiRestoresOnDisconnect() {
+        val ui = FaceplateUi()
+        showPadWorkstation(ui)
+        tick()
+
+        // Button is always shown on the faceplate, but disabled while no functional MIDI keyboard is connected
+        val toggle = rule.onNodeWithTag("keybed-hide-toggle", useUnmergedTree = true)
+        toggle.assertIsDisplayed()
+        toggle.assertIsNotEnabled()
+        rule.onNodeWithTag("wheel-bay", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("compact-keybed-bar", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("ribbon-strip", useUnmergedTree = true).assertIsDisplayed()
+
+        // Connect functional external MIDI keyboard -> toggle becomes enabled
+        rule.runOnUiThread { ui.externalMidiKeyboardConnected = true }
+        tick()
+        toggle.assertIsEnabled()
+        toggle.performClick()
+        tick()
+
+        // Keys & pitch/mod wheels are hidden, but the expanded Ribbon Strip stays visible
+        assertTrue(ui.effectiveHideKeysAndWheels)
+        assertTrue(rule.onAllNodesWithTag("wheel-bay", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("compact-keybed-bar", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithTag("ribbon-strip", useUnmergedTree = true).assertIsDisplayed()
+
+        // Disconnecting MIDI keyboard automatically restores on-screen keys & wheels
+        rule.runOnUiThread { ui.externalMidiKeyboardConnected = false }
+        tick()
+        toggle.assertIsNotEnabled()
+        rule.onNodeWithTag("wheel-bay", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("compact-keybed-bar", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("ribbon-strip", useUnmergedTree = true).assertIsDisplayed()
     }
 }
 

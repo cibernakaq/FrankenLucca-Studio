@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -129,6 +130,11 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    LaunchedEffect(ui.externalMidiKeyboardConnected) {
+        if (!ui.externalMidiKeyboardConnected && ui.hideKeysAndWheels) {
+            ui.hideKeysAndWheels = false
+        }
     }
     val storeScale = DisplayScaleStore.current.factor
     var lastStoreScale by remember { mutableStateOf(storeScale) }
@@ -513,6 +519,7 @@ private fun SurfaceSwitcherPill(
     theme: Theme,
     mode: HostKeybedMode,
     scale: Float,
+    enabled: Boolean = true,
     onSelect: (HostKeybedMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -526,6 +533,7 @@ private fun SurfaceSwitcherPill(
     )
     Row(
         modifier
+            .alpha(if (enabled) 1f else 0.42f)
             .clip(RoundedCornerShape(50))
             .background(Color.Black.copy(alpha = 0.22f))
             .border(1.dp, theme.label.color.copy(alpha = 0.16f), RoundedCornerShape(50))
@@ -541,8 +549,12 @@ private fun SurfaceSwitcherPill(
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(50))
-                    .background(if (active) theme.key.color else Color.Transparent)
-                    .clickable(remember { MutableInteractionSource() }, null) { onSelect(targetMode) }
+                    .background(if (active && enabled) theme.key.color else Color.Transparent)
+                    .clickable(
+                        enabled = enabled,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onSelect(targetMode) }
                     .testTag("surface-${targetMode.raw}")
                     .semantics {
                         contentDescription = "${targetMode.label} surface"
@@ -557,7 +569,7 @@ private fun SurfaceSwitcherPill(
                         fontFamily = RfmFonts.hardware,
                         fontSize = dsp(fontSize),
                         letterSpacing = dsp(fontSize * 0.04f),
-                        color = if (active) theme.led.color else theme.label.color.copy(alpha = 0.78f),
+                        color = if (active && enabled) theme.led.color else theme.label.color.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center,
                     ),
                     maxLines = 1,
@@ -565,6 +577,95 @@ private fun SurfaceSwitcherPill(
                 )
             }
         }
+    }
+}
+
+/**
+ * Always-visible toggle that hides the touch keybed + Pitch/Mod wheels (expanding the upper UI and ribbon strip).
+ * Remains disabled unless a connected, functional external MIDI keyboard is currently recognized.
+ */
+@Composable
+private fun KeybedHideTogglePill(
+    theme: Theme,
+    ui: FaceplateUi,
+    feed: PanelFeed,
+    scale: Float,
+    modifier: Modifier = Modifier,
+) {
+    val midiReady = ui.externalMidiKeyboardConnected
+    val hidden = midiReady && ui.hideKeysAndWheels
+    val pad = max(2.0f, 3.0f * scale)
+    val fontSize = max(7.0f, 9.0f * scale)
+    val dotColor = when {
+        hidden -> theme.led.color
+        midiReady -> Palette.linkedDot
+        else -> theme.label.color.copy(alpha = 0.35f)
+    }
+    val label = if (hidden) "SHOW KB" else "HIDE KB"
+    val spoken = when {
+        !midiReady -> "Hide keys and wheels, unavailable until a functional MIDI keyboard is connected"
+        hidden -> "Show on-screen keys and pitch mod wheels"
+        else -> "Hide on-screen keys and pitch mod wheels"
+    }
+    Row(
+        modifier
+            .alpha(if (midiReady) 1f else 0.44f)
+            .clip(RoundedCornerShape(50))
+            .background(if (hidden) theme.key.color else Color.Black.copy(alpha = 0.24f))
+            .border(
+                1.dp,
+                when {
+                    hidden -> theme.led.color.copy(alpha = 0.60f)
+                    midiReady -> Palette.linkedDot.copy(alpha = 0.48f)
+                    else -> theme.label.color.copy(alpha = 0.16f)
+                },
+                RoundedCornerShape(50),
+            )
+            .clickable(
+                enabled = midiReady,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                val next = !ui.hideKeysAndWheels
+                ui.hideKeysAndWheels = next
+                feed.toast.show(
+                    if (next) {
+                        "External MIDI active · Keys & wheels hidden (Ribbon expanded)"
+                    } else {
+                        "On-screen keys & pitch/mod wheels restored"
+                    },
+                    ToastCenter.Tone.NEUTRAL,
+                    2.2,
+                )
+            }
+            .padding(horizontal = max(5f, 7f * scale).dp, vertical = pad.dp)
+            .testTag("keybed-hide-toggle")
+            .semantics {
+                contentDescription = spoken
+                role = Role.Switch
+            },
+        horizontalArrangement = Arrangement.spacedBy(max(3.5f, 4.5f * scale).dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(max(5f, 6f * scale).dp)
+                .clip(CircleShape)
+                .background(dotColor),
+        )
+        BasicText(
+            label,
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(fontSize),
+                letterSpacing = dsp(fontSize * 0.04f),
+                color = if (hidden) theme.led.color else theme.label.color.copy(alpha = if (midiReady) 0.92f else 0.72f),
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
+        )
     }
 }
 
@@ -591,8 +692,15 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
                      openSheet: () -> Unit, openSoundLab: (() -> Unit)? = null,
                      onOpenModSlot: (Int) -> Unit = { slotIdx -> ui.openModSlot(slotIdx, feed) }) {
     val animatedScale by animateFloatAsState(DisplayScalePrefs.sanitize(ui.displayScale), tween(160), label = "displayScale")
+    val keysAndWheelsHidden = ui.effectiveHideKeysAndWheels
     val (srcW, srcH) = resolveWorkstationSourceDims(feed)
-    val L = FaceplateLayout.workstation(kind, displayScale = animatedScale, srcW = srcW, srcH = srcH)
+    val L = FaceplateLayout.workstation(
+        k = kind,
+        displayScale = animatedScale,
+        srcW = srcW,
+        srcH = srcH,
+        hideKeysAndWheels = keysAndWheelsHidden,
+    )
     val m = FaceplateLayout.Mapper(kind.ref, PSize(w, h))
     val s = m.s
     val ctx = LocalContext.current
@@ -637,10 +745,12 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         }
         WorkstationEngineSwitcher(theme, feed, ui, s, Modifier.place(m.rect(L.engineSwitcher)))
         ViewSwitcherPill(theme, ui, s, Modifier.place(m.rect(L.viewSwitcher)))
+        KeybedHideTogglePill(theme, ui, feed, s, Modifier.place(m.rect(L.keybedToggle)))
         SurfaceSwitcherPill(
             theme = theme,
             mode = KeybedSettingsStore.mode,
             scale = s,
+            enabled = !keysAndWheelsHidden,
             onSelect = { KeybedSettingsStore.selectMode(prefs, it) },
             modifier = Modifier.place(m.rect(L.surfaceSwitcher)),
         )
@@ -653,10 +763,12 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         val o = L.octWell
         OctWell(theme, feed, o.width * m.sx, o.height * m.sy, o.pad * s, o.gap * s, o.radius * s, o.buttonRadius * s,
                 o.font * s, Modifier.place(m.rect(o.x, o.y, o.width, o.height)))
-        WorkstationWheelBay(theme, m.rect(L.wheels), s, feed)
+        if (L.hasWheelsAndKeybed && !keysAndWheelsHidden) {
+            WorkstationWheelBay(theme, m.rect(L.wheels), s, feed)
+        }
         val surfaceMode = KeybedSettingsStore.mode
         val alwaysShowRibbon = KeybedSettingsStore.alwaysShowRibbon
-        if (FaceplateLayout.shouldShowRibbonStrip(surfaceMode, alwaysShowRibbon)) {
+        if (FaceplateLayout.shouldShowRibbonStrip(surfaceMode, alwaysShowRibbon, keysAndWheelsHidden)) {
             WorkstationRibbonStrip(
                 theme = theme,
                 feed = feed,
@@ -665,19 +777,21 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
                 modifier = Modifier.place(m.rect(L.ribbonStrip)),
             )
         }
-        val kr = m.rect(FaceplateLayout.effectiveKeybedRect(L, surfaceMode, alwaysShowRibbon))
-        WorkstationBottomSurface(
-            theme = theme,
-            feed = feed,
-            ui = ui,
-            w = kr.w,
-            h = kr.h,
-            mode = surfaceMode,
-            visibleNaturalsPerRow = KeybedSettingsStore.visibleNaturalsPerRow,
-            onZoomChange = { KeybedSettingsStore.setZoom(prefs, it) },
-            keybedTheme = KeybedThemeStore.current,
-            modifier = Modifier.place(kr),
-        )
+        if (L.hasWheelsAndKeybed && !keysAndWheelsHidden) {
+            val kr = m.rect(FaceplateLayout.effectiveKeybedRect(L, surfaceMode, alwaysShowRibbon))
+            WorkstationBottomSurface(
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                w = kr.w,
+                h = kr.h,
+                mode = surfaceMode,
+                visibleNaturalsPerRow = KeybedSettingsStore.visibleNaturalsPerRow,
+                onZoomChange = { KeybedSettingsStore.setZoom(prefs, it) },
+                keybedTheme = KeybedThemeStore.current,
+                modifier = Modifier.place(kr),
+            )
+        }
         if (ui.enginePickerOpen) {
             WorkstationEnginePickerOverlay(theme, feed, ui) { ui.enginePickerOpen = false }
         }

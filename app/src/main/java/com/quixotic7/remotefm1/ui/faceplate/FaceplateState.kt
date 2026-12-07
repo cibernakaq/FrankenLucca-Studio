@@ -2532,6 +2532,10 @@ class FaceplateUi {
     var fullOffset by mutableFloatStateOf(-1f)     // the Full keybed's scroll (-1: its default)
     var deckOffset by mutableFloatStateOf(-1f)
     var stepNumbers by mutableStateOf(false)        // step numbers 1-16 on the naturals (Settings)
+    var externalMidiKeyboardConnected by mutableStateOf(false)
+    var hideKeysAndWheels by mutableStateOf(false)
+    val effectiveHideKeysAndWheels: Boolean
+        get() = externalMidiKeyboardConnected && hideKeysAndWheels
     var sheetOpen by mutableStateOf(false)
     var editorOpen by mutableStateOf(false)
     var expandedDisplay by mutableStateOf(true)     // Workstation Desktop keeps widescreen / 4:3 active; never resized on double-tap

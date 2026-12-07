@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateView
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateOverlay
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
+import com.quixotic7.remotefm1.ui.faceplate.ToastCenter
 import com.quixotic7.remotefm1.managers.ManagerFor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -84,6 +85,19 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
     // (A6) MIDI learn ends when the sheet or the theme editor opens (iOS: the host stops it when its sheet opens)
     LaunchedEffect(a) {
         snapshotFlow { ui.sheetOpen || ui.editorOpen }.collect { if (it) a.model.midi.learn.stop() }
+    }
+    LaunchedEffect(a, ui) {
+        snapshotFlow { a.model.midi.input.hasFunctionalMidiInput }.collect { connected ->
+            ui.externalMidiKeyboardConnected = connected
+            if (!connected && ui.hideKeysAndWheels) {
+                ui.hideKeysAndWheels = false
+                a.feed.toast.show(
+                    "MIDI keyboard disconnected · Keys & wheels restored",
+                    ToastCenter.Tone.NEUTRAL,
+                    2.6,
+                )
+            }
+        }
     }
     BackHandler(a.overlay != null || ui.editorOpen || ui.sheetOpen) {
         when {

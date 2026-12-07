@@ -37,7 +37,16 @@ fun interface MidiInSink {
 
 class ControllerInput(ctx: Context, private val prefs: SharedPreferences, sink: MidiInSink?) {
     /** a device that can be picked */
-    data class Source(val key: String, val name: String, val connected: Boolean, val error: String = "")
+    data class Source(
+        val key: String,
+        val name: String,
+        val connected: Boolean,
+        val error: String = "",
+        val type: Int = MidiDesc.TYPE_USB,
+    ) {
+        val isHardwareMidiKeyboard: Boolean
+            get() = type == MidiDesc.TYPE_USB || type == MidiDesc.TYPE_BLUETOOTH
+    }
 
     /** the website's prefs.midi: "*" all, "" none, else the device's key */
     sealed class Selection {
@@ -58,6 +67,9 @@ class ControllerInput(ctx: Context, private val prefs: SharedPreferences, sink: 
     /** display names of currently connected MIDI controller sources */
     val connectedDeviceNames: List<String>
         get() = sources.filter { it.connected }.map { it.name }
+    /** true when at least one external hardware (USB/BLE) MIDI keyboard/controller is connected with open ports and no error */
+    val hasFunctionalMidiInput: Boolean
+        get() = hasFunctionalHardwareMidiInput(sources)
     /** true when any currently connected MIDI controller matches [LaunchkeyProfile.isLaunchkey] */
     val hasConnectedLaunchkey: Boolean
         get() = connectedDeviceNames.any { LaunchkeyProfile.isLaunchkey(it) }
@@ -136,7 +148,15 @@ class ControllerInput(ctx: Context, private val prefs: SharedPreferences, sink: 
                 connect(info, d)
             }
             val o = open[info.id]
-            list.add(Source(key, d.displayName, on && o != null && o.ports.isNotEmpty(), if (on) o?.error ?: "" else ""))
+            list.add(
+                Source(
+                    key = key,
+                    name = d.displayName,
+                    connected = on && o != null && o.ports.isNotEmpty(),
+                    error = if (on) o?.error ?: "" else "",
+                    type = d.type,
+                ),
+            )
         }
         for (id in open.keys.toList()) if (id !in want) open.remove(id)?.let { close(it) }
         main.post { if (list != sources) sources = list }
@@ -195,6 +215,10 @@ class ControllerInput(ctx: Context, private val prefs: SharedPreferences, sink: 
     companion object {
         const val TAG = "RFMControllers"
         const val KEY = "rfm1.midiInput"
+
+        /** Returns true when at least one hardware (USB/BLE) controller source is open, connected, and error-free. */
+        fun hasFunctionalHardwareMidiInput(sources: List<Source>): Boolean =
+            sources.any { it.connected && it.error.isEmpty() && it.isHardwareMidiKeyboard }
 
         /** the key a device is remembered by: its name (Android's ids change with every connection) */
         fun keyOf(d: MidiDesc): String = d.displayName
