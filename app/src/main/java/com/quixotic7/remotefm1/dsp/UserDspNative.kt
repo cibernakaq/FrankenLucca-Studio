@@ -2,14 +2,17 @@
 // Copyright (C) 2026 RemoteFM1 contributors
 package com.quixotic7.remotefm1.dsp
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.roundToInt
 
 /**
- * Pure-Kotlin Felucca User DSP ABI validator, built-in demo `.wasm` generator, `dsp/` folder manager,
+ * Pure-Kotlin Triple-ABI Felucca / Heavy (`hvcc`) / Faust User DSP `.wasm` validator,
+ * `.felucca_meta` & Faust JSON parser, curated asset + `dsp/` storage manager,
  * and JNI test bridge to native `UserDspWasm` (`wasm3`) + `RtNeuralInsert` (ARM64 NEON).
  */
 object UserDspNative {
@@ -17,6 +20,59 @@ object UserDspNative {
     const val VAL_I64 = 0x7E
     const val VAL_F32 = 0x7D
     const val VAL_F64 = 0x7C
+    const val SHARED_DSP_DIR_PATH = "/sdcard/Documents/felucca_unleashed/dsp"
+    private const val MAX_SIDECAR_JSON_BYTES = 512 * 1024
+
+    enum class WasmDspAbi(val id: Int, val badge: String) {
+        FELUCCA(0, "FELUCCA ABI"),
+        HVCC_HEAVY(1, "HEAVY hvcc"),
+        FAUST_WASM(2, "FAUST WASM");
+
+        companion object {
+            fun fromId(id: Int): WasmDspAbi? = entries.firstOrNull { it.id == id }
+        }
+    }
+
+    data class ParamMeta(
+        val idx: Int,
+        val name: String,
+        val min: Float = 0f,
+        val max: Float = 1f,
+        val default01: Float = 0.5f,
+        val cc: Int = -1,
+    )
+
+    data class WasmMeta(
+        val name: String = "",
+        val source: String = "",
+        val hasMidi: Boolean = false,
+        val params: List<ParamMeta> = emptyList(),
+    )
+
+    data class CuratedDspEntry(
+        val fileName: String,
+        val title: String,
+        val category: String,
+    )
+
+    val CURATED_PROCEDURAL_DSP: List<CuratedDspEntry> = listOf(
+        CuratedDspEntry("wood_knock_modal.wasm", "Wood Knock", "Modal"),
+        CuratedDspEntry("leaf_wind_aero.wasm", "Leaf Wind", "Aero"),
+        CuratedDspEntry("glass_shatter_shards.wasm", "Glass Shatter", "Impact"),
+        CuratedDspEntry("exhausted_panting.wasm", "Panting", "Vocal"),
+        CuratedDspEntry("dog_whimper.wasm", "Dog Whimper", "Creature"),
+        CuratedDspEntry("chalkboard_nails.wasm", "Nails Board", "Friction"),
+        CuratedDspEntry("creaking_door.wasm", "Creak Door", "Friction"),
+        CuratedDspEntry("thunder_lightning.wasm", "Thunder", "Nature"),
+        CuratedDspEntry("rooster_crow.wasm", "Rooster", "Creature"),
+        CuratedDspEntry("child_giggle.wasm", "Child Giggle", "Vocal"),
+        CuratedDspEntry("tin_roof_rain.wasm", "Tin Rain", "Nature"),
+        CuratedDspEntry("bubbling_stream.wasm", "Brook", "Nature"),
+    )
+
+    val CURATED_DSP_MODULES: List<CuratedDspEntry> = CURATED_PROCEDURAL_DSP + listOf(
+        CuratedDspEntry("demo_sine.wasm", "Demo Sine", "Synth"),
+    )
 
     data class AbiReport(
         val ok: Boolean,
@@ -26,6 +82,9 @@ object UserDspNative {
         val memoryExported: Boolean,
         val exports: Set<String>,
         val errors: List<String>,
+        val abi: WasmDspAbi? = null,
+        val hasMidi: Boolean = false,
+        val meta: WasmMeta = WasmMeta(),
     )
 
     private class Reader(private val data: ByteArray, private var pos: Int = 0) {
@@ -54,6 +113,17 @@ object UserDspNative {
         fun name(): String = String(bytes(u32()), Charsets.UTF_8)
     }
 
+    private fun hasWasmHeader(bytes: ByteArray): Boolean =
+        bytes.size >= 8 &&
+            bytes[0] == 0x00.toByte() &&
+            bytes[1] == 0x61.toByte() &&
+            bytes[2] == 0x73.toByte() &&
+            bytes[3] == 0x6D.toByte() &&
+            ((bytes[4].toInt() and 0xFF) or
+                ((bytes[5].toInt() and 0xFF) shl 8) or
+                ((bytes[6].toInt() and 0xFF) shl 16) or
+                ((bytes[7].toInt() and 0xFF) shl 24)) == 1
+
     /** Computes deterministic 32-bit FNV-1a hash of [bytes]. */
     fun fnv1a32(bytes: ByteArray): Int {
         var h = 0x811c9dc5.toInt()
@@ -64,8 +134,226 @@ object UserDspNative {
         return h
     }
 
-    /** Validates a `.wasm` binary against the Felucca User DSP ABI on the JVM without native code. */
-    fun validateWasmAbi(bytes: ByteArray): AbiReport {
+    /**
+     * Bounds-checked WASM custom section reader. Returns the UTF-8 payload of [sectionName]
+     * (e.g. `.felucca_meta`) or `null` if absent or malformed.
+     */
+    fun extractCustomSection(bytes: ByteArray, sectionName: String = ".felucca_meta"): String? {
+        if (!hasWasmHeader(bytes) || sectionName.isEmpty()) return null
+        return runCatching {
+            val r = Reader(bytes, 8)
+            while (r.remaining > 0) {
+                val sid = r.u8()
+                val slen = r.u32()
+                if (slen < 0 || slen > r.remaining) return null
+                val payload = r.bytes(slen)
+                if (sid == 0) {
+                    val sr = Reader(payload)
+                    val nm = sr.name()
+                    if (nm == sectionName) {
+                        return String(sr.bytes(sr.remaining), Charsets.UTF_8)
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun parseMidiCtrlNumber(raw: String): Int {
+        val low = raw.lowercase()
+        val idx = low.indexOf("ctrl")
+        if (idx < 0) return -1
+        var p = idx + 4
+        while (p < low.length && (low[p] == ' ' || low[p] == ':' || low[p] == '\t')) p++
+        val start = p
+        while (p < low.length && low[p].isDigit()) p++
+        if (p == start) return -1
+        val v = low.substring(start, p).toIntOrNull() ?: return -1
+        return if (v in 0..127) v else -1
+    }
+
+    private fun normalizeDefault01(rawDef: Float, min: Float, max: Float): Float {
+        if (!rawDef.isFinite()) return 0.5f
+        if (max > min && rawDef in min..max) {
+            return ((rawDef - min) / (max - min)).coerceIn(0f, 1f)
+        }
+        return rawDef.coerceIn(0f, 1f)
+    }
+
+    private fun walkFaustUi(
+        node: Any?,
+        outParams: MutableList<ParamMeta>,
+        midiFlag: BooleanArray,
+        depth: Int = 0,
+    ) {
+        if (depth > 16 || node == null) return
+        when (node) {
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    walkFaustUi(node.opt(i), outParams, midiFlag, depth + 1)
+                }
+            }
+            is JSONObject -> {
+                val items = node.optJSONArray("items")
+                if (items != null) {
+                    walkFaustUi(items, outParams, midiFlag, depth + 1)
+                }
+                val wt = node.optString("type", "")
+                val isCtrl = wt == "hslider" || wt == "vslider" || wt == "nentry" || wt == "button" || wt == "checkbox"
+                if (!isCtrl) return
+
+                val label = node.optString("label", "").ifBlank {
+                    node.optString("address", "").substringAfterLast('/')
+                }
+                val idx = node.optInt("index", outParams.size)
+                val minV = node.optDouble("min", 0.0).toFloat()
+                val maxV = node.optDouble("max", 1.0).toFloat()
+                val initV = if (node.has("init")) node.optDouble("init", minV.toDouble()).toFloat() else minV
+
+                var cc = -1
+                val metaArr = node.optJSONArray("meta")
+                if (metaArr != null) {
+                    for (m in 0 until metaArr.length()) {
+                        val mo = metaArr.optJSONObject(m) ?: continue
+                        val midiStr = mo.optString("midi", "")
+                        if (midiStr.isNotEmpty()) {
+                            val parsed = parseMidiCtrlNumber(midiStr)
+                            if (parsed >= 0) {
+                                cc = parsed
+                                midiFlag[0] = true
+                            }
+                        }
+                    }
+                }
+
+                val low = label.lowercase()
+                if (low == "freq" || low == "gain" || low == "gate") {
+                    midiFlag[0] = true
+                    return
+                }
+                if (outParams.size < 8) {
+                    outParams.add(
+                        ParamMeta(
+                            idx = idx,
+                            name = label.ifBlank { "Param ${outParams.size + 1}" },
+                            min = minV,
+                            max = maxV,
+                            default01 = normalizeDefault01(initV, minV, maxV),
+                            cc = cc,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Parses `.felucca_meta` JSON, Faust companion JSON (`ui` items with `address`/`label`/`min`/`max`/`init`/`meta`),
+     * or Heavy `parameters` JSON into [WasmMeta].
+     */
+    fun parseMetaJson(json: String?): WasmMeta {
+        if (json.isNullOrBlank()) return WasmMeta()
+        return runCatching {
+            val root = JSONObject(json)
+            val name = root.optString("name", "")
+            val source = root.optString("source", "")
+            var hasMidi = root.optBoolean("midi", false)
+            val params = mutableListOf<ParamMeta>()
+
+            val pArr = root.optJSONArray("params")
+            val uiArr = root.optJSONArray("ui")
+            val paramsObj = root.optJSONObject("parameters")
+
+            when {
+                pArr != null -> {
+                    val count = minOf(pArr.length(), 8)
+                    for (i in 0 until count) {
+                        val po = pArr.optJSONObject(i) ?: continue
+                        val pName = po.optString("name", "").ifBlank { po.optString("label", "Param ${i + 1}") }
+                        val minV = po.optDouble("min", 0.0).toFloat()
+                        val maxV = po.optDouble("max", 1.0).toFloat()
+                        val rawDef = when {
+                            po.has("def") && !po.isNull("def") -> po.optDouble("def", 0.5).toFloat()
+                            po.has("init") && !po.isNull("init") -> po.optDouble("init", 0.5).toFloat()
+                            po.has("default") && !po.isNull("default") -> po.optDouble("default", 0.5).toFloat()
+                            else -> 0.5f * (minV + maxV)
+                        }
+                        val cc = if (po.has("cc") && !po.isNull("cc")) po.optInt("cc", -1) else -1
+                        val idx = when {
+                            po.has("idx") && !po.isNull("idx") -> po.optInt("idx", i)
+                            po.has("index") && !po.isNull("index") -> po.optInt("index", i)
+                            else -> i
+                        }
+                        val low = pName.lowercase()
+                        if (low == "freq" || low == "gain" || low == "gate") hasMidi = true
+                        params.add(
+                            ParamMeta(
+                                idx = idx,
+                                name = pName,
+                                min = minV,
+                                max = maxV,
+                                default01 = normalizeDefault01(rawDef, minV, maxV),
+                                cc = cc,
+                            )
+                        )
+                    }
+                }
+                uiArr != null -> {
+                    val midiFlag = booleanArrayOf(hasMidi)
+                    walkFaustUi(uiArr, params, midiFlag)
+                    hasMidi = midiFlag[0]
+                }
+                paramsObj != null -> {
+                    val src = paramsObj.optJSONObject("in") ?: paramsObj
+                    val keys = src.keys()
+                    var slot = 0
+                    while (keys.hasNext() && slot < 8) {
+                        val key = keys.next()
+                        val po = src.optJSONObject(key) ?: continue
+                        val disp = po.optString("display", "").ifBlank { key }
+                        val minV = po.optDouble("min", 0.0).toFloat()
+                        val maxV = po.optDouble("max", 1.0).toFloat()
+                        val rawDef = if (po.has("default") && !po.isNull("default")) {
+                            po.optDouble("default", 0.5 * (minV + maxV)).toFloat()
+                        } else {
+                            0.5f * (minV + maxV)
+                        }
+                        params.add(
+                            ParamMeta(
+                                idx = slot,
+                                name = disp,
+                                min = minV,
+                                max = maxV,
+                                default01 = normalizeDefault01(rawDef, minV, maxV),
+                                cc = -1,
+                            )
+                        )
+                        slot++
+                    }
+                }
+            }
+            WasmMeta(
+                name = name,
+                source = if (source.isNotEmpty()) source else if (uiArr != null) "faust" else if (paramsObj != null) "hvcc" else "",
+                hasMidi = hasMidi,
+                params = params,
+            )
+        }.getOrElse { WasmMeta() }
+    }
+
+    private fun mergeMeta(embedded: WasmMeta, sidecar: WasmMeta): WasmMeta = WasmMeta(
+        name = sidecar.name.ifBlank { embedded.name },
+        source = sidecar.source.ifBlank { embedded.source },
+        hasMidi = embedded.hasMidi || sidecar.hasMidi,
+        params = if (sidecar.params.isNotEmpty()) sidecar.params else embedded.params,
+    )
+
+    /**
+     * Validates a `.wasm` binary against all 3 supported User DSP ABIs (`FELUCCA`, `HVCC_HEAVY`, `FAUST_WASM`)
+     * on the JVM without requiring native code, and parses `.felucca_meta` / optional [sidecarMetaJson].
+     */
+    @JvmOverloads
+    fun validateWasmAbi(bytes: ByteArray, sidecarMetaJson: String? = null): AbiReport {
         val hash32 = fnv1a32(bytes)
         val hash7 = hash32 and 0x7F
         val errors = mutableListOf<String>()
@@ -89,7 +377,9 @@ object UserDspNative {
         val importFuncTypes = mutableListOf<Int>()
         val funcTypes = mutableListOf<Int>()
         var memories = 0
+        var memoryImported = false
         val exports = linkedMapOf<String, Pair<Int, Int>>()
+        var embeddedMetaJson: String? = null
 
         try {
             val r = Reader(bytes, 8)
@@ -98,6 +388,12 @@ object UserDspNative {
                 val slen = r.u32()
                 val sr = Reader(r.bytes(slen))
                 when (sid) {
+                    0 -> {
+                        val nm = sr.name()
+                        if (nm == ".felucca_meta") {
+                            embeddedMetaJson = String(sr.bytes(sr.remaining), Charsets.UTF_8)
+                        }
+                    }
                     1 -> {
                         val cnt = sr.u32()
                         repeat(cnt) {
@@ -118,7 +414,13 @@ object UserDspNative {
                             when (kind) {
                                 0 -> importFuncTypes.add(sr.u32())
                                 1 -> { sr.u8(); val f = sr.u8(); sr.u32(); if ((f and 1) != 0) sr.u32() }
-                                2 -> { val f = sr.u8(); sr.u32(); if ((f and 1) != 0) sr.u32() }
+                                2 -> {
+                                    val f = sr.u8()
+                                    sr.u32()
+                                    if ((f and 1) != 0) sr.u32()
+                                    memories++
+                                    memoryImported = true
+                                }
                                 3 -> { sr.u8(); sr.u8() }
                                 else -> throw IllegalArgumentException("Unknown import kind $kind")
                             }
@@ -153,33 +455,151 @@ object UserDspNative {
             return AbiReport(false, bytes.size, hash32, hash7, false, exports.keys.toSet(), errors)
         }
 
+        val meta = mergeMeta(parseMetaJson(embeddedMetaJson), parseMetaJson(sidecarMetaJson))
+
         if (memories == 0) errors.add("No linear memory declared")
-        val memExp = exports["memory"]?.let { it.first == 2 && it.second == 0 } ?: false
+        val memExp = memoryImported || (exports["memory"]?.let { it.first == 2 && it.second == 0 } ?: false)
         if (!memExp) errors.add("Linear memory not exported as 'memory'")
 
         val allFuncs = importFuncTypes + funcTypes
-        val required = mapOf(
-            "fl_dsp_init" to (listOf(VAL_I32) to emptyList<Int>()),
-            "fl_dsp_set_param" to (listOf(VAL_I32, VAL_F32) to emptyList<Int>()),
-            "fl_dsp_process" to (listOf(VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32) to emptyList<Int>()),
-        )
-        for ((name, sig) in required) {
-            val exp = exports[name]
-            if (exp == null) {
-                errors.add("Missing export '$name'")
-                continue
-            }
-            if (exp.first != 0) {
-                errors.add("Export '$name' is not a function")
-                continue
-            }
-            val ti = allFuncs.getOrNull(exp.second)
-            val actual = if (ti != null) types.getOrNull(ti) else null
-            if (actual != sig) {
-                errors.add("Export '$name' signature mismatch")
-            }
+        fun funcSig(name: String): Pair<List<Int>, List<Int>>? {
+            val exp = exports[name] ?: return null
+            if (exp.first != 0) return null
+            val ti = allFuncs.getOrNull(exp.second) ?: return null
+            return types.getOrNull(ti)
         }
-        return AbiReport(errors.isEmpty(), bytes.size, hash32, hash7, memExp, exports.keys.toSet(), errors)
+
+        // 1) FELUCCA ABI
+        val hasAnyFelucca = listOf("fl_dsp_init", "fl_dsp_set_param", "fl_dsp_process").any { it in exports }
+        val flInitSig = funcSig("fl_dsp_init")
+        val flParamSig = funcSig("fl_dsp_set_param")
+        val flProcSig = funcSig("fl_dsp_process")
+        val flMidiSig = funcSig("fl_dsp_midi")
+
+        // 2) HEAVY hvcc ABI
+        val hvNewName = exports.keys.firstOrNull { nm ->
+            exports[nm]?.first == 0 && (
+                nm == "hv_new" ||
+                    (nm.startsWith("hv_") && nm.endsWith("_new") && !nm.endsWith("_new_with_options"))
+                )
+        }
+        val hvNewSig = hvNewName?.let { funcSig(it) }
+        val hvProcName = when {
+            "hv_process" in exports -> "hv_process"
+            "hv_processInline" in exports -> "hv_processInline"
+            else -> null
+        }
+        val hvProcSig = hvProcName?.let { funcSig(it) }
+
+        // 3) FAUST WASM ABI
+        val faustInitName = when {
+            "init" in exports -> "init"
+            "instanceInit" in exports -> "instanceInit"
+            else -> null
+        }
+        val faustInitSig = faustInitName?.let { funcSig(it) }
+        val faustComputeSig = funcSig("compute")
+        val faustSetParamSig = funcSig("setParamValue")
+
+        var detectedAbi: WasmDspAbi? = null
+        var hasMidi = meta.hasMidi
+
+        if (hasAnyFelucca) {
+            val required = mapOf(
+                "fl_dsp_init" to (listOf(VAL_I32) to emptyList<Int>()),
+                "fl_dsp_set_param" to (listOf(VAL_I32, VAL_F32) to emptyList<Int>()),
+                "fl_dsp_process" to (listOf(VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32) to emptyList<Int>()),
+            )
+            var feluccaOk = true
+            for ((name, sig) in required) {
+                val exp = exports[name]
+                if (exp == null) {
+                    errors.add("Missing export '$name'")
+                    feluccaOk = false
+                    continue
+                }
+                if (exp.first != 0) {
+                    errors.add("Export '$name' is not a function")
+                    feluccaOk = false
+                    continue
+                }
+                val actual = funcSig(name)
+                if (actual != sig) {
+                    errors.add("Export '$name' signature mismatch")
+                    feluccaOk = false
+                }
+            }
+            if (feluccaOk) {
+                detectedAbi = WasmDspAbi.FELUCCA
+                if (flMidiSig == (listOf(VAL_I32, VAL_I32, VAL_I32) to emptyList<Int>())) {
+                    hasMidi = true
+                }
+            }
+        } else if (hvNewName != null || hvProcName != null) {
+            if (hvNewName == null || hvNewSig == null) {
+                errors.add("Missing Heavy constructor 'hv_new' / 'hv_*_new'")
+            } else {
+                val newOk = hvNewSig.first.size == 1 &&
+                    (hvNewSig.first[0] == VAL_F64 || hvNewSig.first[0] == VAL_F32 || hvNewSig.first[0] == VAL_I32) &&
+                    hvNewSig.second == listOf(VAL_I32)
+                if (!newOk) errors.add("Heavy constructor '$hvNewName' signature mismatch")
+            }
+            if (hvProcName == null || hvProcSig == null) {
+                errors.add("Missing Heavy process export 'hv_process' or 'hv_processInline'")
+            } else {
+                val procOk = hvProcSig.first == listOf(VAL_I32, VAL_I32, VAL_I32, VAL_I32) &&
+                    (hvProcSig.second.isEmpty() || hvProcSig.second == listOf(VAL_I32))
+                if (!procOk) errors.add("Heavy export '$hvProcName' signature mismatch")
+            }
+            if (errors.isEmpty() || (errors.none { it.startsWith("Missing") || it.startsWith("Heavy") })) {
+                detectedAbi = WasmDspAbi.HVCC_HEAVY
+                if ("hv_sendMessageToReceiverV" in exports ||
+                    "hv_sendMessageToReceiverFF" in exports ||
+                    "hv_sendMessageToReceiverFFF" in exports
+                ) {
+                    hasMidi = true
+                }
+            }
+        } else if (faustInitName != null || "compute" in exports || "setParamValue" in exports) {
+            if (faustInitName == null || faustInitSig != (listOf(VAL_I32, VAL_I32) to emptyList<Int>())) {
+                errors.add("Missing or invalid Faust 'init'/'instanceInit(i32, i32)'")
+            }
+            if (faustComputeSig != (listOf(VAL_I32, VAL_I32, VAL_I32, VAL_I32) to emptyList<Int>())) {
+                errors.add("Missing or invalid Faust 'compute(i32, i32, i32, i32)'")
+            }
+            val fSetOk = faustSetParamSig != null &&
+                faustSetParamSig.first.size == 3 &&
+                faustSetParamSig.first[0] == VAL_I32 &&
+                faustSetParamSig.first[1] == VAL_I32 &&
+                (faustSetParamSig.first[2] == VAL_F32 || faustSetParamSig.first[2] == VAL_F64) &&
+                faustSetParamSig.second.isEmpty()
+            if (!fSetOk) {
+                errors.add("Missing or invalid Faust 'setParamValue(i32, i32, f32|f64)'")
+            }
+            if (errors.none { it.contains("Faust") }) {
+                detectedAbi = WasmDspAbi.FAUST_WASM
+            }
+        } else {
+            errors.add("Missing required ABI exports (fl_dsp_*, hv_*, or faust wasm)")
+        }
+
+        // Preserve non-null check for unused local vals
+        if (flInitSig != null && flParamSig != null && flProcSig != null && detectedAbi == null) {
+            detectedAbi = WasmDspAbi.FELUCCA
+        }
+
+        return AbiReport(
+            ok = errors.isEmpty(),
+            sizeBytes = bytes.size,
+            hash32 = hash32,
+            hash7 = hash7,
+            memoryExported = memExp,
+            exports = exports.keys.toSet(),
+            errors = errors,
+            abi = detectedAbi,
+            hasMidi = hasMidi,
+            meta = meta.copy(hasMidi = hasMidi),
+        )
     }
 
     /** Generates a standalone zero-import demo sine/insert `.wasm` binary (matching `dsp2felucca.py --demo-sine`). */
@@ -321,6 +741,58 @@ object UserDspNative {
             ?.sortedBy { it.name.lowercase() }
             ?: emptyList()
 
+    /**
+     * Scans `/sdcard/Documents/felucca_unleashed/dsp/` for user `.wasm` modules,
+     * gracefully returning an empty list if unmounted or permission is unavailable.
+     */
+    fun listSharedDspWasmFiles(sharedDir: File = File(SHARED_DSP_DIR_PATH)): List<File> =
+        runCatching {
+            if (!sharedDir.isDirectory || !sharedDir.canRead()) return emptyList()
+            sharedDir.listFiles { f -> f.isFile && f.extension.equals("wasm", ignoreCase = true) }
+                ?.sortedBy { it.name.lowercase() }
+                ?: emptyList()
+        }.getOrElse { emptyList() }
+
+    /** Merges `filesDir/dsp/` and shared `/sdcard/Documents/felucca_unleashed/dsp/` without duplicate file names. */
+    fun listAllUserWasmFiles(filesDir: File, sharedDir: File = File(SHARED_DSP_DIR_PATH)): List<File> {
+        val merged = linkedMapOf<String, File>()
+        for (f in listUserWasmFiles(filesDir)) {
+            merged[f.name.lowercase()] = f
+        }
+        for (f in listSharedDspWasmFiles(sharedDir)) {
+            merged.putIfAbsent(f.name.lowercase(), f)
+        }
+        return merged.values.sortedBy { it.name.lowercase() }
+    }
+
+    /** Reads an optional companion `.json` sidecar file next to [wasmFile] if present. */
+    fun readSidecarJson(wasmFile: File): String? = runCatching {
+        val parent = wasmFile.parentFile ?: return null
+        val jsonFile = File(parent, "${wasmFile.nameWithoutExtension}.json")
+        if (!jsonFile.isFile || !jsonFile.canRead() || jsonFile.length() !in 1L..MAX_SIDECAR_JSON_BYTES) return null
+        jsonFile.readText(Charsets.UTF_8)
+    }.getOrNull()
+
+    /** Copies/imports a `.wasm` binary (plus optional [sidecarJson]) into `filesDir/dsp/`. */
+    @JvmOverloads
+    fun importWasmToDspDir(
+        filesDir: File,
+        name: String,
+        bytes: ByteArray,
+        sidecarJson: String? = null,
+    ): File {
+        val rawName = File(name).name.ifBlank { "imported.wasm" }
+        val safeName = if (rawName.endsWith(".wasm", ignoreCase = true)) rawName else "$rawName.wasm"
+        val dir = dspDir(filesDir)
+        val outFile = File(dir, safeName)
+        outFile.writeBytes(bytes)
+        if (!sidecarJson.isNullOrBlank()) {
+            val jsonFile = File(dir, "${outFile.nameWithoutExtension}.json")
+            jsonFile.writeText(sidecarJson, Charsets.UTF_8)
+        }
+        return outFile
+    }
+
     /** Ensures a starter `demo_sine.wasm` exists in `filesDir/dsp/` for instant offline testing. */
     fun ensureDemoWasm(filesDir: File): File {
         val f = File(dspDir(filesDir), "demo_sine.wasm")
@@ -335,6 +807,20 @@ object UserDspNative {
         return JSONObject(nativeValidateAndTestWasm(bytes, param0, param1))
     }
 
+    @JvmOverloads
+    fun testWasmMidiNative(
+        bytes: ByteArray,
+        metaJson: String = "",
+        note: Int = 60,
+        velocity: Int = 110,
+        pitchBend14: Int = 8192,
+        cc1: Int = 64,
+        frames: Int = 512,
+    ): JSONObject {
+        System.loadLibrary("rfmcore")
+        return JSONObject(nativeTestWasmMidi(bytes, metaJson, note, velocity, pitchBend14, cc1, frames))
+    }
+
     fun neuralProcessBlockNative(model: Int, drive01: Float, bias01: Float, left: FloatArray, right: FloatArray? = null): Boolean {
         System.loadLibrary("rfmcore")
         return nativeNeuralProcessBlock(model, drive01, bias01, left, right)
@@ -342,6 +828,17 @@ object UserDspNative {
 
     @JvmStatic
     external fun nativeValidateAndTestWasm(bytes: ByteArray, param0: Float, param1: Float): String
+
+    @JvmStatic
+    external fun nativeTestWasmMidi(
+        bytes: ByteArray,
+        metaJson: String,
+        note: Int,
+        velocity: Int,
+        pitchBend14: Int,
+        cc1: Int,
+        frames: Int,
+    ): String
 
     @JvmStatic
     external fun nativeNeuralProcessBlock(model: Int, drive01: Float, bias01: Float, left: FloatArray, right: FloatArray?): Boolean

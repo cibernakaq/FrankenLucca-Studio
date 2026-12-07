@@ -695,6 +695,20 @@ data class UserDspUiState(
     val hash7: Int = 0,
     val params: List<Int> = listOf(64, 45, 127, 64, 64, 64, 64, 64),
     val error: String = "",
+    val abiTag: String = "",
+    val hasMidi: Boolean = false,
+    val channelMode: Int = 0, // 0=ALL, 1..16=CH, 17=MPE
+    val polyVoices: Int = 1,  // 1, 2, 4
+    val dryWet: Int = 127,    // 0..127
+    val paramNames: List<String> = listOf(
+        "Param P1", "Param P2", "Param P3", "Param P4",
+        "Param P5", "Param P6", "Param P7", "Param P8",
+    ),
+    val paramCountVisible: Int = 4,
+    val lastUs: Int = 0,
+    val maxUs: Int = 0,
+    val midiRx: Int = 0,
+    val trapped: Boolean = false,
 )
 
 /** Live `#56 VA PRO` Tri-VCO extended state (`ED_CRV op 106 sub 4/5`). */

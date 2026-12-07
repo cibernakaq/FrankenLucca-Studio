@@ -426,8 +426,11 @@ struct rfme {
     }
 
     // one message to the core's midi_in, as USB-MIDI packets
-    void toFirmware(const uint8_t *d, uint32_t n)
+    void toFirmware(const uint8_t *d, uint32_t n, bool alsoUserDsp = true)
     {
+        if (alsoUserDsp && n > 0 && (d[0] & 0x80u) && d[0] != 0xF0u && d[0] != 0xF7u && userDsp.isLoaded()) {
+            userDsp.pushMidi(d[0], n > 1 ? d[1] : 0u, n > 2 ? d[2] : 0u);
+        }
         midiToCore.fetch_add(1, std::memory_order_relaxed);
         toUsbPackets(d, n, [this](uint32_t p) {
             if (inW - inR < kInRing)
@@ -597,8 +600,11 @@ struct rfme {
                 }
             }
             pushKeys();
+            if (userDsp.isLoaded()) {
+                userDsp.pushMidi(fwd[0], n > 1 ? fwd[1] : 0u, n > 2 ? fwd[2] : 0u);
+            }
             if (!keyNote || keyNotesToFw.load(std::memory_order_relaxed))
-                toFirmware(fwd, n);
+                toFirmware(fwd, n, false);
             return;
         }
         toFirmware(d, n);
@@ -802,6 +808,13 @@ struct rfme {
         const bool keep = outOn == 2 || (producing && outOn == 1);
         for (uint32_t pkt; dev->midi_out_take(&pkt);) {    // (M4: for the AU's MIDI output; else counted, dropped)
             midiOut.fetch_add(1, std::memory_order_relaxed);
+            if (userDsp.isLoaded()) {
+                const uint8_t cin = (uint8_t)(pkt & 0x0Fu);
+                const uint8_t b0 = (uint8_t)((pkt >> 8) & 0xFFu);
+                if ((cin >= 0x8u && cin <= 0xEu) || (cin == 0xFu && b0 >= 0xF8u)) {
+                    userDsp.pushMidi(b0, (uint8_t)((pkt >> 16) & 0xFFu), (uint8_t)((pkt >> 24) & 0xFFu));
+                }
+            }
             if (keep)
                 (void)midiOutQ.push(OutPacket{outAt + dev->render_frame(), pkt});   // (its frame in the ring)
         }
@@ -2051,6 +2064,11 @@ int rfme_user_dsp_load_bytes(rfme_t *e, const uint8_t *bytes, uint32_t len, cons
     return (e && e->userDsp.loadBytes(bytes, len, label, err, err_cap)) ? 1 : 0;
 }
 
+int rfme_user_dsp_load_bytes_meta(rfme_t *e, const uint8_t *bytes, uint32_t len, const char *label, const char *meta_json, char *err, uint32_t err_cap)
+{
+    return (e && e->userDsp.loadBytes(bytes, len, label, meta_json, err, err_cap)) ? 1 : 0;
+}
+
 void rfme_user_dsp_unload(rfme_t *e)
 {
     if (e) e->userDsp.unload();
@@ -2069,6 +2087,21 @@ void rfme_user_dsp_set_bypass(rfme_t *e, int bypass)
 void rfme_user_dsp_set_mode(rfme_t *e, int mode)
 {
     if (e) e->userDsp.setMode(mode);
+}
+
+void rfme_user_dsp_set_midi_config(rfme_t *e, int channel_mode, int poly_voices, float dry_wet)
+{
+    if (!e) return;
+    e->userDsp.setChannelFilter(channel_mode);
+    e->userDsp.setPolyVoices(poly_voices);
+    e->userDsp.setDryWet(dry_wet);
+}
+
+void rfme_user_dsp_push_midi(rfme_t *e, int status, int d1, int d2)
+{
+    if (e && e->userDsp.isLoaded()) {
+        e->userDsp.pushMidi((uint8_t)(status & 0xFF), (uint8_t)(d1 & 0x7F), (uint8_t)(d2 & 0x7F));
+    }
 }
 
 int rfme_user_dsp_status(rfme_t *e, char *json_out, uint32_t cap)

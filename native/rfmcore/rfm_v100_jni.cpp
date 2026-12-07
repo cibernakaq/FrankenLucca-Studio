@@ -3,6 +3,7 @@
 // JNI bridge for Wave 2B User DSP (.wasm) and Neural Analog Insert (NN-TUBE / NN-TAPE).
 #include <jni.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -64,6 +65,25 @@ JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspLo
     return utf(env, ok ? "" : (err[0] ? err : "failed to load user dsp bytes"));
 }
 
+JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspLoadBytesWithMeta(
+    JNIEnv *env, jclass, jlong p, jbyteArray bytes, jstring label, jstring metaJson)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return utf(env, "null engine");
+    if (!bytes) return utf(env, "null wasm bytes");
+    const jsize n = env->GetArrayLength(bytes);
+    std::vector<uint8_t> buf((size_t)n);
+    env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(buf.data()));
+    const std::string lbl = jstr(env, label);
+    const std::string meta = jstr(env, metaJson);
+    char err[512] = {};
+    const int ok = rfme_user_dsp_load_bytes_meta(
+        e, buf.data(), (uint32_t)buf.size(),
+        lbl.c_str(), meta.empty() ? nullptr : meta.c_str(),
+        err, sizeof(err));
+    return utf(env, ok ? "" : (err[0] ? err : "failed to load user dsp bytes"));
+}
+
 JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspUnload(JNIEnv *, jclass, jlong p)
 {
     if (rfme_t *e = engineFromHandle(p)) rfme_user_dsp_unload(e);
@@ -87,11 +107,27 @@ JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspSetMo
     if (rfme_t *e = engineFromHandle(p)) rfme_user_dsp_set_mode(e, mode);
 }
 
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspSetMidiConfig(
+    JNIEnv *, jclass, jlong p, jint channelMode, jint polyVoices, jfloat dryWet)
+{
+    if (rfme_t *e = engineFromHandle(p)) {
+        rfme_user_dsp_set_midi_config(e, channelMode, polyVoices, dryWet);
+    }
+}
+
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspPushMidi(
+    JNIEnv *, jclass, jlong p, jint status, jint d1, jint d2)
+{
+    if (rfme_t *e = engineFromHandle(p)) {
+        rfme_user_dsp_push_midi(e, status, d1, d2);
+    }
+}
+
 JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspStatus(JNIEnv *env, jclass, jlong p)
 {
     rfme_t *e = engineFromHandle(p);
     if (!e) return utf(env, "{\"loaded\":false}");
-    char buf[512] = {};
+    char buf[2048] = {};
     rfme_user_dsp_status(e, buf, sizeof(buf));
     return utf(env, buf[0] ? buf : "{\"loaded\":false}");
 }
@@ -138,6 +174,70 @@ JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_dsp_UserDspNative_nativeV
                   dsp.isTrapped() ? "true" : "false",
                   dsp.moduleHash(),
                   rms);
+    return utf(env, out);
+}
+
+// Standalone JNI test helper for Triple-ABI UserDspWasm + MIDI queue + 3-stage output safety
+JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_dsp_UserDspNative_nativeTestWasmMidi(
+    JNIEnv *env, jclass, jbyteArray bytes, jstring metaJson, jint note, jint velocity, jint pitchBend14, jint cc1, jint frames)
+{
+    if (!bytes) {
+        return utf(env, "{\"ok\":false,\"abi\":-1,\"trapped\":false,\"rms\":0.0,\"peak\":0.0,\"midi_rx\":0,\"last_us\":0,\"error\":\"null bytes\"}");
+    }
+    const jsize n = env->GetArrayLength(bytes);
+    std::vector<uint8_t> buf((size_t)n);
+    env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(buf.data()));
+    const std::string meta = jstr(env, metaJson);
+
+    rfm::UserDspWasm dsp;
+    char err[512] = {};
+    if (!dsp.loadBytes(buf.data(), (uint32_t)buf.size(), "test_midi.wasm",
+                       meta.empty() ? nullptr : meta.c_str(), err, sizeof(err))) {
+        std::string esc;
+        for (const char *q = err; *q; q++) {
+            if (*q == '"' || *q == '\\') esc.push_back('\\');
+            if ((unsigned char)*q >= 0x20) esc.push_back(*q);
+        }
+        std::string out = "{\"ok\":false,\"abi\":-1,\"trapped\":false,\"rms\":0.0,\"peak\":0.0,\"midi_rx\":0,\"last_us\":0,\"error\":\"";
+        out += esc;
+        out += "\"}";
+        return utf(env, out);
+    }
+    dsp.setSampleRate(48000);
+    dsp.setMode(rfm::UserDspWasm::kModeSynth);
+    dsp.setPolyVoices(4);
+    dsp.setDryWet(1.0f);
+
+    if (note >= 0 && velocity > 0) {
+        dsp.pushMidi(0x90, (uint8_t)(note & 0x7F), (uint8_t)(velocity & 0x7F));
+    }
+    if (pitchBend14 >= 0) {
+        dsp.pushMidi(0xE0, (uint8_t)(pitchBend14 & 0x7F), (uint8_t)((pitchBend14 >> 7) & 0x7F));
+    }
+    if (cc1 >= 0) {
+        dsp.pushMidi(0xB0, 1, (uint8_t)(cc1 & 0x7F));
+    }
+
+    const int nframes = std::clamp((int)frames, 1, 8192);
+    std::vector<float> L((size_t)nframes, 0.0f), R((size_t)nframes, 0.0f);
+    const bool ran = dsp.process(L.data(), R.data(), (uint32_t)nframes);
+    double sumSq = 0.0;
+    float peak = 0.0f;
+    for (int i = 0; i < nframes; i++) {
+        sumSq += (double)L[i] * L[i] + (double)R[i] * R[i];
+        peak = std::max(peak, std::max(std::fabs(L[i]), std::fabs(R[i])));
+    }
+    const double rms = std::sqrt(sumSq / (2.0 * (double)nframes));
+    char out[512];
+    std::snprintf(out, sizeof(out),
+                  "{\"ok\":%s,\"abi\":%d,\"trapped\":%s,\"rms\":%.6f,\"peak\":%.6f,\"midi_rx\":%u,\"last_us\":%u}",
+                  (ran && !dsp.isTrapped()) ? "true" : "false",
+                  dsp.abi(),
+                  dsp.isTrapped() ? "true" : "false",
+                  rms,
+                  peak,
+                  dsp.midiRxCount(),
+                  dsp.lastBlockUs());
     return utf(env, out);
 }
 

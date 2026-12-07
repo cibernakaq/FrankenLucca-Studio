@@ -29,6 +29,7 @@ import com.quixotic7.remotefm1.cart.CoreCartTransport
 import com.quixotic7.remotefm1.midi.MidiSettings
 import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.midi.VelocityCurve
+import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -76,10 +77,14 @@ interface PanelEngine {
     /** Wave 2B: User DSP .wasm runtime hooks on the host engine. */
     fun userDspLoad(path: String): String? = null
     fun userDspLoadBytes(bytes: ByteArray, label: String): String? = null
+    fun userDspLoadBytesWithMeta(bytes: ByteArray, label: String, metaJson: String): String? = userDspLoadBytes(bytes, label)
     fun userDspUnload() {}
     fun userDspSetParam(idx: Int, v01: Float) {}
     fun userDspSetBypass(bypass: Boolean) {}
     fun userDspSetMode(mode: Int) {}
+    fun userDspSetMidiConfig(channelMode: Int, polyVoices: Int, dryWet: Float) {}
+    fun userDspPushMidi(status: Int, d1: Int, d2: Int) {}
+    fun userDspStatusJson(): JSONObject? = null
     fun neuralSet(model: Int, drive01: Float, bias01: Float) {}
 }
 
@@ -111,10 +116,16 @@ class EnginePanel(
     override fun takeSysEx(): List<ByteArray> = drainSysEx()
     override fun userDspLoad(path: String) = e.userDspLoad(path)
     override fun userDspLoadBytes(bytes: ByteArray, label: String) = e.userDspLoadBytes(bytes, label)
+    override fun userDspLoadBytesWithMeta(bytes: ByteArray, label: String, metaJson: String) =
+        e.userDspLoadBytesWithMeta(bytes, label, metaJson)
     override fun userDspUnload() = e.userDspUnload()
     override fun userDspSetParam(idx: Int, v01: Float) = e.userDspSetParam(idx, v01)
     override fun userDspSetBypass(bypass: Boolean) = e.userDspSetBypass(bypass)
     override fun userDspSetMode(mode: Int) = e.userDspSetMode(mode)
+    override fun userDspSetMidiConfig(channelMode: Int, polyVoices: Int, dryWet: Float) =
+        e.userDspSetMidiConfig(channelMode, polyVoices, dryWet)
+    override fun userDspPushMidi(status: Int, d1: Int, d2: Int) = e.userDspPushMidi(status, d1, d2)
+    override fun userDspStatusJson(): JSONObject? = e.userDspStatusJson()
     override fun neuralSet(model: Int, drive01: Float, bias01: Float) = e.neuralSet(model, drive01, bias01)
 }
 
@@ -612,10 +623,18 @@ class PanelFeed(
     /** Wave 2B: User DSP `.wasm` + Neural Analog Insert host hooks. */
     fun userDspLoad(path: String): String? = host?.userDspLoad(path)
     fun userDspLoadBytes(bytes: ByteArray, label: String = "user.wasm"): String? = host?.userDspLoadBytes(bytes, label)
+    fun userDspLoadBytesWithMeta(bytes: ByteArray, label: String = "user.wasm", metaJson: String = ""): String? =
+        host?.userDspLoadBytesWithMeta(bytes, label, metaJson)
     fun userDspUnload() { host?.userDspUnload() }
     fun userDspSetParam(idx: Int, v01: Float) { host?.userDspSetParam(idx, v01) }
     fun userDspSetBypass(bypass: Boolean) { host?.userDspSetBypass(bypass) }
     fun userDspSetMode(mode: Int) { host?.userDspSetMode(mode) }
+    fun userDspSetMidiConfig(channelMode: Int, polyVoices: Int, dryWet: Float) {
+        host?.userDspSetMidiConfig(channelMode, polyVoices, dryWet)
+    }
+    fun userDspPushMidi(status: Int, d1: Int, d2: Int) { host?.userDspPushMidi(status, d1, d2) }
+    fun userDspStatusJson(): JSONObject? = host?.userDspStatusJson()
+    fun userDspStatus(): JSONObject? = userDspStatusJson()
     fun neuralSet(model: Int, drive01: Float, bias01: Float) { host?.neuralSet(model, drive01, bias01) }
 
     /** one whole SysEx frame (F0 .. F7) straight to the firmware's MIDI in */

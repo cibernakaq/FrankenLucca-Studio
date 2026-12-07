@@ -10,6 +10,10 @@
 package com.quixotic7.remotefm1.ui.faceplate
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -23,6 +27,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -43,6 +49,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -85,8 +92,10 @@ import com.quixotic7.remotefm1.ai.HexagonQnnRunner
 import com.quixotic7.remotefm1.ai.NeuralWtRequest
 import com.quixotic7.remotefm1.dsp.UserDspNative
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import kotlin.math.PI
@@ -1187,6 +1196,7 @@ fun MbSplitterNeuralPanel(
 }
 
 /** `#63 USER DSP` `.wasm` Slot (`ED_CRV op 124`) + Hexagon NPU / LiteRT AI Accompaniment Panel. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UserDspAndAiPanel(
     ui: FaceplateUi,
@@ -1200,7 +1210,56 @@ fun UserDspAndAiPanel(
     val cyan = Color(0xFF3EE8C8)
     val accent = Palette.sheetAccent
 
-    var wasmFiles by remember { mutableStateOf(UserDspNative.listUserWasmFiles(ctx.filesDir)) }
+    var wasmFiles by remember { mutableStateOf(UserDspNative.listAllUserWasmFiles(ctx.filesDir)) }
+    var lastWasmBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var lastWasmName by remember { mutableStateOf("") }
+    var pendingSidecarJson by remember { mutableStateOf<String?>(null) }
+
+    // Poll real-time UserDspWasm status (ABI tag, MIDI RX count, block latency, trap state)
+    LaunchedEffect(feed) {
+        while (true) {
+            val st = feed.userDspStatus()
+            if (st != null) {
+                val cur = ui.v100UserDsp
+                val isLoaded = st.optBoolean("loaded", false)
+                val trapped = st.optBoolean("trapped", false)
+                val lastUs = st.optInt("last_us", 0)
+                val maxUs = st.optInt("max_us", 0)
+                val midiRx = st.optInt("midi_rx", 0)
+                val abiId = st.optInt("abi", -1)
+                val abiBadge = UserDspNative.WasmDspAbi.fromId(abiId)?.badge ?: cur.abiTag
+                val errMsg = if (trapped) st.optString("error", "WASM trapped").ifBlank { "WASM trapped" } else cur.error
+                val pNamesArr = st.optJSONArray("param_names")
+                val updatedNames = if (isLoaded && pNamesArr != null && pNamesArr.length() > 0) {
+                    List(8) { idx ->
+                        val raw = pNamesArr.optString(idx, "")
+                        raw.ifBlank { cur.paramNames.getOrElse(idx) { "Param P${idx + 1}" } }
+                    }
+                } else {
+                    cur.paramNames
+                }
+                if (lastUs != cur.lastUs ||
+                    maxUs != cur.maxUs ||
+                    midiRx != cur.midiRx ||
+                    trapped != cur.trapped ||
+                    (isLoaded && abiBadge != cur.abiTag) ||
+                    errMsg != cur.error ||
+                    updatedNames != cur.paramNames
+                ) {
+                    ui.v100UserDsp = cur.copy(
+                        abiTag = if (isLoaded) abiBadge else cur.abiTag,
+                        lastUs = lastUs,
+                        maxUs = maxUs,
+                        midiRx = midiRx,
+                        trapped = trapped,
+                        error = errMsg,
+                        paramNames = updatedNames,
+                    )
+                }
+            }
+            delay(250)
+        }
+    }
 
     // AI Companion state
     val aiCaps = remember { HexagonAiCompanion.detectCapabilities() }
@@ -1270,32 +1329,190 @@ fun UserDspAndAiPanel(
         }
     }
 
-    fun loadWasmFile(bytes: ByteArray, name: String) {
-        val report = UserDspNative.validateWasmAbi(bytes)
+    fun resolveUriDisplayName(uri: Uri, fallback: String): String {
+        runCatching {
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val nm = c.getString(idx)
+                        if (!nm.isNullOrBlank()) return nm
+                    }
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { fallback } ?: fallback
+    }
+
+    fun loadWasmFile(
+        bytes: ByteArray,
+        name: String,
+        sidecarJson: String? = null,
+        preferredMode: Int? = null,
+    ) {
+        val cur = ui.v100UserDsp
+        val report = UserDspNative.validateWasmAbi(bytes, sidecarJson)
         if (!report.ok) {
-            ui.v100UserDsp = dspSt.copy(error = report.errors.firstOrNull() ?: "Invalid WASM ABI")
+            ui.v100UserDsp = cur.copy(error = report.errors.firstOrNull() ?: "Invalid WASM ABI", trapped = false)
             feed.toast.show("WASM ABI invalid: ${ui.v100UserDsp.error}", ToastCenter.Tone.NEUTRAL, 2.2)
             return
         }
-        val err = feed.userDspLoadBytes(bytes, name)
+        val err = feed.userDspLoadBytesWithMeta(bytes, name, sidecarJson ?: "")
         if (err != null) {
-            ui.v100UserDsp = dspSt.copy(error = err)
+            ui.v100UserDsp = cur.copy(error = err, trapped = false)
             feed.toast.show("WASM load error: $err", ToastCenter.Tone.NEUTRAL, 2.2)
             return
         }
-        feed.userDspSetMode(dspSt.mode)
-        feed.userDspSetBypass(dspSt.bypass)
-        for (i in 0 until 8) feed.userDspSetParam(i, dspSt.params[i] / 127f)
-        ui.v100UserDsp = dspSt.copy(loadedName = name, hash7 = report.hash7, error = "")
-        feed.sysexToFirmware(WorkstationSysEx.userDspSetHash(trk, report.hash7, dspSt.mode))
-        feed.toast.show("User DSP loaded: $name", ToastCenter.Tone.OK, 1.8)
+        val nextMode = preferredMode ?: if (report.hasMidi && cur.loadedName.isEmpty()) 0 else cur.mode
+        val nextNames = List(8) { idx ->
+            report.meta.params.getOrNull(idx)?.name?.takeIf { it.isNotBlank() } ?: "Param P${idx + 1}"
+        }
+        val nextCount = report.meta.params.size.coerceIn(4, 8)
+        val nextParams = List(8) { idx ->
+            val metaP = report.meta.params.getOrNull(idx)
+            if (metaP != null) {
+                (metaP.default01 * 127f).roundToInt().coerceIn(0, 127)
+            } else {
+                cur.params.getOrElse(idx) { 64 }
+            }
+        }
+
+        feed.userDspSetMode(nextMode)
+        feed.userDspSetBypass(cur.bypass)
+        feed.userDspSetMidiConfig(cur.channelMode, cur.polyVoices, cur.dryWet / 127f)
+        for (i in 0 until 8) feed.userDspSetParam(i, nextParams[i] / 127f)
+
+        lastWasmBytes = bytes
+        lastWasmName = name
+        val abiTag = report.abi?.badge ?: "WASM"
+        ui.v100UserDsp = cur.copy(
+            loadedName = name,
+            hash7 = report.hash7,
+            mode = nextMode,
+            error = "",
+            abiTag = abiTag,
+            hasMidi = report.hasMidi,
+            paramNames = nextNames,
+            paramCountVisible = nextCount,
+            params = nextParams,
+            lastUs = 0,
+            maxUs = 0,
+            midiRx = 0,
+            trapped = false,
+        )
+        feed.sysexToFirmware(WorkstationSysEx.userDspSetHash(trk, report.hash7, nextMode))
+        val dispName = report.meta.name.ifBlank { name }
+        feed.toast.show("User DSP loaded: $dispName ($abiTag)", ToastCenter.Tone.OK, 1.8)
+    }
+
+    val wasmPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val fileName = resolveUriDisplayName(uri, "imported.wasm")
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("Cannot read selected .wasm")
+            val existingSidecar = File(UserDspNative.dspDir(ctx.filesDir), "${File(fileName).nameWithoutExtension}.json")
+                .takeIf { it.isFile && it.canRead() }?.readText(Charsets.UTF_8)
+            val companion = pendingSidecarJson ?: existingSidecar
+            val saved = UserDspNative.importWasmToDspDir(ctx.filesDir, fileName, bytes, companion)
+            pendingSidecarJson = null
+            wasmFiles = UserDspNative.listAllUserWasmFiles(ctx.filesDir)
+            loadWasmFile(bytes, saved.name, companion)
+        }.onFailure { ex ->
+            val msg = ex.message ?: "Import failed"
+            ui.v100UserDsp = ui.v100UserDsp.copy(error = msg)
+            feed.toast.show("Import error: $msg", ToastCenter.Tone.NEUTRAL, 2.2)
+        }
+    }
+
+    val jsonPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val jsonText = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                ?: error("Cannot read selected .json")
+            pendingSidecarJson = jsonText
+            val curBytes = lastWasmBytes
+            val curName = lastWasmName
+            if (curBytes != null && curName.isNotBlank()) {
+                UserDspNative.importWasmToDspDir(ctx.filesDir, curName, curBytes, jsonText)
+                pendingSidecarJson = null
+                loadWasmFile(curBytes, curName, jsonText)
+            } else {
+                feed.toast.show("JSON sidecar ready — now pick .wasm", ToastCenter.Tone.OK, 1.8)
+            }
+        }.onFailure { ex ->
+            feed.toast.show("JSON error: ${ex.message}", ToastCenter.Tone.NEUTRAL, 2.0)
+        }
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // ---- #63 USER DSP (.wasm) Card
         V100Card {
-            V100SectionHeader("#63 USER DSP · WASM SANDBOX", cyan)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                V100SectionHeader("#63 USER DSP · WASM SANDBOX", cyan)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (dspSt.abiTag.isNotEmpty()) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(cyan.copy(alpha = 0.16f))
+                                .border(1.dp, cyan.copy(alpha = 0.50f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("userdsp-abi-badge"),
+                        ) {
+                            BasicText(
+                                dspSt.abiTag,
+                                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = cyan),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (dspSt.loadedName.isNotEmpty()) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (dspSt.trapped) Palette.recGlyph.copy(alpha = 0.25f) else Palette.sheetRaised)
+                                .border(1.dp, if (dspSt.trapped) Palette.recGlyph else Palette.sheetBorder, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("userdsp-cpu-badge"),
+                        ) {
+                            BasicText(
+                                if (dspSt.trapped) "TRAP" else "${dspSt.lastUs}us / 8000us",
+                                style = TextStyle(
+                                    fontFamily = RfmFonts.mono,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = dsp(8.5f),
+                                    color = if (dspSt.trapped) Palette.recGlyph else Palette.sheetMuted2,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (dspSt.loadedName.isNotEmpty() && (dspSt.hasMidi || dspSt.midiRx > 0)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    BasicText(
+                        if (dspSt.hasMidi) "MIDI/MPE IN: ACTIVE" else "MIDI IN",
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9f), color = cyan),
+                    )
+                    BasicText(
+                        "MIDI RX: ${dspSt.midiRx} · PEAK ${dspSt.maxUs}us",
+                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = Palette.sheetMuted2),
+                    )
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
                     Modifier
                         .weight(1f)
@@ -1303,18 +1520,57 @@ fun UserDspAndAiPanel(
                         .clip(RoundedCornerShape(9.dp))
                         .background(cyan)
                         .clickable(remember { MutableInteractionSource() }, null) {
-                            val f = UserDspNative.ensureDemoWasm(ctx.filesDir)
-                            wasmFiles = UserDspNative.listUserWasmFiles(ctx.filesDir)
-                            loadWasmFile(f.readBytes(), f.name)
+                            wasmPickerLauncher.launch(arrayOf("application/wasm", "application/octet-stream", "*/*"))
                             haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         }
-                        .testTag("userdsp-load-demo"),
+                        .testTag("userdsp-import-wasm"),
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(
-                        "LOAD DEMO SINE .WASM",
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = Color(0xFF0A1014)),
+                        "IMPORT .WASM",
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Color(0xFF0A1014)),
+                        maxLines = 1,
                     )
+                }
+                Box(
+                    Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (pendingSidecarJson != null) accent.copy(alpha = 0.25f) else Palette.sheetRaised)
+                        .border(1.dp, if (pendingSidecarJson != null) accent else Palette.sheetBorder, RoundedCornerShape(9.dp))
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            jsonPickerLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                        .padding(horizontal = 9.dp)
+                        .testTag("userdsp-import-json"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText("+.JSON", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Palette.sheetText), maxLines = 1)
+                }
+                Box(
+                    Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(accent.copy(alpha = 0.20f))
+                        .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            if (dspSt.loadedName.isEmpty()) {
+                                feed.toast.show("Load a .wasm module first", ToastCenter.Tone.NEUTRAL, 1.4)
+                            } else {
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                scope.launch {
+                                    feed.userDspPushMidi(0x90, 60, 110)
+                                    delay(180)
+                                    feed.userDspPushMidi(0x80, 60, 0)
+                                }
+                            }
+                        }
+                        .padding(horizontal = 10.dp)
+                        .testTag("userdsp-trig"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText("TRIG", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = accent), maxLines = 1)
                 }
                 Box(
                     Modifier
@@ -1324,13 +1580,80 @@ fun UserDspAndAiPanel(
                         .border(1.dp, Palette.sheetBorder, RoundedCornerShape(9.dp))
                         .clickable(remember { MutableInteractionSource() }, null) {
                             feed.userDspUnload()
-                            ui.v100UserDsp = dspSt.copy(loadedName = "", hash7 = 0, error = "")
+                            lastWasmBytes = null
+                            lastWasmName = ""
+                            ui.v100UserDsp = dspSt.copy(
+                                loadedName = "",
+                                hash7 = 0,
+                                error = "",
+                                abiTag = "",
+                                hasMidi = false,
+                                paramNames = UserDspUiState().paramNames,
+                                paramCountVisible = 4,
+                                lastUs = 0,
+                                maxUs = 0,
+                                midiRx = 0,
+                                trapped = false,
+                            )
                         }
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 10.dp)
                         .testTag("userdsp-unload"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    BasicText("UNLOAD", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Palette.sheetText))
+                    BasicText("UNLOAD", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Palette.sheetText), maxLines = 1)
+                }
+            }
+
+            // 12 Procedural FX & Synths + Demo Sine curated chip strip
+            BasicText(
+                "PROCEDURAL FX & SYNTHS (12 + DEMO)",
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = Palette.sheetMuted2),
+            )
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                for (entry in UserDspNative.CURATED_DSP_MODULES) {
+                    val active = dspSt.loadedName == entry.fileName
+                    val chipTag = if (entry.fileName == "demo_sine.wasm") "userdsp-load-demo" else "userdsp-curated-${entry.fileName}"
+                    Box(
+                        Modifier
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (active) cyan.copy(alpha = 0.24f) else Palette.sheetRaised)
+                            .border(1.dp, if (active) cyan else Palette.sheetBorder, RoundedCornerShape(7.dp))
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                runCatching {
+                                    ctx.assets.open("dsp/${entry.fileName}").use { it.readBytes() }
+                                }.onSuccess { assetBytes ->
+                                    loadWasmFile(assetBytes, entry.fileName, preferredMode = 0)
+                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                }.onFailure { ex ->
+                                    if (entry.fileName == "demo_sine.wasm") {
+                                        val f = UserDspNative.ensureDemoWasm(ctx.filesDir)
+                                        wasmFiles = UserDspNative.listAllUserWasmFiles(ctx.filesDir)
+                                        loadWasmFile(f.readBytes(), f.name, preferredMode = 0)
+                                    } else {
+                                        ui.v100UserDsp = dspSt.copy(error = ex.message ?: "Missing asset ${entry.fileName}")
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 8.dp)
+                            .testTag(chipTag),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            entry.title,
+                            style = TextStyle(
+                                fontFamily = RfmFonts.hardware,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = dsp(9f),
+                                color = if (active) cyan else Palette.sheetText,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
 
@@ -1348,12 +1671,13 @@ fun UserDspAndAiPanel(
                                 .background(if (active) cyan.copy(alpha = 0.22f) else Palette.sheetRaised)
                                 .border(1.dp, if (active) cyan else Palette.sheetBorder, RoundedCornerShape(7.dp))
                                 .clickable(remember { MutableInteractionSource() }, null) {
-                                    loadWasmFile(wf.readBytes(), wf.name)
+                                    val sidecar = UserDspNative.readSidecarJson(wf)
+                                    loadWasmFile(wf.readBytes(), wf.name, sidecar)
                                 }
                                 .padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            BasicText(wf.name, style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = if (active) cyan else Palette.sheetText))
+                            BasicText(wf.name, style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = if (active) cyan else Palette.sheetText))
                         }
                     }
                 }
@@ -1361,11 +1685,16 @@ fun UserDspAndAiPanel(
 
             BasicText(
                 when {
+                    dspSt.trapped -> "TRAP GUARD TRIPPED: ${dspSt.error}"
                     dspSt.error.isNotEmpty() -> "Error: ${dspSt.error}"
                     dspSt.loadedName.isNotEmpty() -> "Active: ${dspSt.loadedName} (hash 0x${dspSt.hash7.toString(16)})"
-                    else -> "Drop compiled Faust/hvcc .wasm into files/dsp/ or load Demo Sine."
+                    else -> "Import Faust / Heavy .wasm or tap a procedural module above."
                 },
-                style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11.5f), color = if (dspSt.error.isNotEmpty()) Palette.orange else Palette.sheetMuted2),
+                style = TextStyle(
+                    fontFamily = RfmFonts.ui,
+                    fontSize = dsp(11.5f),
+                    color = if (dspSt.trapped) Palette.recGlyph else if (dspSt.error.isNotEmpty()) Palette.orange else Palette.sheetMuted2,
+                ),
             )
 
             V100SegmentedRow(
@@ -1378,6 +1707,48 @@ fun UserDspAndAiPanel(
                 ui.v100UserDsp = dspSt.copy(mode = m)
                 feed.userDspSetMode(m)
                 feed.sysexToFirmware(WorkstationSysEx.userDspSetBypass(trk, dspSt.bypass, m))
+            }
+
+            val chIndex = when (dspSt.channelMode) {
+                1 -> 1
+                17 -> 2
+                else -> 0
+            }
+            V100SegmentedRow(
+                title = "MIDI Ch",
+                options = listOf("ALL", "CH 1", "MPE"),
+                selected = chIndex,
+                tagPrefix = "userdsp-midi-ch",
+                accent = cyan,
+            ) { idx ->
+                val chMode = when (idx) {
+                    1 -> 1
+                    2 -> 17
+                    else -> 0
+                }
+                ui.v100UserDsp = dspSt.copy(channelMode = chMode)
+                feed.userDspSetMidiConfig(chMode, dspSt.polyVoices, dspSt.dryWet / 127f)
+            }
+
+            val polyIdx = when (dspSt.polyVoices) {
+                4 -> 2
+                2 -> 1
+                else -> 0
+            }
+            V100SegmentedRow(
+                title = "Polyphony",
+                options = listOf("1V", "2V", "4V"),
+                selected = polyIdx,
+                tagPrefix = "userdsp-poly",
+                accent = cyan,
+            ) { idx ->
+                val voices = when (idx) {
+                    2 -> 4
+                    1 -> 2
+                    else -> 1
+                }
+                ui.v100UserDsp = dspSt.copy(polyVoices = voices)
+                feed.userDspSetMidiConfig(dspSt.channelMode, voices, dspSt.dryWet / 127f)
             }
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1394,9 +1765,16 @@ fun UserDspAndAiPanel(
                 )
             }
 
-            for (pIdx in 0 until 4) {
+            V100SliderRow("Dry / Wet", dspSt.dryWet, 0f..127f, "${(dspSt.dryWet * 100 / 127)}%", cyan, "userdsp-drywet") { next ->
+                ui.v100UserDsp = dspSt.copy(dryWet = next)
+                feed.userDspSetMidiConfig(dspSt.channelMode, dspSt.polyVoices, next / 127f)
+            }
+
+            val visibleParams = dspSt.paramCountVisible.coerceIn(4, 8)
+            for (pIdx in 0 until visibleParams) {
                 val valNow = dspSt.params.getOrElse(pIdx) { 64 }
-                V100SliderRow("Param P${pIdx + 1}", valNow, 0f..127f, "$valNow", cyan, "userdsp-p-$pIdx") { next ->
+                val pLabel = dspSt.paramNames.getOrElse(pIdx) { "Param P${pIdx + 1}" }
+                V100SliderRow(pLabel, valNow, 0f..127f, "$valNow", cyan, "userdsp-p-$pIdx") { next ->
                     val nextList = dspSt.params.toMutableList().apply { set(pIdx, next) }
                     ui.v100UserDsp = dspSt.copy(params = nextList)
                     feed.userDspSetParam(pIdx, next / 127f)

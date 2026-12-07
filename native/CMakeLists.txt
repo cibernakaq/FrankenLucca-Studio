@@ -52,7 +52,7 @@ add_library(wasm3 STATIC ${W3}/m3_bind.c ${W3}/m3_code.c ${W3}/m3_compile.c ${W3
     ${W3}/m3_parse.c)
 target_include_directories(wasm3 PUBLIC ${W3})
 target_compile_definitions(wasm3 PRIVATE NASSERTS)
-target_compile_options(wasm3 PRIVATE -std=gnu11 -O3 -UDEBUG -fomit-frame-pointer -fno-stack-check -fno-stack-protector -w)
+target_compile_options(wasm3 PRIVATE -std=gnu11 -O3 -ffast-math -fno-math-errno -UDEBUG -fomit-frame-pointer -fno-stack-check -fno-stack-protector -w)
 target_link_libraries(rfmcore PRIVATE wasm3)
 
 # Native core host file API (RFMFileApi.cpp) and the RemoteFM1 folder over JNI (android/rfm_folder_jni.cpp)

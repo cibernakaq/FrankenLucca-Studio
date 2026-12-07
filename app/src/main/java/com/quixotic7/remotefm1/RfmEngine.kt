@@ -303,11 +303,20 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     fun userDspLoadBytes(bytes: ByteArray, label: String = "user.wasm"): String? =
         nativeUserDspLoadBytes(handle, bytes, label).ifEmpty { null }
 
+    /** Loads User DSP `.wasm` bytes with optional Faust/Heavy/Felucca metadata JSON; null on success, else error. */
+    fun userDspLoadBytesWithMeta(bytes: ByteArray, label: String = "user.wasm", metaJson: String = ""): String? =
+        nativeUserDspLoadBytesWithMeta(handle, bytes, label, metaJson).ifEmpty { null }
+
     fun userDspUnload() = nativeUserDspUnload(handle)
     fun userDspSetParam(idx: Int, v01: Float) = nativeUserDspSetParam(handle, idx, v01.coerceIn(0f, 1f))
     fun userDspSetBypass(bypass: Boolean) = nativeUserDspSetBypass(handle, bypass)
     fun userDspSetMode(mode: Int) = nativeUserDspSetMode(handle, mode)
+    fun userDspSetMidiConfig(channelMode: Int, polyVoices: Int, dryWet: Float) =
+        nativeUserDspSetMidiConfig(handle, channelMode, polyVoices, dryWet.coerceIn(0f, 1f))
+    fun userDspPushMidi(status: Int, d1: Int, d2: Int) =
+        nativeUserDspPushMidi(handle, status and 0xFF, d1 and 0x7F, d2 and 0x7F)
     fun userDspStatus(): JSONObject = JSONObject(nativeUserDspStatus(handle))
+    fun userDspStatusJson(): JSONObject? = runCatching { userDspStatus() }.getOrNull()
     fun neuralSet(model: Int, drive01: Float, bias01: Float) =
         nativeNeuralSet(handle, model, drive01.coerceIn(0f, 1f), bias01.coerceIn(0f, 1f))
 
@@ -434,10 +443,13 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeRenderMidiAt(h: Long, count: Int, frames: Int, rate: Double): IntArray
         @JvmStatic private external fun nativeUserDspLoad(h: Long, path: String): String
         @JvmStatic private external fun nativeUserDspLoadBytes(h: Long, bytes: ByteArray, label: String): String
+        @JvmStatic private external fun nativeUserDspLoadBytesWithMeta(h: Long, bytes: ByteArray, label: String, metaJson: String): String
         @JvmStatic private external fun nativeUserDspUnload(h: Long)
         @JvmStatic private external fun nativeUserDspSetParam(h: Long, idx: Int, v01: Float)
         @JvmStatic private external fun nativeUserDspSetBypass(h: Long, bypass: Boolean)
         @JvmStatic private external fun nativeUserDspSetMode(h: Long, mode: Int)
+        @JvmStatic private external fun nativeUserDspSetMidiConfig(h: Long, channelMode: Int, polyVoices: Int, dryWet: Float)
+        @JvmStatic private external fun nativeUserDspPushMidi(h: Long, status: Int, d1: Int, d2: Int)
         @JvmStatic private external fun nativeUserDspStatus(h: Long): String
         @JvmStatic private external fun nativeNeuralSet(h: Long, model: Int, drive01: Float, bias01: Float)
     }

@@ -3,11 +3,14 @@
 #include "UserDspWasm.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
+#include "m3_env.h"
 #include "wasm3.h"
 
 namespace rfm {
@@ -57,6 +60,675 @@ std::string jsonEscape(const std::string &s)
         }
     }
     return out;
+}
+
+std::string toLowerAscii(std::string s)
+{
+    for (char &c : s) {
+        c = (char)std::tolower((unsigned char)c);
+    }
+    return s;
+}
+
+bool endsWith(const char *s, const char *suffix)
+{
+    if (!s || !suffix) return false;
+    const size_t ls = std::strlen(s);
+    const size_t lf = std::strlen(suffix);
+    return ls >= lf && std::memcmp(s + (ls - lf), suffix, lf) == 0;
+}
+
+// ---- Bounds-checked LEB128 & WASM ".felucca_meta" Custom Section Scanner ----
+
+bool readU32Leb(const uint8_t *data, size_t len, size_t &pos, uint32_t &out)
+{
+    uint32_t val = 0;
+    uint32_t shift = 0;
+    for (int i = 0; i < 5; i++) {
+        if (pos >= len) return false;
+        const uint8_t b = data[pos++];
+        val |= (uint32_t)(b & 0x7Fu) << shift;
+        if ((b & 0x80u) == 0) {
+            out = val;
+            return true;
+        }
+        shift += 7u;
+    }
+    return false;
+}
+
+std::string extractFeluccaMetaSection(const uint8_t *bytes, size_t len)
+{
+    if (!bytes || len < 8) return {};
+    if (bytes[0] != 0x00 || bytes[1] != 0x61 || bytes[2] != 0x73 || bytes[3] != 0x6D) return {};
+    size_t pos = 8;
+    while (pos < len) {
+        const uint8_t secId = bytes[pos++];
+        uint32_t secLen = 0;
+        if (!readU32Leb(bytes, len, pos, secLen)) break;
+        if (secLen > len - pos) break;
+        const size_t secEnd = pos + secLen;
+        if (secId == 0) {
+            uint32_t nameLen = 0;
+            size_t cur = pos;
+            if (readU32Leb(bytes, secEnd, cur, nameLen) && nameLen <= secEnd - cur) {
+                static constexpr const char kMetaName[] = ".felucca_meta";
+                if (nameLen == sizeof(kMetaName) - 1 &&
+                    std::memcmp(bytes + cur, kMetaName, sizeof(kMetaName) - 1) == 0) {
+                    cur += nameLen;
+                    return std::string(reinterpret_cast<const char *>(bytes + cur), secEnd - cur);
+                }
+            }
+        }
+        pos = secEnd;
+    }
+    return {};
+}
+
+// ---- Minimal Self-Contained JSON Parser for .felucca_meta & Faust/Heavy JSON ----
+
+struct JsonVal {
+    enum Type { Null, Bool, Num, Str, Arr, Obj };
+    Type type = Null;
+    bool b = false;
+    double num = 0.0;
+    std::string str;
+    std::vector<JsonVal> arr;
+    std::vector<std::pair<std::string, JsonVal>> obj;
+
+    const JsonVal *get(const char *key) const
+    {
+        if (type != Obj || !key) return nullptr;
+        for (const auto &kv : obj) {
+            if (kv.first == key) return &kv.second;
+        }
+        return nullptr;
+    }
+};
+
+struct JsonParser {
+    const char *p = nullptr;
+    const char *end = nullptr;
+
+    void skipWs()
+    {
+        while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) p++;
+    }
+
+    bool parseString(std::string &out)
+    {
+        skipWs();
+        if (p >= end || *p != '"') return false;
+        p++;
+        out.clear();
+        while (p < end) {
+            const char c = *p++;
+            if (c == '"') return true;
+            if (c == '\\') {
+                if (p >= end) return false;
+                const char e = *p++;
+                switch (e) {
+                case '"': out.push_back('"'); break;
+                case '\\': out.push_back('\\'); break;
+                case '/': out.push_back('/'); break;
+                case 'b': out.push_back('\b'); break;
+                case 'f': out.push_back('\f'); break;
+                case 'n': out.push_back('\n'); break;
+                case 'r': out.push_back('\r'); break;
+                case 't': out.push_back('\t'); break;
+                case 'u': {
+                    if (p + 4 <= end) p += 4;
+                    out.push_back('?');
+                    break;
+                }
+                default: out.push_back(e); break;
+                }
+            } else {
+                out.push_back(c);
+            }
+        }
+        return false;
+    }
+
+    bool parseNumber(double &out)
+    {
+        skipWs();
+        if (p >= end) return false;
+        const char *start = p;
+        char *stop = nullptr;
+        out = std::strtod(start, &stop);
+        if (stop == start || stop > end) return false;
+        p = stop;
+        return true;
+    }
+
+    bool parseVal(JsonVal &out, int depth = 0)
+    {
+        if (depth > 24) return false;
+        skipWs();
+        if (p >= end) return false;
+        const char c = *p;
+        if (c == '"') {
+            out.type = JsonVal::Str;
+            return parseString(out.str);
+        }
+        if (c == '{') {
+            p++;
+            out.type = JsonVal::Obj;
+            skipWs();
+            if (p < end && *p == '}') { p++; return true; }
+            while (p < end) {
+                std::string k;
+                if (!parseString(k)) return false;
+                skipWs();
+                if (p >= end || *p != ':') return false;
+                p++;
+                JsonVal v;
+                if (!parseVal(v, depth + 1)) return false;
+                out.obj.emplace_back(std::move(k), std::move(v));
+                skipWs();
+                if (p < end && *p == ',') { p++; continue; }
+                if (p < end && *p == '}') { p++; return true; }
+                return false;
+            }
+            return false;
+        }
+        if (c == '[') {
+            p++;
+            out.type = JsonVal::Arr;
+            skipWs();
+            if (p < end && *p == ']') { p++; return true; }
+            while (p < end) {
+                JsonVal v;
+                if (!parseVal(v, depth + 1)) return false;
+                out.arr.push_back(std::move(v));
+                skipWs();
+                if (p < end && *p == ',') { p++; continue; }
+                if (p < end && *p == ']') { p++; return true; }
+                return false;
+            }
+            return false;
+        }
+        if (c == 't' && end - p >= 4 && std::memcmp(p, "true", 4) == 0) {
+            p += 4;
+            out.type = JsonVal::Bool;
+            out.b = true;
+            return true;
+        }
+        if (c == 'f' && end - p >= 5 && std::memcmp(p, "false", 5) == 0) {
+            p += 5;
+            out.type = JsonVal::Bool;
+            out.b = false;
+            return true;
+        }
+        if (c == 'n' && end - p >= 4 && std::memcmp(p, "null", 4) == 0) {
+            p += 4;
+            out.type = JsonVal::Null;
+            return true;
+        }
+        if (c == '-' || (c >= '0' && c <= '9')) {
+            out.type = JsonVal::Num;
+            return parseNumber(out.num);
+        }
+        return false;
+    }
+};
+
+bool parseJsonString(const std::string &json, JsonVal &out)
+{
+    if (json.empty()) return false;
+    JsonParser parser{json.data(), json.data() + json.size()};
+    return parser.parseVal(out);
+}
+
+int parseMidiCtrlNumber(const std::string &s)
+{
+    const std::string low = toLowerAscii(s);
+    const size_t pos = low.find("ctrl");
+    if (pos == std::string::npos) return -1;
+    const char *q = low.c_str() + pos + 4;
+    while (*q && (*q == ' ' || *q == ':' || *q == '\t')) q++;
+    if (!std::isdigit((unsigned char)*q)) return -1;
+    const long v = std::strtol(q, nullptr, 10);
+    return (v >= 0 && v <= 127) ? (int)v : -1;
+}
+
+void setParamName(UserDspWasm::ParamMeta &m, const std::string &nm)
+{
+    std::snprintf(m.name, sizeof(m.name), "%s", nm.c_str());
+}
+
+void walkFaustUi(
+    const JsonVal &node,
+    UserDspWasm::ParamMeta *params,
+    int &slot,
+    int &freqIdx, float &freqMin, float &freqMax,
+    int &gainIdx, float &gainMin, float &gainMax,
+    int &gateIdx,
+    int depth)
+{
+    if (depth > 16) return;
+    if (node.type == JsonVal::Arr) {
+        for (const auto &el : node.arr) {
+            walkFaustUi(el, params, slot, freqIdx, freqMin, freqMax, gainIdx, gainMin, gainMax, gateIdx, depth + 1);
+        }
+        return;
+    }
+    if (node.type != JsonVal::Obj) return;
+
+    if (const JsonVal *items = node.get("items")) {
+        walkFaustUi(*items, params, slot, freqIdx, freqMin, freqMax, gainIdx, gainMin, gainMax, gateIdx, depth + 1);
+    }
+
+    const JsonVal *typeV = node.get("type");
+    const JsonVal *idxV = node.get("index");
+    if (!typeV || typeV->type != JsonVal::Str || !idxV || idxV->type != JsonVal::Num) return;
+
+    const std::string &wt = typeV->str;
+    const bool isControl =
+        (wt == "hslider" || wt == "vslider" || wt == "nentry" || wt == "button" || wt == "checkbox");
+    if (!isControl) return;
+
+    const JsonVal *lblV = node.get("label");
+    const std::string label = (lblV && lblV->type == JsonVal::Str) ? lblV->str : "";
+    const int idx = (int)idxV->num;
+
+    float minV = 0.0f;
+    float maxV = 1.0f;
+    float defV = 0.0f;
+    if (const JsonVal *v = node.get("min"); v && v->type == JsonVal::Num) minV = (float)v->num;
+    if (const JsonVal *v = node.get("max"); v && v->type == JsonVal::Num) maxV = (float)v->num;
+    if (const JsonVal *v = node.get("init"); v && v->type == JsonVal::Num) defV = (float)v->num;
+    else defV = minV;
+
+    int cc = -1;
+    if (const JsonVal *metaArr = node.get("meta"); metaArr && metaArr->type == JsonVal::Arr) {
+        for (const auto &me : metaArr->arr) {
+            if (const JsonVal *mv = me.get("midi"); mv && mv->type == JsonVal::Str) {
+                const int parsed = parseMidiCtrlNumber(mv->str);
+                if (parsed >= 0) cc = parsed;
+            }
+        }
+    }
+
+    const std::string low = toLowerAscii(label);
+    if (low == "freq") {
+        freqIdx = idx;
+        freqMin = minV;
+        freqMax = maxV > minV ? maxV : 20000.0f;
+        return;
+    }
+    if (low == "gain") {
+        gainIdx = idx;
+        gainMin = minV;
+        gainMax = maxV > minV ? maxV : 1.0f;
+        return;
+    }
+    if (low == "gate") {
+        gateIdx = idx;
+        return;
+    }
+
+    if (slot < UserDspWasm::kNumParams) {
+        auto &pm = params[slot++];
+        setParamName(pm, label);
+        pm.min = minV;
+        pm.max = maxV;
+        pm.def = defV;
+        pm.cc = cc;
+        pm.idx = idx;
+        pm.hasMeta = true;
+    }
+}
+
+void applyMetaJson(
+    const std::string &jsonText,
+    std::string &outName,
+    uint32_t &outDspSize,
+    UserDspWasm::ParamMeta *params,
+    int &freqIdx, float &freqMin, float &freqMax,
+    int &gainIdx, float &gainMin, float &gainMax,
+    int &gateIdx)
+{
+    JsonVal root;
+    if (!parseJsonString(jsonText, root) || root.type != JsonVal::Obj) return;
+
+    if (const JsonVal *v = root.get("name"); v && v->type == JsonVal::Str && !v->str.empty()) {
+        outName = v->str;
+    }
+    if (const JsonVal *v = root.get("size"); v && v->type == JsonVal::Num && v->num > 0) {
+        outDspSize = (uint32_t)v->num;
+    }
+    if (const JsonVal *v = root.get("faust_freq_idx"); v && v->type == JsonVal::Num) {
+        freqIdx = (int)v->num;
+    }
+    if (const JsonVal *v = root.get("faust_gain_idx"); v && v->type == JsonVal::Num) {
+        gainIdx = (int)v->num;
+    }
+    if (const JsonVal *v = root.get("faust_gate_idx"); v && v->type == JsonVal::Num) {
+        gateIdx = (int)v->num;
+    }
+
+    if (const JsonVal *pArr = root.get("params"); pArr && pArr->type == JsonVal::Arr) {
+        const size_t n = std::min(pArr->arr.size(), (size_t)UserDspWasm::kNumParams);
+        for (size_t i = 0; i < n; i++) {
+            const JsonVal &po = pArr->arr[i];
+            if (po.type != JsonVal::Obj) continue;
+            auto &pm = params[i];
+            std::string nm;
+            if (const JsonVal *v = po.get("name"); v && v->type == JsonVal::Str) nm = v->str;
+            else if (const JsonVal *v2 = po.get("label"); v2 && v2->type == JsonVal::Str) nm = v2->str;
+            setParamName(pm, nm);
+            pm.min = 0.0f;
+            pm.max = 1.0f;
+            if (const JsonVal *v = po.get("min"); v && v->type == JsonVal::Num) pm.min = (float)v->num;
+            if (const JsonVal *v = po.get("max"); v && v->type == JsonVal::Num) pm.max = (float)v->num;
+            if (const JsonVal *v = po.get("def"); v && v->type == JsonVal::Num) pm.def = (float)v->num;
+            else if (const JsonVal *v2 = po.get("init"); v2 && v2->type == JsonVal::Num) pm.def = (float)v2->num;
+            else if (const JsonVal *v3 = po.get("default"); v3 && v3->type == JsonVal::Num) pm.def = (float)v3->num;
+            else pm.def = 0.5f * (pm.min + pm.max);
+            pm.cc = -1;
+            if (const JsonVal *v = po.get("cc"); v && v->type == JsonVal::Num) pm.cc = (int)v->num;
+            pm.idx = (int)i;
+            if (const JsonVal *v = po.get("idx"); v && v->type == JsonVal::Num) pm.idx = (int)v->num;
+            else if (const JsonVal *v2 = po.get("index"); v2 && v2->type == JsonVal::Num) pm.idx = (int)v2->num;
+            if (const JsonVal *v = po.get("hash"); v && v->type == JsonVal::Num) pm.hvHash = (uint32_t)v->num;
+            pm.hasMeta = true;
+
+            const std::string low = toLowerAscii(nm);
+            if (low == "freq" && freqIdx < 0) {
+                freqIdx = pm.idx;
+                freqMin = pm.min;
+                freqMax = pm.max > pm.min ? pm.max : 20000.0f;
+            } else if (low == "gain" && gainIdx < 0) {
+                gainIdx = pm.idx;
+                gainMin = pm.min;
+                gainMax = pm.max > pm.min ? pm.max : 1.0f;
+            } else if (low == "gate" && gateIdx < 0) {
+                gateIdx = pm.idx;
+            }
+        }
+    } else if (const JsonVal *uiArr = root.get("ui"); uiArr && uiArr->type == JsonVal::Arr) {
+        int slot = 0;
+        walkFaustUi(*uiArr, params, slot, freqIdx, freqMin, freqMax, gainIdx, gainMin, gainMax, gateIdx, 0);
+    } else if (const JsonVal *paramsObj = root.get("parameters"); paramsObj && paramsObj->type == JsonVal::Obj) {
+        const JsonVal *inObj = paramsObj->get("in");
+        const JsonVal *src = (inObj && inObj->type == JsonVal::Obj) ? inObj : paramsObj;
+        int slot = 0;
+        for (const auto &kv : src->obj) {
+            if (slot >= UserDspWasm::kNumParams) break;
+            if (kv.second.type != JsonVal::Obj) continue;
+            auto &pm = params[slot];
+            std::string nm = kv.first;
+            if (const JsonVal *d = kv.second.get("display"); d && d->type == JsonVal::Str && !d->str.empty()) {
+                nm = d->str;
+            }
+            setParamName(pm, nm);
+            pm.min = 0.0f;
+            pm.max = 1.0f;
+            if (const JsonVal *v = kv.second.get("min"); v && v->type == JsonVal::Num) pm.min = (float)v->num;
+            if (const JsonVal *v = kv.second.get("max"); v && v->type == JsonVal::Num) pm.max = (float)v->num;
+            if (const JsonVal *v = kv.second.get("default"); v && v->type == JsonVal::Num) pm.def = (float)v->num;
+            else pm.def = 0.5f * (pm.min + pm.max);
+            if (const JsonVal *v = kv.second.get("hash"); v && v->type == JsonVal::Num) pm.hvHash = (uint32_t)v->num;
+            pm.idx = slot;
+            pm.hasMeta = true;
+            slot++;
+        }
+    }
+}
+
+// ---- Zero-Alloc Host Fast-Math & Runtime Imports for wasm3 ----
+
+#define DEF_F32_UNARY(NAME, FN) \
+    m3ApiRawFunction(host_##NAME) { \
+        m3ApiReturnType(float); \
+        m3ApiGetArg(float, x); \
+        m3ApiReturn(FN(x)); \
+    }
+
+#define DEF_F32_BINARY(NAME, FN) \
+    m3ApiRawFunction(host_##NAME) { \
+        m3ApiReturnType(float); \
+        m3ApiGetArg(float, a); \
+        m3ApiGetArg(float, b); \
+        m3ApiReturn(FN(a, b)); \
+    }
+
+#define DEF_F64_UNARY(NAME, FN) \
+    m3ApiRawFunction(host_f64_##NAME) { \
+        m3ApiReturnType(double); \
+        m3ApiGetArg(double, x); \
+        m3ApiReturn(FN(x)); \
+    }
+
+#define DEF_F64_BINARY(NAME, FN) \
+    m3ApiRawFunction(host_f64_##NAME) { \
+        m3ApiReturnType(double); \
+        m3ApiGetArg(double, a); \
+        m3ApiGetArg(double, b); \
+        m3ApiReturn(FN(a, b)); \
+    }
+
+DEF_F32_UNARY(sinf, std::sinf)
+DEF_F32_UNARY(cosf, std::cosf)
+DEF_F32_UNARY(tanf, std::tanf)
+DEF_F32_UNARY(asinf, std::asinf)
+DEF_F32_UNARY(acosf, std::acosf)
+DEF_F32_UNARY(atanf, std::atanf)
+DEF_F32_UNARY(sinhf, std::sinhf)
+DEF_F32_UNARY(coshf, std::coshf)
+DEF_F32_UNARY(tanhf, std::tanhf)
+DEF_F32_UNARY(expf, std::expf)
+DEF_F32_UNARY(exp2f, std::exp2f)
+DEF_F32_UNARY(logf, std::logf)
+DEF_F32_UNARY(log2f, std::log2f)
+DEF_F32_UNARY(log10f, std::log10f)
+DEF_F32_UNARY(floorf, std::floorf)
+DEF_F32_UNARY(ceilf, std::ceilf)
+DEF_F32_UNARY(roundf, std::roundf)
+DEF_F32_UNARY(truncf, std::truncf)
+DEF_F32_UNARY(fabsf, std::fabsf)
+DEF_F32_UNARY(sqrtf, std::sqrtf)
+
+DEF_F32_BINARY(atan2f, std::atan2f)
+DEF_F32_BINARY(powf, std::powf)
+DEF_F32_BINARY(fmodf, std::fmodf)
+DEF_F32_BINARY(fminf, std::fminf)
+DEF_F32_BINARY(fmaxf, std::fmaxf)
+
+DEF_F64_UNARY(sin, std::sin)
+DEF_F64_UNARY(cos, std::cos)
+DEF_F64_UNARY(tan, std::tan)
+DEF_F64_UNARY(asin, std::asin)
+DEF_F64_UNARY(acos, std::acos)
+DEF_F64_UNARY(atan, std::atan)
+DEF_F64_UNARY(sinh, std::sinh)
+DEF_F64_UNARY(cosh, std::cosh)
+DEF_F64_UNARY(tanh, std::tanh)
+DEF_F64_UNARY(exp, std::exp)
+DEF_F64_UNARY(exp2, std::exp2)
+DEF_F64_UNARY(log, std::log)
+DEF_F64_UNARY(log2, std::log2)
+DEF_F64_UNARY(log10, std::log10)
+DEF_F64_UNARY(floor, std::floor)
+DEF_F64_UNARY(ceil, std::ceil)
+DEF_F64_UNARY(round, std::round)
+DEF_F64_UNARY(trunc, std::trunc)
+DEF_F64_UNARY(fabs, std::fabs)
+DEF_F64_UNARY(sqrt, std::sqrt)
+
+DEF_F64_BINARY(atan2, std::atan2)
+DEF_F64_BINARY(pow, std::pow)
+DEF_F64_BINARY(fmod, std::fmod)
+DEF_F64_BINARY(fmin, std::fmin)
+DEF_F64_BINARY(fmax, std::fmax)
+
+m3ApiRawFunction(host_emscripten_notify_memory_growth)
+{
+    m3ApiGetArg(int32_t, memIdx);
+    (void)memIdx;
+    m3ApiSuccess();
+}
+
+m3ApiRawFunction(host_abort)
+{
+    m3ApiTrap(m3Err_trapAbort);
+}
+
+void linkOptional(M3Module *mod, const char *moduleName, const char *fnName, const char *sig, M3RawCall fn)
+{
+    const M3Result r = m3_LinkRawFunction(mod, moduleName, fnName, sig, fn);
+    (void)r; // Ignore m3Err_functionLookupFailed for unused imports
+}
+
+void linkHostImports(M3Module *mod)
+{
+    if (!mod || mod->numFuncImports == 0) return;
+
+    struct Entry {
+        const char *name;
+        const char *sig;
+        M3RawCall fn;
+    };
+
+    static const Entry kEnvEntries[] = {
+        // f32 unary
+        {"sinf", "f(f)", host_sinf},
+        {"cosf", "f(f)", host_cosf},
+        {"tanf", "f(f)", host_tanf},
+        {"asinf", "f(f)", host_asinf},
+        {"acosf", "f(f)", host_acosf},
+        {"atanf", "f(f)", host_atanf},
+        {"sinhf", "f(f)", host_sinhf},
+        {"coshf", "f(f)", host_coshf},
+        {"tanhf", "f(f)", host_tanhf},
+        {"expf", "f(f)", host_expf},
+        {"exp2f", "f(f)", host_exp2f},
+        {"logf", "f(f)", host_logf},
+        {"log2f", "f(f)", host_log2f},
+        {"log10f", "f(f)", host_log10f},
+        {"floorf", "f(f)", host_floorf},
+        {"ceilf", "f(f)", host_ceilf},
+        {"roundf", "f(f)", host_roundf},
+        {"truncf", "f(f)", host_truncf},
+        {"fabsf", "f(f)", host_fabsf},
+        {"sqrtf", "f(f)", host_sqrtf},
+        // f32 binary
+        {"atan2f", "f(ff)", host_atan2f},
+        {"powf", "f(ff)", host_powf},
+        {"fmodf", "f(ff)", host_fmodf},
+        {"fminf", "f(ff)", host_fminf},
+        {"fmaxf", "f(ff)", host_fmaxf},
+        // f64 unary
+        {"sin", "F(F)", host_f64_sin},
+        {"cos", "F(F)", host_f64_cos},
+        {"tan", "F(F)", host_f64_tan},
+        {"asin", "F(F)", host_f64_asin},
+        {"acos", "F(F)", host_f64_acos},
+        {"atan", "F(F)", host_f64_atan},
+        {"sinh", "F(F)", host_f64_sinh},
+        {"cosh", "F(F)", host_f64_cosh},
+        {"tanh", "F(F)", host_f64_tanh},
+        {"exp", "F(F)", host_f64_exp},
+        {"exp2", "F(F)", host_f64_exp2},
+        {"log", "F(F)", host_f64_log},
+        {"log2", "F(F)", host_f64_log2},
+        {"log10", "F(F)", host_f64_log10},
+        {"floor", "F(F)", host_f64_floor},
+        {"ceil", "F(F)", host_f64_ceil},
+        {"round", "F(F)", host_f64_round},
+        {"trunc", "F(F)", host_f64_trunc},
+        {"fabs", "F(F)", host_f64_fabs},
+        {"sqrt", "F(F)", host_f64_sqrt},
+        // f64 binary
+        {"atan2", "F(FF)", host_f64_atan2},
+        {"pow", "F(FF)", host_f64_pow},
+        {"fmod", "F(FF)", host_f64_fmod},
+        {"fmin", "F(FF)", host_f64_fmin},
+        {"fmax", "F(FF)", host_f64_fmax},
+        // Emscripten / runtime stubs
+        {"emscripten_notify_memory_growth", "v(i)", host_emscripten_notify_memory_growth},
+        {"abort", nullptr, host_abort},
+        {"_abort", nullptr, host_abort},
+        {"__assert_fail", nullptr, host_abort},
+    };
+
+    for (const auto &e : kEnvEntries) {
+        linkOptional(mod, "env", e.name, e.sig, e.fn);
+    }
+    // Also link Math.* in case a Faust wasm build imports from "Math"
+    for (const auto &e : kEnvEntries) {
+        if (e.sig && e.sig[0] != 'v') {
+            linkOptional(mod, "Math", e.name, e.sig, e.fn);
+        }
+    }
+    linkOptional(mod, "Math", "abs", "F(F)", host_f64_fabs);
+    linkOptional(mod, "Math", "min", "F(FF)", host_f64_fmin);
+    linkOptional(mod, "Math", "max", "F(FF)", host_f64_fmax);
+}
+
+M3Function *findHvConstructor(M3Module *mod)
+{
+    if (!mod) return nullptr;
+    for (u32 i = 0; i < mod->numFunctions; ++i) {
+        M3Function *f = &mod->functions[i];
+        if (f->import.moduleUtf8 || f->import.fieldUtf8) continue;
+        for (int j = 0; j < f->numNames; ++j) {
+            const char *nm = f->names[j];
+            if (!nm) continue;
+            if (std::strcmp(nm, "hv_new") == 0) return f;
+            if (std::strncmp(nm, "hv_", 3) == 0 && endsWith(nm, "_new") && !endsWith(nm, "_new_with_options")) {
+                return f;
+            }
+        }
+    }
+    return nullptr;
+}
+
+uint32_t computeHvHash(M3Runtime *rt, M3Function *fnHash, uint32_t scratchOff, const char *str)
+{
+    if (!rt || !fnHash || !str || !str[0]) return 0;
+    uint32_t memBytes = 0;
+    uint8_t *mem = m3_GetMemory(rt, &memBytes, 0);
+    const size_t len = std::strlen(str);
+    if (!mem || scratchOff + len + 1 > memBytes) return 0;
+    std::memcpy(mem + scratchOff, str, len + 1);
+    uint32_t ptrArg = scratchOff;
+    const void *args[1] = {&ptrArg};
+    if (m3_Call(fnHash, 1, args) != nullptr) return 0;
+    uint32_t res = 0;
+    const void *rets[1] = {&res};
+    if (m3_GetResults(fnHash, 1, rets) != nullptr) return 0;
+    return res;
+}
+
+float midiNoteToHz(uint8_t note, float bendSemis)
+{
+    return 440.0f * std::pow(2.0f, (((float)note + bendSemis) - 69.0f) / 12.0f);
+}
+
+bool callFaustSetParam(M3Function *fn, bool isF64, uint32_t dspOff, int idx, float val)
+{
+    if (!fn || idx < 0) return true;
+    uint32_t iArg = (uint32_t)idx;
+    if (isF64) {
+        double dVal = (double)val;
+        const void *args[3] = {&dspOff, &iArg, &dVal};
+        return m3_Call(fn, 3, args) == nullptr;
+    } else {
+        float fVal = val;
+        const void *args[3] = {&dspOff, &iArg, &fVal};
+        return m3_Call(fn, 3, args) == nullptr;
+    }
+}
+
+float softClipTanh(float x)
+{
+    const float ax = std::fabs(x);
+    if (ax <= 0.85f) return x;
+    const float s = 0.85f + 0.15f * std::tanh((ax - 0.85f) / 0.15f);
+    return x < 0.0f ? -s : s;
 }
 
 } // namespace
@@ -112,27 +784,70 @@ bool UserDspWasm::loadFile(const char *path, char *err, uint32_t errCap)
         writeErr(err, errCap, "short read on wasm file");
         return false;
     }
+
+    // Optional companion .json sidecar (e.g. foo.wasm + foo.json for Faust/Heavy exports)
+    std::string sidecarJson;
+    std::string pStr(path);
+    const size_t dot = pStr.rfind('.');
+    if (dot != std::string::npos) {
+        const std::string jsonPath = pStr.substr(0, dot) + ".json";
+        if (FILE *jfp = std::fopen(jsonPath.c_str(), "rb")) {
+            std::fseek(jfp, 0, SEEK_END);
+            const long jsz = std::ftell(jfp);
+            std::fseek(jfp, 0, SEEK_SET);
+            if (jsz > 0 && jsz <= 512 * 1024) {
+                sidecarJson.resize((size_t)jsz);
+                if (std::fread(sidecarJson.data(), 1, (size_t)jsz, jfp) != (size_t)jsz) {
+                    sidecarJson.clear();
+                }
+            }
+            std::fclose(jfp);
+        }
+    }
+
     const char *slash = std::strrchr(path, '/');
     const char *lbl = slash ? slash + 1 : path;
-    return instantiate(std::move(buf), lbl, err, errCap);
+    return instantiate(std::move(buf), lbl, sidecarJson.empty() ? nullptr : sidecarJson.c_str(), err, errCap);
 }
 
 bool UserDspWasm::loadBytes(const uint8_t *bytes, uint32_t len, const char *label, char *err, uint32_t errCap)
+{
+    return loadBytes(bytes, len, label, nullptr, err, errCap);
+}
+
+bool UserDspWasm::loadBytes(const uint8_t *bytes, uint32_t len, const char *label, const char *metaJson, char *err, uint32_t errCap)
 {
     if (!bytes || len < 8 || len > kMaxFileBytes) {
         writeErr(err, errCap, "invalid wasm buffer size");
         return false;
     }
     std::vector<uint8_t> buf(bytes, bytes + len);
-    return instantiate(std::move(buf), label ? label : "memory.wasm", err, errCap);
+    return instantiate(std::move(buf), label ? label : "memory.wasm", metaJson, err, errCap);
 }
 
-bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, char *err, uint32_t errCap)
+bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, const char *metaJson, char *err, uint32_t errCap)
 {
     auto *next = new Instance();
     next->wasmBytes = std::move(bytes);
     next->hash = fnv1a32(next->wasmBytes.data(), next->wasmBytes.size());
     next->label = label ? label : "user.wasm";
+
+    // Parse embedded ".felucca_meta" custom section and/or caller-supplied metaJson
+    const std::string embeddedMeta = extractFeluccaMetaSection(next->wasmBytes.data(), next->wasmBytes.size());
+    if (!embeddedMeta.empty()) {
+        applyMetaJson(
+            embeddedMeta, next->metaName, next->metaDspSize, next->paramMeta,
+            next->faustFreqIdx, next->faustFreqMin, next->faustFreqMax,
+            next->faustGainIdx, next->faustGainMin, next->faustGainMax,
+            next->faustGateIdx);
+    }
+    if (metaJson && metaJson[0]) {
+        applyMetaJson(
+            std::string(metaJson), next->metaName, next->metaDspSize, next->paramMeta,
+            next->faustFreqIdx, next->faustFreqMin, next->faustFreqMax,
+            next->faustGainIdx, next->faustGainMin, next->faustGainMax,
+            next->faustGateIdx);
+    }
 
     next->env = m3_NewEnvironment();
     if (!next->env) {
@@ -163,6 +878,9 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
     }
     next->mod = mod;
 
+    // Link host fast-math & Emscripten stubs after m3_LoadModule (requires mod->runtime) and before CompileModule
+    linkHostImports(mod);
+
     res = m3_CompileModule(mod);
     if (res) {
         writeErr(err, errCap, res);
@@ -170,80 +888,304 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
         return false;
     }
 
-    // Validate exported ABI functions
-    if (m3_FindFunction(&next->fnInit, next->rt, "fl_dsp_init") != nullptr ||
-        m3_FindFunction(&next->fnSetParam, next->rt, "fl_dsp_set_param") != nullptr ||
-        m3_FindFunction(&next->fnProcess, next->rt, "fl_dsp_process") != nullptr) {
-        writeErr(err, errCap, "missing required ABI exports (fl_dsp_init/fl_dsp_set_param/fl_dsp_process)");
-        delete next;
-        return false;
-    }
+    // ---- Triple ABI Auto-Detection ----
+    // 1) ABI_FELUCCA
+    M3Function *flInit = nullptr, *flSetParam = nullptr, *flProc = nullptr;
+    if (m3_FindFunction(&flInit, next->rt, "fl_dsp_init") == nullptr &&
+        m3_FindFunction(&flSetParam, next->rt, "fl_dsp_set_param") == nullptr &&
+        m3_FindFunction(&flProc, next->rt, "fl_dsp_process") == nullptr) {
+        const M3ValueType initArgs[1] = {c_m3Type_i32};
+        const M3ValueType paramArgs[2] = {c_m3Type_i32, c_m3Type_f32};
+        const M3ValueType procArgs[5] = {c_m3Type_i32, c_m3Type_i32, c_m3Type_i32, c_m3Type_i32, c_m3Type_i32};
+        if (!checkSignature(flInit, 1, initArgs, 0) ||
+            !checkSignature(flSetParam, 2, paramArgs, 0) ||
+            !checkSignature(flProc, 5, procArgs, 0)) {
+            writeErr(err, errCap, "ABI signature mismatch on fl_dsp_* exports");
+            delete next;
+            return false;
+        }
+        next->abi = kAbiFelucca;
+        next->fnInit = flInit;
+        next->fnSetParam = flSetParam;
+        next->fnProcess = flProc;
 
-    const M3ValueType initArgs[1] = {c_m3Type_i32};
-    const M3ValueType paramArgs[2] = {c_m3Type_i32, c_m3Type_f32};
-    const M3ValueType procArgs[5] = {c_m3Type_i32, c_m3Type_i32, c_m3Type_i32, c_m3Type_i32, c_m3Type_i32};
-    if (!checkSignature(next->fnInit, 1, initArgs, 0) ||
-        !checkSignature(next->fnSetParam, 2, paramArgs, 0) ||
-        !checkSignature(next->fnProcess, 5, procArgs, 0)) {
-        writeErr(err, errCap, "ABI signature mismatch on fl_dsp_* exports");
-        delete next;
-        return false;
+        M3Function *flMidi = nullptr;
+        const M3ValueType midiArgs[3] = {c_m3Type_i32, c_m3Type_i32, c_m3Type_i32};
+        if (m3_FindFunction(&flMidi, next->rt, "fl_dsp_midi") == nullptr &&
+            checkSignature(flMidi, 3, midiArgs, 0)) {
+            next->fnMidi = flMidi;
+        }
+    } else if (M3Function *hvNew = findHvConstructor(mod)) {
+        // 2) ABI_HVCC_HEAVY
+        M3Function *hvProc = nullptr;
+        bool isInline = false;
+        if (m3_FindFunction(&hvProc, next->rt, "hv_process") != nullptr) {
+            if (m3_FindFunction(&hvProc, next->rt, "hv_processInline") == nullptr) {
+                isInline = true;
+            }
+        }
+        if (!hvProc) {
+            writeErr(err, errCap, "Heavy module missing hv_process / hv_processInline");
+            delete next;
+            return false;
+        }
+        const bool newSigOk =
+            m3_GetArgCount(hvNew) == 1 && m3_GetRetCount(hvNew) == 1 &&
+            m3_GetRetType(hvNew, 0) == c_m3Type_i32 &&
+            (m3_GetArgType(hvNew, 0) == c_m3Type_f64 ||
+             m3_GetArgType(hvNew, 0) == c_m3Type_f32 ||
+             m3_GetArgType(hvNew, 0) == c_m3Type_i32);
+        const M3ValueType hvProcArgs[4] = {c_m3Type_i32, c_m3Type_i32, c_m3Type_i32, c_m3Type_i32};
+        const uint32_t procRets = m3_GetRetCount(hvProc);
+        const bool procSigOk =
+            (procRets == 0 || (procRets == 1 && m3_GetRetType(hvProc, 0) == c_m3Type_i32)) &&
+            checkSignature(hvProc, 4, hvProcArgs, procRets);
+        if (!newSigOk || !procSigOk) {
+            writeErr(err, errCap, "ABI signature mismatch on Heavy hv_* exports");
+            delete next;
+            return false;
+        }
+        next->abi = kAbiHvccHeavy;
+        next->fnHvNew = hvNew;
+        next->fnHvProcess = hvProc;
+        next->hvProcessInline = isInline;
+        next->hvProcessHasRet = (procRets == 1);
+
+        M3Function *fn = nullptr;
+        const M3ValueType s2hArgs[1] = {c_m3Type_i32};
+        if (m3_FindFunction(&fn, next->rt, "hv_stringToHash") == nullptr &&
+            checkSignature(fn, 1, s2hArgs, 1) && m3_GetRetType(fn, 0) == c_m3Type_i32) {
+            next->fnHvStringToHash = fn;
+        }
+        fn = nullptr;
+        const M3ValueType sfArgs[3] = {c_m3Type_i32, c_m3Type_i32, c_m3Type_f32};
+        if (m3_FindFunction(&fn, next->rt, "hv_sendFloatToReceiver") == nullptr &&
+            checkSignature(fn, 3, sfArgs, 0)) {
+            next->fnHvSendFloat = fn;
+        }
+        fn = nullptr;
+        const M3ValueType sbArgs[2] = {c_m3Type_i32, c_m3Type_i32};
+        if (m3_FindFunction(&fn, next->rt, "hv_sendBangToReceiver") == nullptr &&
+            checkSignature(fn, 2, sbArgs, 0)) {
+            next->fnHvSendBang = fn;
+        }
+        fn = nullptr;
+        if (m3_FindFunction(&fn, next->rt, "hv_sendMessageToReceiverV") == nullptr &&
+            m3_GetArgCount(fn) == 5 && m3_GetRetCount(fn) <= 1 &&
+            m3_GetArgType(fn, 0) == c_m3Type_i32 && m3_GetArgType(fn, 1) == c_m3Type_i32 &&
+            (m3_GetArgType(fn, 2) == c_m3Type_f64 || m3_GetArgType(fn, 2) == c_m3Type_f32) &&
+            m3_GetArgType(fn, 3) == c_m3Type_i32 && m3_GetArgType(fn, 4) == c_m3Type_i32) {
+            next->fnHvSendMsgV = fn;
+            next->hvMsgVTsF64 = (m3_GetArgType(fn, 2) == c_m3Type_f64);
+        }
+        fn = nullptr;
+        if (m3_FindFunction(&fn, next->rt, "hv_sendMessageToReceiverFF") == nullptr &&
+            m3_GetArgCount(fn) == 5 && m3_GetRetCount(fn) <= 1 &&
+            m3_GetArgType(fn, 0) == c_m3Type_i32 && m3_GetArgType(fn, 1) == c_m3Type_i32 &&
+            (m3_GetArgType(fn, 2) == c_m3Type_f64 || m3_GetArgType(fn, 2) == c_m3Type_f32) &&
+            m3_GetArgType(fn, 3) == c_m3Type_f32 && m3_GetArgType(fn, 4) == c_m3Type_f32) {
+            next->fnHvSendMsgFF = fn;
+            next->hvMsgFFTsF64 = (m3_GetArgType(fn, 2) == c_m3Type_f64);
+        }
+        fn = nullptr;
+        if (m3_FindFunction(&fn, next->rt, "hv_sendMessageToReceiverFFF") == nullptr &&
+            m3_GetArgCount(fn) == 6 && m3_GetRetCount(fn) <= 1 &&
+            m3_GetArgType(fn, 0) == c_m3Type_i32 && m3_GetArgType(fn, 1) == c_m3Type_i32 &&
+            (m3_GetArgType(fn, 2) == c_m3Type_f64 || m3_GetArgType(fn, 2) == c_m3Type_f32) &&
+            m3_GetArgType(fn, 3) == c_m3Type_f32 && m3_GetArgType(fn, 4) == c_m3Type_f32 &&
+            m3_GetArgType(fn, 5) == c_m3Type_f32) {
+            next->fnHvSendMsgFFF = fn;
+            next->hvMsgFFFTsF64 = (m3_GetArgType(fn, 2) == c_m3Type_f64);
+        }
+        fn = nullptr;
+        const M3ValueType chArgs[1] = {c_m3Type_i32};
+        if (m3_FindFunction(&fn, next->rt, "hv_getNumInputChannels") == nullptr &&
+            checkSignature(fn, 1, chArgs, 1) && m3_GetRetType(fn, 0) == c_m3Type_i32) {
+            next->fnHvNumIn = fn;
+        }
+        fn = nullptr;
+        if (m3_FindFunction(&fn, next->rt, "hv_getNumOutputChannels") == nullptr &&
+            checkSignature(fn, 1, chArgs, 1) && m3_GetRetType(fn, 0) == c_m3Type_i32) {
+            next->fnHvNumOut = fn;
+        }
+    } else {
+        // 3) ABI_FAUST_WASM
+        M3Function *fInit = nullptr, *fCompute = nullptr, *fSetParam = nullptr;
+        if (m3_FindFunction(&fInit, next->rt, "init") != nullptr) {
+            (void)m3_FindFunction(&fInit, next->rt, "instanceInit");
+        }
+        (void)m3_FindFunction(&fCompute, next->rt, "compute");
+        (void)m3_FindFunction(&fSetParam, next->rt, "setParamValue");
+
+        const M3ValueType fInitArgs[2] = {c_m3Type_i32, c_m3Type_i32};
+        const M3ValueType fCompArgs[4] = {c_m3Type_i32, c_m3Type_i32, c_m3Type_i32, c_m3Type_i32};
+        const bool fSetOk =
+            fSetParam && m3_GetArgCount(fSetParam) == 3 && m3_GetRetCount(fSetParam) == 0 &&
+            m3_GetArgType(fSetParam, 0) == c_m3Type_i32 &&
+            m3_GetArgType(fSetParam, 1) == c_m3Type_i32 &&
+            (m3_GetArgType(fSetParam, 2) == c_m3Type_f32 || m3_GetArgType(fSetParam, 2) == c_m3Type_f64);
+
+        if (!fInit || !fCompute || !fSetParam ||
+            !checkSignature(fInit, 2, fInitArgs, 0) ||
+            !checkSignature(fCompute, 4, fCompArgs, 0) ||
+            !fSetOk) {
+            writeErr(err, errCap, "missing required ABI exports (fl_dsp_*, hv_*, or faust wasm)");
+            delete next;
+            return false;
+        }
+        next->abi = kAbiFaustWasm;
+        next->fnFaustInit = fInit;
+        next->fnFaustCompute = fCompute;
+        next->fnFaustSetParam = fSetParam;
+        next->faustParamF64 = (m3_GetArgType(fSetParam, 2) == c_m3Type_f64);
+
+        M3Function *fn = nullptr;
+        const M3ValueType cInitArgs[1] = {c_m3Type_i32};
+        if (m3_FindFunction(&fn, next->rt, "classInit") == nullptr && checkSignature(fn, 1, cInitArgs, 0)) {
+            next->fnFaustClassInit = fn;
+        }
+        fn = nullptr;
+        if (m3_FindFunction(&fn, next->rt, "getNumInputs") == nullptr &&
+            checkSignature(fn, 1, cInitArgs, 1) && m3_GetRetType(fn, 0) == c_m3Type_i32) {
+            next->fnFaustGetNumIn = fn;
+        }
+        fn = nullptr;
+        if (m3_FindFunction(&fn, next->rt, "getNumOutputs") == nullptr &&
+            checkSignature(fn, 1, cInitArgs, 1) && m3_GetRetType(fn, 0) == c_m3Type_i32) {
+            next->fnFaustGetNumOut = fn;
+        }
+        fn = nullptr;
+        if (m3_FindFunction(&fn, next->rt, "getSize") == nullptr &&
+            m3_GetArgCount(fn) == 0 && m3_GetRetCount(fn) == 1 && m3_GetRetType(fn, 0) == c_m3Type_i32) {
+            next->fnFaustGetSize = fn;
+        }
     }
 
     uint32_t memBytes = 0;
     uint8_t *mem = m3_GetMemory(next->rt, &memBytes, 0);
-    const uint32_t scratchBytes = 4u * kMaxBlockFrames * (uint32_t)sizeof(float); // 8192 B
-    if (!mem || memBytes < scratchBytes + 4096u) {
-        writeErr(err, errCap, "exported linear memory missing or smaller than 12 KiB");
+    const uint32_t stride = kMaxBlockFrames * (uint32_t)sizeof(float); // 2048 B
+    const uint32_t scratchTotal = 5u * stride + 64u + 64u + 512u;     // 10880 B
+    if (!mem || memBytes < scratchTotal + 2048u) {
+        writeErr(err, errCap, "exported linear memory missing or too small");
         delete next;
         return false;
     }
 
-    // Place audio scratch buffers safely in linear memory:
-    // 1) Optional fl_dsp_alloc(i32)->i32
-    // 2) __heap_base global if within bounds
-    // 3) Top of linear memory (memBytes - 8192)
-    uint32_t scratchBase = memBytes - scratchBytes;
-    M3Function *fnAlloc = nullptr;
-    if (m3_FindFunction(&fnAlloc, next->rt, "fl_dsp_alloc") == nullptr && fnAlloc != nullptr) {
-        const M3ValueType allocArg[1] = {c_m3Type_i32};
-        if (checkSignature(fnAlloc, 1, allocArg, 1) && m3_GetRetType(fnAlloc, 0) == c_m3Type_i32) {
-            uint32_t req = scratchBytes;
-            const void *args[1] = {&req};
-            if (m3_Call(fnAlloc, 1, args) == nullptr) {
-                uint32_t ptr = 0;
-                const void *rets[1] = {&ptr};
-                if (m3_GetResults(fnAlloc, 1, rets) == nullptr && ptr >= 64 && ptr + scratchBytes <= memBytes) {
-                    scratchBase = ptr;
+    uint32_t scratchBase = memBytes - scratchTotal;
+    if (next->abi == kAbiFelucca) {
+        M3Function *fnAlloc = nullptr;
+        if (m3_FindFunction(&fnAlloc, next->rt, "fl_dsp_alloc") == nullptr && fnAlloc != nullptr) {
+            const M3ValueType allocArg[1] = {c_m3Type_i32};
+            if (checkSignature(fnAlloc, 1, allocArg, 1) && m3_GetRetType(fnAlloc, 0) == c_m3Type_i32) {
+                uint32_t req = scratchTotal;
+                const void *args[1] = {&req};
+                if (m3_Call(fnAlloc, 1, args) == nullptr) {
+                    uint32_t ptr = 0;
+                    const void *rets[1] = {&ptr};
+                    if (m3_GetResults(fnAlloc, 1, rets) == nullptr && ptr >= 64 && ptr + scratchTotal <= memBytes) {
+                        scratchBase = ptr;
+                    }
+                }
+            }
+        } else if (M3Global *hb = m3_FindGlobal(mod, "__heap_base")) {
+            M3TaggedValue tv{};
+            if (m3_GetGlobal(hb, &tv) == nullptr && tv.type == c_m3Type_i32) {
+                const uint32_t aligned = (tv.value.i32 + 15u) & ~15u;
+                if (aligned >= 64 && aligned + scratchTotal <= memBytes) {
+                    scratchBase = aligned;
                 }
             }
         }
-    } else if (M3Global *hb = m3_FindGlobal(mod, "__heap_base")) {
-        M3TaggedValue tv{};
-        if (m3_GetGlobal(hb, &tv) == nullptr && tv.type == c_m3Type_i32) {
-            const uint32_t aligned = (tv.value.i32 + 15u) & ~15u;
-            if (aligned >= 64 && aligned + scratchBytes <= memBytes) {
-                scratchBase = aligned;
+    } else if (next->abi == kAbiFaustWasm) {
+        uint32_t dspSize = next->metaDspSize > 0 ? next->metaDspSize : 4096u;
+        if (next->fnFaustGetSize) {
+            if (m3_Call(next->fnFaustGetSize, 0, nullptr) == nullptr) {
+                uint32_t szRet = 0;
+                const void *rets[1] = {&szRet};
+                if (m3_GetResults(next->fnFaustGetSize, 1, rets) == nullptr && szRet > 0) {
+                    dspSize = szRet;
+                }
             }
         }
+        dspSize = (dspSize + 15u) & ~15u;
+        next->faustDspSize = dspSize;
+
+        uint32_t voiceBase = 4096u;
+        if (M3Global *hb = m3_FindGlobal(mod, "__heap_base")) {
+            M3TaggedValue tv{};
+            if (m3_GetGlobal(hb, &tv) == nullptr && tv.type == c_m3Type_i32 && tv.value.i32 >= 64) {
+                voiceBase = (tv.value.i32 + 15u) & ~15u;
+            }
+        }
+
+        const bool polyCapable = (next->faustFreqIdx >= 0 || next->faustGateIdx >= 0);
+        int wantVoices = polyCapable ? std::clamp(polyVoices_.load(std::memory_order_relaxed), 1, kMaxPolyVoices) : 1;
+        uint32_t needBytes = voiceBase + (uint32_t)wantVoices * dspSize + scratchTotal;
+        if (needBytes > memBytes) {
+            const uint32_t needPages = (needBytes + d_m3MemPageSize - 1u) / d_m3MemPageSize;
+            if (ResizeMemory(next->rt, needPages) == nullptr) {
+                mem = m3_GetMemory(next->rt, &memBytes, 0);
+            }
+        }
+        while (wantVoices > 1 && voiceBase + (uint32_t)wantVoices * dspSize + scratchTotal > memBytes) {
+            wantVoices--;
+        }
+        if (voiceBase + (uint32_t)wantVoices * dspSize + scratchTotal > memBytes) {
+            if (mod->numDataSegments == 0 && (uint32_t)wantVoices * dspSize + scratchTotal <= memBytes) {
+                voiceBase = 0;
+            } else {
+                writeErr(err, errCap, "insufficient wasm linear memory for Faust DSP");
+                delete next;
+                return false;
+            }
+        }
+        next->effectiveVoices = wantVoices;
+        for (int v = 0; v < wantVoices; v++) {
+            next->faustVoiceOff[v] = voiceBase + (uint32_t)v * dspSize;
+            std::memset(mem + next->faustVoiceOff[v], 0, dspSize);
+        }
+        scratchBase = voiceBase + (uint32_t)wantVoices * dspSize;
     }
 
-    const uint32_t stride = kMaxBlockFrames * (uint32_t)sizeof(float);
     next->inLOff = scratchBase;
     next->inROff = scratchBase + stride;
     next->outLOff = scratchBase + stride * 2u;
     next->outROff = scratchBase + stride * 3u;
+    next->extraBufOff = scratchBase + stride * 4u;
+    next->inPtrsOff = scratchBase + stride * 5u;
+    next->outPtrsOff = next->inPtrsOff + 64u;
+    next->scratchOff = next->outPtrsOff + 64u;
+
+    // Seed normalized params from metadata defaults when provided
+    for (int i = 0; i < kNumParams; i++) {
+        if (next->paramMeta[i].hasMeta) {
+            const auto &pm = next->paramMeta[i];
+            float v01 = (pm.max > pm.min) ? (pm.def - pm.min) / (pm.max - pm.min) : pm.def;
+            params_[i].store(std::clamp(v01, 0.0f, 1.0f), std::memory_order_relaxed);
+            paramDirty_[i].store(false, std::memory_order_relaxed);
+        }
+    }
 
     const int sr = sr_.load(std::memory_order_relaxed);
-    applyInitAndParamsLocked(*next, sr);
+    if (!applyInitAndParamsLocked(*next, sr)) {
+        writeErr(err, errCap, lastError_.empty() ? "dsp init failed" : lastError_.c_str());
+        delete next;
+        return false;
+    }
 
     Instance *old = nullptr;
     {
         std::lock_guard<std::mutex> lk(mu_);
         old = inst_;
         inst_ = next;
+        abi_.store(next->abi, std::memory_order_relaxed);
         moduleHash_.store(next->hash, std::memory_order_relaxed);
         trapped_.store(false, std::memory_order_relaxed);
+        midiRxCount_.store(0, std::memory_order_relaxed);
+        lastBlockUs_.store(0, std::memory_order_relaxed);
+        maxBlockUs_.store(0, std::memory_order_relaxed);
+        dcXL_ = dcYL_ = dcXR_ = dcYR_ = 0.0f;
+        clearMidiQueue();
         lastError_.clear();
         loaded_.store(true, std::memory_order_release);
     }
@@ -252,30 +1194,175 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
     return true;
 }
 
-void UserDspWasm::applyInitAndParamsLocked(Instance &inst, int sr)
+bool UserDspWasm::setParamLocked(Instance &inst, int idx, float v01)
 {
-    uint32_t srArg = (uint32_t)(sr > 0 ? sr : 48000);
-    const void *initArgs[1] = {&srArg};
-    M3Result res = m3_Call(inst.fnInit, 1, initArgs);
-    if (res) {
-        trapped_.store(true, std::memory_order_relaxed);
-        trapCount_.fetch_add(1, std::memory_order_relaxed);
-        lastError_ = res;
-        return;
-    }
-    for (int i = 0; i < kNumParams; i++) {
-        uint32_t idxArg = (uint32_t)i;
-        float valArg = params_[i].load(std::memory_order_relaxed);
+    if (idx < 0 || idx >= kNumParams) return true;
+    v01 = std::clamp(v01, 0.0f, 1.0f);
+
+    if (inst.abi == kAbiFelucca) {
+        uint32_t idxArg = (uint32_t)idx;
+        float valArg = v01;
         const void *pArgs[2] = {&idxArg, &valArg};
-        res = m3_Call(inst.fnSetParam, 2, pArgs);
+        M3Result r = m3_Call(inst.fnSetParam, 2, pArgs);
+        if (r) {
+            lastError_ = r;
+            return false;
+        }
+        return true;
+    }
+
+    if (inst.abi == kAbiHvccHeavy) {
+        if (!inst.fnHvSendFloat || inst.hvCtxOff == 0) return true;
+        const auto &pm = inst.paramMeta[idx];
+        if (!pm.hasMeta || pm.hvHash == 0) return true;
+        const float mapped = (pm.max > pm.min) ? (pm.min + v01 * (pm.max - pm.min)) : v01;
+        uint32_t ctxArg = inst.hvCtxOff;
+        uint32_t hashArg = pm.hvHash;
+        float valArg = mapped;
+        const void *args[3] = {&ctxArg, &hashArg, &valArg};
+        M3Result r = m3_Call(inst.fnHvSendFloat, 3, args);
+        if (r) {
+            lastError_ = r;
+            return false;
+        }
+        return true;
+    }
+
+    if (inst.abi == kAbiFaustWasm) {
+        const auto &pm = inst.paramMeta[idx];
+        if (!pm.hasMeta || pm.idx < 0) return true;
+        const float mapped = (pm.max > pm.min) ? (pm.min + v01 * (pm.max - pm.min)) : v01;
+        for (int v = 0; v < inst.effectiveVoices; v++) {
+            if (!callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[v], pm.idx, mapped)) {
+                lastError_ = "faust setParamValue trapped";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    return true;
+}
+
+bool UserDspWasm::applyInitAndParamsLocked(Instance &inst, int sr)
+{
+    const int safeSr = sr > 0 ? sr : 48000;
+    dcXL_ = dcYL_ = dcXR_ = dcYR_ = 0.0f;
+
+    if (inst.abi == kAbiFelucca) {
+        uint32_t srArg = (uint32_t)safeSr;
+        const void *initArgs[1] = {&srArg};
+        M3Result res = m3_Call(inst.fnInit, 1, initArgs);
         if (res) {
-            trapped_.store(true, std::memory_order_relaxed);
-            trapCount_.fetch_add(1, std::memory_order_relaxed);
             lastError_ = res;
-            return;
+            return false;
+        }
+    } else if (inst.abi == kAbiHvccHeavy) {
+        if (inst.hvCtxOff == 0) {
+            double srD = (double)safeSr;
+            float srF = (float)safeSr;
+            uint32_t srI = (uint32_t)safeSr;
+            const M3ValueType argT = m3_GetArgType(inst.fnHvNew, 0);
+            const void *args[1] = {argT == c_m3Type_f64 ? (const void *)&srD :
+                                   argT == c_m3Type_f32 ? (const void *)&srF : (const void *)&srI};
+            M3Result res = m3_Call(inst.fnHvNew, 1, args);
+            if (res) {
+                lastError_ = res;
+                return false;
+            }
+            uint32_t ctx = 0;
+            const void *rets[1] = {&ctx};
+            res = m3_GetResults(inst.fnHvNew, 1, rets);
+            if (res || ctx == 0) {
+                lastError_ = res ? res : "hv_new returned null context";
+                return false;
+            }
+            inst.hvCtxOff = ctx;
+
+            if (inst.fnHvStringToHash) {
+                inst.hvNoteInHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_notein");
+                inst.hvCtlInHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_ctlin");
+                inst.hvBendInHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_bendin");
+                inst.hvTouchInHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_touchin");
+                inst.hvPolyTouchInHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_polytouchin");
+                inst.hvPgmInHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_pgmin");
+                inst.hvMidiInHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_midiin");
+                for (int i = 0; i < kNumParams; i++) {
+                    if (inst.paramMeta[i].hasMeta && inst.paramMeta[i].hvHash == 0 && inst.paramMeta[i].name[0]) {
+                        inst.paramMeta[i].hvHash = computeHvHash(
+                            inst.rt, inst.fnHvStringToHash, inst.scratchOff, inst.paramMeta[i].name);
+                    }
+                }
+            }
+            if (inst.fnHvNumIn) {
+                const void *cArgs[1] = {&inst.hvCtxOff};
+                if (m3_Call(inst.fnHvNumIn, 1, cArgs) == nullptr) {
+                    int32_t nin = 2;
+                    const void *rets[1] = {&nin};
+                    if (m3_GetResults(inst.fnHvNumIn, 1, rets) == nullptr && nin >= 0) {
+                        inst.hvNumIn = std::clamp(nin, 0, 8);
+                    }
+                }
+            }
+            if (inst.fnHvNumOut) {
+                const void *cArgs[1] = {&inst.hvCtxOff};
+                if (m3_Call(inst.fnHvNumOut, 1, cArgs) == nullptr) {
+                    int32_t nout = 2;
+                    const void *rets[1] = {&nout};
+                    if (m3_GetResults(inst.fnHvNumOut, 1, rets) == nullptr && nout >= 0) {
+                        inst.hvNumOut = std::clamp(nout, 0, 8);
+                    }
+                }
+            }
+        }
+    } else if (inst.abi == kAbiFaustWasm) {
+        if (inst.fnFaustClassInit) {
+            uint32_t srArg = (uint32_t)safeSr;
+            const void *args[1] = {&srArg};
+            if (M3Result r = m3_Call(inst.fnFaustClassInit, 1, args)) {
+                lastError_ = r;
+                return false;
+            }
+        }
+        for (int v = 0; v < inst.effectiveVoices; v++) {
+            uint32_t dspArg = inst.faustVoiceOff[v];
+            uint32_t srArg = (uint32_t)safeSr;
+            const void *args[2] = {&dspArg, &srArg};
+            if (M3Result r = m3_Call(inst.fnFaustInit, 2, args)) {
+                lastError_ = r;
+                return false;
+            }
+            inst.voices[v] = FaustVoice{};
+        }
+        if (inst.fnFaustGetNumIn) {
+            const void *args[1] = {&inst.faustVoiceOff[0]};
+            if (m3_Call(inst.fnFaustGetNumIn, 1, args) == nullptr) {
+                int32_t nin = 0;
+                const void *rets[1] = {&nin};
+                if (m3_GetResults(inst.fnFaustGetNumIn, 1, rets) == nullptr) {
+                    inst.faustNumInputs = std::clamp(nin, 0, 16);
+                }
+            }
+        }
+        if (inst.fnFaustGetNumOut) {
+            const void *args[1] = {&inst.faustVoiceOff[0]};
+            if (m3_Call(inst.fnFaustGetNumOut, 1, args) == nullptr) {
+                int32_t nout = 2;
+                const void *rets[1] = {&nout};
+                if (m3_GetResults(inst.fnFaustGetNumOut, 1, rets) == nullptr) {
+                    inst.faustNumOutputs = std::clamp(nout, 0, 16);
+                }
+            }
+        }
+    }
+
+    for (int i = 0; i < kNumParams; i++) {
+        if (!setParamLocked(inst, i, params_[i].load(std::memory_order_relaxed))) {
+            return false;
         }
         paramDirty_[i].store(false, std::memory_order_relaxed);
     }
+    return true;
 }
 
 void UserDspWasm::unload()
@@ -286,8 +1373,14 @@ void UserDspWasm::unload()
         loaded_.store(false, std::memory_order_release);
         old = inst_;
         inst_ = nullptr;
+        abi_.store(kAbiFelucca, std::memory_order_relaxed);
         moduleHash_.store(0, std::memory_order_relaxed);
         trapped_.store(false, std::memory_order_relaxed);
+        midiRxCount_.store(0, std::memory_order_relaxed);
+        lastBlockUs_.store(0, std::memory_order_relaxed);
+        maxBlockUs_.store(0, std::memory_order_relaxed);
+        dcXL_ = dcYL_ = dcXR_ = dcYR_ = 0.0f;
+        clearMidiQueue();
         lastError_.clear();
     }
     delete old;
@@ -316,6 +1409,294 @@ float UserDspWasm::param(int idx) const
     return params_[idx].load(std::memory_order_relaxed);
 }
 
+void UserDspWasm::setChannelFilter(int ch)
+{
+    const int clamped = (ch < 0 || ch > kChannelMpe) ? kChannelAll : ch;
+    channelFilter_.store(clamped, std::memory_order_relaxed);
+}
+
+void UserDspWasm::setPolyVoices(int voices)
+{
+    const int clamped = voices <= 1 ? 1 : (voices <= 2 ? 2 : 4);
+    polyVoices_.store(clamped, std::memory_order_relaxed);
+}
+
+void UserDspWasm::setDryWet(float mix01)
+{
+    dryWet_.store(std::clamp(mix01, 0.0f, 1.0f), std::memory_order_relaxed);
+}
+
+bool UserDspWasm::pushMidi(uint8_t status, uint8_t d1, uint8_t d2)
+{
+    if (!(status & 0x80u)) return false;
+    while (midiPushLock_.test_and_set(std::memory_order_acquire)) {
+    }
+    const uint32_t w = midiW_.load(std::memory_order_relaxed);
+    const uint32_t r = midiR_.load(std::memory_order_acquire);
+    bool pushed = false;
+    if (w - r < kMidiQueueSize) {
+        midiQ_[w % kMidiQueueSize] = MidiEvent{status, (uint8_t)(d1 & 0x7Fu), (uint8_t)(d2 & 0x7Fu)};
+        midiW_.store(w + 1, std::memory_order_release);
+        pushed = true;
+    }
+    midiPushLock_.clear(std::memory_order_release);
+    return pushed;
+}
+
+bool UserDspWasm::popMidi(MidiEvent &ev)
+{
+    const uint32_t r = midiR_.load(std::memory_order_relaxed);
+    if (r == midiW_.load(std::memory_order_acquire)) return false;
+    ev = midiQ_[r % kMidiQueueSize];
+    midiR_.store(r + 1, std::memory_order_release);
+    return true;
+}
+
+void UserDspWasm::clearMidiQueue()
+{
+    const uint32_t w = midiW_.load(std::memory_order_acquire);
+    midiR_.store(w, std::memory_order_release);
+}
+
+void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
+{
+    const uint8_t st = ev.status;
+    const uint8_t d1 = ev.d1;
+    const uint8_t d2 = ev.d2;
+
+    // Channel filter (system realtime >= 0xF0 always passes; channel 0 = ALL, 1..16 = ch+1, 17 = MPE)
+    if (st < 0xF0u) {
+        const int cf = channelFilter_.load(std::memory_order_relaxed);
+        const int ch1 = (int)(st & 0x0Fu) + 1;
+        if (cf >= 1 && cf <= 16 && ch1 != cf) {
+            return;
+        }
+    }
+    midiRxCount_.fetch_add(1, std::memory_order_relaxed);
+
+    const uint8_t cmd = st & 0xF0u;
+    const uint8_t ch0 = st & 0x0Fu;
+
+    // CC -> metadata mapped param update (applies across all 3 ABIs when metadata declares cc)
+    if (cmd == 0xB0u) {
+        const float v01 = (float)d2 / 127.0f;
+        for (int i = 0; i < kNumParams; i++) {
+            if (inst.paramMeta[i].hasMeta && inst.paramMeta[i].cc == (int)d1) {
+                params_[i].store(v01, std::memory_order_relaxed);
+                (void)setParamLocked(inst, i, v01);
+            }
+        }
+    }
+
+    if (inst.abi == kAbiFelucca) {
+        if (inst.fnMidi) {
+            uint32_t a0 = st, a1 = d1, a2 = d2;
+            const void *args[3] = {&a0, &a1, &a2};
+            (void)m3_Call(inst.fnMidi, 3, args);
+        }
+        return;
+    }
+
+    if (inst.abi == kAbiHvccHeavy) {
+        if (inst.hvCtxOff == 0) return;
+
+        auto sendMsgFloats = [&](uint32_t hash, int count, float f0, float f1, float f2) {
+            if (hash == 0) return;
+            if (inst.fnHvSendMsgV) {
+                uint32_t memBytes = 0;
+                uint8_t *mem = m3_GetMemory(inst.rt, &memBytes, 0);
+                if (mem && inst.scratchOff + 64u <= memBytes) {
+                    char fmt[4] = {};
+                    for (int i = 0; i < count && i < 3; i++) fmt[i] = 'f';
+                    std::memcpy(mem + inst.scratchOff, fmt, 4);
+                    const uint32_t vaOff = (inst.scratchOff + 15u) & ~7u;
+                    auto *va = reinterpret_cast<double *>(mem + vaOff);
+                    va[0] = (double)f0;
+                    va[1] = (double)f1;
+                    va[2] = (double)f2;
+                    uint32_t ctx = inst.hvCtxOff;
+                    uint32_t h = hash;
+                    double tsD = 0.0;
+                    float tsF = 0.0f;
+                    uint32_t fmtPtr = inst.scratchOff;
+                    uint32_t vaPtr = vaOff;
+                    const void *args[5] = {
+                        &ctx, &h,
+                        inst.hvMsgVTsF64 ? (const void *)&tsD : (const void *)&tsF,
+                        &fmtPtr, &vaPtr
+                    };
+                    (void)m3_Call(inst.fnHvSendMsgV, 5, args);
+                    return;
+                }
+            }
+            if (count == 3 && inst.fnHvSendMsgFFF) {
+                uint32_t ctx = inst.hvCtxOff;
+                uint32_t h = hash;
+                double tsD = 0.0;
+                float tsF = 0.0f;
+                const void *args[6] = {
+                    &ctx, &h,
+                    inst.hvMsgFFFTsF64 ? (const void *)&tsD : (const void *)&tsF,
+                    &f0, &f1, &f2
+                };
+                (void)m3_Call(inst.fnHvSendMsgFFF, 6, args);
+                return;
+            }
+            if (count == 2 && inst.fnHvSendMsgFF) {
+                uint32_t ctx = inst.hvCtxOff;
+                uint32_t h = hash;
+                double tsD = 0.0;
+                float tsF = 0.0f;
+                const void *args[5] = {
+                    &ctx, &h,
+                    inst.hvMsgFFTsF64 ? (const void *)&tsD : (const void *)&tsF,
+                    &f0, &f1
+                };
+                (void)m3_Call(inst.fnHvSendMsgFF, 5, args);
+                return;
+            }
+            if (inst.fnHvSendFloat) {
+                uint32_t ctx = inst.hvCtxOff;
+                uint32_t h = hash;
+                const void *args[3] = {&ctx, &h, &f0};
+                (void)m3_Call(inst.fnHvSendFloat, 3, args);
+            }
+        };
+
+        if (cmd == 0x90u || cmd == 0x80u) {
+            const float vel = (cmd == 0x80u) ? 0.0f : (float)d2;
+            sendMsgFloats(inst.hvNoteInHash, 3, (float)d1, vel, (float)(ch0 + 1));
+        } else if (cmd == 0xB0u) {
+            sendMsgFloats(inst.hvCtlInHash, 3, (float)d2, (float)d1, (float)(ch0 + 1));
+        } else if (cmd == 0xE0u) {
+            const float bend14 = (float)((int)d1 | ((int)d2 << 7));
+            sendMsgFloats(inst.hvBendInHash, 2, bend14, (float)(ch0 + 1), 0.0f);
+        } else if (cmd == 0xD0u) {
+            sendMsgFloats(inst.hvTouchInHash, 2, (float)d1, (float)(ch0 + 1), 0.0f);
+        } else if (cmd == 0xA0u) {
+            sendMsgFloats(inst.hvPolyTouchInHash, 3, (float)d2, (float)d1, (float)(ch0 + 1));
+        } else if (cmd == 0xC0u) {
+            sendMsgFloats(inst.hvPgmInHash, 2, (float)d1, (float)(ch0 + 1), 0.0f);
+        }
+        if (inst.hvMidiInHash) {
+            sendMsgFloats(inst.hvMidiInHash, 2, (float)st, 1.0f, 0.0f);
+            sendMsgFloats(inst.hvMidiInHash, 2, (float)d1, 1.0f, 0.0f);
+            if (cmd != 0xC0u && cmd != 0xD0u && st < 0xF0u) {
+                sendMsgFloats(inst.hvMidiInHash, 2, (float)d2, 1.0f, 0.0f);
+            }
+        }
+        return;
+    }
+
+    if (inst.abi == kAbiFaustWasm) {
+        const bool isMpe = (channelFilter_.load(std::memory_order_relaxed) == kChannelMpe);
+        const int nV = inst.effectiveVoices;
+
+        auto updateVoiceFreq = [&](int v) {
+            if (inst.faustFreqIdx < 0) return;
+            float hz = midiNoteToHz(inst.voices[v].note, inst.voices[v].bendSemis);
+            hz = std::clamp(hz, inst.faustFreqMin, inst.faustFreqMax);
+            (void)callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[v], inst.faustFreqIdx, hz);
+        };
+
+        if (cmd == 0x90u && d2 > 0) {
+            int chosen = -1;
+            for (int v = 0; v < nV; v++) {
+                if (inst.voices[v].active && inst.voices[v].note == d1 && (!isMpe || inst.voices[v].channel == ch0)) {
+                    chosen = v;
+                    break;
+                }
+            }
+            if (chosen < 0) {
+                for (int v = 0; v < nV; v++) {
+                    if (!inst.voices[v].active && !inst.voices[v].sustained) {
+                        chosen = v;
+                        break;
+                    }
+                }
+            }
+            if (chosen < 0) {
+                uint64_t oldestAge = UINT64_MAX;
+                chosen = 0;
+                for (int v = 0; v < nV; v++) {
+                    if (inst.voices[v].age < oldestAge) {
+                        oldestAge = inst.voices[v].age;
+                        chosen = v;
+                    }
+                }
+            }
+            auto &vc = inst.voices[chosen];
+            vc.active = true;
+            vc.sustained = false;
+            vc.note = d1;
+            vc.channel = ch0;
+            vc.age = ++inst.voiceAge;
+            vc.bendSemis = inst.channelBendSemis[ch0];
+            vc.baseFreqHz = midiNoteToHz(d1, 0.0f);
+            updateVoiceFreq(chosen);
+            if (inst.faustGainIdx >= 0) {
+                const float gNorm = (float)d2 / 127.0f;
+                const float g = inst.faustGainMin + gNorm * (inst.faustGainMax - inst.faustGainMin);
+                (void)callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[chosen], inst.faustGainIdx, g);
+            }
+            if (inst.faustGateIdx >= 0) {
+                (void)callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[chosen], inst.faustGateIdx, 1.0f);
+            }
+        } else if (cmd == 0x80u || (cmd == 0x90u && d2 == 0)) {
+            for (int v = 0; v < nV; v++) {
+                auto &vc = inst.voices[v];
+                if (vc.active && vc.note == d1 && (!isMpe || vc.channel == ch0)) {
+                    if (inst.sustainDown) {
+                        vc.active = false;
+                        vc.sustained = true;
+                    } else {
+                        vc.active = false;
+                        vc.sustained = false;
+                        if (inst.faustGateIdx >= 0) {
+                            (void)callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[v], inst.faustGateIdx, 0.0f);
+                        }
+                    }
+                }
+            }
+        } else if (cmd == 0xE0u) {
+            const float norm = ((float)((int)d1 | ((int)d2 << 7)) - 8192.0f) / 8192.0f;
+            const float rangeSemis = (isMpe && ch0 != 0) ? 48.0f : 2.0f;
+            const float semis = norm * rangeSemis;
+            inst.channelBendSemis[ch0] = semis;
+            for (int v = 0; v < nV; v++) {
+                if (!isMpe || inst.voices[v].channel == ch0) {
+                    inst.voices[v].bendSemis = semis;
+                    if (inst.voices[v].active || inst.voices[v].sustained) {
+                        updateVoiceFreq(v);
+                    }
+                }
+            }
+        } else if (cmd == 0xB0u && d1 == 64u) {
+            const bool down = (d2 >= 64u);
+            inst.sustainDown = down;
+            if (!down) {
+                for (int v = 0; v < nV; v++) {
+                    if (inst.voices[v].sustained) {
+                        inst.voices[v].sustained = false;
+                        if (inst.faustGateIdx >= 0) {
+                            (void)callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[v], inst.faustGateIdx, 0.0f);
+                        }
+                    }
+                }
+            }
+        } else if (cmd == 0xB0u && (d1 == 120u || d1 == 123u)) {
+            inst.sustainDown = false;
+            for (int v = 0; v < nV; v++) {
+                inst.voices[v].active = false;
+                inst.voices[v].sustained = false;
+                if (inst.faustGateIdx >= 0) {
+                    (void)callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[v], inst.faustGateIdx, 0.0f);
+                }
+            }
+        }
+    }
+}
+
 bool UserDspWasm::process(float *L, float *R, uint32_t nframes)
 {
     if (!loaded_.load(std::memory_order_acquire) ||
@@ -332,33 +1713,40 @@ bool UserDspWasm::process(float *L, float *R, uint32_t nframes)
     Instance &inst = *inst_;
 
     if (srDirty_.exchange(false, std::memory_order_relaxed)) {
-        applyInitAndParamsLocked(inst, sr_.load(std::memory_order_relaxed));
-        if (trapped_.load(std::memory_order_relaxed)) return false;
+        if (!applyInitAndParamsLocked(inst, sr_.load(std::memory_order_relaxed))) {
+            trapped_.store(true, std::memory_order_relaxed);
+            trapCount_.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
     }
 
     for (int i = 0; i < kNumParams; i++) {
         if (paramDirty_[i].exchange(false, std::memory_order_acquire)) {
-            uint32_t idxArg = (uint32_t)i;
-            float valArg = params_[i].load(std::memory_order_relaxed);
-            const void *pArgs[2] = {&idxArg, &valArg};
-            M3Result r = m3_Call(inst.fnSetParam, 2, pArgs);
-            if (r) {
+            if (!setParamLocked(inst, i, params_[i].load(std::memory_order_relaxed))) {
                 trapped_.store(true, std::memory_order_relaxed);
                 trapCount_.fetch_add(1, std::memory_order_relaxed);
-                lastError_ = r;
                 return false;
             }
         }
     }
 
+    // Drain SPSC MIDI queue BEFORE audio block execution
+    for (MidiEvent ev; popMidi(ev);) {
+        dispatchMidiLocked(inst, ev);
+    }
+
     const int curMode = mode_.load(std::memory_order_relaxed);
+    const float wet = std::clamp(dryWet_.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float curSr = (float)std::max(8000, sr_.load(std::memory_order_relaxed));
+    const float dcR = std::clamp(1.0f - (2.0f * 3.14159265f * 5.0f / curSr), 0.990f, 0.9998f);
+
     uint32_t done = 0;
     while (done < nframes) {
         const uint32_t k = std::min(nframes - done, kMaxBlockFrames);
         uint32_t memBytes = 0;
         uint8_t *mem = m3_GetMemory(inst.rt, &memBytes, 0);
         const uint32_t byteLen = k * (uint32_t)sizeof(float);
-        if (!mem || inst.outROff + byteLen > memBytes) {
+        if (!mem || inst.scratchOff + 512u > memBytes || inst.outROff + byteLen > memBytes) {
             trapped_.store(true, std::memory_order_relaxed);
             trapCount_.fetch_add(1, std::memory_order_relaxed);
             lastError_ = "wasm memory bounds exceeded";
@@ -377,47 +1765,205 @@ bool UserDspWasm::process(float *L, float *R, uint32_t nframes)
             std::memset(inL, 0, byteLen);
             std::memset(inR, 0, byteLen);
         }
-        std::memset(outL, 0, byteLen);
-        std::memset(outR, 0, byteLen);
+        std::memset(mem + inst.extraBufOff, 0, byteLen);
 
-        uint32_t nf = k;
-        const void *procArgs[5] = {&inst.inLOff, &inst.inROff, &inst.outLOff, &inst.outROff, &nf};
-        const auto t0 = std::chrono::steady_clock::now();
-        M3Result res = m3_Call(inst.fnProcess, 5, procArgs);
-        const auto us = (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(
-                            std::chrono::steady_clock::now() - t0).count();
+        float accL[kMaxBlockFrames];
+        float accR[kMaxBlockFrames];
+        uint64_t blockUs = 0;
 
-        if (res || us > kMaxBlockBudgetUs) {
-            trapped_.store(true, std::memory_order_relaxed);
-            trapCount_.fetch_add(1, std::memory_order_relaxed);
-            lastError_ = res ? res : "user dsp block timeout (>8ms)";
-            return false;
+        if (inst.abi == kAbiFelucca) {
+            std::memset(outL, 0, byteLen);
+            std::memset(outR, 0, byteLen);
+            uint32_t nf = k;
+            const void *procArgs[5] = {&inst.inLOff, &inst.inROff, &inst.outLOff, &inst.outROff, &nf};
+            const auto t0 = std::chrono::steady_clock::now();
+            M3Result res = m3_Call(inst.fnProcess, 5, procArgs);
+            blockUs = (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(
+                                std::chrono::steady_clock::now() - t0).count();
+            if (res || blockUs > kMaxBlockBudgetUs) {
+                trapped_.store(true, std::memory_order_relaxed);
+                trapCount_.fetch_add(1, std::memory_order_relaxed);
+                lastError_ = res ? res : "user dsp block timeout (>8ms)";
+                return false;
+            }
+            mem = m3_GetMemory(inst.rt, &memBytes, 0);
+            if (!mem || inst.outROff + byteLen > memBytes) {
+                trapped_.store(true, std::memory_order_relaxed);
+                trapCount_.fetch_add(1, std::memory_order_relaxed);
+                lastError_ = "wasm memory invalid post-call";
+                return false;
+            }
+            std::memcpy(accL, mem + inst.outLOff, byteLen);
+            std::memcpy(accR, mem + inst.outROff, byteLen);
+        } else if (inst.abi == kAbiHvccHeavy) {
+            uint32_t inArg = inst.inLOff;
+            uint32_t outArg = inst.outLOff;
+            if (inst.hvProcessInline) {
+                // Heavy hv_processInline interleaves channels into a single buffer [L0,R0,...] or planar; use planar outL/outR fallback
+                auto *inInter = reinterpret_cast<float *>(mem + inst.inLOff);
+                // Re-pack interleaved if <= kMaxBlockFrames/2; otherwise copy planar safely into inL/inR
+                if (k * 2u <= kMaxBlockFrames * 2u) {
+                    // Use extraBuf + inL? Safer: copy inL/inR into accL/accR first then write interleaved into inL/inR (4096 B contiguous!)
+                    std::memcpy(accL, mem + inst.inLOff, byteLen);
+                    std::memcpy(accR, mem + inst.inROff, byteLen);
+                    for (uint32_t i = 0; i < k; i++) {
+                        inInter[i * 2u] = accL[i];
+                        inInter[i * 2u + 1u] = accR[i];
+                    }
+                }
+                std::memset(outL, 0, byteLen * 2u);
+            } else {
+                auto *inPtrs = reinterpret_cast<uint32_t *>(mem + inst.inPtrsOff);
+                auto *outPtrs = reinterpret_cast<uint32_t *>(mem + inst.outPtrsOff);
+                inPtrs[0] = inst.inLOff;
+                inPtrs[1] = inst.inROff;
+                outPtrs[0] = inst.outLOff;
+                outPtrs[1] = inst.outROff;
+                for (int c = 2; c < 8; c++) {
+                    inPtrs[c] = inst.extraBufOff;
+                    outPtrs[c] = inst.extraBufOff;
+                }
+                inArg = inst.inPtrsOff;
+                outArg = inst.outPtrsOff;
+                std::memset(outL, 0, byteLen);
+                std::memset(outR, 0, byteLen);
+            }
+            uint32_t ctx = inst.hvCtxOff;
+            uint32_t nf = k;
+            const void *procArgs[4] = {&ctx, &inArg, &outArg, &nf};
+            const auto t0 = std::chrono::steady_clock::now();
+            M3Result res = m3_Call(inst.fnHvProcess, 4, procArgs);
+            blockUs = (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(
+                                std::chrono::steady_clock::now() - t0).count();
+            if (res || blockUs > kMaxBlockBudgetUs) {
+                trapped_.store(true, std::memory_order_relaxed);
+                trapCount_.fetch_add(1, std::memory_order_relaxed);
+                lastError_ = res ? res : "user dsp block timeout (>8ms)";
+                return false;
+            }
+            mem = m3_GetMemory(inst.rt, &memBytes, 0);
+            if (!mem || inst.outROff + byteLen > memBytes) {
+                trapped_.store(true, std::memory_order_relaxed);
+                trapCount_.fetch_add(1, std::memory_order_relaxed);
+                lastError_ = "wasm memory invalid post-call";
+                return false;
+            }
+            if (inst.hvProcessInline) {
+                const auto *outInter = reinterpret_cast<const float *>(mem + inst.outLOff);
+                const int ch = std::max(1, inst.hvNumOut);
+                if (ch == 1) {
+                    for (uint32_t i = 0; i < k; i++) {
+                        accL[i] = outInter[i];
+                        accR[i] = outInter[i];
+                    }
+                } else {
+                    for (uint32_t i = 0; i < k; i++) {
+                        accL[i] = outInter[i * (uint32_t)ch];
+                        accR[i] = outInter[i * (uint32_t)ch + 1u];
+                    }
+                }
+            } else {
+                std::memcpy(accL, mem + inst.outLOff, byteLen);
+                if (inst.hvNumOut == 1) {
+                    std::memcpy(accR, mem + inst.outLOff, byteLen);
+                } else {
+                    std::memcpy(accR, mem + inst.outROff, byteLen);
+                }
+            }
+        } else if (inst.abi == kAbiFaustWasm) {
+            std::memset(accL, 0, byteLen);
+            std::memset(accR, 0, byteLen);
+
+            auto *inPtrs = reinterpret_cast<uint32_t *>(mem + inst.inPtrsOff);
+            auto *outPtrs = reinterpret_cast<uint32_t *>(mem + inst.outPtrsOff);
+            for (int c = 0; c < 16; c++) {
+                inPtrs[c] = (c == 0) ? inst.inLOff : (c == 1 ? inst.inROff : inst.extraBufOff);
+                outPtrs[c] = (c == 0) ? inst.outLOff : (c == 1 ? inst.outROff : inst.extraBufOff);
+            }
+            const uint32_t inP = inst.faustNumInputs > 0 ? inst.inPtrsOff : 0u;
+            const uint32_t outP = inst.faustNumOutputs > 0 ? inst.outPtrsOff : 0u;
+
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int v = 0; v < inst.effectiveVoices; v++) {
+                mem = m3_GetMemory(inst.rt, &memBytes, 0);
+                if (!mem || inst.outROff + byteLen > memBytes) {
+                    trapped_.store(true, std::memory_order_relaxed);
+                    trapCount_.fetch_add(1, std::memory_order_relaxed);
+                    lastError_ = "wasm memory invalid in voice loop";
+                    return false;
+                }
+                std::memset(mem + inst.outLOff, 0, byteLen);
+                std::memset(mem + inst.outROff, 0, byteLen);
+
+                uint32_t dspArg = inst.faustVoiceOff[v];
+                uint32_t nf = k;
+                const void *cArgs[4] = {&dspArg, &nf, &inP, &outP};
+                M3Result res = m3_Call(inst.fnFaustCompute, 4, cArgs);
+                if (res) {
+                    trapped_.store(true, std::memory_order_relaxed);
+                    trapCount_.fetch_add(1, std::memory_order_relaxed);
+                    lastError_ = res;
+                    return false;
+                }
+
+                mem = m3_GetMemory(inst.rt, &memBytes, 0);
+                if (!mem || inst.outROff + byteLen > memBytes) {
+                    trapped_.store(true, std::memory_order_relaxed);
+                    trapCount_.fetch_add(1, std::memory_order_relaxed);
+                    lastError_ = "wasm memory invalid post-call";
+                    return false;
+                }
+                const auto *vOutL = reinterpret_cast<const float *>(mem + inst.outLOff);
+                const auto *vOutR = reinterpret_cast<const float *>(mem + (inst.faustNumOutputs >= 2 ? inst.outROff : inst.outLOff));
+                for (uint32_t i = 0; i < k; i++) {
+                    accL[i] += vOutL[i];
+                    accR[i] += vOutR[i];
+                }
+            }
+            blockUs = (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(
+                                std::chrono::steady_clock::now() - t0).count();
+            if (blockUs > kMaxBlockBudgetUs) {
+                trapped_.store(true, std::memory_order_relaxed);
+                trapCount_.fetch_add(1, std::memory_order_relaxed);
+                lastError_ = "user dsp block timeout (>8ms)";
+                return false;
+            }
         }
 
-        // Re-fetch memory pointer after call in case wasm executed memory.grow
-        mem = m3_GetMemory(inst.rt, &memBytes, 0);
-        if (!mem || inst.outROff + byteLen > memBytes) {
-            trapped_.store(true, std::memory_order_relaxed);
-            trapCount_.fetch_add(1, std::memory_order_relaxed);
-            lastError_ = "wasm memory invalid post-call";
-            return false;
+        lastBlockUs_.store((uint32_t)blockUs, std::memory_order_relaxed);
+        uint32_t prevMax = maxBlockUs_.load(std::memory_order_relaxed);
+        while ((uint32_t)blockUs > prevMax &&
+               !maxBlockUs_.compare_exchange_weak(prevMax, (uint32_t)blockUs, std::memory_order_relaxed)) {
         }
-        outL = reinterpret_cast<const float *>(mem + inst.outLOff) ? reinterpret_cast<float *>(mem + inst.outLOff) : outL;
-        outR = reinterpret_cast<float *>(mem + inst.outROff);
 
+        // 3-Stage Output Safety (NaN/Inf purge -> soft-clip tanhf -> DC blocker HPF) + Dry/Wet
         for (uint32_t i = 0; i < k; i++) {
-            float ol = outL[i];
-            float orr = outR[i];
+            float ol = accL[i];
+            float orr = accR[i];
             if (!std::isfinite(ol)) ol = 0.0f;
             if (!std::isfinite(orr)) orr = 0.0f;
-            ol = std::clamp(ol, -2.0f, 2.0f);
-            orr = std::clamp(orr, -2.0f, 2.0f);
+
+            ol = softClipTanh(ol);
+            orr = softClipTanh(orr);
+
+            const float yL = ol - dcXL_ + dcR * dcYL_;
+            dcXL_ = ol;
+            dcYL_ = yL;
+            ol = yL;
+
+            const float yR = orr - dcXR_ + dcR * dcYR_;
+            dcXR_ = orr;
+            dcYR_ = yR;
+            orr = yR;
+
             if (curMode == kModeInsert) {
-                if (L) L[done + i] = ol;
-                if (R) R[done + i] = orr;
+                const float dryL = L ? L[done + i] : 0.0f;
+                const float dryR = R ? R[done + i] : 0.0f;
+                if (L) L[done + i] = dryL * (1.0f - wet) + ol * wet;
+                if (R) R[done + i] = dryR * (1.0f - wet) + orr * wet;
             } else {
-                if (L) L[done + i] = std::clamp(L[done + i] + ol, -2.0f, 2.0f);
-                if (R) R[done + i] = std::clamp(R[done + i] + orr, -2.0f, 2.0f);
+                if (L) L[done + i] = std::clamp(L[done + i] + ol * wet, -2.0f, 2.0f);
+                if (R) R[done + i] = std::clamp(R[done + i] + orr * wet, -2.0f, 2.0f);
             }
         }
         done += k;
@@ -428,20 +1974,43 @@ bool UserDspWasm::process(float *L, float *R, uint32_t nframes)
 std::string UserDspWasm::statusJson() const
 {
     std::lock_guard<std::mutex> lk(mu_);
-    char buf[512];
     const char *lbl = inst_ ? inst_->label.c_str() : "";
+    const char *nm = inst_ ? (!inst_->metaName.empty() ? inst_->metaName.c_str() : inst_->label.c_str()) : "";
+    std::string pNames = "[";
+    for (int i = 0; i < kNumParams; i++) {
+        if (i > 0) pNames.push_back(',');
+        pNames.push_back('"');
+        if (inst_ && inst_->paramMeta[i].hasMeta) {
+            pNames += jsonEscape(inst_->paramMeta[i].name);
+        }
+        pNames.push_back('"');
+    }
+    pNames.push_back(']');
+
+    char buf[1536];
     std::snprintf(
         buf, sizeof(buf),
-        "{\"loaded\":%s,\"bypassed\":%s,\"mode\":%d,\"trapped\":%s,\"trap_count\":%u,"
-        "\"hash\":%u,\"label\":\"%s\",\"error\":\"%s\"}",
+        "{\"loaded\":%s,\"bypassed\":%s,\"mode\":%d,\"abi\":%d,\"trapped\":%s,\"trap_count\":%u,"
+        "\"hash\":%u,\"label\":\"%s\",\"name\":\"%s\",\"error\":\"%s\","
+        "\"last_us\":%u,\"max_us\":%u,\"midi_rx\":%u,\"poly_voices\":%d,\"channel_mode\":%d,"
+        "\"dry_wet\":%.3f,\"param_names\":%s}",
         inst_ ? "true" : "false",
         bypassed_.load(std::memory_order_relaxed) ? "true" : "false",
         mode_.load(std::memory_order_relaxed),
+        abi_.load(std::memory_order_relaxed),
         trapped_.load(std::memory_order_relaxed) ? "true" : "false",
         trapCount_.load(std::memory_order_relaxed),
         moduleHash_.load(std::memory_order_relaxed),
         jsonEscape(lbl).c_str(),
-        jsonEscape(lastError_).c_str()
+        jsonEscape(nm).c_str(),
+        jsonEscape(lastError_).c_str(),
+        lastBlockUs_.load(std::memory_order_relaxed),
+        maxBlockUs_.load(std::memory_order_relaxed),
+        midiRxCount_.load(std::memory_order_relaxed),
+        inst_ ? inst_->effectiveVoices : polyVoices_.load(std::memory_order_relaxed),
+        channelFilter_.load(std::memory_order_relaxed),
+        dryWet_.load(std::memory_order_relaxed),
+        pNames.c_str()
     );
     return std::string(buf);
 }
