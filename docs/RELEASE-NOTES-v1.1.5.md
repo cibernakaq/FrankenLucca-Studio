@@ -21,7 +21,7 @@ Android Tablet + Budget 3+ Octave MIDI Controller Workstation release (`versionC
 ## Paired Core & Companion Packages
 
 - **FrankenLucca Unleashed `v1.15`** (`frankenlucca_unleashed-1.15.rfm1`, native `libfm1core_frankenlucca.so`, native **VST3 / CLAP / LV2** DAW plugins, `demo_sine.wasm`, `felucca_unleashed-surge_data_pack.zip`, and `felucca_unleashed-soundfont_pack.zip`): https://github.com/cibernakaq/Felucca-Unleashed/releases/tag/v1.15
-- `frankenlucca_unleashed-1.15.rfm1` (`4,594,779` bytes) SHA-256: `a0c4533b617ded1f1ab2df96ddf78950dcc8c7f934b2554c3022de847e5a6d99`
+- `frankenlucca_unleashed-1.15.rfm1` (`4,595,227` bytes) SHA-256: `4ebddca94dcf0a4928d40740827688850b4df05324da146507e34ec0f0c9f8b2`
 - `felucca_unleashed-surge_data_pack.zip` (`2,945,489` bytes) SHA-256: `ad39ea0e780a4870950c0a45890e3dc246c98bbc63412d2ad46440bd7acc47bd`
 - `felucca_unleashed-soundfont_pack.zip` (`6,296,075` bytes) SHA-256: `8fe176e855cd961d6de24ff2689d306a8bd59365bfd3a1e7a26db48431bd5841`
 
