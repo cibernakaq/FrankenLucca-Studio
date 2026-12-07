@@ -284,9 +284,9 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun buildConfigMatchesHostV221VersionMetadata() {
-        assertEquals(26, BuildConfig.VERSION_CODE)
-        assertEquals("2.2.1", BuildConfig.VERSION_NAME)
+    fun buildConfigMatchesHostV230VersionMetadata() {
+        assertEquals(27, BuildConfig.VERSION_CODE)
+        assertEquals("2.3.0", BuildConfig.VERSION_NAME)
     }
 
     @Test
@@ -358,5 +358,37 @@ class WorkstationSysExTest {
         assertEquals(0, decoded.channelModes[5])
         assertEquals(20, decoded.channelProgs[5])
         assertEquals(-20, decoded.channelPans[5])
+    }
+
+    @Test
+    fun v230OscViewModeAndHexagonNeuralWtFramesStay7BitSafe() {
+        fun assertCmd(bytes: ByteArray, expectedCmd: Byte) {
+            assertTrue("Too short: ${bytes.size}", bytes.size >= 8)
+            assertEquals(0xF0.toByte(), bytes[0])
+            assertEquals(0x7D.toByte(), bytes[1])
+            assertEquals(0x46.toByte(), bytes[2])
+            assertEquals(0x4C.toByte(), bytes[3])
+            assertEquals(0x63.toByte(), bytes[4])
+            assertEquals(expectedCmd, bytes[5])
+            assertEquals(0xF7.toByte(), bytes.last())
+            for (i in 1 until bytes.lastIndex) {
+                val v = bytes[i].toInt() and 0xFF
+                assertTrue("Payload byte $i ($v) must be 7-bit", v in 0..0x7F)
+            }
+        }
+
+        val osc = WorkstationSysEx.setOscViewMode(track = 2, mode = 1)
+        assertCmd(osc, WorkstationSysEx.CMD_OSC_VIEW_MODE)
+        assertEquals(9, osc.size)
+        assertEquals(2, osc[6].toInt())
+        assertEquals(1, osc[7].toInt())
+
+        val wt32 = FloatArray(32) { i -> kotlin.math.sin(2.0 * kotlin.math.PI * i / 32.0).toFloat() }
+        val wt = WorkstationSysEx.pushHexagonNeuralWt(track = 1, wt32 = wt32, ddsModalGain = 92)
+        assertCmd(wt, WorkstationSysEx.CMD_HEX_NEURAL_WT)
+        assertEquals(41, wt.size)
+        assertEquals(1, wt[6].toInt())
+        assertEquals(92, wt[7].toInt())
+        assertEquals(64, wt[8].toInt())
     }
 }

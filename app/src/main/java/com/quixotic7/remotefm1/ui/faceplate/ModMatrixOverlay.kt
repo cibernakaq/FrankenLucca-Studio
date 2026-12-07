@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +35,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -201,6 +203,17 @@ private fun ModMatrixOverlayContent(
     val visibleSlots = remember(allSlots, activeOnly) { filterModMatrixSlots(allSlots, activeOnly) }
     val activeCount = remember(allSlots) { allSlots.count { it.isActive } }
     val configuredCount = remember(allSlots) { allSlots.count { it.isConfigured } }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(ui.focusedModSlot, visibleSlots.size) {
+        val target = ui.focusedModSlot
+        if (target >= 0) {
+            val pos = visibleSlots.indexOfFirst { it.slotIndex == target }
+            if (pos >= 0) {
+                listState.animateScrollToItem(pos)
+            }
+        }
+    }
 
     BoxWithConstraints(
         Modifier
@@ -478,11 +491,13 @@ private fun ModMatrixOverlayContent(
                         .fillMaxWidth()
                         .weight(1f)
                         .testTag("mod-slot-list"),
+                    state = listState,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(visibleSlots, key = { it.slotIndex }) { slot ->
                         ModMatrixSlotCard(
                             slot = slot,
+                            focused = slot.slotIndex == ui.focusedModSlot,
                             compact = compact,
                             accent = accent,
                             secondaryAccent = secondaryAccent,
@@ -540,6 +555,7 @@ private fun ModMatrixOverlayContent(
 @Composable
 private fun ModMatrixSlotCard(
     slot: ModMatrixSlot,
+    focused: Boolean,
     compact: Boolean,
     accent: Color,
     secondaryAccent: Color,
@@ -554,11 +570,12 @@ private fun ModMatrixSlotCard(
     val active = slot.isActive
     val bypassed = slot.bypass
     val borderColor = when {
+        focused -> secondaryAccent
         active -> accent.copy(alpha = 0.42f)
         bypassed && slot.isConfigured -> Palette.orange.copy(alpha = 0.35f)
         else -> Color.White.copy(alpha = 0.08f)
     }
-    val cardAlphaBg = if (active) Color(0xFF1A2029) else rowBg
+    val cardAlphaBg = if (focused) Color(0xFF1E2934) else if (active) Color(0xFF1A2029) else rowBg
 
     Column(
         Modifier

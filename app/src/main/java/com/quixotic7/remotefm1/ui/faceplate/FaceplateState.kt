@@ -647,16 +647,36 @@ data class DrawFltUiState(
     val bandsP50: List<Int> = List(16) { 50 },
 )
 
-/** Live `MB-SPLT` Splitter + `CONVL` IR + `NN-TUBE`/`NN-TAPE` Neural Amp state (`ED_CRV op 122`). */
+/** Live `MB-SPLT` Splitter + `CONVL` IR + Neural Amp (`OFF`, `NN-TUBE`, `NN-TAPE`, `NN-TRANS`, `NN-FUZZ`) state (`ED_CRV op 122`). */
 data class MbNeuralUiState(
     val spltMode: Int = 0,     // 0=OFF, 1=2-BAND, 2=3-BAND
     val spltFreq: Int = 48,    // 0..127
     val loByp: Boolean = false,
     val convlIr: Int = 0,      // 0..7
     val convlDamp: Int = 35,   // 0..100
-    val nnModel: Int = 0,      // 0=OFF, 1=NN-TUBE, 2=NN-TAPE
+    val nnModel: Int = 0,      // 0=OFF, 1=NN-TUBE, 2=NN-TAPE, 3=NN-TRANS, 4=NN-FUZZ
     val nnDrive: Int = 35,     // 0..100
     val nnBias: Int = 50,      // 0..100
+)
+
+/** Live 4-Track Mixing Console & Dual-Filter Topology state (`MIXER BUS` 7th Sound Lab tab). */
+data class TrackMixerUiState(
+    val levels: List<Int> = listOf(100, 100, 100, 100),
+    val pans: List<Int> = listOf(64, 64, 64, 64),
+    val muteMask: Int = 0,
+    val soloMask: Int = 0,
+    val filterTopology: Int = 0, // 0=SER, 1=PAR, 2=SPLIT
+)
+
+/** Live 16-Channel GM Backing Bus summary state (`ED_CRV op 125 sub 3`). */
+data class GmBusUiState(
+    val enabled: Boolean = false,
+    val masterVol: Int = 100,
+    val activeVoices: Int = 0,
+    val muteMask: Int = 0,
+    val soloMask: Int = 0,
+    val selectedCh: Int = 0,
+    val channelVols: List<Int> = List(16) { 100 },
 )
 
 /** Live 4x4 Scene Matrix state (`ED_CRV op 123`). */
@@ -758,6 +778,8 @@ object WorkstationSysEx {
     const val CMD_USER_DSP: Byte = 0x7C // (op 124)
     const val CMD_MIDI_FILE: Byte = 0x7D // (op 125)
     const val CMD_VOCODER: Byte = 0x7E // (op 126) Vocoder FILE modulator deck & Mic toggle
+    const val CMD_HEX_NEURAL_WT: Byte = 0x7F // (op 127) Hexagon Neural-INR 32-node wavetable push
+    const val CMD_OSC_VIEW_MODE: Byte = 0x52 // (op 82, 7-bit safe alias for logical op 128) Osc visualizer mode
     const val CMD_VAPRO: Byte = 0x6A // (op 106)
 
     const val NEURAL_ENGINE_ID = 67
@@ -1153,7 +1175,7 @@ object WorkstationSysEx {
         if (loByp) 1 else 0,
         convlIr.coerceIn(0, 7),
         convlDamp.coerceIn(0, 100),
-        nnModel.coerceIn(0, 2),
+        nnModel.coerceIn(0, 4),
         nnDrive.coerceIn(0, 100),
         nnBias.coerceIn(0, 100),
     )
@@ -1579,7 +1601,7 @@ object WorkstationSysEx {
         args[0] = 2
         args[1] = trk.coerceIn(0, 3)
         args[2] = styleId.coerceIn(0, 127)
-        args[3] = nnModel.coerceIn(0, 2)
+        args[3] = nnModel.coerceIn(0, 4)
         args[4] = nnDrive.coerceIn(0, 100)
         args[5] = nnBias.coerceIn(0, 100)
         args[6] = harmonicTilt.coerceIn(0, 127)
@@ -1590,6 +1612,48 @@ object WorkstationSysEx {
             args[10 + i] = latent8.getOrElse(i) { 64 }.coerceIn(0, 127)
         }
         return cmdFrame(CMD_MB_NEURAL, *args)
+    }
+
+    /**
+     * Op 127 (`0x7F`): Push Hexagon NPU `Neural-INR` 32-node wavetable & DDS modal gain to `#67 NEURAL`
+     * (`[127, track, ddsModalGain, wt0..wt31]`, all 7-bit quantized `0..127` centered at `64`).
+     */
+    fun pushHexagonNeuralWt(
+        track: Int,
+        wt32: FloatArray,
+        ddsModalGain: Int = 84,
+    ): ByteArray {
+        val args = IntArray(2 + 32)
+        args[0] = track.coerceIn(0, 3)
+        args[1] = ddsModalGain.coerceIn(0, 127)
+        for (i in 0 until 32) {
+            val v = if (i < wt32.size && wt32[i].isFinite()) wt32[i].coerceIn(-1f, 1f) else 0f
+            args[2 + i] = (v * 63f + 64f).roundToInt().coerceIn(0, 127)
+        }
+        return cmdFrame(CMD_HEX_NEURAL_WT, *args)
+    }
+
+    /**
+     * Logical Op 128 (`0x52` 7-bit safe `ED_CRV` op): Set oscillator visualizer mode (`0=WAVE`, `1=3D-WT`, `2=SPEC`, `3=XY`).
+     */
+    fun setOscViewMode(track: Int, mode: Int): ByteArray =
+        cmdFrame(CMD_OSC_VIEW_MODE, track.coerceIn(0, 3), mode.coerceIn(0, 3))
+
+    /** Standard editor track mix frame (`ED_TRACK_MIX = 0x1C`): set per-track level (`0..127`) & mute (`0/1`). */
+    fun trackMixSet(track: Int, level: Int, mute: Boolean): ByteArray {
+        val v14 = level.coerceIn(0, 127) + 8192
+        return byteArrayOf(
+            SYSEX_START,
+            ID_NON_COMMERCIAL,
+            HDR_F,
+            HDR_L,
+            0x1C, // ED_TRACK_MIX
+            track.coerceIn(0, 3).toByte(),
+            (v14 and 0x7F).toByte(),
+            ((v14 ushr 7) and 0x7F).toByte(),
+            if (mute) 1 else 0,
+            SYSEX_END,
+        )
     }
 
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
@@ -1879,7 +1943,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 WorkstationSysExReply.NeuralTimbreState(
                     trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
                     styleId = msg[8].toInt() and 0x7F,
-                    nnModel = (msg[9].toInt() and 0x7F).coerceIn(0, 2),
+                    nnModel = (msg[9].toInt() and 0x7F).coerceIn(0, 4),
                     nnDrive = (msg[10].toInt() and 0x7F).coerceIn(0, 100),
                     nnBias = (msg[11].toInt() and 0x7F).coerceIn(0, 100),
                     ok = (msg[msg.lastIndex - 1].toInt() and 0x7F) == 0 || msg.size >= 24,
@@ -1894,7 +1958,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     loByp = (msg[10].toInt() and 0x7F) != 0,
                     convlIr = (msg[11].toInt() and 0x7F).coerceIn(0, 7),
                     convlDamp = (msg[12].toInt() and 0x7F).coerceIn(0, 100),
-                    nnModel = (msg[13].toInt() and 0x7F).coerceIn(0, 2),
+                    nnModel = (msg[13].toInt() and 0x7F).coerceIn(0, 4),
                     nnDrive = (msg[14].toInt() and 0x7F).coerceIn(0, 100),
                     nnBias = (msg[15].toInt() and 0x7F).coerceIn(0, 100),
                 )
@@ -2412,6 +2476,13 @@ class FaceplateUi {
     var v100SceneMatrix by mutableStateOf(SceneMatrixUiState())
     var v100UserDsp by mutableStateOf(UserDspUiState())
     var vaproTriVco by mutableStateOf(VaproTriVcoUiState())
+    var oscViewMode by mutableIntStateOf(0) // 0=WAVE, 1=3D-WT, 2=SPEC, 3=XY
+    var hexNeuralWt by mutableStateOf(FloatArray(32))
+    var nnCustomSlot by mutableIntStateOf(0) // 0=NN-TUBE, 1=NN-TAPE, 2=NN-TRANS, 3=NN-FUZZ, 4=NN-HEX
+    var focusedModSlot by mutableIntStateOf(-1)
+    var onOpenModSlot: ((Int) -> Unit)? = null
+    var mixerState by mutableStateOf(TrackMixerUiState())
+    var gmBusState by mutableStateOf(GmBusUiState())
     var vitalisEditSlot by mutableIntStateOf(0)
     var vitalisEditFrame by mutableIntStateOf(0)
     var vitalisAudioMode by mutableIntStateOf(0)
@@ -2425,6 +2496,38 @@ class FaceplateUi {
     }
     val modSlots = mutableStateListOf<ModMatrixSlot>().apply {
         repeat(WorkstationSysEx.SMAT_SLOT_COUNT) { add(ModMatrixSlot(slotIndex = it)) }
+    }
+    val smatSlots: List<ModMatrixSlot> get() = modSlots
+
+    /**
+     * Returns up to 2 `(slotIndex, badge)` pairs for `PARAM 8` knob [knobIndex] (`0..7` for `KN1..K8`)
+     * matching active `SMAT 40` assignments mapped to the knob's live parameter or canonical `P_CUT..P_E7` slot.
+     */
+    fun modBadgesForKnob(knobIndex: Int): List<Pair<Int, String>> {
+        if (knobIndex !in 0 until WorkstationSysEx.SLOT_COUNT) return emptyList()
+        val liveLabel = slotTelem.getOrNull(knobIndex)?.label
+        val targetDests = smatDestIdsForKnob(knobIndex, liveLabel)
+        if (targetDests.isEmpty()) return emptyList()
+        val out = ArrayList<Pair<Int, String>>(2)
+        for (slot in modSlots) {
+            if (!slot.isActive) continue
+            if (slot.dst in targetDests) {
+                out.add(slot.slotIndex to smatSourceBadge(slot.src))
+                if (out.size >= 2) break
+            }
+        }
+        return out
+    }
+
+    /** Focuses [slotIdx] and opens `ModMatrixOverlay`, syncing live slots when [feed] is supplied. */
+    fun openModSlot(slotIdx: Int, feed: PanelFeed? = null) {
+        val clamped = slotIdx.coerceIn(0, WorkstationSysEx.SMAT_SLOT_COUNT - 1)
+        focusedModSlot = clamped
+        val trk = activePart.coerceIn(0, 3)
+        feed?.sysexToFirmware(WorkstationSysEx.smatReadRange(trk = trk, start = 0, count = 20))
+        feed?.sysexToFirmware(WorkstationSysEx.smatReadRange(trk = trk, start = 20, count = 20))
+        modGridOpen = true
+        onOpenModSlot?.invoke(clamped)
     }
     var fullOffset by mutableFloatStateOf(-1f)     // the Full keybed's scroll (-1: its default)
     var deckOffset by mutableFloatStateOf(-1f)
@@ -2640,8 +2743,17 @@ class FaceplateUi {
             }
             is WorkstationSysExReply.MidiFileImportAck,
             is WorkstationSysExReply.MidiFileExportMeta,
-            is WorkstationSysExReply.MidiFileChunk,
-            is WorkstationSysExReply.MidiFileGmConfigAck -> Unit
+            is WorkstationSysExReply.MidiFileChunk -> Unit
+            is WorkstationSysExReply.MidiFileGmConfigAck -> {
+                gmBusState = gmBusState.copy(
+                    enabled = reply.busEnabled,
+                    masterVol = reply.masterVol,
+                    activeVoices = reply.activeVoices,
+                    muteMask = reply.muteMask,
+                    soloMask = reply.soloMask,
+                    channelVols = if (reply.channelVols.size == 16) reply.channelVols else gmBusState.channelVols,
+                )
+            }
             is WorkstationSysExReply.VocoderDeckState -> {
                 if (reply.ok) {
                     vocoderDeck = when (reply.act) {
@@ -2693,6 +2805,117 @@ class FaceplateUi {
     companion object {
         /** the status row's word: the firmware's name in capitals, FRANKENLUCCA STUDIO without one */
         fun word(firmware: String?): String = firmware?.trim().orEmpty().let { if (it.isEmpty()) "FRANKENLUCCA STUDIO" else it.uppercase() }
+
+        /** Concise 2-char badge for a `SMAT 40` source index (`L1`, `L2`, `E1`, `E2`, `CY`, `AT`, `VL`, `CH`, ...). */
+        fun smatSourceBadge(src: Int): String = when (src) {
+            1 -> "L1"
+            2 -> "E1"
+            3 -> "VL"
+            4 -> "KY"
+            5 -> "RN"
+            6 -> "MW"
+            7, 16 -> "AT"
+            8 -> "EX"
+            9 -> "SH"
+            10 -> "SL"
+            11 -> "L2"
+            12 -> "S2"
+            13 -> "W2"
+            14 -> "CY"
+            15 -> "E2"
+            17 -> "SD"
+            18 -> "DR"
+            19 -> "T1"
+            20 -> "T2"
+            21 -> "T3"
+            in 22..29 -> "W${src - 21}"
+            30 -> "EC"
+            31 -> "EN"
+            32 -> "BA"
+            33 -> "BB"
+            in 34..38 -> "M${src - 33}"
+            39 -> "GT"
+            40 -> "NT"
+            41 -> "CV"
+            42 -> "MS"
+            in 43..46 -> "X${src - 42}"
+            47 -> "PX"
+            48 -> "PY"
+            49 -> "PZ"
+            50 -> "EF"
+            51 -> "AL"
+            52 -> "VM"
+            53 -> "SF"
+            in 54..56 -> "M${src - 48}"
+            57 -> "K1"
+            58 -> "K2"
+            59 -> "FL"
+            60 -> "PX"
+            61 -> "PY"
+            62 -> "CH"
+            else -> smatSourceLabel(src).take(2).uppercase()
+        }
+
+        /** Maps `PARAM 8` knob index (`0..7`) + optional live telemetry label to matching `SMAT_DESTS` IDs. */
+        fun smatDestIdsForKnob(knobIndex: Int, slotLabel: String?): Set<Int> {
+            val lbl = slotLabel?.trim()?.uppercase().orEmpty()
+            val isGeneric = lbl.isEmpty() || lbl in setOf("KN1", "KN2", "KN3", "KN4", "K1", "K2", "K3", "K4", "K5", "K6", "K7", "K8")
+            val engineDst = 20 + knobIndex.coerceIn(0, 7) // SM_DST_E1..SM_DST_E8
+            if (isGeneric) {
+                return when (knobIndex) {
+                    0 -> setOf(20, 2)       // E1 / CUT
+                    1 -> setOf(21, 3)       // E2 / SHAPE
+                    2 -> setOf(22, 1)       // E3 / PITCH
+                    3 -> setOf(23, 4, 6)    // E4 / AMP / LEVEL
+                    4 -> setOf(24, 28)      // E5 / CUT2
+                    5 -> setOf(25, 29)      // E6 / RES2
+                    6 -> setOf(26, 30)      // E7 / BLND2
+                    7 -> setOf(27, 36)      // E8 / MORPH
+                    else -> emptySet()
+                }
+            }
+            return when {
+                lbl == "CUT2" || lbl == "FC2" -> setOf(28)
+                lbl == "RES2" || lbl == "Q2" -> setOf(29)
+                lbl == "BLND2" || lbl == "BLD2" -> setOf(30)
+                lbl == "CUT" || lbl == "CUTOFF" || lbl == "FREQ" || lbl == "LPF" || lbl == "HPF" || lbl == "BPF" || lbl == "FILT" ->
+                    setOf(2, engineDst)
+                lbl == "SHAPE" || lbl == "SHP" || lbl == "WAVE" || lbl == "PWM" || lbl == "TIMB" ->
+                    setOf(3, engineDst)
+                lbl == "PITCH" || lbl == "TUNE" || lbl == "DETUNE" || lbl == "TRANS" || lbl == "DTN" ->
+                    setOf(1, engineDst)
+                lbl == "AMP" -> setOf(4)
+                lbl == "PAN" -> setOf(5)
+                lbl == "LEVEL" || lbl == "LVL" || lbl == "LEV" -> setOf(6, 4)
+                lbl == "DIST" || lbl == "DRIVE" || lbl == "DRV" -> setOf(7, engineDst)
+                lbl == "CHOR" || lbl == "CHO" -> setOf(8)
+                lbl == "DLY" || lbl == "DELAY" -> setOf(9)
+                lbl == "REV" || lbl == "REVERB" -> setOf(10)
+                lbl == "L1RTE" || lbl == "LRATE" -> setOf(11)
+                lbl == "L1VIB" || lbl == "VIB" -> setOf(12)
+                lbl == "L1DEP" || lbl == "LDEP" -> setOf(13)
+                lbl == "L2RTE" -> setOf(14)
+                lbl == "L2DEP" -> setOf(15)
+                lbl == "ATK" || lbl == "ATTACK" -> setOf(16)
+                lbl == "DEC" || lbl == "DECAY" -> setOf(17)
+                lbl == "SUS" || lbl == "SUSTAIN" -> setOf(18)
+                lbl == "REL" || lbl == "RELEASE" -> setOf(19)
+                lbl == "MORPH" || lbl == "MRPH" -> setOf(36, engineDst)
+                lbl == "SUBLV" || lbl == "SUB" -> setOf(31, engineDst)
+                lbl == "SUBHM" -> setOf(32, engineDst)
+                lbl == "DRIFT" -> setOf(33, engineDst)
+                lbl == "FOLD" -> setOf(71, engineDst)
+                lbl == "RING" -> setOf(72, engineDst)
+                lbl == "SPICE" -> setOf(75)
+                lbl == "FMAMT" -> setOf(70, engineDst)
+                lbl.startsWith("E") && lbl.length == 2 && lbl[1] in '1'..'8' ->
+                    setOf(20 + (lbl[1] - '1'))
+                else -> {
+                    val exact = SMAT_DESTS.indexOfFirst { it.equals(lbl, ignoreCase = true) }
+                    if (exact > 0) setOf(exact, engineDst) else setOf(engineDst)
+                }
+            }
+        }
     }
 }
 

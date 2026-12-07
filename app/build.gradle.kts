@@ -29,8 +29,8 @@ android {
         applicationId = "org.frankenlucca.studio"
         minSdk = 29
         targetSdk = 36
-        versionCode = 26
-        versionName = "2.2.1"
+        versionCode = 27
+        versionName = "2.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
@@ -99,11 +99,15 @@ val releaseApk = tasks.register<Copy>("releaseApk") {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.oboe)
+    implementation(libs.litert)
+    implementation(libs.litert.api)
+    implementation(libs.litert.npu.runtime.qualcomm)
     // (A6) the firmwares' web managers: WebView's document-start script
     implementation("androidx.webkit:webkit:1.14.0")
 

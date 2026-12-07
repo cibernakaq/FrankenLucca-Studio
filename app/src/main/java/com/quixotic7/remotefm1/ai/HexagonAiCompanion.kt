@@ -6,6 +6,7 @@
 package com.quixotic7.remotefm1.ai
 
 import android.os.Build
+import com.google.ai.edge.litert.NpuCompatibilityChecker
 import com.quixotic7.remotefm1.ui.faceplate.PadScale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -233,16 +234,34 @@ object HexagonAiCompanion {
 
     private val DRUM_NOTES = intArrayOf(36, 38, 42, 46, 39)
 
-    /** Detects Snapdragon Hexagon NPU, LiteRT, and QNN HTP delegate availability safely. */
+    /**
+     * Detects Snapdragon Hexagon NPU, LiteRT, and QNN HTP runtime availability safely.
+     * Uses directly linked LiteRT + Qualcomm NPU runtime checks when [classExists] is null,
+     * and falls back cleanly on JVM unit tests where native `.so` libraries are absent.
+     */
     fun detectCapabilities(
         socModelOverride: String? = null,
-        classExists: (String) -> Boolean = { cls -> runCatching { Class.forName(cls) }.isSuccess },
+        classExists: ((String) -> Boolean)? = null,
     ): AiCapabilities {
         val soc = (socModelOverride ?: readDeviceSoc()).trim().uppercase()
-        val hasNpu = HEXAGON_SOC_PREFIXES.any { soc.contains(it) } ||
+        val hasQualcommHardware = socModelOverride == null &&
+            runCatching { NpuCompatibilityChecker.Qualcomm.isDeviceSupported() }.getOrDefault(false)
+        val hasNpu = hasQualcommHardware ||
+            HEXAGON_SOC_PREFIXES.any { soc.contains(it) } ||
             soc.contains("QTI") || soc.contains("SNAPDRAGON")
-        val hasLiteRt = LITERT_CLASSES.any { classExists(it) }
-        val hasQnn = QNN_CLASSES.any { classExists(it) } || hasNativeLib("libQnnHtp.so")
+        val hasLiteRt = if (classExists != null) {
+            LITERT_CLASSES.any { classExists(it) }
+        } else {
+            hasNativeLib("liblitert_jni.so") || hasNativeLib("libLiteRt.so")
+        }
+        val hasQnn = if (classExists != null) {
+            QNN_CLASSES.any { classExists(it) } || hasNativeLib("libQnnHtp.so")
+        } else {
+            hasQualcommHardware ||
+                hasNativeLib("libLiteRtDispatch_Qualcomm.so") ||
+                hasNativeLib("libLiteRtCompilerPlugin_Qualcomm.so") ||
+                hasNativeLib("libQnnHtp.so")
+        }
         val backend = when {
             hasLiteRt && (hasQnn || hasNpu) -> AiBackend.LITERT_QNN_HTP
             hasLiteRt -> AiBackend.LITERT_CPU_GPU
@@ -475,6 +494,35 @@ object HexagonAiCompanion {
             latent8 = latent8,
             inferenceUs = elapsedUs,
         )
+    }
+
+    /**
+     * Launches an async coroutine stream that periodically synthesizes 32-node neural wavetables
+     * and 24-mode DDSP parameters via [runner] on [Dispatchers.Default] and delivers each
+     * [NeuralWtResult] to [onFrame].
+     */
+    fun startNeuralWtStream(
+        scope: CoroutineScope,
+        runner: HexagonQnnRunner = HexagonQnnRunner.shared,
+        intervalMs: Long = 120L,
+        paramsProvider: (frameIndex: Int) -> NeuralWtRequest = { NeuralWtRequest() },
+        onFrame: (NeuralWtResult) -> Unit,
+    ): Job = scope.launch(Dispatchers.Default) {
+        var frameIndex = 0
+        while (isActive) {
+            val req = paramsProvider(frameIndex++)
+            val res = runner.generateNeuralWavetable32(
+                modelId = req.modelId,
+                morph = req.morph,
+                drive = req.drive,
+                latent4 = req.latent4,
+                seed = req.seed,
+            )
+            if (isActive) {
+                onFrame(res)
+            }
+            delay(intervalMs.coerceAtLeast(16L))
+        }
     }
 }
 

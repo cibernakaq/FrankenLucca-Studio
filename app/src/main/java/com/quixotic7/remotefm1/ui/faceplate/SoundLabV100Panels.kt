@@ -26,11 +26,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -74,13 +77,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quixotic7.remotefm1.ai.AiAccompanimentPattern
 import com.quixotic7.remotefm1.ai.AiAccompanimentPlayer
+import com.quixotic7.remotefm1.ai.AiCapabilities
 import com.quixotic7.remotefm1.ai.AiStyle
+import com.quixotic7.remotefm1.ai.AiTimbreLatentProfile
 import com.quixotic7.remotefm1.ai.HexagonAiCompanion
+import com.quixotic7.remotefm1.ai.HexagonQnnRunner
+import com.quixotic7.remotefm1.ai.NeuralWtRequest
 import com.quixotic7.remotefm1.dsp.UserDspNative
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val WARP_B_NAMES = listOf(
     "OFF", "SYNC", "BEND", "PINCH", "FOLD", "CHEB", "QUANT", "PWM",
@@ -916,7 +930,12 @@ fun MbSplitterNeuralPanel(
                 nnBias = next.nnBias,
             )
         )
-        feed.neuralSet(next.nnModel, next.nnDrive / 100f, next.nnBias / 100f)
+        val hostNnModel = when (next.nnModel) {
+            0 -> 0
+            2, 4 -> 2
+            else -> 1
+        }
+        feed.neuralSet(hostNnModel, next.nnDrive / 100f, next.nnBias / 100f)
     }
 
     fun pushHexagonLatentToNeural(selectNeuralEngine: Boolean) {
@@ -947,6 +966,7 @@ fun MbSplitterNeuralPanel(
                 latent8 = prof.latent8,
             )
         )
+        ui.hexNeuralWt = synthesizeHexNeuralWt32(latentStyle, prof)
         ui.neuralLatentSyncSeq++
         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
         feed.toast.show(
@@ -1021,14 +1041,41 @@ fun MbSplitterNeuralPanel(
         }
 
         V100Card {
-            V100SectionHeader("NN-TUBE / NN-TAPE NEURAL AMP", accent)
+            V100SectionHeader("NN-AMP NEURAL SATURATION", accent)
             V100SegmentedRow(
                 title = "Model",
-                options = listOf("OFF", "NN-TUBE", "NN-TAPE"),
-                selected = st.nnModel,
+                options = listOf("OFF", "NN-TUBE", "NN-TAPE", "NN-TRANS", "NN-FUZZ"),
+                selected = st.nnModel.coerceIn(0, 4),
                 tagPrefix = "nn-model",
                 accent = accent,
-            ) { m -> commit(st.copy(nnModel = m)) }
+            ) { m ->
+                if (m > 0) ui.nnCustomSlot = (m - 1).coerceIn(0, 3)
+                commit(st.copy(nnModel = m))
+            }
+
+            V100SegmentedRow(
+                title = "NN-AMP Slot",
+                options = listOf("NN-TUBE", "NN-TAPE", "NN-TRANS", "NN-FUZZ", "NN-HEX"),
+                selected = ui.nnCustomSlot.coerceIn(0, 4),
+                tagPrefix = "nn-custom-slot",
+                accent = cyan,
+            ) { slot ->
+                ui.nnCustomSlot = slot
+                if (slot < 4) {
+                    commit(st.copy(nnModel = slot + 1))
+                } else {
+                    val hexWt = synthesizeHexNeuralWt32(latentStyle, latentProfile)
+                    ui.hexNeuralWt = hexWt
+                    commit(st.copy(nnModel = 1))
+                    feed.sysexToFirmware(
+                        WorkstationSysEx.pushHexagonNeuralWt(
+                            track = trk,
+                            wt32 = hexWt,
+                            ddsModalGain = (64 + latentProfile.harmonicTilt / 2).coerceIn(32, 127),
+                        )
+                    )
+                }
+            }
 
             V100SliderRow("Drive", st.nnDrive, 0f..100f, "${st.nnDrive}%", accent, "nn-drive") {
                 commit(st.copy(nnDrive = it))
@@ -1126,6 +1173,16 @@ fun MbSplitterNeuralPanel(
                 }
             }
         }
+
+        HexagonNeuralWtPreviewCard(
+            ui = ui,
+            feed = feed,
+            style = latentStyle,
+            profile = latentProfile,
+            ddsModalGain = (64 + latentProfile.harmonicTilt / 2).coerceIn(32, 127),
+            aiCaps = aiCaps,
+            tagPrefix = "mbnn-hex",
+        )
     }
 }
 
@@ -1206,6 +1263,7 @@ fun UserDspAndAiPanel(
                 latent8 = prof.latent8,
             )
         )
+        ui.hexNeuralWt = synthesizeHexNeuralWt32(aiStyle, prof)
         ui.neuralLatentSyncSeq++
         if (selectEngine || ui.selectedEngineId == WorkstationSysEx.NEURAL_ENGINE_ID) {
             feed.toast.show("${prof.backend.badge} → #67 NEURAL (${prof.style.label})", ToastCenter.Tone.OK, 1.8)
@@ -1530,6 +1588,26 @@ fun UserDspAndAiPanel(
                 )
             }
         }
+
+        val aiWtProfile = remember(aiStyle, aiScale, aiRoot, aiDensity, aiSeed) {
+            HexagonAiCompanion.synthesizeTimbreLatentProfile(
+                style = aiStyle,
+                scale = aiScale,
+                rootNote = aiRoot,
+                density = aiDensity,
+                seed = aiSeed,
+                capabilities = aiCaps,
+            )
+        }
+        HexagonNeuralWtPreviewCard(
+            ui = ui,
+            feed = feed,
+            style = aiStyle,
+            profile = aiWtProfile,
+            ddsModalGain = (64 + aiWtProfile.harmonicTilt / 2).coerceIn(32, 127),
+            aiCaps = aiCaps,
+            tagPrefix = "dspai-hex",
+        )
     }
 }
 
@@ -1668,6 +1746,644 @@ private fun V100SegmentedRow(
                         autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(10f)),
                     )
                 }
+            }
+        }
+    }
+}
+
+private val OSC_VIEW_LABELS = listOf("WAVE", "3D-WT", "SPEC", "XY")
+private val MIXER_FILTER_TOPOLOGIES = listOf("SER", "PAR", "SPLIT")
+
+/** Synthesizes a normalized 32-node `Neural-INR` wavetable from a Hexagon AI timbre latent profile. */
+private fun synthesizeHexNeuralWt32(
+    style: AiStyle,
+    profile: AiTimbreLatentProfile,
+): FloatArray {
+    val tilt = (profile.harmonicTilt - 64) / 64f
+    val formant = (profile.formantShift - 64) / 64f
+    val bright = profile.brightness / 127f
+    val warm = profile.warmth / 127f
+    val raw = FloatArray(32) { i ->
+        val ph = i.toFloat() / 32f * 2f * PI.toFloat()
+        var acc = 0f
+        for (h in 1..6) {
+            val lIdx = (h - 1) % profile.latent8.size.coerceAtLeast(1)
+            val lMod = ((profile.latent8.getOrElse(lIdx) { 64 } - 64) / 64f) * 0.45f
+            val weight = when (style) {
+                AiStyle.TECHNO -> (if (h % 2 == 1) 1f else 0.55f) / h
+                AiStyle.BREAKBEAT -> (1f / (0.65f + h * 0.65f))
+                AiStyle.NEO_SOUL -> ((1f - 0.12f * h).coerceAtLeast(0.1f)) * (1f + warm * 0.4f)
+                else -> (1f / h) * (1f - 0.25f * warm + 0.35f * bright * (h / 6f))
+            }
+            val tiltGain = (1f + tilt * (h - 3) * 0.14f).coerceIn(0.15f, 1.8f)
+            acc += (weight * tiltGain) * sin(h * ph + lMod * PI.toFloat() + formant * 0.7f * h)
+        }
+        acc + 0.15f * warm * cos(2f * ph)
+    }
+    var peak = 0.001f
+    for (v in raw) {
+        val a = abs(v)
+        if (a > peak) peak = a
+    }
+    val scale = 0.94f / peak
+    for (i in raw.indices) raw[i] = (raw[i] * scale).coerceIn(-1f, 1f)
+    return raw
+}
+
+/**
+ * Shared crisp 32-node Hexagon NPU `Neural-INR` wavetable preview & `WAVE / 3D-WT / SPEC / XY`
+ * visualizer card embedded in both `MB/NN` and `DSP/AI` Sound Lab tabs.
+ */
+@Composable
+fun HexagonNeuralWtPreviewCard(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+    style: AiStyle,
+    profile: AiTimbreLatentProfile,
+    ddsModalGain: Int,
+    aiCaps: AiCapabilities,
+    tagPrefix: String,
+) {
+    val haptic = LocalHapticFeedback.current
+    val ctx = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    val trk = ui.activePart.coerceIn(0, 3)
+    val cyan = Color(0xFF3EE8C8)
+    val accent = Palette.sheetAccent
+
+    val autoWt = remember(style, profile) { synthesizeHexNeuralWt32(style, profile) }
+    val hasCustomWt = ui.hexNeuralWt.any { abs(it) > 0.001f }
+    val wt32 = if (hasCustomWt) ui.hexNeuralWt else autoWt
+    var liveAccelTag by remember { mutableStateOf(aiCaps.backend.badge) }
+    var lastInfUs by remember { mutableLongStateOf(0L) }
+
+    V100Card {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            V100SectionHeader("HEXAGON NEURAL-INR 32-NODE WT", cyan)
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(cyan.copy(alpha = 0.14f))
+                    .border(1.dp, cyan.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                BasicText(
+                    if (lastInfUs > 0L) "$liveAccelTag · ${lastInfUs}us" else liveAccelTag,
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = cyan),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        V100SegmentedRow(
+            title = "Osc View",
+            options = OSC_VIEW_LABELS,
+            selected = ui.oscViewMode.coerceIn(0, 3),
+            tagPrefix = "$tagPrefix-osc-view",
+            accent = cyan,
+        ) { mode ->
+            ui.oscViewMode = mode
+            feed.sysexToFirmware(WorkstationSysEx.setOscViewMode(trk, mode))
+            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        }
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(88.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF070C10))
+                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(10.dp))
+                .pointerInput(trk, autoWt) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        fun applyDrag(xPx: Float, yPx: Float) {
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            val idx = ((xPx / w) * 31f).roundToInt().coerceIn(0, 31)
+                            val amp = (1f - (yPx / h) * 2f).coerceIn(-1f, 1f)
+                            val base = if (ui.hexNeuralWt.any { abs(it) > 0.001f }) ui.hexNeuralWt else autoWt
+                            val copy = base.copyOf()
+                            copy[idx] = amp
+                            ui.hexNeuralWt = copy
+                        }
+                        applyDrag(down.position.x, down.position.y)
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull() ?: break
+                            if (!ch.pressed) break
+                            applyDrag(ch.position.x, ch.position.y)
+                            ch.consume()
+                        }
+                    }
+                }
+                .testTag("$tagPrefix-wt-canvas"),
+        ) {
+            Canvas(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp)) {
+                val w = size.width
+                val h = size.height
+                val midY = h * 0.5f
+                drawLine(Color(0xFF1D2830), Offset(0f, midY), Offset(w, midY), strokeWidth = 1.dp.toPx())
+                when (ui.oscViewMode.coerceIn(0, 3)) {
+                    1 -> {
+                        // 3D-WT stacked wavetable slices
+                        for (slice in 4 downTo 0) {
+                            val yOff = (slice - 2) * (h * 0.085f)
+                            val xInset = slice * (w * 0.025f)
+                            val span = (w - xInset * 2f).coerceAtLeast(1f)
+                            val alpha = (0.28f + (4 - slice) * 0.16f).coerceIn(0f, 1f)
+                            val path = Path()
+                            for (i in wt32.indices) {
+                                val x = xInset + (i / 31f) * span
+                                val damp = 1f - slice * 0.08f
+                                val y = midY + yOff - wt32[i] * damp * (h * 0.28f)
+                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            }
+                            drawPath(path, cyan.copy(alpha = alpha), style = Stroke(width = (1.8f - slice * 0.15f).dp.toPx(), cap = StrokeCap.Round))
+                        }
+                    }
+                    2 -> {
+                        // SPEC: 16 harmonic magnitude bars via DFT on 32-node wt
+                        val mags = FloatArray(16) { k ->
+                            val harm = k + 1
+                            var re = 0f
+                            var im = 0f
+                            for (n in wt32.indices) {
+                                val ang = 2f * PI.toFloat() * harm * n / 32f
+                                re += wt32[n] * cos(ang)
+                                im -= wt32[n] * sin(ang)
+                            }
+                            hypot(re, im) / 16f
+                        }
+                        val peakMag = mags.maxOrNull()?.coerceAtLeast(0.05f) ?: 1f
+                        val barW = (w / 16f) * 0.65f
+                        val stepW = w / 16f
+                        for (k in 0 until 16) {
+                            val norm = (mags[k] / peakMag).coerceIn(0.04f, 1f)
+                            val bh = norm * (h - 4f)
+                            drawRoundRect(
+                                color = if (k < 4) cyan else accent,
+                                topLeft = Offset(k * stepW + (stepW - barW) * 0.5f, h - bh),
+                                size = Size(barW, bh),
+                                cornerRadius = CornerRadius(2.dp.toPx()),
+                            )
+                        }
+                    }
+                    3 -> {
+                        // XY quadrature Lissajous phase trace
+                        val cx = w * 0.5f
+                        val cy = h * 0.5f
+                        val r = minOf(cx, cy) * 0.88f
+                        val path = Path()
+                        for (i in 0..32) {
+                            val idx = i % 32
+                            val x = cx + wt32[idx] * r
+                            val y = cy - wt32[(idx + 8) % 32] * r
+                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawCircle(Color(0xFF1A252D), r, Offset(cx, cy), style = Stroke(width = 1.dp.toPx()))
+                        drawPath(path, cyan, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
+                    else -> {
+                        // WAVE: 32-node smooth waveform & control points
+                        val path = Path()
+                        for (i in wt32.indices) {
+                            val x = (i / 31f) * w
+                            val y = midY - wt32[i].coerceIn(-1f, 1f) * (h * 0.44f)
+                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawPath(path, cyan, style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        for (i in wt32.indices) {
+                            val x = (i / 31f) * w
+                            val y = midY - wt32[i].coerceIn(-1f, 1f) * (h * 0.44f)
+                            drawCircle(accent, radius = 2.2.dp.toPx(), center = Offset(x, y))
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(cyan.copy(alpha = 0.16f))
+                    .border(1.dp, cyan.copy(alpha = 0.60f), RoundedCornerShape(8.dp))
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        ui.hexNeuralWt = wt32.copyOf()
+                        feed.sysexToFirmware(WorkstationSysEx.pushHexagonNeuralWt(trk, wt32, ddsModalGain))
+                        feed.toast.show("Streamed Hexagon WT → T${trk + 1} Core", ToastCenter.Tone.OK, 1.5)
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                    .testTag("$tagPrefix-stream-wt-btn"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    "Stream Hexagon WT → Core",
+                    Modifier.padding(horizontal = 6.dp),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = cyan),
+                    maxLines = 1,
+                )
+            }
+
+            V100MiniBtn("SYNC NPU", "$tagPrefix-regen-wt-btn") {
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                scope.launch {
+                    val res = withContext(Dispatchers.Default) {
+                        val runner = HexagonQnnRunner.shared
+                        if (runner.loadedModelChecksumHex == null) {
+                            runner.initialize(ctx)
+                        }
+                        val l4 = FloatArray(4) { idx ->
+                            ((profile.latent8.getOrElse(idx) { 64 } - 64) / 63f).coerceIn(-1f, 1f)
+                        }
+                        runner.generateNeuralWavetable32(
+                            modelId = style.ordinal,
+                            morph = profile.formantShift * 100 / 127,
+                            drive = profile.nnDrive,
+                            latent4 = l4,
+                            seed = trk + 1,
+                        )
+                    }
+                    ui.hexNeuralWt = res.nodes32
+                    liveAccelTag = res.acceleratorTag
+                    lastInfUs = res.inferenceUs
+                    feed.sysexToFirmware(WorkstationSysEx.pushHexagonNeuralWt(trk, res.nodes32, ddsModalGain))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 7th Sound Lab Tab (`MIXER`): Live 4-Track + 16-Channel `GM Bus` Mixing Console & Dual-Filter Topology (`SER / PAR / SPLIT`).
+ */
+@Composable
+fun MixerBusPanel(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+) {
+    val haptic = LocalHapticFeedback.current
+    val cyan = Color(0xFF3EE8C8)
+    val accent = Palette.sheetAccent
+    val mix = ui.mixerState
+    val gm = ui.gmBusState
+    val trk = ui.activePart.coerceIn(0, 3)
+
+    fun pushTrackMix(trackIndex: Int, nextMix: TrackMixerUiState) {
+        val anySolo = nextMix.soloMask != 0
+        val trackBit = 1 shl trackIndex
+        val rawMuted = (nextMix.muteMask and trackBit) != 0
+        val effMuted = rawMuted || (anySolo && (nextMix.soloMask and trackBit) == 0)
+        val rawVol = nextMix.levels.getOrElse(trackIndex) { 100 }.coerceIn(0, 127)
+        val effVol = if (effMuted) 0 else rawVol
+        feed.sysexToFirmware(WorkstationSysEx.trackMixSet(trackIndex, effVol, effMuted))
+        feed.midiToFirmware(byteArrayOf((0xB0 or (trackIndex and 0x0F)).toByte(), 7, effVol.toByte()))
+    }
+
+    fun applyTopology(topo: Int) {
+        val next = mix.copy(filterTopology = topo.coerceIn(0, 2))
+        ui.mixerState = next
+        val vDual = ui.v100VitalisDual
+        val chainOrder = if (topo == 1) 1 else 0
+        ui.v100VitalisDual = vDual.copy(chainOrder = chainOrder)
+        feed.sysexToFirmware(
+            WorkstationSysEx.vitalisDualSet(
+                trk = trk,
+                warpBMode = vDual.warpBMode,
+                warpBAmt = vDual.warpBAmt,
+                smoothCubic = vDual.smoothCubic,
+                chainOrder = chainOrder,
+            )
+        )
+        val mb = ui.v100MbNeural
+        val nextSplt = if (topo == 2) mb.spltMode.coerceAtLeast(1) else 0
+        ui.v100MbNeural = mb.copy(spltMode = nextSplt)
+        feed.sysexToFirmware(
+            WorkstationSysEx.mbNeuralSet(
+                trk = trk,
+                spltMode = nextSplt,
+                spltFreq = mb.spltFreq,
+                loByp = mb.loByp,
+                convlIr = mb.convlIr,
+                convlDamp = mb.convlDamp,
+                nnModel = mb.nnModel,
+                nnDrive = mb.nnDrive,
+                nnBias = mb.nnBias,
+            )
+        )
+        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // ---- Dual-Filter & Split Routing Topology
+        V100Card {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                V100SectionHeader("DUAL-FILTER TOPOLOGY · T${trk + 1}", cyan)
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(cyan.copy(alpha = 0.16f))
+                        .border(1.dp, cyan.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            applyTopology((mix.filterTopology + 1) % 3)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .testTag("mixer-filter-topo-badge"),
+                ) {
+                    BasicText(
+                        MIXER_FILTER_TOPOLOGIES.getOrElse(mix.filterTopology) { "SER" },
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = cyan),
+                        maxLines = 1,
+                    )
+                }
+            }
+            V100SegmentedRow(
+                title = "Routing",
+                options = listOf("SER (F1→F2)", "PAR (F1||F2)", "SPLIT (LO/HI)"),
+                selected = mix.filterTopology.coerceIn(0, 2),
+                tagPrefix = "mixer-filter-topo",
+                accent = cyan,
+            ) { topo -> applyTopology(topo) }
+        }
+
+        // ---- 4-Track Workstation Mixer Console
+        V100Card {
+            V100SectionHeader("4-TRACK MIXING CONSOLE", accent)
+            val anySolo = mix.soloMask != 0
+            for (t in 0 until 4) {
+                val trackBit = 1 shl t
+                val isSelected = trk == t
+                val isMuted = (mix.muteMask and trackBit) != 0
+                val isSoloed = (mix.soloMask and trackBit) != 0
+                val level = mix.levels.getOrElse(t) { 100 }.coerceIn(0, 127)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (isSelected) Palette.sheetRaised.copy(alpha = 0.9f) else Color.Transparent)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .width(34.dp)
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (isSelected) accent else Palette.sheetRaised)
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                ui.activePart = t
+                                feed.sysexToFirmware(WorkstationSysEx.partSelect(t))
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                            .testTag("mixer-t${t + 1}-select"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            "T${t + 1}",
+                            style = TextStyle(
+                                fontFamily = RfmFonts.hardware,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = dsp(10f),
+                                color = if (isSelected) Palette.sheetBackground else Palette.sheetText,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+
+                    // Mute indicator & toggle
+                    Box(
+                        Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isMuted) Palette.recGlyph else Palette.sheetRaised)
+                            .border(1.dp, if (isMuted) Palette.recGlyph else Palette.sheetBorder, RoundedCornerShape(6.dp))
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                val nextMask = mix.muteMask xor trackBit
+                                val next = mix.copy(muteMask = nextMask)
+                                ui.mixerState = next
+                                pushTrackMix(t, next)
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                            .testTag("mixer-t${t + 1}-mute"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            "M",
+                            style = TextStyle(
+                                fontFamily = RfmFonts.hardware,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = dsp(9.5f),
+                                color = if (isMuted) Color.White else Palette.sheetMuted2,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+
+                    // Solo indicator & toggle
+                    Box(
+                        Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isSoloed) Color(0xFFF5B731) else Palette.sheetRaised)
+                            .border(1.dp, if (isSoloed) Color(0xFFF5B731) else Palette.sheetBorder, RoundedCornerShape(6.dp))
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                val nextMask = mix.soloMask xor trackBit
+                                val next = mix.copy(soloMask = nextMask)
+                                ui.mixerState = next
+                                for (idx in 0 until 4) pushTrackMix(idx, next)
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                            .testTag("mixer-t${t + 1}-solo"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            "S",
+                            style = TextStyle(
+                                fontFamily = RfmFonts.hardware,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = dsp(9.5f),
+                                color = if (isSoloed) Color(0xFF0A1014) else if (anySolo) Palette.sheetMuted else Palette.sheetMuted2,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+
+                    Slider(
+                        value = level.toFloat(),
+                        onValueChange = { raw ->
+                            val nextVal = raw.roundToInt().coerceIn(0, 127)
+                            if (nextVal != level) {
+                                val updatedLevels = mix.levels.toMutableList().apply { this[t] = nextVal }
+                                val next = mix.copy(levels = updatedLevels)
+                                ui.mixerState = next
+                                pushTrackMix(t, next)
+                            }
+                        },
+                        valueRange = 0f..127f,
+                        modifier = Modifier.weight(1f).testTag("mixer-t${t + 1}-vol"),
+                        colors = SliderDefaults.colors(
+                            thumbColor = if (isMuted) Palette.sheetMuted else accent,
+                            activeTrackColor = if (isMuted) Palette.sheetMuted else accent,
+                            inactiveTrackColor = Palette.sheetRaised,
+                        ),
+                    )
+
+                    BasicText(
+                        level.toString(),
+                        Modifier.width(30.dp),
+                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // ---- 16-Channel GM Backing Bus Console
+        V100Card {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    V100SectionHeader("GM BUS MIXER", cyan)
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Palette.sheetRaised)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        BasicText(
+                            "${gm.activeVoices}V",
+                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9f), color = cyan),
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    V100MiniBtn("SYNC", "mixer-gm-sync") {
+                        feed.sysexToFirmware(WorkstationSysEx.midiGmQuery())
+                    }
+                    V100MiniBtn("PANIC", "mixer-gm-panic") {
+                        feed.sysexToFirmware(WorkstationSysEx.midiGmAllNotesOff())
+                    }
+                    Switch(
+                        checked = gm.enabled,
+                        onCheckedChange = { en ->
+                            ui.gmBusState = gm.copy(enabled = en)
+                            feed.sysexToFirmware(WorkstationSysEx.midiGmSetBus(en, gm.masterVol))
+                        },
+                        modifier = Modifier.testTag("mixer-gm-enable"),
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = cyan),
+                    )
+                }
+            }
+
+            V100SliderRow("GM Master", gm.masterVol, 0f..127f, "${gm.masterVol}", cyan, "mixer-gm-master-vol") { nextVol ->
+                ui.gmBusState = gm.copy(masterVol = nextVol)
+                feed.sysexToFirmware(WorkstationSysEx.midiGmSetBus(gm.enabled, nextVol))
+            }
+
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for (ch in 0 until 16) {
+                    val bit = 1 shl ch
+                    val sel = gm.selectedCh == ch
+                    val muted = (gm.muteMask and bit) != 0
+                    val soloed = (gm.soloMask and bit) != 0
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(
+                                when {
+                                    sel -> cyan
+                                    soloed -> Color(0xFFF5B731).copy(alpha = 0.28f)
+                                    muted -> Palette.recGlyph.copy(alpha = 0.25f)
+                                    else -> Palette.sheetRaised
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                when {
+                                    sel -> cyan
+                                    soloed -> Color(0xFFF5B731)
+                                    muted -> Palette.recGlyph
+                                    else -> Palette.sheetBorder
+                                },
+                                RoundedCornerShape(7.dp),
+                            )
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                ui.gmBusState = gm.copy(selectedCh = ch)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .testTag("mixer-gm-ch-${ch + 1}"),
+                    ) {
+                        BasicText(
+                            if (ch == 9) "DR" else "${ch + 1}",
+                            style = TextStyle(
+                                fontFamily = RfmFonts.hardware,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = dsp(9.5f),
+                                color = if (sel) Color(0xFF0A1014) else Palette.sheetText,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            val selCh = gm.selectedCh.coerceIn(0, 15)
+            val selBit = 1 shl selCh
+            val selMuted = (gm.muteMask and selBit) != 0
+            val selSoloed = (gm.soloMask and selBit) != 0
+            val selVol = gm.channelVols.getOrElse(selCh) { 100 }.coerceIn(0, 127)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BasicText(
+                    "CH ${selCh + 1}",
+                    Modifier.width(42.dp),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = Palette.sheetText),
+                    maxLines = 1,
+                )
+                V100MiniBtn(if (selMuted) "UNMUTE" else "MUTE", "mixer-gm-ch-mute") {
+                    val nextMute = gm.muteMask xor selBit
+                    ui.gmBusState = gm.copy(muteMask = nextMute)
+                    feed.sysexToFirmware(WorkstationSysEx.midiGmSetMuteSolo(nextMute, gm.soloMask))
+                }
+                V100MiniBtn(if (selSoloed) "UNSOLO" else "SOLO", "mixer-gm-ch-solo") {
+                    val nextSolo = gm.soloMask xor selBit
+                    ui.gmBusState = gm.copy(soloMask = nextSolo)
+                    feed.sysexToFirmware(WorkstationSysEx.midiGmSetMuteSolo(gm.muteMask, nextSolo))
+                }
+                Slider(
+                    value = selVol.toFloat(),
+                    onValueChange = { raw ->
+                        val nextVal = raw.roundToInt().coerceIn(0, 127)
+                        if (nextVal != selVol) {
+                            val updated = gm.channelVols.toMutableList().apply { this[selCh] = nextVal }
+                            ui.gmBusState = gm.copy(channelVols = updated)
+                            feed.sysexToFirmware(WorkstationSysEx.midiGmSetChannel(ch = selCh, mode = 0, vol = nextVal))
+                        }
+                    },
+                    valueRange = 0f..127f,
+                    modifier = Modifier.weight(1f).testTag("mixer-gm-ch-vol"),
+                    colors = SliderDefaults.colors(thumbColor = cyan, activeTrackColor = cyan, inactiveTrackColor = Palette.sheetRaised),
+                )
+                BasicText(
+                    selVol.toString(),
+                    Modifier.width(30.dp),
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
+                    maxLines = 1,
+                )
             }
         }
     }

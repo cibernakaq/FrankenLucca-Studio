@@ -28,6 +28,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -89,7 +90,8 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                   @Suppress("UNUSED_PARAMETER") protector: ScreenProtector = ScreenProtector(null),
                   modifier: Modifier = Modifier, kind: FaceplateLayout.Kind? = null, chrome: Boolean = true,
                   poll: Boolean = true, onWord: (() -> Unit)? = null, openSheet: () -> Unit = {},
-                  openSoundLab: (() -> Unit)? = null, skin: Skin? = null, chipText: () -> String = { chip.text }) {
+                  openSoundLab: (() -> Unit)? = null, skin: Skin? = null, chipText: () -> String = { chip.text },
+                  onOpenModSlot: ((Int) -> Unit)? = null) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     LaunchedEffect(feed) {
@@ -198,10 +200,18 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
         if (skin != null) SkinBackground(skin, theme.body.color, wide = w > h)
         // the background: sideways swipes change the view (controls on top take their own touches)
         Box(Modifier.fillMaxSize().swipe { ui.move(it) })
+        val openModSlotAction: (Int) -> Unit = { slotIdx ->
+            if (onOpenModSlot != null) {
+                ui.focusedModSlot = slotIdx.coerceIn(0, WorkstationSysEx.SMAT_SLOT_COUNT - 1)
+                onOpenModSlot(ui.focusedModSlot)
+            } else {
+                ui.openModSlot(slotIdx, feed)
+            }
+        }
         Crossfade(ui.page, animationSpec = tween(250), label = "page") { page ->
             when (page) {
-                FaceplateUi.Page.FULL -> FullView(feed, ui, theme, chip, chipText, k, w, h, chrome, onWord, openSheet, openSoundLab)
-                FaceplateUi.Page.CONTROLS -> ControlsView(feed, ui, theme, chip, chipText, w, h, chrome, onWord, openSheet)
+                FaceplateUi.Page.FULL -> FullView(feed, ui, theme, chip, chipText, k, w, h, chrome, onWord, openSheet, openSoundLab, openModSlotAction)
+                FaceplateUi.Page.CONTROLS -> ControlsView(feed, ui, theme, chip, chipText, w, h, chrome, onWord, openSheet, openModSlotAction)
             }
         }
     }
@@ -578,7 +588,8 @@ internal fun resolveWorkstationSourceDims(feed: PanelFeed): Pair<Int, Int> =
 @Composable
 private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, chipText: () -> String,
                      kind: FaceplateLayout.Kind, w: Float, h: Float, chrome: Boolean, onWord: (() -> Unit)?,
-                     openSheet: () -> Unit, openSoundLab: (() -> Unit)? = null) {
+                     openSheet: () -> Unit, openSoundLab: (() -> Unit)? = null,
+                     onOpenModSlot: (Int) -> Unit = { slotIdx -> ui.openModSlot(slotIdx, feed) }) {
     val animatedScale by animateFloatAsState(DisplayScalePrefs.sanitize(ui.displayScale), tween(160), label = "displayScale")
     val (srcW, srcH) = resolveWorkstationSourceDims(feed)
     val L = FaceplateLayout.workstation(kind, displayScale = animatedScale, srcW = srcW, srcH = srcH)
@@ -621,6 +632,9 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         }
         WorkstationNavKnobDeck(L.navKnobs, L.navKnobSize, m, theme, feed, ui)
         WorkstationParamDeck(L.paramKnobs, L.paramKnobSize, m, theme, feed, ui)
+        if (ui.knobBank == FaceplateUi.KnobBank.PANEL) {
+            WorkstationParamModBadges(L.paramKnobs, L.paramKnobSize, m, theme, ui, onOpenModSlot)
+        }
         WorkstationEngineSwitcher(theme, feed, ui, s, Modifier.place(m.rect(L.engineSwitcher)))
         ViewSwitcherPill(theme, ui, s, Modifier.place(m.rect(L.viewSwitcher)))
         SurfaceSwitcherPill(
@@ -674,7 +688,8 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
 
 @Composable
 private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, chipText: () -> String, w: Float, h: Float,
-                         chrome: Boolean, onWord: (() -> Unit)?, openSheet: () -> Unit) {
+                         chrome: Boolean, onWord: (() -> Unit)?, openSheet: () -> Unit,
+                         onOpenModSlot: (Int) -> Unit = { slotIdx -> ui.openModSlot(slotIdx, feed) }) {
     val landscape = w > h
     val expanded = ui.expandedDisplay
     val is43 = (feed.displayWidth == 480 && feed.displayHeight > 280) ||
@@ -745,14 +760,34 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
                         val telem = if (isKn) ui.slotTelem.getOrNull(i) else null
                         val liveLabel = telem?.label?.takeIf { it.isNotBlank() }
                         val liveNorm = if (liveLabel != null && telem.normVal in 0..127) telem.normVal else null
+                        val cx = m.x(L.knobRow.x) + i * (cell.w + gap) + cell.w / 2
+                        val cy = m.y(L.knobRow.y) + cell.h / 2
                         KnobView(k, size, theme, feed, onSwipe = { d -> cycleSet(d) },
                                  labelOverride = liveLabel, syncedNormVal = liveNorm,
                                  modDelta = if (isKn) v090.modDelta.getOrElse(i) { 0 } else 0,
                                  joinDir = if (isKn) v090.joinDir.getOrElse(i) { 0 } else 0,
                                  joinActive = joinActive,
                                  stepLock = ui.knobStepLock || feed.effectivePrecision == KnobPrecision.STEP_ONE,
-                                 modifier = Modifier.centredAt(m.x(L.knobRow.x) + i * (cell.w + gap) + cell.w / 2,
-                                                               m.y(L.knobRow.y) + cell.h / 2, cell.w, cell.h))
+                                 modifier = Modifier.centredAt(cx, cy, cell.w, cell.h))
+                        if (isKn) {
+                            val badges = ui.modBadgesForKnob(i)
+                            if (badges.isNotEmpty()) {
+                                val lf = FaceplateLayout.knobLabelHeight(size)
+                                ParamKnobModBadgeColumn(
+                                    knobIndex = i,
+                                    badges = badges,
+                                    knobSize = size,
+                                    theme = theme,
+                                    onOpenModSlot = onOpenModSlot,
+                                    modifier = Modifier.centredAt(
+                                        cx + size * 0.44f,
+                                        cy - cell.h / 2f + lf + 3f + size * 0.34f,
+                                        22f,
+                                        26f,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -822,6 +857,94 @@ private fun ControlsView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: P
                 scale = s,
                 modifier = Modifier.centredAt(switcherCx, switcherCy, 128f * s, 26f * s),
             )
+        }
+        if (ui.modGridOpen) {
+            ModMatrixOverlay(
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                onDismiss = { ui.modGridOpen = false },
+            )
+        }
+    }
+}
+
+/** Renders up to 2 compact clickable SMAT 40 modulation badges (`L1`, `E2`, etc.) beside each `PARAM 8` knob collar. */
+@Composable
+private fun WorkstationParamModBadges(
+    rects: List<PRect>,
+    knobSize: Float,
+    m: FaceplateLayout.Mapper,
+    theme: Theme,
+    ui: FaceplateUi,
+    onOpenModSlot: (Int) -> Unit,
+) {
+    val scaledSize = knobSize * m.s
+    val cell = FaceplateLayout.knobCell(scaledSize)
+    val lf = FaceplateLayout.knobLabelHeight(scaledSize)
+    for (idx in 0 until WorkstationSysEx.SLOT_COUNT) {
+        val raw = rects.getOrNull(idx) ?: continue
+        val badges = ui.modBadgesForKnob(idx)
+        if (badges.isEmpty()) continue
+        val mapped = m.rect(raw)
+        val badgeCx = mapped.midX + scaledSize * 0.44f
+        val badgeCy = mapped.midY - cell.h / 2f + lf + 3f + scaledSize * 0.34f
+        ParamKnobModBadgeColumn(
+            knobIndex = idx,
+            badges = badges,
+            knobSize = scaledSize,
+            theme = theme,
+            onOpenModSlot = onOpenModSlot,
+            modifier = Modifier.centredAt(badgeCx, badgeCy, max(20f, scaledSize * 0.44f), max(24f, scaledSize * 0.56f)),
+        )
+    }
+}
+
+@Composable
+private fun ParamKnobModBadgeColumn(
+    knobIndex: Int,
+    badges: List<Pair<Int, String>>,
+    knobSize: Float,
+    theme: Theme,
+    onOpenModSlot: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cyan = Color(0xFF3EE8C8)
+    val fontSize = max(6.5f, knobSize * 0.145f)
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        badges.take(2).forEachIndexed { badgeIdx, (slotIdx, label) ->
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF0B1016).copy(alpha = 0.92f))
+                    .border(1.dp, cyan.copy(alpha = 0.85f), RoundedCornerShape(4.dp))
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        onOpenModSlot(slotIdx)
+                    }
+                    .padding(horizontal = 3.5.dp, vertical = 1.dp)
+                    .testTag("param-mod-badge-$knobIndex-$badgeIdx")
+                    .semantics {
+                        contentDescription = "Open SMAT slot ${slotIdx + 1} $label modulation assignment"
+                        role = Role.Button
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    label,
+                    style = TextStyle(
+                        fontFamily = RfmFonts.hardware,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = dsp(fontSize),
+                        color = if (badgeIdx == 0) cyan else theme.led.color,
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

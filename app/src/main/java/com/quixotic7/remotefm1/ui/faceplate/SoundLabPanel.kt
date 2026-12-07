@@ -184,6 +184,7 @@ private enum class SoundLabSection(val label: String, val tag: String) {
     MOD_EQ("MOD/EQ", "soundlab-tab-modeq"),
     MB_NEURAL("MB/NN", "soundlab-tab-mbnn"),
     DSP_AI("DSP/AI", "soundlab-tab-dspai"),
+    MIXER_BUS("MIXER", "soundlab-tab-mixer"),
 }
 
 private enum class VitalisEditorMode(val label: String, val tag: String) {
@@ -304,6 +305,7 @@ fun SoundLabPanel(
         feed.sysexToFirmware(WorkstationSysEx.mbNeuralGet(trk))
         feed.sysexToFirmware(WorkstationSysEx.sceneMatrixGet())
         feed.sysexToFirmware(WorkstationSysEx.userDspGet(trk))
+        feed.sysexToFirmware(WorkstationSysEx.midiGmQuery())
     }
 
     val v090 = ui.v090State
@@ -437,7 +439,7 @@ fun SoundLabPanel(
             )
         }
 
-        // ---- Section Switcher: JN-80 / VOICE  |  VITALIS WT
+        // ---- Section Switcher: 7 Workstation Sound Lab Tabs
         Row(
             Modifier
                 .fillMaxWidth()
@@ -446,7 +448,7 @@ fun SoundLabPanel(
                 .background(Palette.sheetSurface)
                 .border(1.dp, Palette.sheetBorder, RoundedCornerShape(12.dp))
                 .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             for (tab in SoundLabSection.entries) {
                 val active = section == tab
@@ -463,17 +465,17 @@ fun SoundLabPanel(
                 ) {
                     BasicText(
                         tab.label,
-                        Modifier.padding(horizontal = 3.dp),
+                        Modifier.padding(horizontal = 2.dp),
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
-                            fontSize = dsp(10f),
-                            letterSpacing = dsp(0.3f),
+                            fontSize = dsp(9.5f),
+                            letterSpacing = dsp(0.2f),
                             color = if (active) Palette.sheetBackground else Palette.sheetMuted2,
                             textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(7f), maxFontSize = dsp(10.5f)),
+                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(10f)),
                     )
                 }
             }
@@ -486,6 +488,7 @@ fun SoundLabPanel(
             SoundLabSection.MOD_EQ -> ChaosAndDrawFilterPanel(ui = ui, feed = feed)
             SoundLabSection.MB_NEURAL -> MbSplitterNeuralPanel(ui = ui, feed = feed)
             SoundLabSection.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)
+            SoundLabSection.MIXER_BUS -> MixerBusPanel(ui = ui, feed = feed)
         }
     }
 }
