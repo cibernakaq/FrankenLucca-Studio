@@ -32,7 +32,7 @@ class TestCore(val id: String) : AutoCloseable {
     val e = RfmEngine()
 
     init {
-        val err = if (id.endsWith(".rfm1")) e.loadWasm(id) else e.load(id)
+        val err = e.load(id)
         if (err != null) {
             e.close()
             throw AssertionError("load $id: $err")
@@ -87,12 +87,12 @@ class CoresTest {
             for (i in 0 until arr.length()) ids += arr.getJSONObject(i).getString("id")
         }
         nativeCoreIds = ids
-        frankenluccaPath = FirmwareTestFiles.frankenlucca(ctx, "corestest-${FirmwareTestFiles.FRANKENLUCCA_FILE}").path
+        frankenluccaPath = "frankenlucca"
         flashDir = File(ctx.cacheDir, "test-cores").also { it.deleteRecursively(); it.mkdirs() }
     }
 
     private fun activeTargets(): List<Pair<String, String>> =
-        if (nativeCoreIds.containsAll(IDS)) IDS.map { it to it } else listOf(FirmwareTestFiles.FRANKENLUCCA_ID to frankenluccaPath)
+        if (nativeCoreIds.containsAll(IDS)) IDS.map { it to it } else listOf("frankenlucca" to "frankenlucca")
 
     private fun requireNative(id: String) {
         assumeTrue("built-in C++ core '$id' not bundled in emulator-only 0.5.0 build", id in nativeCoreIds)

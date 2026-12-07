@@ -469,17 +469,19 @@ class WorkstationAppUiTest {
     @Before
     @After
     fun setup() {
-        DisplayScaleStore.resetForTest()
-        DisplayToneStore.resetForTest()
-        KeybedSettingsStore.resetForTest(isTablet = true)
-        rule.activity.getSharedPreferences("rfm1", Context.MODE_PRIVATE).edit()
+        val prefs = rule.activity.getSharedPreferences("rfm1", Context.MODE_PRIVATE)
+        prefs.edit()
             .remove(DisplayScale.PREF_KEY)
             .remove(DisplayTonePrefs.KEY_PRESET)
             .remove(DisplayTonePrefs.KEY_SATURATION)
             .remove(DisplayTonePrefs.KEY_BRIGHTNESS)
             .remove(HostKeybedMode.PREF_KEY)
             .remove(KeybedZoomPrefs.KEY)
-            .apply()
+            .commit()
+        DisplayScaleStore.resetForTest()
+        DisplayToneStore.resetForTest()
+        DisplayToneStore.reload(prefs)
+        KeybedSettingsStore.resetForTest(isTablet = true)
         rule.mainClock.autoAdvance = false
     }
 

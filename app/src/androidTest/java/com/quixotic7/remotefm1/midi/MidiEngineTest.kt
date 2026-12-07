@@ -49,11 +49,9 @@ class MidiEngineTest {
         e.close()
     }
 
-    private fun frankenluccaPath(): String =
-        FirmwareTestFiles.frankenlucca(ctx, "midiengine-${FirmwareTestFiles.FRANKENLUCCA_FILE}").path
-
     private fun core() {
-        assertNull(e.loadWasm(frankenluccaPath()))
+        RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
+        assertNull(e.load("frankenlucca"))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_CALLER)
         e.run(1500)
@@ -293,7 +291,8 @@ class MidiEngineTest {
     /** render ahead (the audio clock, offline so the test's renders wait for the core thread): a controller's mapped
      *  CC turns KN1 on the core thread, and its note plays its key there (iOS: the AU's render MIDI; Android has none) */
     @Test fun underTheAudioClock() {
-        assertNull(e.loadWasm(frankenluccaPath()))
+        RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
+        assertNull(e.load("frankenlucca"))
         assertTrue(e.boot())
         e.setOffline(true)
         e.setClock(RfmEngine.CLOCK_AUDIO)

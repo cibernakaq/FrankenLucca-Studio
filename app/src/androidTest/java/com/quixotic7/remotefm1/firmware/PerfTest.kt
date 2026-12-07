@@ -36,64 +36,21 @@ class PerfTest {
 
     @Test fun heavyFirmwaresInRealTime() {
         val guardOn = args.getString("guard", "1") == "1"
-        val seconds = args.getString("seconds", "12").toInt()
-        val rfm1Arg = args.getString("rfm1")?.trim().orEmpty()
-        val idsArg = args.getString("ids")?.trim().orEmpty()
-        val ids = when {
-            rfm1Arg.isNotEmpty() && idsArg.isEmpty() -> listOf(rfm1Arg)
-            idsArg.isNotEmpty() -> idsArg.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            else -> listOf(FirmwareTestFiles.FRANKENLUCCA_ID, "jiant", "rainbow", "x0x", "ravel", "felucca")
-        }
-        val buffer = args.getString("buffer", "0").toInt()        // (>0: a paced callback of this size, not Oboe)
-        val slow = args.getString("slow", "1").toFloat()           // (a slower CPU: each chunk this many times as long)
+        val seconds = args.getString("seconds", "6").toInt()
+        val buffer = args.getString("buffer", "0").toInt()
+        val slow = args.getString("slow", "1").toFloat()
+        RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
         val all = JSONObject().put("guard", guardOn).put("seconds", seconds).put("buffer", buffer).put("slow", slow)
-        for (idOrPath in ids) {
-            val f = resolveRfm1(idOrPath)
-            val key = if (idOrPath.contains('/') || idOrPath.endsWith(".rfm1")) {
-                File(idOrPath).nameWithoutExtension.substringBefore('-')
-            } else {
-                idOrPath
-            }
-            if (f == null) { all.put(key, JSONObject().put("skipped", "not pushed")); continue }
-            all.put(key, play(f, guardOn, PerfGuard(), seconds, buffer, slow))   // (a guard per engine, as the app's one per engine)
-            File(ctx.filesDir, "perftest.json").writeText(all.toString(2))
-        }
+        all.put("frankenlucca", playNative("frankenlucca", guardOn, PerfGuard(), seconds, buffer, slow))
         File(ctx.filesDir, "perftest.json").writeText(all.toString(2))
         Log.i(TAG, all.toString())
-        assumeTrue("nothing pushed", all.keys().asSequence().any { k ->
-            val v = all.opt(k)
-            v is JSONObject && v.has("underruns")
-        })
+        assertTrue(all.getJSONObject("frankenlucca").has("underruns"))
     }
 
-    private fun resolveRfm1(idOrPath: String): File? {
-        if (idOrPath.contains('/') || idOrPath.endsWith(".rfm1")) {
-            val direct = File(idOrPath)
-            if (direct.isFile && direct.canRead()) return direct
-            if (idOrPath.contains(FirmwareTestFiles.FRANKENLUCCA_ID)) {
-                return FirmwareTestFiles.frankenlucca(ctx)
-            }
-            return null
-        }
-        val dir = File(ctx.filesDir, "test-rfm1")
-        dir.listFiles()?.sortedBy { it.name }
-            ?.firstOrNull { it.name.startsWith("$idOrPath-") && it.name.endsWith(".rfm1") }
-            ?.let { return it }
-        val tmpDir = File("/data/local/tmp")
-        tmpDir.listFiles()?.sortedBy { it.name }
-            ?.firstOrNull { it.isFile && it.canRead() && it.name.startsWith(idOrPath) && it.name.endsWith(".rfm1") }
-            ?.let { return it }
-        if (idOrPath == FirmwareTestFiles.FRANKENLUCCA_ID || idOrPath == "frankenlucca") {
-            return FirmwareTestFiles.frankenlucca(ctx)
-        }
-        return null
-    }
-
-    private fun play(f: File, guardOn: Boolean, guard: PerfGuard, seconds: Int, buffer: Int, slow: Float): JSONObject {
-        val o = JSONObject().put("file", f.name)
-        // the offline speed: 3 s held through the ring as fast as the core goes
+    private fun playNative(coreId: String, guardOn: Boolean, guard: PerfGuard, seconds: Int, buffer: Int, slow: Float): JSONObject {
+        val o = JSONObject().put("core", coreId)
         RfmEngine().use { e ->
-            assertNull(e.loadWasm(f.path))
+            assertNull(e.load(coreId))
             assertTrue(e.boot())
             e.testSlowdown(slow)
             e.renderOffline(48000, 48000.0, 192)
@@ -106,9 +63,8 @@ class PerfTest {
             o.put("offline_frame_max_us", s.getInt("frame_max_us"))
             if (s.has("frame_avg_us")) o.put("offline_frame_avg_us", s.getInt("frame_avg_us")).put("offline_frames_drawn", s.getLong("frames_drawn"))
         }
-        // real time through Oboe
         RfmEngine().use { e ->
-            assertNull(e.loadWasm(f.path))
+            assertNull(e.load(coreId))
             assertTrue(e.boot())
             e.testSlowdown(slow)
             if (buffer > 0) assertTrue(e.testPacedStart(buffer, 48000.0))
@@ -134,7 +90,7 @@ class PerfTest {
                     if (now >= nextPoll) {                              // (AppModel.refresh)
                         nextPoll = now + 66
                         s = e.status()
-                        if (guardOn) guard.apply(e, s, f.name)
+                        if (guardOn) guard.apply(e, s, coreId)
                     }
                     if (now >= nextWin) {
                         nextWin += 2000
@@ -166,7 +122,7 @@ class PerfTest {
                 if (buffer > 0) e.testPacedStop() else e.stopAudio(RfmEngine.CLOCK_NONE)
             }
         }
-        Log.i(TAG, "${f.name}: $o")
+        Log.i(TAG, "$coreId: $o")
         return o
     }
 

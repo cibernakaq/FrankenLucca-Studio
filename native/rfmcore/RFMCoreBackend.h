@@ -198,6 +198,18 @@ public:
     virtual void frame() = 0;
     virtual void idle() = 0;
     virtual void audio(int16_t *stereo, uint32_t frames) = 0;               // frames: a multiple of FM1P_BLOCK
+    // Float32 zero-quantization audio path; backends without native float32 fall back cleanly to int16->float.
+    virtual void audio_f32(float *stereo, uint32_t frames) {
+        uint32_t done = 0;
+        int16_t tmp[FM1P_BLOCK * 2];
+        while (done < frames) {
+            const uint32_t n = (frames - done < FM1P_BLOCK) ? (frames - done) : FM1P_BLOCK;
+            audio(tmp, n);
+            for (uint32_t i = 0; i < n * 2; i++)
+                stereo[done * 2 + i] = static_cast<float>(tmp[i]) * (1.0f / 32768.0f);
+            done += n;
+        }
+    }
     // (ain1) 0: no audio input; 1 its manifest "wants" it; 2 "needs" it (a Wasm core with ain1)
     virtual int audio_in_mode() const { return 0; }
     // the engine's input ring, read before each audio() block while live (nullptr: none)
@@ -249,12 +261,6 @@ using CoreFactory = std::function<std::unique_ptr<CoreBackend>(std::string *err)
 
 // a native core in a slot of `id` (the slot loader's first free one)
 CoreFactory nativeCoreFactory(const std::string &id);
-
-// an .rfm1 file (docs/RFM1-FORMAT.md) read and checked once (RFMWasmCore.cpp; cached by path, size and modification
-// time), and a factory that makes a WasmCore over it: its own wasm3 instance per call (each engine, each power cycle)
-struct WasmFile;
-std::shared_ptr<const WasmFile> wasmOpen(const std::string &path, std::string *err);
-CoreFactory wasmCoreFactory(std::shared_ptr<const WasmFile> file);
 
 // rfme_load with any backend (the control thread): the clock stopped, the old core unloaded, `factory` kept for power
 // cycles, the clock given back (rfme_boot next). false: the factory failed (err)

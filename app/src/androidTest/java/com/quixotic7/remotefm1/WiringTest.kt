@@ -50,34 +50,25 @@ class WiringTest {
         if (m.mode != Mode.CORE) m.useMode(Mode.CORE)
     }
 
-    private fun ensureImportedWasm(): String {
-        m.catalog.firstOrNull()?.let { return it.id }
-        val imp = InstrumentationRegistry.getInstrumentation().context.assets
-            .open(com.quixotic7.remotefm1.firmware.FirmwareTestFiles.FRANKENLUCCA_ASSET)
-            .use { m.fw.library.import(it, com.quixotic7.remotefm1.firmware.FirmwareTestFiles.FRANKENLUCCA_FILE) }
-        assertNull(imp.error)
+    private fun ensureNativeCore(): String {
         m.refreshCatalog()
-        return imp.key
+        return m.catalog.firstOrNull { it.firmwareID == com.quixotic7.remotefm1.firmware.FirmwareTestFiles.FRANKENLUCCA_ID }?.id
+            ?: m.catalog.firstOrNull()?.id
+            ?: error("No native core available in catalog")
     }
 
-    @Test fun anRfm1FromTheCatalogPlaysThroughTheFaceplate() {
+    @Test fun nativeCorePlaysThroughTheFaceplate() {
         core()
-        val store = m.fw.store
-        store.refresh()                                             // (the live list: network)
-        assumeTrue("no network: ${store.problem.value}", store.available.value.isNotEmpty())
-        val e = store.available.value.firstOrNull { it.id == "melodee" } ?: store.list(m.fw.catalog.value.filter { !it.imported }).first()
-        val f = store.install(e)
-        assertNotNull("installed ${e.id}: ${store.failure.value}", f)
+        val key = ensureNativeCore()
         rule.runOnUiThread {
-            m.refreshCatalog()
-            m.select(f!!.key)
+            m.select(key)
         }
-        assertTrue("booted ${f!!.key}", until(20_000) { m.engineStatus.optInt("booted") != 0 && m.engineStatus.optString("kind") == "wasm" })
+        assertTrue("booted $key", until(20_000) { m.engineStatus.optInt("booted") != 0 && m.engineStatus.optString("kind") == "native" })
         rule.onNodeWithTag("view-full").performClick()
         tick()
         val before = m.engine.status().optInt("keys_pressed")
         rule.onNodeWithTag("keybed").performTouchInput { down(Offset(width * 0.5f, height * 0.9f)) }
-        assertTrue("the key reached ${f.name}", until(5_000) { m.engine.status().optInt("keys_pressed") > before })
+        assertTrue("the key reached $key", until(5_000) { m.engine.status().optInt("keys_pressed") > before })
         rule.onNodeWithTag("keybed").performTouchInput { up() }
         tick()
     }
@@ -85,7 +76,7 @@ class WiringTest {
     /** (0.5.11) the app's volume is MASTER: the Move's level turns the faceplate's MASTER, and MASTER is the volume */
     @Test fun theVolumeIsMaster() {
         core()
-        val key = ensureImportedWasm()
+        val key = ensureNativeCore()
         rule.runOnUiThread { m.select(key) }
         assertTrue(until(10_000) { m.engineStatus.optInt("booted") != 0 })
         rule.runOnUiThread { m.setVolume(0.4f, fromMove = true) }
@@ -98,20 +89,7 @@ class WiringTest {
 
     @Test fun aStateSavesAndLoads() {
         core()
-        var key = m.catalog.firstOrNull { it.firmwareID != com.quixotic7.remotefm1.firmware.FirmwareTestFiles.FRANKENLUCCA_ID }?.id
-        if (key == null) {
-            val store = m.fw.store
-            store.refresh()
-            val entry = store.available.value.firstOrNull { it.id == "felucca" }
-                ?: store.available.value.firstOrNull { it.id == "melodee" }
-            if (entry != null) {
-                store.install(entry)?.let { installed ->
-                    m.refreshCatalog()
-                    key = installed.key
-                }
-            }
-        }
-        val activeKey = key ?: ensureImportedWasm()
+        val activeKey = ensureNativeCore()
         rule.runOnUiThread { m.select(activeKey) }
         assertTrue(until(15_000) { m.engineStatus.optInt("booted") != 0 })
         assumeTrue("aStateSavesAndLoads requires a firmware with flash storage", m.engine.flashSize > 0)

@@ -115,7 +115,8 @@ class MoveE2eTest {
             }
             Log.i("RFMMoveE2e", "browser: FW_LOAD ${load ?: "never"}; ${MoveNative.testFw(h).lineSequence().first()}")
             assertEquals("the jog's click loads Felucca", "felucca", load)
-            assertEquals(null, e.loadWasm(frankenlucca.path))
+            RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
+            assertEquals(null, e.load("frankenlucca"))
             assertTrue(e.boot())
             MoveNative.fwProgress(h, "felucca", 100)
             MoveNative.fwSlot(h, "felucca")

@@ -125,11 +125,11 @@ fun FirmwareSidebar(a: AppUi) {
                         }
                     }
                     item {
-                        Box(Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 52.dp).clip14()
-                            .border(1.5.dp, Palette.sheetAccent, RoundedCornerShape(14.dp))
-                            .clickable { close(); a.openSheet(SheetPageId.GET_FIRMWARE) }.testTag("sidebar-getmore"),
+                        Box(Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 44.dp).clip14()
+                            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center) {
-                            Text("↓  Get more firmware", style = ui(15, 700, Palette.sheetAccent))
+                            Text("Native ARM64 Bundle · float32 MC", style = ui(12, 600, Palette.sheetMuted2))
                         }
                     }
                 }

@@ -188,7 +188,7 @@ private fun MainSheet(a: AppUi) {
             SheetSectionTitle("Background")
             com.quixotic7.remotefm1.ui.sheet.SkinSettings(a.skins, a.pickBackground?.let { p -> { a.skinFailed = false; p() } }, a.skinFailed)
             SheetList(Modifier.padding(top = 20.dp)) {
-                SheetRow("Firmware", value = a.current?.name ?: "–", badge = a.firmware.updates, tag = "row-firmware") { a.page = SheetPageId.FIRMWARE }
+                SheetRow("Firmware", value = a.current?.name ?: "FrankenLucca", badge = 0, tag = "row-firmware") { a.page = SheetPageId.FIRMWARE }
                 SheetRow("MIDI & audio", tag = "row-midi") { a.page = SheetPageId.MIDI }
                 SheetRow("Settings", divider = false, tag = "row-settings") { a.page = SheetPageId.SETTINGS }
             }
@@ -261,29 +261,15 @@ private fun FirmwarePage(a: AppUi) {
         Box(Modifier.padding(top = 12.dp)) { Column { DataRows(a, from = SheetPageId.FIRMWARE) } }
         // (a Fantasy CFW that reads files) its RemoteFM1 folder
         c?.let { a.firmware.fantasy(it) }?.takeIf { it.virtual && it.usesFolder }?.let { FantasyFolderSection(a, it) }
-        // (F, iOS 836a983) the lists sorted; the big Get more firmware button
-        a.model.fw.store.allVersions.collectAsState().value.size
-        SheetSectionTitle("Sort")
-        ChipPicker(com.quixotic7.remotefm1.firmware.FirmwareListing.Sort.entries.map { it to it.title }, a.listPrefs.sort, "sort") {
-            a.listPrefs.sort(it)
-        }
-        Box(Modifier.padding(top = 14.dp)) {
-            GetMoreButton(toDownload(a), a.firmware.updates) { a.page = SheetPageId.GET_FIRMWARE }
-        }
-        SheetSectionTitle("Imported")
-        if (imported.isNotEmpty()) {
-            FirmwareTileGrid(a, imported)
-            Spacer(Modifier.height(10.dp))
-        }
-        SheetList {
-            SheetRow("Add firmware file…", divider = false, enabled = a.firmware.addFirmware != null, tag = "row-addfirmware") {
-                a.firmware.addFirmware?.invoke()
-            }
-        }
-        SheetNote(if (imported.isEmpty()) "Add .rfm1 firmware files here, or open one from a file manager." else
-                      "Long-press an imported firmware to delete it.")
+        // Native ARM64 bundle: companion Data Packs load from Documents/felucca_unleashed/
+        SheetSectionTitle("Companion Data Packs")
+        SheetNote(
+            "FrankenLucca Studio 2.0.0 runs the native ARM64 multi-core float32 engine directly. " +
+                "Companion packs (felucca_unleashed-surge_data_pack.zip and felucca_unleashed-soundfont_pack.zip) " +
+                "and .mid files load automatically from Documents/felucca_unleashed/."
+        )
         if (all.isEmpty()) {
-            SheetNote("No firmware imported yet. Add a .rfm1 file or download one from Get more firmware.")
+            SheetNote("Native core library was not detected in this build.")
         } else if (m.mode != Mode.CORE) {
             SheetNote("The test pattern is on (Settings · Diagnostics): the keys play nothing.")
             Box(Modifier.padding(top = 8.dp)) { SheetButton("Run the firmware") { m.useMode(Mode.CORE) } }

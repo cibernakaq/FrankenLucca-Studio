@@ -8,6 +8,7 @@
 
 #include "RFMRealtime.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace rfm {
@@ -92,8 +93,8 @@ void CoreDevice::run_ms()
         b_.idle();
     }
     while (frames_done_ + FM1P_BLOCK <= (uint64_t)ms * FM1P_FS / 1000u) {
-        int16_t blk[FM1P_BLOCK * 2];
-        b_.audio(blk, FM1P_BLOCK);
+        float blk[FM1P_BLOCK * 2];
+        b_.audio_f32(blk, FM1P_BLOCK);
         if (ring_w_ - ring_r_ > RING - FM1P_BLOCK)
             ring_r_ = ring_w_ - (RING - FM1P_BLOCK);   // (overrun: nobody takes the audio; the oldest goes)
         for (uint32_t k = 0; k < FM1P_BLOCK; k++) {
@@ -107,11 +108,17 @@ void CoreDevice::run_ms()
 
 uint32_t CoreDevice::take_s16(int16_t *out, uint32_t max_frames)
 {
+    auto to_s16 = [](float x) -> int16_t {
+        const float s = x * 32768.0f;
+        if (s >= 32767.0f) return 32767;
+        if (s <= -32768.0f) return -32768;
+        return static_cast<int16_t>(std::lrintf(s));
+    };
     uint32_t n = 0;
     while (n < max_frames && ring_r_ != ring_w_) {
         const uint32_t i = ring_r_++ % RING;
-        out[2 * n] = ring_[2 * i];
-        out[2 * n + 1] = ring_[2 * i + 1];
+        out[2 * n] = to_s16(ring_[2 * i]);
+        out[2 * n + 1] = to_s16(ring_[2 * i + 1]);
         n++;
     }
     return n;
@@ -122,8 +129,8 @@ void CoreDevice::pop(float &l, float &r)    // one device frame, the clock run u
     while (ring_r_ == ring_w_)
         run_ms();
     const uint32_t i = ring_r_++ % RING;
-    l = (float)ring_[2 * i] * (1.0f / 32768.0f);
-    r = (float)ring_[2 * i + 1] * (1.0f / 32768.0f);
+    l = ring_[2 * i];
+    r = ring_[2 * i + 1];
 }
 
 void CoreDevice::render(float *L, float *R, uint32_t n, double host_rate)

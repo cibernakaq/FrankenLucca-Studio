@@ -163,10 +163,11 @@ class LinkTest {
     @Test
     fun coreRunsOnTheFakePanel() {
         name = "core_on_fake"
+        RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
         val l = fakeLink()
         val e = RfmEngine(l)
         engine = e
-        assertEquals(null, e.loadWasm(frankenluccaFile().path))
+        assertEquals(null, e.load("frankenlucca"))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_AUDIO)
         e.setOffline(true)
@@ -411,12 +412,13 @@ class LinkTest {
     @Test
     fun virtualCoreKeyPlays() {
         name = "virtual_core"
+        RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
         val svc = virtualService()
         val l = RfmLink(Backend.Device, virtualName = Fm1Candidate.VIRTUAL_NAME)
         link = l
         val e = RfmEngine(l)
         engine = e
-        assertEquals(null, e.loadWasm(frankenluccaFile().path))
+        assertEquals(null, e.load("frankenlucca"))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_AUDIO)
         e.setOffline(true)

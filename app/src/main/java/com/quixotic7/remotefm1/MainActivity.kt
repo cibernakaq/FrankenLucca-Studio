@@ -208,7 +208,6 @@ class MainActivity : ComponentActivity() {
                     else uris.forEach { s.add(AndroidCartTransport.read(this@MainActivity, it)) }
                 }
             }
-            else -> uris.forEach { model.addFirmware(contentResolver, it) }
         }
     }
 
@@ -263,7 +262,6 @@ class MainActivity : ComponentActivity() {
             appUi.openSheet(SheetPageId.MIDI_FILES)
             return
         }
-        FirmwareCenter.firmwareUri(i, contentResolver)?.let { model.addFirmware(contentResolver, it) }
     }
 
     private fun askNotifications() {

@@ -134,32 +134,24 @@ object TabletStressRunner {
     @JvmOverloads
     fun run(
         fwPath: String,
-        useNativeSo: Boolean = false,
+        useNativeSo: Boolean = true,
         onProgress: (BenchmarkStage) -> Unit = {},
         stageDurationMs: Long = DEFAULT_STAGE_DURATION_MS,
         audioDeviceId: Int = 0,
         nativeLibDir: String? = null,
     ): BenchmarkReport {
-        val backend = if (useNativeSo) "native_so" else "wasm3"
+        val backend = "native_so"
         val stagesOut = ArrayList<BenchmarkStage>(5)
 
-        if (!useNativeSo && !File(fwPath).isFile) {
-            return errorReport(fwPath, backend, "Firmware .rfm1 file not found: $fwPath")
-        }
-
         RfmEngine().use { engine ->
-            val loadErr = if (useNativeSo) {
-                if (!nativeLibDir.isNullOrBlank()) {
-                    RfmEngine.scan(nativeLibDir)
-                }
-                val coreId = resolveNativeCoreId(fwPath)
-                if (coreId == null) {
-                    "No matching native .so core found for '$fwPath'"
-                } else {
-                    engine.load(coreId)
-                }
+            if (!nativeLibDir.isNullOrBlank()) {
+                RfmEngine.scan(nativeLibDir)
+            }
+            val coreId = resolveNativeCoreId(fwPath)
+            val loadErr = if (coreId == null) {
+                "No matching native .so core found for '$fwPath'"
             } else {
-                engine.loadWasm(fwPath)
+                engine.load(coreId)
             }
             if (loadErr != null) {
                 return errorReport(fwPath, backend, "Core load failed: $loadErr")

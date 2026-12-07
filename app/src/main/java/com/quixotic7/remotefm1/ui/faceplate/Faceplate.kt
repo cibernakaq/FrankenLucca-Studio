@@ -150,7 +150,8 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
             val prev = lastObservedFwLcdTone
             val next = ui.v090State.lcdTone
             lastObservedFwLcdTone = next
-            if (prev != null && prev != next) {
+            // Ignore firmware's 0->1 boot transition to SOFT; only mirror deliberate runtime TONE changes.
+            if (prev != null && prev != next && !(prev == 0 && next == 1)) {
                 val preset = v090LcdToneToPreset(next)
                 DisplayToneStore.selectPreset(prefs, preset)
                 ui.displayTone = DisplayToneStore.current

@@ -56,13 +56,10 @@ class AudioControlDeviceTest {
         }
     }
 
-    private fun frankenluccaPath(): String =
-        FirmwareTestFiles.frankenlucca(ctx, "audioctl-${FirmwareTestFiles.FRANKENLUCCA_FILE}").path
-
     @Before fun setUp() {
-        assertTrue(RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir) >= 0)
+        assertTrue(RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir) >= 1)
         e = RfmEngine()
-        assertNull(e.loadWasm(frankenluccaPath()))
+        assertNull(e.load("frankenlucca"))
         assertTrue(e.boot())
         e.setClock(RfmEngine.CLOCK_TIMER)
         val am = ctx.getSystemService(AudioManager::class.java)

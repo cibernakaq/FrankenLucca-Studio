@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The app: Kotlin + Compose (AGP 9's built-in Kotlin) and the native engine (native/CMakeLists.txt: librfmcore.so,
-// librfmlzfse.so, and wasm3). All firmwares are loaded dynamically as .rfm1 (WebAssembly) files.
+// libfm1core_frankenlucca.so float32 MC core, librfmlzfse.so, and wasm3 for #63 USER DSP).
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -29,8 +29,8 @@ android {
         applicationId = "org.frankenlucca.studio"
         minSdk = 29
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.1.5"
+        versionCode = 23
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {

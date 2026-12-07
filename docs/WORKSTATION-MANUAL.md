@@ -1,8 +1,8 @@
-# FrankenLucca Studio Workstation Manual (`1.1.5`)
+# FrankenLucca Studio Workstation Manual (`2.0.0`)
 
-**FrankenLucca Studio** (`1.1.5`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.15`)**.
+**FrankenLucca Studio** (`2.0.0`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation embedding **FrankenLucca Unleashed (`v2.00`)**.
 
-This manual covers every faceplate control, view mode, `Sound Lab` tool, **`MIDI Files (.mid)` Studio** (`SheetPageId.MIDI_FILES` incl. **Hybrid `4 Synth + 12 GM Bus`** and `/data/soundfonts/gm_default.sf2`), performance surface (including taller **`PADS`** / **`SKIFF`** layouts and **`Always show touch strip`**), MIDI controller profile (including **Novation Launchkey 49 MK4 bidirectional DAW feedback**), synthesis engine (`64` selectable), Virtual Carts folder layout (`/data/soundfonts/` Data Pack 2 & `/data/midi/`), adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, stress benchmark, and open-source support architecture in **FrankenLucca Studio `1.1.5`**. See also **[Tutorial 11 — Ordered Installation & Setup Guide](https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, the **[Live `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**.
+This manual covers every faceplate control, view mode, `Sound Lab` tool, **`MIDI Files (.mid)` Studio** (`SheetPageId.MIDI_FILES` incl. **Hybrid `4 Synth + 12 GM Bus`** and `/data/soundfonts/gm_default.sf2`), performance surface (including taller **`PADS`** / **`SKIFF`** layouts and **`Always show touch strip`**), MIDI controller profile (including **Novation Launchkey 49 MK4 bidirectional DAW feedback**), synthesis engine (`64` selectable with Wave 2 DSP), Virtual Carts folder layout (`/data/soundfonts/` Data Pack 2 & `/data/midi/`), adaptive `NATIVE MC` `float32` ARM64 execution, `#63 USER DSP` `.wasm` sandbox, AI accompaniment companion, reset option, stress benchmark, and open-source support architecture in **FrankenLucca Studio `2.0.0`**. See also **[Tutorial 11 — Ordered Installation & Setup Guide](https://github.com/cibernakaq/Felucca-Unleashed/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, the **[Turbo `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)**, and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**.
 
 ---
 
@@ -24,7 +24,7 @@ On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill sits directly ab
 ## 2. Faceplate Controls Reference
 
 ### Top Status Row
-- **Link / Mode Chip:** Displays the active host mode (`NATIVE MC` or `NATIVE <N>C` when running adaptive multi-core native ARM64, `WASM` for imported `.rfm1`, or `FM-1 linked` / `FM-1 in use` over USB) with a live status dot.
+- **Link / Mode Chip:** Displays the active host mode (`NATIVE MC` or `NATIVE <N>C` when running adaptive multi-core native ARM64 `float32`, or `FM-1 linked` / `FM-1 in use` over USB) with a live status dot.
 - **Stereo VU & CPU Health Pill (`VuHealthPill`):** Displays dual-channel real-time output meters, overall CPU/core load percentage (`cpu%`), and audio underrun alerts. Tap the pill to view a live readout of CPU load, underruns, and active knob touch mode.
 - **Sheet Grabber:** Tap or swipe down on the centered handle to open the pull-down **Controls / Firmware / MIDI & audio / Settings** sheet.
 - **Knob Precision Pill (`1×` / `FINE` / `SFINE`):** Tap to cycle rotary precision (`1×`, `FINE`, `SFINE`); long-press to toggle directly between `1×` and `SFINE`.
@@ -293,14 +293,13 @@ FrankenLucca Studio maps Virtual Carts (`fs1`) to your shared Android Storage Ac
 
 ---
 
-## 8. Hybrid Execution: Adaptive `NATIVE MC` ARM64 + ADPF vs `.rfm1` Wasm3
+## 8. Native Execution (`NATIVE MC` ARM64 + `float32` + ADPF) & `#63 USER DSP`
 
-In the **Firmware** sheet (**Status Row Wordmark** or **Sheet › Firmware**):
+In the **Core** sheet (**Status Row Wordmark** or **Sheet › Core**):
 
-- **Adaptive Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`):** Listed at the top of the catalog (`CorePicker.ORDER` places `"frankenlucca"` first). Runs natively on `arm64-v8a` with adaptive worker scaling (`mc_cores`, `mc_workers`), Big/Prime cluster pinning (`mc_big_cores`, `mc_big_pinned`), and Android **ADPF `PerformanceHintManager`** (`APerformanceHint_createSession` / `APerformanceHint_reportActualWorkDuration` on Android 13+, plus core-internal ADPF telemetry `mc_adpf`) to hit sustained `32+` voice polyphony across heavy engines and full FX chains with zero xruns.
-- **Imported `.rfm1` WebAssembly (`wasm3`):** Listed under **Imported** with `(imported)` in its title. Add any `.rfm1` build via **Firmware › Add firmware file…**, **Get more firmware**, or opening a `.rfm1` file from a file manager. Long-press an imported tile to delete it.
-- **User DSP `.wasm` Modules (`files/dsp/`):** Drop custom Faust or Plugdata (`hvcc`) `.wasm` modules prepared with `tools/dsp2felucca.py` into the app's `dsp/` directory and load them from **Sound Lab › DSP/AI**.
-- **Switching Cores:** Tap any tile in **Firmware** to switch immediately between the native ARM64 core and an imported `.rfm1` core. Both share the same `rfm1-frankenlucca.bin` / `frankenlucca.bin` flash naming and **States / Safety copies** data model.
+- **Native ARM64 Multi-Core (`libfm1core_frankenlucca.so`, `float32`):** Runs natively on `arm64-v8a` with end-to-end `float32` audio (`fm1core_audio_f32`), adaptive worker scaling (`mc_cores`, `mc_workers`), Big/Prime cluster pinning (`mc_big_cores`, `mc_big_pinned`), and Android **ADPF `PerformanceHintManager`** (`APerformanceHint_createSession` / `APerformanceHint_reportActualWorkDuration` on Android 13+, plus core-internal ADPF telemetry `mc_adpf`) to hit sustained `32+` voice polyphony across Wave 2 DSP engines and full FX chains with zero xruns. External `.rfm1` firmware cartridges are retired in `2.0.0`.
+- **User DSP `.wasm` Modules (`files/dsp/`):** Drop custom Faust or Plugdata (`hvcc`) `.wasm` modules prepared with `tools/dsp2felucca.py` into the app's `dsp/` directory and load them inside the dedicated `#63 USER DSP` `wasm3` sandbox from **Sound Lab › DSP/AI**.
+- **States & Safety Copies:** Your `frankenlucca.bin` memory and snapshots live cleanly under **States / Safety copies**.
 
 ---
 

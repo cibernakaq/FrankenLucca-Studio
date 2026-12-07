@@ -556,10 +556,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
                 com.quixotic7.remotefm1.folder.RemoteFolderNative.sync()
                 engine.load(t.id)
             }
-            // (a Fantasy CFW) its rules, and its declared memory against what this device can give now, before wasm3
-            // (the native loader checks the memory again against the same budget; the folder set as it is now)
-            is FirmwareCenter.LoadTarget.Wasm -> com.quixotic7.remotefm1.firmware.FantasyCfw.refusal(java.io.File(t.path))
-                ?: com.quixotic7.remotefm1.firmware.MemoryBudget.check(ctx, t.path) ?: loadWasm(t.path)
+            is FirmwareCenter.LoadTarget.Wasm -> "External .rfm1 cartridges are retired in FrankenLucca Studio 2.0.0; use the native core."
             null -> "not in the catalog"
         }
         if (err != null) {
@@ -578,19 +575,6 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         midi.feed.resetWorkstationTelemetry()
         message = listOf(fallbackNote, note).filter { it.isNotEmpty() }.joinToString(" ")
         return true
-    }
-
-    /** an .rfm1 into the engine: the native memory check on this device's budget, the RemoteFM1 folder set */
-    private fun loadWasm(path: String): String? {
-        com.quixotic7.remotefm1.folder.RemoteFolderNative.start()
-        com.quixotic7.remotefm1.folder.RemoteFolderNative.sync()
-        val mb = com.quixotic7.remotefm1.firmware.MemoryBudget
-        com.quixotic7.remotefm1.firmware.Rfm1Native.setMemoryBudget(mb.nativeBudget(mb.budget(ctx)))
-        return try {
-            engine.loadWasm(path)
-        } finally {
-            com.quixotic7.remotefm1.firmware.Rfm1Native.setMemoryBudget(0)
-        }
     }
 
     private fun nameOf(id: String) = fw.core(id)?.name ?: id
@@ -618,12 +602,8 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     }
 
     // ---- (E: ain1) the input on while the selected .rfm1 wants it, it is on for it, and the core plays with sound
-    /** the firmware [id]'s ain1 mode: 0 none, 1 wants (e.g. FrankenLucca native/rfm1), 2 needs */
-    fun audioInMode(id: String): Int = fw.core(id)?.let {
-        if (it.imported) audioIn.mode(it.path)
-        else if (it.id == "frankenlucca") 1
-        else 0
-    } ?: 0
+    /** Native FrankenLucca ain1 mode: 1 wants audio input, 0 none. */
+    fun audioInMode(id: String): Int = if (fw.core(id)?.id == "frankenlucca") 1 else 0
 
     /** (the Firmware page) the setting changed: the input follows at once */
     fun audioInChanged() = updateAudioIn()
@@ -720,21 +700,6 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
                 else message = NO_FIRMWARE_MESSAGE
             } else if (mode == Mode.CORE) {
                 select(selected)
-            }
-        }
-    }
-
-    /** (A4) an .rfm1 added (Add firmware…, Open with): copied in and checked off the main thread; played when good */
-    fun addFirmware(resolver: android.content.ContentResolver, uri: android.net.Uri) {
-        fw.open(resolver, uri) { f ->
-            main.post {
-                refreshCatalog()
-                if (f.error == null) {
-                    select(f.key)
-                    if (mode != Mode.CORE) useMode(Mode.CORE)
-                } else {
-                    message = "${f.file.ifEmpty { "The file" }}: ${f.error}"
-                }
             }
         }
     }
@@ -905,7 +870,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         const val TAG = "RFMApp"
         const val PKG = BuildConfig.APPLICATION_ID
         const val MAX_EVENTS = 12
-        const val NO_FIRMWARE_MESSAGE = "Import a .rfm1 firmware (e.g. FrankenLucca Unleashed) in Firmware"
+        const val NO_FIRMWARE_MESSAGE = "Native FrankenLucca Unleashed core is unavailable in this build."
         private const val KEY_CORE = "core"
         private const val KEY_CORE_REF = "coreRef"
         private const val KEY_SOURCE = "source"

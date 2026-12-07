@@ -92,7 +92,7 @@ private:
     std::atomic<uint32_t> frame_ms_{15};
     uint64_t frames_done_ = 0;
     int32_t enc_total_[FM1P_NE - 1] = {};
-    int16_t ring_[RING * 2];
+    float ring_[RING * 2];
     uint32_t ring_w_ = 0, ring_r_ = 0;
     Lagrange4 rs_;
     double rs_rate_ = 0;

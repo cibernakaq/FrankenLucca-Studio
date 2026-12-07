@@ -51,13 +51,12 @@ class CoreTest {
         result.put("scan_errors", cores.getString("errors"))
         assertTrue("hybrid build bundles native core 'frankenlucca'", n >= 1)
 
-        val fwPath = frankenluccaFile().path
         RfmEngine().use { e ->
             val t0 = SystemClock.elapsedRealtimeNanos()
-            val err = e.loadWasm(fwPath)
+            val err = e.load("frankenlucca")
             val t1 = SystemClock.elapsedRealtimeNanos()
             result.put("load_error", err ?: "")
-            assertNull("loadWasm: $err", err)
+            assertNull("load native frankenlucca: $err", err)
             assertTrue(e.boot())
             val t2 = SystemClock.elapsedRealtimeNanos()
             result.put("load_ms", (t1 - t0) / 1e6)
@@ -136,8 +135,8 @@ class CoreTest {
             }
             result.put("oboe", audio)
 
-            // a second load: the old copy unloaded (did its image leave memory?), a fresh one boots and plays
-            val reloadErr = e.loadWasm(fwPath)
+            // a second load: the old copy unloaded, a fresh one boots and plays
+            val reloadErr = e.load("frankenlucca")
             result.put("reload_error", reloadErr ?: "")
             assertNull("reload: $reloadErr", reloadErr)
             assertTrue(e.boot())

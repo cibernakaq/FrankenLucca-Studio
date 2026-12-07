@@ -41,7 +41,6 @@ class AudioInput(private val ctx: Context, private val engine: RfmEngine, privat
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "RFMAudioIn").apply { isDaemon = true } }
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var sent: Want? = null                     // (the main thread's) the last want handed to the worker
-    private val modes = HashMap<String, Int>()          // .rfm1 path -> its ain1 mode
 
     /** what the input should be: on for [firmwareID] on [port], given the output's latency and the engine's */
     data class Want(val on: Boolean, val firmwareID: String = "", val port: Int = 0, val outMs: Double = 0.0,
@@ -60,11 +59,8 @@ class AudioInput(private val ctx: Context, private val engine: RfmEngine, privat
         Log.i(TAG, "input ${if (on) "on" else "off"} for $firmwareID${port?.let { ", port $it" } ?: ""}")
     }
 
-    /** an .rfm1's ain1 mode (0 none, 1 wants, 2 needs), read once per file */
-    fun mode(path: String): Int {
-        if (path.isEmpty()) return 0
-        return modes.getOrPut(path) { RfmEngine.audioInOf(path).coerceAtLeast(0) }
-    }
+    /** native FrankenLucca audio input support is exposed via AppModel.audioInMode */
+    fun mode(@Suppress("UNUSED_PARAMETER") path: String): Int = 0
 
     /** the inputs Android offers now (mic, headset, USB interface ...) */
     fun ports(): List<Port> {

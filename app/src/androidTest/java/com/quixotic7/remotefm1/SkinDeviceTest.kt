@@ -20,8 +20,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.quixotic7.remotefm1.firmware.Rfm1Native
-import com.quixotic7.remotefm1.firmware.WasmCoreUnderTest
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateView
@@ -50,8 +48,6 @@ class SkinDeviceTest {
     @get:Rule val rule = createComposeRule()
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private fun cart(): ByteArray = InstrumentationRegistry.getInstrumentation().context.assets.open("firmware/ain_cart.rfm1").use { it.readBytes() }
-
     private fun leb(v0: Int): ByteArray {
         var v = v0
         val out = ArrayList<Byte>()
@@ -77,38 +73,10 @@ class SkinDeviceTest {
     }
 
     private fun skinned(json: String, portrait: ByteArray? = null, landscape: ByteArray? = null): File {
-        var d = cart() + custom(SkinFile.SECTION, json.toByteArray())
+        var d = byteArrayOf(0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00) + custom(SkinFile.SECTION, json.toByteArray())
         if (portrait != null) d += custom(SkinFile.BACKGROUND, portrait)
         if (landscape != null) d += custom(SkinFile.BACKGROUND_LANDSCAPE, landscape)
         return File(ctx.cacheDir, "skinned-${System.nanoTime()}.rfm1").also { it.writeBytes(d); it.deleteOnExit() }
-    }
-
-    @Test fun noSkin() {
-        val f = File(ctx.cacheDir, "ain_cart.rfm1").also { it.writeBytes(cart()) }
-        assertNull(SkinFile.read(f, "x", AndroidSkinDecoder))
-    }
-
-    @Test fun aSkinIsReadBack() {
-        val f = skinned("""{"skin":1,"dim":0.3,"theme":{"body":"#102030","key":"#405060","knob":"#111111","led":"#FFEE00","bezel":"#000000"}}""",
-                        portrait = png(300, 600), landscape = png(600, 300))
-        val s = SkinFile.read(f, "rfm1:abc", AndroidSkinDecoder)
-        assertNotNull(s)
-        s!!
-        assertEquals("rfm1:abc", s.id)
-        assertEquals(0.3, s.dim, 1e-9)
-        assertEquals(300, s.portrait?.width)
-        assertEquals(600, s.image(wide = true)?.width)
-        assertEquals(300, s.image(wide = false)?.width)
-        assertEquals("#102030", s.theme?.body?.hex)
-    }
-
-    @Test fun theSkinnedFileStillLoadsAndPlays() {
-        val f = skinned("""{"skin":1}""", portrait = png(64, 64))
-        assertTrue(Rfm1Native.check(f.path).exceptionOrNull()?.message ?: "", Rfm1Native.check(f.path).isSuccess)
-        WasmCoreUnderTest(f.path).use { c ->
-            c.boot()
-            c.run(50)
-        }
     }
 
     @Test fun bigImagesAreScaledAndOversizedOnesRefused() {

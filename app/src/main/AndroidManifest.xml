@@ -98,35 +98,6 @@
                 <data android:pathPattern=".*\\..*\\.rfm1transfer" />
                 <data android:pathPattern=".*\\..*\\..*\\.rfm1transfer" />
             </intent-filter>
-            <!-- (A4) an .rfm1 firmware opened from a file manager, a browser's download or a share
-                 (firmware/FirmwareCenter.kt: firmwareUri, open). Android has no type for .rfm1: the path patterns for
-                 providers that keep the name in the path (any type, or none), and application/octet-stream (what
-                 most give an unknown file; also the share sheet), the name checked by the app -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:host="*" />
-                <data android:mimeType="*/*" />
-                <data android:pathPattern=".*\\.rfm1" />
-                <data android:pathPattern=".*\\..*\\.rfm1" />
-                <data android:pathPattern=".*\\..*\\..*\\.rfm1" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\.rfm1" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:host="*" />
-                <data android:pathPattern=".*\\.rfm1" />
-                <data android:pathPattern=".*\\..*\\.rfm1" />
-                <data android:pathPattern=".*\\..*\\..*\\.rfm1" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\.rfm1" />
-            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.SEND" />
@@ -135,8 +106,7 @@
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
             <!-- (A7) a DX7 cartridge (.syx) opened from a file manager, a download or a share: Send a DX7 cartridge
-                 (cart/AndroidCartTransport.kt: read). As for .rfm1: the path patterns (any type, or none), the SysEx
-                 types some apps give it; application/octet-stream is the filter above (the name checked by the app) -->
+                 (cart/AndroidCartTransport.kt: read); application/octet-stream is the filter above (name checked by app) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

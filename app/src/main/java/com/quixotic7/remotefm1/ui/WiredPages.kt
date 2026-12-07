@@ -159,17 +159,13 @@ class AppFirmwarePages(private val a: AppUi) : FirmwarePagesModel {
         return Pair(rows, text)
     }
 
-    override val updates: Int get() = runCatching { fw.updateCount() }.getOrDefault(0)
+    override val updates: Int get() = 0
 
-    override val getFirmwarePage: (@Composable (back: () -> Unit) -> Unit) = { back -> GetFirmwarePages(a, back) }
+    override val getFirmwarePage: (@Composable (back: () -> Unit) -> Unit)? = null
 
-    override val addFirmware: (() -> Unit) = { a.pickFiles?.invoke(AppUi.PICK_FIRMWARE) }
+    override val addFirmware: (() -> Unit)? = null
 
-    override fun delete(e: FirmwareEntry): (() -> Unit)? = if (!e.imported) null else {
-        { fw.delete(e.id, m.selected, select = { m.select(it) }) { c ->
-            runCatching { m.safety.safetyCopy(c.id, FlashHistory.Reason.BeforeDelete("${c.name} ${c.version}")) } }
-          m.refreshCatalog() }
-    }
+    override fun delete(e: FirmwareEntry): (() -> Unit)? = null
 }
 
 // (Get firmware's pages: GetFirmware.kt)

@@ -75,6 +75,7 @@ public:
         fbFn_ = reinterpret_cast<const fm1core_fb_info_t *(*)(void)>(s->symbol("fm1core_fb"));
         fbResizeFn_ = reinterpret_cast<int32_t (*)(int32_t, int32_t)>(s->symbol("fm1core_fb_resize"));
         touchFn_ = reinterpret_cast<int32_t (*)(int32_t, int32_t, int32_t, int32_t)>(s->symbol("fm1core_touch"));
+        audioF32Fn_ = reinterpret_cast<void (*)(float *, uint32_t)>(s->symbol("fm1core_audio_f32"));
         audioInFn_ = reinterpret_cast<void (*)(const int16_t *, uint32_t)>(s->symbol("fm1core_audio_in"));
         setFsHostFn_ = reinterpret_cast<void (*)(void *, fm1_fs_req_fn, fm1_fs_poll_fn, fm1_fs_cancel_fn,
                                                  fm1_fs_changed_fn, fm1_fs_apply_fn)>(s->symbol("fm1core_set_fs_host"));
@@ -209,27 +210,25 @@ public:
     void set_audio_in(AudioIn *in) override { audioIn_ = in; }
     void audio(int16_t *stereo, uint32_t frames) override
     {
-        if (audioIn_ && audioInFn_) {
-            const uint32_t ep = audioIn_->epoch.load(std::memory_order_acquire);
-            if (ep != ainEpoch_) {
-                ainEpoch_ = ep;
-                const int st = audioIn_->state.load(std::memory_order_relaxed) == 1 ? 1 : 0;
-                if (st && !ainLive_)
-                    audioIn_->restart();
-                ainLive_ = st;
-            }
-            if (ainLive_) {
-                uint32_t rem = frames;
-                while (rem) {
-                    int16_t buf[2048 * 2];
-                    const uint32_t n = rem < 2048u ? rem : 2048u;
-                    audioIn_->pull(buf, n);
-                    audioInFn_(buf, n);
-                    rem -= n;
-                }
-            }
-        }
+        pullAudioIn(frames);
         c_->audio(stereo, frames);
+    }
+    void audio_f32(float *stereo, uint32_t frames) override
+    {
+        pullAudioIn(frames);
+        if (audioF32Fn_) {
+            audioF32Fn_(stereo, frames);
+            return;
+        }
+        uint32_t done = 0;
+        int16_t tmp[FM1P_BLOCK * 2];
+        while (done < frames) {
+            const uint32_t n = (frames - done < FM1P_BLOCK) ? (frames - done) : FM1P_BLOCK;
+            c_->audio(tmp, n);
+            for (uint32_t i = 0; i < n * 2; i++)
+                stereo[done * 2 + i] = static_cast<float>(tmp[i]) * (1.0f / 32768.0f);
+            done += n;
+        }
     }
     int midi_in(uint32_t pkt) override { return c_->midi_in ? c_->midi_in(pkt) : 1; }
     int midi_out_take(uint32_t *pkt) override { return c_->midi_out_take ? c_->midi_out_take(pkt) : 0; }
@@ -473,6 +472,30 @@ private:
             fs_->apply(fsMem_.data(), (uint32_t)fsMem_.size());
     }
 
+    void pullAudioIn(uint32_t frames)
+    {
+        if (!audioIn_ || !audioInFn_)
+            return;
+        const uint32_t ep = audioIn_->epoch.load(std::memory_order_acquire);
+        if (ep != ainEpoch_) {
+            ainEpoch_ = ep;
+            const int st = audioIn_->state.load(std::memory_order_relaxed) == 1 ? 1 : 0;
+            if (st && !ainLive_)
+                audioIn_->restart();
+            ainLive_ = st;
+        }
+        if (ainLive_) {
+            uint32_t rem = frames;
+            while (rem) {
+                int16_t buf[2048 * 2];
+                const uint32_t n = rem < 2048u ? rem : 2048u;
+                audioIn_->pull(buf, n);
+                audioInFn_(buf, n);
+                rem -= n;
+            }
+        }
+    }
+
     SlotLoader::Slot *slot_;
     const fm1core_t *c_;
     uint32_t (*lblEpoch_)(void) = nullptr;
@@ -480,6 +503,7 @@ private:
     const fm1core_fb_info_t *(*fbFn_)(void) = nullptr;
     int32_t (*fbResizeFn_)(int32_t, int32_t) = nullptr;
     int32_t (*touchFn_)(int32_t, int32_t, int32_t, int32_t) = nullptr;
+    void (*audioF32Fn_)(float *, uint32_t) = nullptr;
     void (*audioInFn_)(const int16_t *, uint32_t) = nullptr;
     void (*setFsHostFn_)(void *, fm1_fs_req_fn, fm1_fs_poll_fn, fm1_fs_cancel_fn,
                          fm1_fs_changed_fn, fm1_fs_apply_fn) = nullptr;
@@ -533,6 +557,7 @@ public:
     }
     void idle() override { in_->idle(); }
     void audio(int16_t *s, uint32_t n) override { in_->audio(s, n); }
+    void audio_f32(float *s, uint32_t n) override { in_->audio_f32(s, n); }
     int audio_in_mode() const override { return in_->audio_in_mode(); }
     void set_audio_in(AudioIn *in) override { in_->set_audio_in(in); }
     int midi_in(uint32_t p) override { return in_->midi_in(p); }

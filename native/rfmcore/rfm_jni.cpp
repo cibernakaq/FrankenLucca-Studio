@@ -23,7 +23,6 @@
 #include "RFMOboe.h"
 #include "RFMOboeInput.h"
 #include "RFMRealtime.h"
-#include "RFMWasm.h"
 #include "RFMMove.h"
 
 extern "C" uint32_t rfme_telemetry(rfme_t *e, uint32_t *cpu_pct, uint32_t *underruns, uint32_t *load_pct);
@@ -187,17 +186,6 @@ JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeDestroy(JNIE
     rfmo_free(h->out);
     rfme_free(h->e);
     delete h;
-}
-
-// "" ok, else the error
-// (A4) an .rfm1 file (wasm3: RFMWasmCore.cpp, rfme_load_wasm): checked, then its own instance for this engine;
-// "" ok, else the one-line reason
-JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeLoadWasm(JNIEnv *env, jclass, jlong p, jstring path)
-{
-    Lock l(host(p)->ctl);
-    char err[512] = {};
-    const int ok = rfme_load_wasm(host(p)->e, jstr(env, path).c_str(), err, sizeof err);
-    return utf(env, ok ? "" : (err[0] ? err : "load failed"));
 }
 
 JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeLoad(JNIEnv *env, jclass, jlong p, jstring id)
@@ -988,19 +976,6 @@ JNIEXPORT jdouble JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeInputLate
     rfmi_info_t i;
     rfmi_info(h->input, 1, &i);
     return i.latency_ms;
-}
-
-// the .rfm1 at path: 0 takes no audio input, 1 its manifest wants ain1, 2 needs it; -1 not a valid file
-JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeAudioInOf(JNIEnv *env, jclass, jstring path)
-{
-    const char *c = path ? env->GetStringUTFChars(path, nullptr) : nullptr;
-    if (!c)
-        return -1;
-    rfmw_info_t i{};
-    char err[256];
-    const int ok = rfmw_check(c, &i, err, sizeof err);
-    env->ReleaseStringUTFChars(path, c);
-    return ok ? (jint)i.audio_in : -1;
 }
 
 } // extern "C"

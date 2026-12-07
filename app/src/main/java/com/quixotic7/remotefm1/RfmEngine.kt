@@ -20,9 +20,6 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     /** Loads the core [id] (libfm1core_<id>.so); null on success, else the error. */
     fun load(id: String): String? = nativeLoad(handle, id).ifEmpty { null }
 
-    /** (A4) Loads the .rfm1 file at [path] (wasm3: its own instance for this engine); null on success, else the reason. */
-    fun loadWasm(path: String): String? = nativeLoadWasm(handle, path).ifEmpty { null }
-
     /** Powers the core on from [flash] (null: a fresh flash). */
     fun boot(flash: ByteArray? = null): Boolean = nativeBoot(handle, flash)
 
@@ -344,9 +341,6 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         /** {"cores": [{id, name, version, ...}], "errors": "..."} */
         fun cores(): JSONObject = JSONObject(nativeCores())
 
-        /** (ain1) the .rfm1 at [path]: 0 takes no audio input, 1 its manifest wants it, 2 needs it; -1 not valid */
-        fun audioInOf(path: String): Int = nativeAudioInOf(path)
-
         @JvmStatic private external fun nativeScan(dir: String): Int
         @JvmStatic private external fun nativeCores(): String
         @JvmStatic private external fun nativeCreate(link: Long): Long
@@ -358,7 +352,6 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeRenderBlocks(h: Long, count: Int, frames: Int, rate: Double, level: DoubleArray): IntArray
         @JvmStatic private external fun nativeDestroy(h: Long)
         @JvmStatic private external fun nativeLoad(h: Long, id: String): String
-        @JvmStatic private external fun nativeLoadWasm(h: Long, path: String): String
         @JvmStatic private external fun nativeBoot(h: Long, flash: ByteArray?): Boolean
         @JvmStatic private external fun nativeSetClock(h: Long, owner: Int)
         @JvmStatic private external fun nativeKey(h: Long, key: Int, down: Boolean, vel: Int): Boolean
@@ -420,7 +413,6 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeTestPacedStart(h: Long, buffer: Int, rate: Double): Boolean
         @JvmStatic private external fun nativeTestPacedStop(h: Long)
         @JvmStatic private external fun nativeTestSlowdown(h: Long, f: Float)
-        @JvmStatic private external fun nativeAudioInOf(path: String): Int
         @JvmStatic private external fun nativeMoveAttach(h: Long, move: Long)
         @JvmStatic private external fun nativeRenderMidiAt(h: Long, count: Int, frames: Int, rate: Double): IntArray
         @JvmStatic private external fun nativeUserDspLoad(h: Long, path: String): String

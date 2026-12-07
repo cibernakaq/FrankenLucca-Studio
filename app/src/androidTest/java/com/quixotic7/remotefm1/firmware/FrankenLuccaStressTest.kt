@@ -83,13 +83,13 @@ class FrankenLuccaStressTest {
 
     @Test
     fun flagshipEnginesSysExChordAndSequenceStressUnderOboe() {
-        val fwFile = FirmwareTestFiles.frankenlucca(ctx, "stress-${FirmwareTestFiles.FRANKENLUCCA_FILE}")
-        val report = JSONObject().put("file", fwFile.name)
+        RfmEngine.scan(ctx.applicationInfo.nativeLibraryDir)
+        val report = JSONObject().put("file", "libfm1core_frankenlucca.so")
 
         // Phase 1: Deterministic offline render verification (exact sample NaN check + RMS > 0.005 per engine)
         val offlineResults = JSONArray()
         RfmEngine().use { e ->
-            assertNull(e.loadWasm(fwFile.path))
+            assertNull(e.load("frankenlucca"))
             assertTrue(e.boot())
             e.renderOffline(48000, 48000.0, 192)
 
@@ -166,7 +166,7 @@ class FrankenLuccaStressTest {
         // Phase 2: Real-time Oboe + PerfGuard stress across all 4 engines + SysEx storm + rapid sequence
         val oboeResults = JSONArray()
         RfmEngine().use { e ->
-            assertNull(e.loadWasm(fwFile.path))
+            assertNull(e.load("frankenlucca"))
             assertTrue(e.boot())
             val speaker = CoresTest.speakerId(ctx)
             val audioErr = e.startAudio(speaker)
@@ -177,7 +177,7 @@ class FrankenLuccaStressTest {
             var have = 0
             try {
                 // Warm up Oboe + PerfGuard (non-RT core thread, 40 ms ring headroom, 50 ms frame interval)
-                guard.apply(e, e.status(), fwFile.name)
+                guard.apply(e, e.status(), "frankenlucca")
                 e.setRealtime(false)
                 e.setLatency(PerfGuard.MAX_HEADROOM_US)
                 e.setPerfFrameMs(50)
