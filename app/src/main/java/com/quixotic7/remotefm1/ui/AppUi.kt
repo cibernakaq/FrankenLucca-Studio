@@ -87,6 +87,7 @@ enum class SheetPageId(val raw: String) {
     MIDI_INPUT("midiinput"), KEY_CHANNEL("keychannel"), MIDI_MODE("midimode"),
     TRANSFER("transfer"),
     SOUND_LAB("soundlab"),
+    MIDI_FILES("midifiles"),
     MOVE("move");                   // (the Ableton Move: Settings › Ableton Move, MoveSheet.kt)           // (F, iOS 9494ebe) From another device: an opened .rfm1transfer
 
     companion object { fun of(s: String?) = entries.firstOrNull { it.raw == s } }
@@ -130,11 +131,16 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
     var transfer by mutableStateOf<com.quixotic7.remotefm1.data.TransferFile.Report?>(null)
     var transferNote by mutableStateOf("")
 
-    /** (MainActivity) a document picker: [PICK_FIRMWARE], [PICK_BACKUP], [PICK_CART]; the share sheet for a file */
+    /** (MainActivity) a document picker: [PICK_FIRMWARE], [PICK_BACKUP], [PICK_CART], [PICK_MIDI]; the share sheet for a file */
     var pickFiles: ((String) -> Unit)? = null
     var share: ((java.io.File, String) -> Unit)? = null
+    /** (MainActivity) SAF CreateDocument launcher for exporting `.mid` files anywhere */
+    var saveMidiDocument: ((suggestedName: String, bytes: ByteArray) -> Unit)? = null
     /** (MainActivity) the folder picker for Your data */
     var pickFolder: (() -> Unit)? = null
+    /** MIDI File import/export planner & `ED_CRV op 125` transfer bridge */
+    val midiFileBridge = com.quixotic7.remotefm1.midi.MidiFileBridge()
+    var midiFileBack by mutableStateOf<SheetPageId?>(SheetPageId.MIDI)
 
     // the pages other milestones fill in: A4's firmware/ and A5's data/ wired (WiredPages.kt); A7: install/ + cart/
     var firmware: FirmwarePagesModel = AppFirmwarePages(this)
@@ -173,6 +179,7 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
             "diagnostics" -> overlay = Overlay.DIAGNOSTICS
             "bluetooth" -> overlay = Overlay.BLUETOOTH
             "settings" -> { page = SheetPageId.SETTINGS; ui.sheetOpen = true }
+            "midifiles" -> { midiFileBack = null; page = SheetPageId.MIDI_FILES; ui.sheetOpen = true }
         }
         val weakUi = java.lang.ref.WeakReference(this)
         model.midi.attachUiState(
@@ -311,5 +318,6 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
         const val PICK_BACKUP = "backup"
         const val PICK_CART = "cart"
         const val PICK_MOVE = "move"            // (the Ableton Move's projects: .rfmmove / .rfmmoveset)
+        const val PICK_MIDI = "midi"            // Standard MIDI Files (.mid / .midi)
     }
 }

@@ -127,6 +127,7 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
     var telemPaused: Boolean = false
     var v090Enabled: Boolean = false
     var onReply: ((WorkstationSysExReply) -> Unit)? = null
+    var onMidiFileReply: ((WorkstationSysExReply) -> Unit)? = null
     var telemUpdates: Int = 0
         private set
     var v090Updates: Int = 0
@@ -272,7 +273,18 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.MbNeuralState,
                 is WorkstationSysExReply.SceneMatrixState,
                 is WorkstationSysExReply.UserDspState,
-                is WorkstationSysExReply.VaproTriVcoState -> {}
+                is WorkstationSysExReply.VaproTriVcoState,
+                is WorkstationSysExReply.MidiFileExportMeta,
+                is WorkstationSysExReply.MidiFileChunk -> {
+                    onMidiFileReply?.invoke(reply)
+                }
+                is WorkstationSysExReply.MidiFileImportAck -> {
+                    if (reply.ok) {
+                        dirty = true
+                        v090Dirty = true
+                    }
+                    onMidiFileReply?.invoke(reply)
+                }
             }
             onReply?.invoke(reply)
         }
@@ -418,6 +430,10 @@ class PanelFeed(
     var onWorkstationReply: ((WorkstationSysExReply) -> Unit)?
         get() = telemPoller.onReply
         set(value) { telemPoller.onReply = value }
+    /** secondary listener invoked on `ED_CRV op 125` MIDI file import/export replies without replacing [onWorkstationReply] */
+    var onMidiFileReply: ((WorkstationSysExReply) -> Unit)?
+        get() = telemPoller.onMidiFileReply
+        set(value) { telemPoller.onMidiFileReply = value }
 
     private val rgba: ByteBuffer = ByteBuffer.allocateDirect(RfmEngine.FB1_MAX_W * RfmEngine.FB1_MAX_H * 4).order(ByteOrder.nativeOrder())
     private val previewDims = IntArray(2) { 240 }

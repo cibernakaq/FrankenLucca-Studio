@@ -171,6 +171,35 @@
                 <data android:mimeType="audio/x-syx" />
                 <data android:mimeType="audio/syx" />
             </intent-filter>
+            <!-- Standard MIDI Files (.mid / .midi) opened from a file manager, download, or share -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="audio/midi" />
+                <data android:mimeType="audio/x-midi" />
+                <data android:mimeType="application/x-midi" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.mid" />
+                <data android:pathPattern=".*\\..*\\.mid" />
+                <data android:pathPattern=".*\\..*\\..*\\.mid" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.mid" />
+                <data android:pathPattern=".*\\.midi" />
+                <data android:pathPattern=".*\\..*\\.midi" />
+                <data android:pathPattern=".*\\..*\\..*\\.midi" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.midi" />
+            </intent-filter>
         </activity>
 
         <!-- (A5) a state or a backup shared through the share sheet (files in the cache's share/) -->

@@ -134,6 +134,7 @@ fun SheetContent(a: AppUi) {
                 SheetPageId.MIDI_MODE -> MidiModePage(a)
                 SheetPageId.TRANSFER -> TransferPage(a)
                 SheetPageId.SOUND_LAB -> SoundLabSheetPage(a)
+                SheetPageId.MIDI_FILES -> MidiFileSheetPage(a)
                 SheetPageId.SETTINGS -> SettingsPage(a)
                 SheetPageId.MOVE -> MovePage(a)
                 SheetPageId.INSTALL -> a.fm1.installPage?.invoke { a.page = SheetPageId.SETTINGS }
@@ -165,6 +166,10 @@ private fun MainSheet(a: AppUi) {
             SheetList(Modifier.padding(top = 12.dp)) {
                 SheetRow("Sound Lab", value = "MANUAL · Q1–Q4 · Scenes · DSP · AI", tag = "row-sound-lab") {
                     a.page = SheetPageId.SOUND_LAB
+                }
+                SheetRow("MIDI Files (.mid)", value = "Import / Export", tag = "row-midi-files") {
+                    a.midiFileBack = null
+                    a.page = SheetPageId.MIDI_FILES
                 }
                 SheetRow("Audio output", value = AudioRoute.kindTitle(m.pickable, m.outputPick), divider = false, tag = "row-output-main") {
                     a.page = SheetPageId.AUDIO_OUTPUT
@@ -565,6 +570,10 @@ private fun MidiAudioPage(a: AppUi) {
             }
             SheetStepper("Transpose", ms.transpose, -2..2, text = { if (it == 0) "0" else "${if (it > 0) "+" else "−"}${kotlin.math.abs(it)} oct" }) {
                 midi.update(ms.copy(transpose = it))
+            }
+            SheetRow("MIDI Files (.mid)", value = "Import / Export", tag = "row-midi-files-section") {
+                a.midiFileBack = SheetPageId.MIDI
+                a.page = SheetPageId.MIDI_FILES
             }
             SheetRow("Bluetooth MIDI devices", divider = false, tag = "row-bluetooth") { a.overlay = Overlay.BLUETOOTH }
         }

@@ -1,8 +1,8 @@
-# FrankenLucca Studio Workstation Manual (`1.1.3`)
+# FrankenLucca Studio Workstation Manual (`1.1.4`)
 
-**FrankenLucca Studio** (`1.1.3`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.13`)**.
+**FrankenLucca Studio** (`1.1.4`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation paired with **FrankenLucca Unleashed (`v1.14`)**.
 
-This manual covers every faceplate control, view mode, `Sound Lab` tool, performance surface (including taller **`PADS`** / **`SKIFF`** layouts and **`Always show touch strip`**), MIDI controller profile (including **Novation Launchkey 49 MK4 bidirectional DAW feedback**), synthesis engine (`64` selectable), Virtual Carts folder layout (`/data/soundfonts/` Data Pack 2), adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, stress benchmark, and open-source support architecture in **FrankenLucca Studio `1.1.3`**. See also the **[Live `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**.
+This manual covers every faceplate control, view mode, `Sound Lab` tool, **`MIDI Files (.mid)` Studio** (`SheetPageId.MIDI_FILES`), performance surface (including taller **`PADS`** / **`SKIFF`** layouts and **`Always show touch strip`**), MIDI controller profile (including **Novation Launchkey 49 MK4 bidirectional DAW feedback**), synthesis engine (`64` selectable), Virtual Carts folder layout (`/data/soundfonts/` Data Pack 2 & `/data/midi/`), adaptive multi-core execution, User DSP `.wasm` sandbox, AI accompaniment companion, reset option, stress benchmark, and open-source support architecture in **FrankenLucca Studio `1.1.4`**. See also the **[Live `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/Felucca-Unleashed/demo/)** and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/Felucca-Unleashed/#docs)**.
 
 ---
 
@@ -234,6 +234,12 @@ When a **Novation Launchkey MK4** (`25/37/49/61` or `Mini MK4`) is connected ove
 - **OMX-27 (`MIDI & audio › OMX-27`):** Tap **Connect my OMX-27** to drive its 27 RGB key LEDs, pots, encoder, and 128×32 OLED screen over USB MIDI.
 - **Ableton Move (`Settings › Controllers › Ableton Move`):** Connect to an Ableton Move running Move Remote over Wi-Fi (`move.local`) as a bidirectional controller, screen/LED mirror, and sequencer.
 
+### MIDI Files (`.mid`) Studio (`SheetPageId.MIDI_FILES`, `ED_CRV op 125`)
+Open **Controls › MIDI Files (.mid)** or **MIDI & audio › MIDI Files (.mid)** (or open any `.mid` / `.midi` file directly from an Android file manager via `ACTION_VIEW`) to import and export Standard MIDI Files:
+- **1 / 4 / 7+ Track Import Planner:** Uses **`Quick 1-Tap Import`** (`Auto` or `T1..T4`) for 1-track files, `1:1` assignment for `2–4` tracks, and **`Smart 4-Track`**, **`Multi-Map`**, **`Merge Roles`** (Bass/Chords/Lead/Drums), or **`Long Song (>512)`** (splitting `>512`-step songs into sequential pattern slots + `SONG Chain`) for complex multi-track arrangements.
+- **Options & Live Preview:** Choose **`Step Quantize`** (`Auto`, `1/16`, `1/8`, `1/4`), toggle **`Assign GM → Synth Engines`** vs **`Keep track sound`** and **`Clear unused tracks`**, and inspect **`Resulting T1–T4 Preview`** (`kept notes`, `>4v cap` thinning, `chain slots`) before tapping **`Import into Firmware`**.
+- **Pattern & `SONG Chain` Export:** Select **`Type 1 (4 Tracks + Tempo)`** or **`Type 0 (Single Track)`**, tap **`Export Pattern (.mid)`** or **`Export Song Chain`**, then persist via **`Save .mid File…`**, **`Share .mid…`**, or **`Save to Firmware /data/midi/`**.
+
 ---
 
 ## 6. Complete 64 Selectable Synthesis Engines (`65` Total Incl. `#1 DIGITAL`)
@@ -273,6 +279,7 @@ FrankenLucca Studio maps Virtual Carts (`fs1`) to your shared Android Storage Ac
   ├── soundfonts/   <-- Data Pack 2: 19 CC0 .sf2 SoundFont 2.04 banks (#12 SAMPLE PRO)
   ├── samples/      <-- Data Pack 2 .sfz + .wav banks & user .wav samples (#12 SAMPLE & #50 GRNSM)
   ├── text/         <-- User & bundled EN/ES .txt singing phrases (#54 VOX SING, 14 in pack)
+  ├── midi/         <-- Standard MIDI Files (.mid / .midi) for MIDI Files Studio & SAVE > FILES > MIDI
   ├── projects/     <-- Saved .f11 projects
   ├── patterns/     <-- Saved .fpt patterns
   ├── songs/        <-- Saved .fsg song chains

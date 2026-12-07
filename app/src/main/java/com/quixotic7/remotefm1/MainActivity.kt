@@ -62,7 +62,28 @@ class MainActivity : ComponentActivity() {
     private fun folderKey(kind: String) = when (kind) {
         AppUi.PICK_BACKUP -> PickerFolder.RESTORE
         AppUi.PICK_CART -> PickerFolder.CART
+        AppUi.PICK_MIDI -> PickerFolder.MIDI
         else -> PickerFolder.FIRMWARE
+    }
+    private var pendingMidiExportBytes: ByteArray? = null
+    private val saveMidi = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/midi")) { u ->
+        val bytes = pendingMidiExportBytes
+        pendingMidiExportBytes = null
+        if (u != null && bytes != null) {
+            runCatching {
+                contentResolver.openOutputStream(u)?.use { it.write(bytes) }
+            }.onFailure { err ->
+                model.midi.feed.toast.show(
+                    "Save failed: ${err.message ?: "error"}",
+                    com.quixotic7.remotefm1.ui.faceplate.ToastCenter.Tone.NEUTRAL,
+                )
+            }.onSuccess {
+                model.midi.feed.toast.show(
+                    "Saved .mid file",
+                    com.quixotic7.remotefm1.ui.faceplate.ToastCenter.Tone.OK,
+                )
+            }
+        }
     }
     // (iOS ca42bbc) the background image: the photo picker (no storage permission)
     private val photo = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
@@ -86,13 +107,22 @@ class MainActivity : ComponentActivity() {
         appUi = AppUi(this, model, UiLaunch.from(intent.extras))
         appUi.pickFiles = { kind ->
             picking = kind
-            pick.launch(if (kind == AppUi.PICK_BACKUP) arrayOf("application/zip", "application/octet-stream", StateFile.MIME, "*/*") else arrayOf("*/*"))
+            val mimes = when (kind) {
+                AppUi.PICK_BACKUP -> arrayOf("application/zip", "application/octet-stream", StateFile.MIME, "*/*")
+                AppUi.PICK_MIDI -> arrayOf("audio/midi", "audio/x-midi", "application/x-midi", "application/octet-stream", "*/*")
+                else -> arrayOf("*/*")
+            }
+            pick.launch(mimes)
         }
         appUi.pickFolder = { folder.launch(null) }
         appUi.pickBackground = {
             photo.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
         appUi.share = { f, mime -> shareFile(f, mime) }
+        appUi.saveMidiDocument = { suggestedName, bytes ->
+            pendingMidiExportBytes = bytes
+            saveMidi.launch(suggestedName)
+        }
         com.quixotic7.remotefm1.managers.ManagerBridge.picker = { multiple, done ->
             editorPicked?.invoke(emptyList())
             editorPicked = done
@@ -132,6 +162,10 @@ class MainActivity : ComponentActivity() {
             "diagnostics" -> appUi.overlay = Overlay.DIAGNOSTICS
             "bluetooth" -> appUi.overlay = Overlay.BLUETOOTH
             "settings" -> appUi.openSheet(SheetPageId.SETTINGS)
+            "midifiles" -> {
+                appUi.midiFileBack = null
+                appUi.openSheet(SheetPageId.MIDI_FILES)
+            }
         }
     }
 
@@ -160,6 +194,10 @@ class MainActivity : ComponentActivity() {
                         { e -> e.message ?: "Not imported." }),
                         if (r.isSuccess) com.quixotic7.remotefm1.ui.faceplate.ToastCenter.Tone.OK else com.quixotic7.remotefm1.ui.faceplate.ToastCenter.Tone.NEUTRAL)
                 }
+            }
+            AppUi.PICK_MIDI -> {
+                appUi.midiFileBridge.loadUri(contentResolver, uris[0])
+                appUi.openSheet(SheetPageId.MIDI_FILES)
             }
             AppUi.PICK_CART -> {
                 val slot = appUi.cartReplaceSlot
@@ -211,6 +249,18 @@ class MainActivity : ComponentActivity() {
         val syx = uris.filter { Incoming.name(contentResolver, it).lowercase().endsWith(".syx") || i.type?.contains("syx") == true || i.type?.contains("sysex") == true }
         if (syx.isNotEmpty()) {
             syx.forEach { appUi.appFm1.openSyx(this, it) }
+            return
+        }
+        // Standard MIDI Files (.mid / .midi): MIDI Files planner sheet
+        val midiMime = i.type?.lowercase() in setOf("audio/midi", "audio/x-midi", "application/x-midi")
+        val midiUris = uris.filter { u ->
+            val n = Incoming.name(contentResolver, u).lowercase()
+            n.endsWith(".mid") || n.endsWith(".midi") || midiMime
+        }
+        if (midiUris.isNotEmpty()) {
+            appUi.midiFileBridge.loadUri(contentResolver, midiUris[0])
+            appUi.midiFileBack = null
+            appUi.openSheet(SheetPageId.MIDI_FILES)
             return
         }
         FirmwareCenter.firmwareUri(i, contentResolver)?.let { model.addFirmware(contentResolver, it) }

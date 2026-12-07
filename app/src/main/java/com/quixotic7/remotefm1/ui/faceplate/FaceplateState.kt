@@ -493,6 +493,68 @@ sealed class WorkstationSysExReply {
         val trk: Int,
         val state: VaproTriVcoUiState,
     ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 125 sub 0` (`0x7D 0x00`): SMF `.mid` import apply acknowledgement. */
+    data class MidiFileImportAck(
+        val ok: Boolean,
+        val statusCode: Int,
+        val importedTracks: Int,
+        val importedSteps: Int,
+        val bpmX10: Int,
+        val bpm: Int = bpmX10 / 10,
+        val chainSections: Int = 0,
+        val truncated: Boolean = false,
+        val notesPerTrack: List<Int> = emptyList(),
+        val rolesPerTrack: List<Int> = emptyList(),
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 125 sub 1` (`0x7D 0x01`): SMF `.mid` export preparation metadata. */
+    data class MidiFileExportMeta(
+        val ok: Boolean,
+        val statusCode: Int,
+        val totalBytes: Int,
+        val tracks: Int,
+        val bars: Int,
+        val totalSteps: Int = 0,
+        val crc32: Long = 0L,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 125 sub 2` (`0x7D 0x02`): SMF `.mid` 7-bit packed chunk read/write response. */
+    data class MidiFileChunk(
+        val dir: Int,
+        val ok: Boolean,
+        val statusCode: Int,
+        val offset: Int,
+        val rawLength: Int,
+        val data: ByteArray,
+        val seq: Int = 0,
+        val rxLen: Int = 0,
+    ) : WorkstationSysExReply() {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is MidiFileChunk) return false
+            return dir == other.dir &&
+                ok == other.ok &&
+                statusCode == other.statusCode &&
+                offset == other.offset &&
+                rawLength == other.rawLength &&
+                seq == other.seq &&
+                rxLen == other.rxLen &&
+                data.contentEquals(other.data)
+        }
+
+        override fun hashCode(): Int {
+            var result = dir
+            result = 31 * result + ok.hashCode()
+            result = 31 * result + statusCode
+            result = 31 * result + offset
+            result = 31 * result + rawLength
+            result = 31 * result + seq
+            result = 31 * result + rxLen
+            result = 31 * result + data.contentHashCode()
+            return result
+        }
+    }
 }
 
 /** Live v1.0.0 Vitalis Dual-Warp & Cubic Smooth state (`ED_CRV op 119`). */
@@ -649,7 +711,22 @@ object WorkstationSysEx {
     const val CMD_MB_NEURAL: Byte = 0x7A // (op 122)
     const val CMD_SCENE_MATRIX: Byte = 0x7B // (op 123)
     const val CMD_USER_DSP: Byte = 0x7C // (op 124)
+    const val CMD_MIDI_FILE: Byte = 0x7D // (op 125)
     const val CMD_VAPRO: Byte = 0x6A // (op 106)
+
+    const val SUBOP_MIDI_IMPORT_APPLY = 0
+    const val SUBOP_MIDI_EXPORT_PREP = 1
+    const val SUBOP_MIDI_CHUNK_XFER = 2
+    const val MIDI_DIR_READ = 0
+    const val MIDI_DIR_WRITE = 1
+    const val MIDI_SRC_RX_BUF = 0
+    const val MIDI_SRC_FS1 = 1
+    const val MIDI_SRC_RESET = 2
+    const val MIDI_STRAT_AUTO = 0
+    const val MIDI_STRAT_EXACT4 = 1
+    const val MIDI_STRAT_MERGE_ROLE = 2
+    const val MIDI_TARGET_ACTIVE = 0x7F
+    const val MIDI_CHUNK_RAW_BYTES = 96
 
     const val SUBOP_VAPRO_TRIVCO_SET = 4
     const val SUBOP_VAPRO_TRIVCO_GET = 5
@@ -1097,6 +1174,190 @@ object WorkstationSysEx {
             vco3Mode = state.vco3Mode,
         )
 
+    // ---- v1.14 Standard MIDI File (.mid) Bidirectional Bridge (`ED_CRV op 125` / `0x7D`)
+
+    /**
+     * Packs [length] raw 8-bit bytes from [raw] starting at [offset] into 7-bit SysEx-safe bytes (`0..127`).
+     * Each group of up to 7 raw bytes becomes 1 MSB-mask byte + up to 7 masked 7-bit data bytes.
+     */
+    fun pack7Bit(raw: ByteArray, offset: Int = 0, length: Int = raw.size - offset): IntArray {
+        val safeOff = offset.coerceIn(0, raw.size)
+        val safeLen = length.coerceIn(0, raw.size - safeOff)
+        if (safeLen == 0) return IntArray(0)
+        val groupCount = (safeLen + 6) / 7
+        val out = IntArray(safeLen + groupCount)
+        var inPos = 0
+        var outPos = 0
+        while (inPos < safeLen) {
+            val count = minOf(7, safeLen - inPos)
+            var msb = 0
+            for (i in 0 until count) {
+                if ((raw[safeOff + inPos + i].toInt() and 0x80) != 0) {
+                    msb = msb or (1 shl i)
+                }
+            }
+            out[outPos++] = msb
+            for (i in 0 until count) {
+                out[outPos++] = raw[safeOff + inPos + i].toInt() and 0x7F
+            }
+            inPos += count
+        }
+        return out
+    }
+
+    /**
+     * Unpacks 7-bit SysEx-safe bytes produced by [pack7Bit] back into raw 8-bit bytes.
+     * When [expectedRawLength] >= 0, stops cleanly at that exact byte count.
+     */
+    fun unpack7Bit(
+        packed: ByteArray,
+        offset: Int = 0,
+        packedLength: Int = packed.size - offset,
+        expectedRawLength: Int = -1,
+    ): ByteArray {
+        val safeOff = offset.coerceIn(0, packed.size)
+        val safeLen = packedLength.coerceIn(0, packed.size - safeOff)
+        if (safeLen < 2 || expectedRawLength == 0) return ByteArray(0)
+        val out = java.io.ByteArrayOutputStream(if (expectedRawLength > 0) expectedRawLength else safeLen)
+        var pos = safeOff
+        val end = safeOff + safeLen
+        while (pos + 1 < end && (expectedRawLength < 0 || out.size() < expectedRawLength)) {
+            val msb = packed[pos++].toInt() and 0x7F
+            val remPacked = end - pos
+            val remRaw = if (expectedRawLength >= 0) expectedRawLength - out.size() else 7
+            val count = minOf(7, remPacked, remRaw)
+            for (i in 0 until count) {
+                val lo = packed[pos++].toInt() and 0x7F
+                val hi = if ((msb and (1 shl i)) != 0) 0x80 else 0
+                out.write(lo or hi)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    /**
+     * Op 125 (`0x7D`, sub=0): Apply uploaded `.mid` buffer or `/data/midi` temp file into workstation tracks.
+     * Matches `editor_crv.c` `ed_crv_v114_op125` (`sub == 0`).
+     */
+    fun midiImportApply(
+        srcMode: Int = MIDI_SRC_RX_BUF,
+        strat: Int = MIDI_STRAT_AUTO,
+        assignEngines: Boolean = true,
+        quantDiv: Int = 2,
+        splitLong: Boolean = true,
+        targetTrack: Int = MIDI_TARGET_ACTIVE,
+        clearUnused: Boolean = true,
+    ): ByteArray {
+        val safeTarget = if (targetTrack in 0..3) targetTrack else MIDI_TARGET_ACTIVE
+        return cmdFrame(
+            CMD_MIDI_FILE,
+            SUBOP_MIDI_IMPORT_APPLY,
+            srcMode.coerceIn(0, 2),
+            strat.coerceIn(0, 2),
+            if (assignEngines) 1 else 0,
+            quantDiv.coerceIn(0, 3),
+            if (splitLong) 1 else 0,
+            safeTarget,
+            if (clearUnused) 1 else 0,
+        )
+    }
+
+    /**
+     * Op 125 (`0x7D`, sub=1): Prepare active pattern (`scope=0`) or Song Chain (`scope=1`) `.mid` export
+     * (`format=0` Type 0, `format=1` Type 1).
+     */
+    fun midiExportPrepare(
+        scope: Int = 0,
+        format: Int = 1,
+        writeFs1: Boolean = false,
+    ): ByteArray = cmdFrame(
+        CMD_MIDI_FILE,
+        SUBOP_MIDI_EXPORT_PREP,
+        scope.coerceIn(0, 1),
+        format.coerceIn(0, 1),
+        if (writeFs1) 1 else 0,
+    )
+
+    /** Op 125 (`0x7D`, sub=2, dir=0): Request chunk of exported `.mid` starting at 21-bit [offset] (1..256 raw bytes). */
+    fun midiReadChunk(offset: Int, maxRawBytes: Int = MIDI_CHUNK_RAW_BYTES): ByteArray {
+        val safeOff = offset.coerceIn(0, 0x1F_FFFF)
+        val safeReq = maxRawBytes.coerceIn(1, 256)
+        return cmdFrame(
+            CMD_MIDI_FILE,
+            SUBOP_MIDI_CHUNK_XFER,
+            MIDI_DIR_READ,
+            (safeOff ushr 14) and 0x7F,
+            (safeOff ushr 7) and 0x7F,
+            safeOff and 0x7F,
+            safeReq and 0x7F,
+            (safeReq ushr 7) and 0x7F,
+        )
+    }
+
+    /** Op 125 (`0x7D`, sub=2, dir=1): Upload one 7-bit packed `.mid` chunk with sequential 14-bit [seq]. */
+    fun midiWriteChunk(
+        seq: Int,
+        rawBytes: ByteArray,
+        rawOffset: Int = 0,
+        rawLength: Int = rawBytes.size - rawOffset,
+    ): ByteArray {
+        val safeSeq = seq.coerceIn(0, 0x3FFF)
+        val safeSrcOff = rawOffset.coerceIn(0, rawBytes.size)
+        val safeLen = rawLength.coerceIn(0, minOf(256, rawBytes.size - safeSrcOff))
+        val packed = pack7Bit(rawBytes, safeSrcOff, safeLen)
+        val args = IntArray(6 + packed.size)
+        args[0] = SUBOP_MIDI_CHUNK_XFER
+        args[1] = MIDI_DIR_WRITE
+        args[2] = safeSeq and 0x7F
+        args[3] = (safeSeq ushr 7) and 0x7F
+        args[4] = safeLen and 0x7F
+        args[5] = (safeLen ushr 7) and 0x7F
+        for (i in packed.indices) {
+            args[6 + i] = packed[i]
+        }
+        return cmdFrame(CMD_MIDI_FILE, *args)
+    }
+
+    /** Builds the sequential `op 125 sub 2` write chunks (`seq = 0, 1, ...`) followed by `op 125 sub 0` apply frame. */
+    fun midiUploadFrames(
+        midBytes: ByteArray,
+        srcMode: Int = MIDI_SRC_RX_BUF,
+        strat: Int = MIDI_STRAT_AUTO,
+        assignEngines: Boolean = true,
+        quantDiv: Int = 2,
+        splitLong: Boolean = true,
+        targetTrack: Int = MIDI_TARGET_ACTIVE,
+        clearUnused: Boolean = true,
+        chunkSize: Int = MIDI_CHUNK_RAW_BYTES,
+    ): List<ByteArray> {
+        val safeChunk = chunkSize.coerceIn(16, 256)
+        val frames = ArrayList<ByteArray>((midBytes.size / safeChunk) + 2)
+        var off = 0
+        var seq = 0
+        while (off < midBytes.size) {
+            val len = minOf(safeChunk, midBytes.size - off)
+            frames.add(midiWriteChunk(seq, midBytes, off, len))
+            off += len
+            seq++
+        }
+        if (midBytes.isEmpty()) {
+            frames.add(midiImportApply(srcMode = MIDI_SRC_RESET))
+        } else {
+            frames.add(
+                midiImportApply(
+                    srcMode = srcMode,
+                    strat = strat,
+                    assignEngines = assignEngines,
+                    quantDiv = quantDiv,
+                    splitLong = splitLong,
+                    targetTrack = targetTrack,
+                    clearUnused = clearUnused,
+                )
+            )
+        }
+        return frames
+    }
+
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
 
@@ -1432,6 +1693,117 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     vco3Mode = (msg[16].toInt() and 0x7F).coerceIn(0, 2),
                 ),
             )
+        }
+        WorkstationSysEx.CMD_MIDI_FILE -> {
+            when (msg[6].toInt() and 0x7F) {
+                WorkstationSysEx.SUBOP_MIDI_IMPORT_APPLY -> {
+                    if (msg.size < 16) return null
+                    val rc = msg[7].toInt() and 0x7F
+                    val effTracks = msg[8].toInt() and 0x7F
+                    val bpm = (msg[9].toInt() and 0x7F) or ((msg[10].toInt() and 0x7F) shl 7)
+                    val maxSteps = (msg[11].toInt() and 0x7F) or ((msg[12].toInt() and 0x7F) shl 7)
+                    val chainSections = msg[13].toInt() and 0x7F
+                    val truncated = (msg[14].toInt() and 1) != 0
+                    val notesPerTrack = if (msg.size >= 20) {
+                        List(4) { idx -> msg[15 + idx].toInt() and 0x7F }
+                    } else {
+                        emptyList()
+                    }
+                    val rolesPerTrack = if (msg.size >= 24) {
+                        List(4) { idx -> msg[19 + idx].toInt() and 0x7F }
+                    } else {
+                        emptyList()
+                    }
+                    WorkstationSysExReply.MidiFileImportAck(
+                        ok = rc == 0,
+                        statusCode = rc,
+                        importedTracks = effTracks,
+                        importedSteps = maxSteps,
+                        bpmX10 = bpm * 10,
+                        bpm = bpm,
+                        chainSections = chainSections,
+                        truncated = truncated,
+                        notesPerTrack = notesPerTrack,
+                        rolesPerTrack = rolesPerTrack,
+                    )
+                }
+                WorkstationSysEx.SUBOP_MIDI_EXPORT_PREP -> {
+                    if (msg.size < 14) return null
+                    val okFlag = msg[7].toInt() and 0x7F
+                    val totalBytes = ((msg[8].toInt() and 0x7F) shl 14) or
+                        ((msg[9].toInt() and 0x7F) shl 7) or
+                        (msg[10].toInt() and 0x7F)
+                    val tracks = msg[11].toInt() and 0x7F
+                    val bars = if (msg.size >= 15) {
+                        (msg[12].toInt() and 0x7F) or ((msg[13].toInt() and 0x7F) shl 7)
+                    } else {
+                        msg[12].toInt() and 0x7F
+                    }
+                    val totalSteps = if (msg.size >= 17) {
+                        (msg[14].toInt() and 0x7F) or ((msg[15].toInt() and 0x7F) shl 7)
+                    } else {
+                        0
+                    }
+                    var crc32 = 0L
+                    if (msg.size >= 22) {
+                        for (k in 0 until 5) {
+                            crc32 = crc32 or (((msg[16 + k].toInt() and 0x7F).toLong()) shl (k * 7))
+                        }
+                    }
+                    WorkstationSysExReply.MidiFileExportMeta(
+                        ok = okFlag != 0,
+                        statusCode = if (okFlag != 0) 0 else 1,
+                        totalBytes = totalBytes,
+                        tracks = tracks,
+                        bars = bars,
+                        totalSteps = totalSteps,
+                        crc32 = crc32,
+                    )
+                }
+                WorkstationSysEx.SUBOP_MIDI_CHUNK_XFER -> {
+                    if (msg.size < 15) return null
+                    val dir = msg[7].toInt() and 0x7F
+                    val rc = msg[8].toInt() and 0x7F
+                    if (dir == WorkstationSysEx.MIDI_DIR_READ) {
+                        val offset = ((msg[9].toInt() and 0x7F) shl 14) or
+                            ((msg[10].toInt() and 0x7F) shl 7) or
+                            (msg[11].toInt() and 0x7F)
+                        val rawLen = (msg[12].toInt() and 0x7F) or ((msg[13].toInt() and 0x7F) shl 7)
+                        val payloadLen = (msg.lastIndex - 14).coerceAtLeast(0)
+                        val data = if (payloadLen > 0 && rawLen > 0) {
+                            WorkstationSysEx.unpack7Bit(msg, 14, payloadLen, expectedRawLength = rawLen)
+                        } else {
+                            ByteArray(0)
+                        }
+                        WorkstationSysExReply.MidiFileChunk(
+                            dir = dir,
+                            ok = rc == 0,
+                            statusCode = rc,
+                            offset = offset,
+                            rawLength = rawLen,
+                            data = data,
+                        )
+                    } else if (dir == WorkstationSysEx.MIDI_DIR_WRITE) {
+                        val seq = (msg[9].toInt() and 0x7F) or ((msg[10].toInt() and 0x7F) shl 7)
+                        val rxLen = ((msg[11].toInt() and 0x7F) shl 14) or
+                            ((msg[12].toInt() and 0x7F) shl 7) or
+                            (msg[13].toInt() and 0x7F)
+                        WorkstationSysExReply.MidiFileChunk(
+                            dir = dir,
+                            ok = rc == 0,
+                            statusCode = rc,
+                            offset = rxLen,
+                            rawLength = 0,
+                            data = ByteArray(0),
+                            seq = seq,
+                            rxLen = rxLen,
+                        )
+                    } else {
+                        null
+                    }
+                }
+                else -> null
+            }
         }
         else -> null
     }
@@ -1949,6 +2321,9 @@ class FaceplateUi {
             is WorkstationSysExReply.VaproTriVcoState -> {
                 vaproTriVco = reply.state
             }
+            is WorkstationSysExReply.MidiFileImportAck,
+            is WorkstationSysExReply.MidiFileExportMeta,
+            is WorkstationSysExReply.MidiFileChunk -> Unit
         }
     }
 

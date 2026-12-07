@@ -38,6 +38,7 @@ class PickerFolder(val key: String, private val store: Store) {
         const val CART = "cart"
         const val EDITOR = "editor"
         const val RESTORE = "restore"
+        const val MIDI = "midi"
 
         fun of(ctx: Context, key: String): PickerFolder {
             val p = ctx.applicationContext.getSharedPreferences("rfm1", Context.MODE_PRIVATE)
