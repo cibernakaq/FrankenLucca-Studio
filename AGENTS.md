@@ -14,7 +14,7 @@ Whenever any work or `connectedDebugAndroidTest` run finishes on a connected phy
 
 1. **Plan Before Writing:** Outline structure, reading scope, and visual assets before editing manuals or tutorials.
 2. **Concise, Engaging & Modular:** Write engaging, scannable prose focused on real current capabilities (zero internal batch/lot history). Keep each tutorial concise (~60–140 lines per part); when broad topics require depth, split them cleanly into ordered, cross-linked parts/chapters with clear progression and high-quality screenshots.
-3. **Mandatory Docs & Website Sync on Every Core/Host Update:** Every core (`FrankenLucca`) or host (`FrankenLucca-Studio`) update **must** also update `README.md`, `docs/WORKSTATION-MANUAL.md`, `docs/RELEASE-NOTES-v<ver>.md`, refreshed screenshots (`docs/images/*.png` mirrored to `Felucca Unleashed/site/assets/img/`), and the GitHub Pages website (`Felucca Unleashed/site/`).
+3. **Mandatory Docs & Website Sync on Every Core/Host Update:** Every core (`FrankenLucca`) or host (`FrankenLucca-Studio`) update **must** also update `README.md`, `docs/WORKSTATION-MANUAL.md`, `docs/RELEASE-NOTES-v<ver>.md`, **all** refreshed screenshots across every tablet surface (`tablet_ws_home.png`, `tablet_sound_lab.png`, `tablet_pads_4x4.png`, `tablet_vitalis_wt.png`, `tablet_ctrl_view.png`) plus `web_demo_ws_studio.png` and `480×360` captures (zero stale prior-version PNGs left in `docs/images/*.png` or `Felucca Unleashed/site/assets/img/`), and the GitHub Pages website (`Felucca Unleashed/site/`).
 
 # Paired Release Workflow Checklist (Core + Host)
 
