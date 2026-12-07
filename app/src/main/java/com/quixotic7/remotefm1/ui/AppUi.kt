@@ -87,8 +87,7 @@ enum class SheetPageId(val raw: String) {
     MIDI_INPUT("midiinput"), KEY_CHANNEL("keychannel"), MIDI_MODE("midimode"),
     TRANSFER("transfer"),
     SOUND_LAB("soundlab"),
-    MIDI_FILES("midifiles"),
-    MOVE("move");                   // (the Ableton Move: Settings › Ableton Move, MoveSheet.kt)           // (F, iOS 9494ebe) From another device: an opened .rfm1transfer
+    MIDI_FILES("midifiles");          // (F, iOS 9494ebe) From another device: an opened .rfm1transfer
 
     companion object { fun of(s: String?) = entries.firstOrNull { it.raw == s } }
 }
@@ -317,7 +316,6 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
         const val PICK_FIRMWARE = "firmware"
         const val PICK_BACKUP = "backup"
         const val PICK_CART = "cart"
-        const val PICK_MOVE = "move"            // (the Ableton Move's projects: .rfmmove / .rfmmoveset)
         const val PICK_MIDI = "midi"            // Standard MIDI Files (.mid / .midi)
     }
 }

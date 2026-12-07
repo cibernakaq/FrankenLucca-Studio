@@ -13,7 +13,6 @@ import com.quixotic7.remotefm1.midi.MidiMapStore
 import com.quixotic7.remotefm1.midi.MidiMapping
 import com.quixotic7.remotefm1.midi.MidiMode
 import com.quixotic7.remotefm1.midi.MidiTarget
-import com.quixotic7.remotefm1.omx.PanelOmxTarget
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.MidiLearnMode
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
@@ -36,67 +35,29 @@ class PanelMidiTest {
     private fun bit(k: Int) = 1 shl k
     private fun onMain(f: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(f)
 
-    /** a key held by a finger and by the OMX: down until both let go; the screen's releaseAll keeps the OMX's */
-    @Test fun omxHoldsAreItsOwn() = onMain {
+    /** releasing screen holds clears keys and buttons cleanly */
+    @Test fun screenReleaseAllClearsHolds() = onMain {
         val feed = PanelFeed(null)
-        val omx = PanelOmxTarget(feed)
-        omx.omxKey(5, true)
         feed.keyDown(5)
         feed.keyDown(7)
-        assertTrue(feed.holdsKey(5, PanelFeed.Source.OMX))
+        feed.button(PanelLabel.HOME, true)
         assertTrue(feed.holdsKey(5, PanelFeed.Source.SCREEN))
-        feed.releaseAll()                                   // (the faceplate went away)
+        assertTrue(feed.holdsKey(7, PanelFeed.Source.SCREEN))
+        feed.releaseAll()
         assertFalse(feed.holdsKey(5, PanelFeed.Source.SCREEN))
         assertFalse(feed.holdsKey(7, PanelFeed.Source.SCREEN))
-        assertTrue(feed.holdsKey(5, PanelFeed.Source.OMX))
-        assertEquals("the OMX's key stays down", bit(5), feed.lights.touchedKeys)
-        omx.omxKey(5, true)                                 // (again: still one hold)
-        omx.omxKey(5, false)
         assertEquals(0, feed.lights.touchedKeys)
-
-        // a finger lifting doesn't let go of the OMX's hold, and the other way round
-        omx.omxKey(9, true)
-        feed.keyDown(9)
-        feed.keyUp(9)
-        assertEquals(bit(9), feed.lights.touchedKeys)
-        feed.keyDown(9)
-        omx.omxKey(9, false)
-        assertEquals(bit(9), feed.lights.touchedKeys)
-        feed.keyUp(9)
-        assertEquals(0, feed.lights.touchedKeys)
-
-        // buttons the same way; omxReleaseAll lets go of the OMX's only
-        omx.omxButton(PanelLabel.PLAY, true)
-        feed.button(PanelLabel.HOME, true)
-        feed.button(PanelLabel.PLAY, true)
-        omx.omxKey(3, true)
-        feed.keyDown(4)
-        omx.omxReleaseAll()
-        assertFalse(feed.holds(PanelLabel.PLAY, PanelFeed.Source.OMX))
-        assertTrue(feed.holds(PanelLabel.PLAY, PanelFeed.Source.SCREEN))
-        assertEquals(bit(PanelLabel.HOME.ordinal) or bit(PanelLabel.PLAY.ordinal), feed.lights.touchedLabels)
-        assertEquals(bit(4), feed.lights.touchedKeys)
-        feed.releaseAll()
         assertEquals(0, feed.lights.touchedLabels)
-        assertEquals(0, feed.lights.touchedKeys)
-        feed.keyUp(4)                                       // (a late lift: nothing to let go)
-        assertEquals(0, feed.lights.touchedKeys)
     }
 
-    /** a touch on a knob tells the OMX (knobUsed); the OMX's own turns and MASTER don't */
+    /** a touch on a knob notifies onKnobTouched */
     @Test fun knobTouches() = onMain {
         val feed = PanelFeed(null)
-        val omx = PanelOmxTarget(feed)
         val used = ArrayList<PanelKnob>()
         feed.onKnobTouched = { used.add(it) }
         feed.turn(PanelKnob.K2, 1)
         feed.master(300)
-        omx.omxTurn(PanelKnob.K3, 2)
-        omx.omxMaster(400)
         assertEquals(listOf(PanelKnob.K2, PanelKnob.MASTER), used)
-        assertEquals(2, feed.knobs.turns[PanelKnob.K3.ordinal])
-        assertEquals(400, feed.knobs.master)
-        assertEquals(400, omx.omxMasterNow)
     }
 
     /** the mark shows where the pot is, for 4 s after it last moved; MASTER reached (-1) hides it */
@@ -130,18 +91,6 @@ class PanelMidiTest {
         assertNull(feed.toast.current)
         p[PanelFeed.I_MASTER_POT] = -1                      // picked up
         feed.apply(p, 111_000)
-        assertNull(feed.pickup.pot)
-
-        // the OMX's K5: the same mark, the word on `first` only; MASTER set by it hides the mark
-        val omx = PanelOmxTarget(feed)
-        omx.omxPickup(900, 1023, true)
-        assertEquals(900, feed.pickup.pot)
-        assertEquals("MASTER: turn the pot to 100% to pick it up", feed.toast.current?.text)
-        feed.toast.hide()
-        omx.omxPickup(950, 1023, false)
-        assertEquals(950, feed.pickup.pot)
-        assertNull(feed.toast.current)
-        omx.omxMaster(1000)
         assertNull(feed.pickup.pot)
         assertEquals("MASTER: turn the pot to 0% to pick it up", PickupFeed.text(0))
     }

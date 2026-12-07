@@ -99,7 +99,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     val audio = AudioControl(engine.streams, log = { Log.i(TAG, it) },
                              onNotice = { what, out -> main.post { audioNotice(what, out) } },
                              onState = { st -> main.post { audioState = st } })
-    /** (A6) the MIDI side: the faceplate's feed, the learned map, the settings, controllers, learn, the OMX-27 */
+    /** (A6) the MIDI side: the faceplate's feed, the learned map, the settings, controllers, learn */
     val midi = AppMidi(ctx, engine, link, prefs)
     /** (A5's wiped-memory card) the copy from before a version change the new version seems to have erased */
     var wipedCopy by mutableStateOf<FlashHistory.Snapshot?>(null)
@@ -137,12 +137,20 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     var master by mutableStateOf<Int?>(null)
         private set
     private val panelBuf = IntArray(56)                        // (masterNow: before init, which ticks)
-    private var masterSent = -1                                 // (the MASTER the Move last heard as its level)
     var engineStatus by mutableStateOf(JSONObject())
         private set
     // (E: iOS 836a983 / 3828820 / 14c9b96) a Wasm core's headroom, screen rate and thread priority per firmware
     private val perf = PerfGuard()
     private val adpfHint = AdpfHintBridge(this.ctx)
+    private var concertWakeLock: android.os.PowerManager.WakeLock? = null
+    private var concertAudioFocusReq: android.media.AudioFocusRequest? = null
+    private var lastRamReadMs = 0L
+    /** Optional UI/Window hook for Concert Mode (`FLAG_KEEP_SCREEN_ON` & `setSustainedPerformanceMode`). */
+    var onConcertWindowChanged: ((Boolean) -> Unit)? = null
+        set(value) {
+            field = value
+            value?.invoke(midi.settings.liveConcertMode)
+        }
     /** the running Wasm firmware can't keep up on this device ("" when it does) */
     var perfNote by mutableStateOf("")
         private set
@@ -277,8 +285,12 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         }
         useMode(m)
         options.output?.let { chooseOutput(it) }
+        midi.onAudioPerfChanged = {
+            pushAudio()
+            applyConcertMode(midi.settings.liveConcertMode)
+        }
         setSound(options.sound ?: prefs.getBoolean(KEY_SOUND, true), remember = options.sound == null)   // (A3: on at launch, as on iOS)
-        midi.move.firmware = MoveFirmwareBridge(this, main)    // (the Move's firmware browser: the app's catalog)
+        applyConcertMode(midi.settings.liveConcertMode)
         tick()
     }
 
@@ -345,29 +357,17 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         playingChanged()
     }
 
-    /** (0.5.11) the app's volume 0..1 is the FM-1's own volume knob, MASTER (0..1023, full while unknown): the Move's
-     *  level turns it ([fromMove]: not sent back); MASTER turned anywhere else (the faceplate, a learned pot, the
-     *  OMX-27, a state) goes to the Move as slot 0's level from [followMaster] */
+    /** (0.5.11) the app's volume 0..1 is the FM-1's own volume knob, MASTER (0..1023, full while unknown) */
     val volume: Float get() = masterNow().let { if (it < 0) 1f else it / 1023f }
 
-    fun setVolume(v: Float, fromMove: Boolean = false) {
+    fun setVolume(v: Float) {
         val x = if (v.isNaN()) 1f else v.coerceIn(0f, 1f)
         val pot = Math.round(x * 1023f)
-        if (fromMove) masterSent = pot                          // (seen by followMaster: not sent back)
         engine.event(4, 0, pot)                                // (RFMC_EV_MASTER)
-        if (!fromMove) followMaster()
     }
 
     /** the engine's MASTER now, -1 unknown (rfme_panel_t: index 10, PanelFeed.I_MASTER) */
     private fun masterNow(): Int = panelBuf.let { engine.panel(it); it[10] }
-
-    /** MASTER changed since the Move last heard it: sent as slot 0's level (from [tick]) */
-    private fun followMaster() {
-        val m = masterNow()
-        if (m < 0 || m == masterSent) return
-        masterSent = m
-        midi.move.pageLevel(m / 1023f)
-    }
 
     fun setSound(on: Boolean, remember: Boolean = true) {
         Log.i(TAG, "user: sound ${if (on) "on" else "off"} (output pick $outputPick)")
@@ -474,7 +474,6 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
 
     /** the app goes to the background (MainActivity.onStop): the flash saved now, the clock left running */
     fun didEnterBackground() {
-        midi.move.flush()                                       // (the Move's open project saved)
         if (booted == null) return
         val clock = engine.status().optInt("clock")
         flash.saveNow(main, clock == RfmEngine.CLOCK_AUDIO || clock == RfmEngine.CLOCK_TIMER) { ok ->
@@ -520,7 +519,9 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         val first = AudioRoute.choose(ok, pick)
         val auto = AudioRoute.choose(ok, AudioRoute.AUTO)
         val outs = listOfNotNull(first, auto?.takeIf { it.id != first?.id })
-        audio.want(AudioWant(mode == Mode.CORE && soundOn && booted != null && !suspended, outs, list, audioRetry))
+        val ms = midi.settings
+        audio.want(AudioWant(mode == Mode.CORE && soundOn && booted != null && !suspended, outs, list, audioRetry,
+            exclusive = ms.audioSharingExclusive, bufferBursts = ms.audioBufferBursts))
     }
 
     private fun outputsChanged(list: List<AudioOut>) {
@@ -573,33 +574,12 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         com.quixotic7.remotefm1.cart.CoreCartTransport.running = isRemoteCart
         midi.onCoreCartRunningChanged(isRemoteCart)
         midi.feed.resetWorkstationTelemetry()
+        midi.syncFirmwareMidiPerfSettings()
         message = listOf(fallbackNote, note).filter { it.isNotEmpty() }.joinToString(" ")
         return true
     }
 
     private fun nameOf(id: String) = fw.core(id)?.name ?: id
-
-    // ---------------------------------------------------------------- the Ableton Move's firmware browser
-    /** the firmware id playing now (the Move's slot 0): the booted selection in Core mode; null none (any thread) */
-    val runningFirmwareId: String?
-        get() = booted?.takeIf { mode == Mode.CORE && it == selected }?.let { fw.core(it)?.firmwareID }
-
-    /** (main thread) a jog press's load on the Move: picked as on the Firmware page (Get firmware's play: selected,
-     *  Core mode); null, or why it didn't start */
-    fun moveLoad(key: String): String? {
-        if (fw.core(key) == null) refreshCatalog()
-        if (fw.core(key) == null) return "That firmware isn't in the app any more."
-        Log.i(TAG, "move: load $key")
-        select(key)
-        if (mode != Mode.CORE) useMode(Mode.CORE)
-        return if (mode == Mode.CORE && booted == key) null else message.ifEmpty { "${nameOf(key)} didn't start." }
-    }
-
-    /** (main thread) the Move's unload: no firmware plays (the test pattern, as Core mode turned off) */
-    fun moveUnload() {
-        Log.i(TAG, "move: unload")
-        if (mode == Mode.CORE) useMode(Mode.PATTERN)
-    }
 
     // ---- (E: ain1) the input on while the selected .rfm1 wants it, it is on for it, and the core plays with sound
     /** Native FrankenLucca ain1 mode: 1 wants audio input, 0 none. */
@@ -617,7 +597,13 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         val fid = c?.firmwareID ?: "frankenlucca"
         if (on && !audioIn.granted) {
             audioIn.set(fid, false)
-            updateAudioIn()
+            val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs - lastRamReadMs >= 1500L) {
+            lastRamReadMs = nowMs
+            midi.feed.telemetry.updateRamPct(sampleProcessRamPct())
+        }
+        audioIn.refreshPeak()
+        updateAudioIn()
             return false
         }
         if (on) {
@@ -628,6 +614,12 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
             }
         }
         audioIn.set(fid, on)
+        val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs - lastRamReadMs >= 1500L) {
+            lastRamReadMs = nowMs
+            midi.feed.telemetry.updateRamPct(sampleProcessRamPct())
+        }
+        audioIn.refreshPeak()
         updateAudioIn()
         return on
     }
@@ -639,6 +631,19 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         return setVocoderMic(!currentlyOn)
     }
 
+    /** Bidirectional sync called when user taps `MIC` or selects `MOD=EXT` inside the 480x360 LCD. */
+    fun onFirmwareVocoderMicSync(wantOn: Boolean, onNeedPermission: () -> Unit) {
+        if (!wantOn) {
+            setVocoderMic(false)
+            return
+        }
+        if (audioIn.granted) {
+            setVocoderMic(true)
+        } else {
+            onNeedPermission()
+        }
+    }
+
     private fun updateAudioIn() {
         val c = fw.core(selected)
         val fid = c?.firmwareID ?: ""
@@ -648,7 +653,56 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         val rate = engineStatus.optDouble("rate", 0.0)
         audioIn.want(AudioInput.Want(on, fid, audioIn.preferredPort(fid),
             engineStatus.optJSONObject("audio")?.optDouble("latency_ms", 0.0) ?: 0.0,
-            if (rate > 0) engineStatus.optInt("latency_frames") * 1000.0 / rate else 0.0))
+            if (rate > 0) engineStatus.optInt("latency_frames") * 1000.0 / rate else 0.0,
+            preset = audioIn.inputPreset().code, gain = audioIn.micGain()))
+    }
+
+    private fun applyConcertMode(on: Boolean) {
+        onConcertWindowChanged?.invoke(on)
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        if (on && pm != null) {
+            if (concertWakeLock == null) {
+                concertWakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "FrankenLucca:Concert")
+                    .apply { setReferenceCounted(false) }
+            }
+            if (concertWakeLock?.isHeld == false) runCatching { concertWakeLock?.acquire() }
+        } else {
+            if (concertWakeLock?.isHeld == true) runCatching { concertWakeLock?.release() }
+        }
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        if (Build.VERSION.SDK_INT >= 26 && am != null) {
+            if (on) {
+                if (concertAudioFocusReq == null) {
+                    val req = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(
+                            android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build()
+                        )
+                        .setWillPauseWhenDucked(false)
+                        .build()
+                    concertAudioFocusReq = req
+                    runCatching { am.requestAudioFocus(req) }
+                }
+            } else {
+                concertAudioFocusReq?.let { req -> runCatching { am.abandonAudioFocusRequest(req) } }
+                concertAudioFocusReq = null
+            }
+        }
+    }
+
+    private fun sampleProcessRamPct(): Int {
+        return runCatching {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return 0
+            val mi = android.app.ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            val total = mi.totalMem.coerceAtLeast(1L)
+            val statm = File("/proc/self/statm").readText().trim().split(' ')
+            val pages = statm.getOrNull(1)?.toLongOrNull() ?: 0L
+            val rssBytes = pages * 4096L
+            ((rssBytes * 100.0) / total).toInt().coerceIn(1, 100)
+        }.getOrDefault(0)
     }
 
     /** the selection remembered as iOS's CoreRef (and the plain id for older builds) */
@@ -809,7 +863,6 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     // ---------------------------------------------------------------- reading the link and the engine
     private fun tick() {
         refresh()
-        followMaster()                                          // (MASTER to the Move as its level)
         midi.syncLaunchkeyDaw(SystemClock.elapsedRealtime())
         main.postDelayed({ tick() }, 66)
     }
@@ -842,6 +895,12 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         engineStatus = engine.status()
         perf.apply(engine, engineStatus, nameOf(selected)).let { if (it != perfNote) perfNote = it }
         if (mode == Mode.CORE) adpfHint.report(engineStatus) else adpfHint.close()
+        val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs - lastRamReadMs >= 1500L) {
+            lastRamReadMs = nowMs
+            midi.feed.telemetry.updateRamPct(sampleProcessRamPct())
+        }
+        audioIn.refreshPeak()
         updateAudioIn()
         (mode == Mode.CORE && engineStatus.optInt("booted") != 0).let { if (it != coreRunning) coreRunning = it }
         if (mode == Mode.CORE && booted != null) {
@@ -884,6 +943,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
 
     /** The app quits (the notification's Stop): SESSION 0, everything closed. */
     fun shutdown() {
+        applyConcertMode(false)
         midi.willClose()
         soundOn = false
         pushAudio()                                             // (closed on the audio thread)

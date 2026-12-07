@@ -27,6 +27,8 @@ interface StreamBackend {
 
     /** a stream on [out] (by its id), never landing on [forbidden]; not started */
     fun open(out: AudioOut, forbidden: IntArray): Opened
+    /** stream open with Oboe sharing mode and target buffer bursts (`2..6`); defaults to [open] for test fakes */
+    fun open(out: AudioOut, forbidden: IntArray, exclusive: Boolean, bufferBursts: Int): Opened = open(out, forbidden)
     /** started (it plays silence until [activate]); null or the error */
     fun start(handle: Long): String?
     /** the stream that renders the engine from now on */
@@ -49,6 +51,8 @@ data class AudioWant(
     val outs: List<AudioOut> = emptyList(),
     val all: List<AudioOut> = emptyList(),
     val retry: Int = 0,                                  // bumped when the user turns the sound on: failures forgotten
+    val exclusive: Boolean = true,
+    val bufferBursts: Int = 2,
 )
 
 sealed class AudioState {
@@ -294,7 +298,7 @@ class AudioControl(
             var h = 0L
             var err: String?
             try {
-                val o = backend.open(out, forbidden)
+                val o = backend.open(out, forbidden, w.exclusive, w.bufferBursts)
                 err = o.error
                 if (err == null) {
                     err = backend.start(o.handle)

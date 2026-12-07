@@ -201,6 +201,12 @@ void rfmo_free(rfmo_t *o)
 rfmo_stream_t *rfmo_open(rfmo_t *o, int32_t device_id, int usb_safe, const int32_t *forbidden, int n_forbidden,
                          char *err, uint32_t n)
 {
+    return rfmo_open_ex(o, device_id, usb_safe, 1, 2, forbidden, n_forbidden, err, n);
+}
+
+rfmo_stream_t *rfmo_open_ex(rfmo_t *o, int32_t device_id, int usb_safe, int exclusive, int buffer_bursts,
+                            const int32_t *forbidden, int n_forbidden, char *err, uint32_t n)
+{
     std::shared_ptr<Shared> sh = o->sh;
     sleepMs(sh->openHangMs.load());
     {
@@ -228,7 +234,8 @@ rfmo_stream_t *rfmo_open(rfmo_t *o, int32_t device_id, int usb_safe, const int32
         // Qualcomm USB offload restarted a Galaxy Tab A9+; README "Known issues")
         b.setPerformanceMode(oboe::PerformanceMode::None)->setSharingMode(oboe::SharingMode::Shared);
     } else {
-        b.setPerformanceMode(oboe::PerformanceMode::LowLatency)->setSharingMode(oboe::SharingMode::Exclusive);
+        b.setPerformanceMode(oboe::PerformanceMode::LowLatency)
+            ->setSharingMode(exclusive ? oboe::SharingMode::Exclusive : oboe::SharingMode::Shared);
     }
     if (device_id > 0)
         b.setDeviceId(device_id);
@@ -274,10 +281,15 @@ rfmo_stream_t *rfmo_open(rfmo_t *o, int32_t device_id, int usb_safe, const int32
             return nullptr;
         }
     }
-    // two bursts of buffering (Oboe's low-latency advice); the engine's ring sits in front of it. (The careful
-    // stream keeps the size Android gave it.)
-    if (!usb_safe)
-        s->setBufferSizeInFrames(st->burst * 2);
+    // Clamp buffer bursts [2..6] within device burst * 2 .. min(capacity, burst * 6).
+    // (The USB careful stream keeps the size Android gave it.)
+    if (!usb_safe && st->burst > 0) {
+        const int32_t bursts = buffer_bursts < 2 ? 2 : (buffer_bursts > 6 ? 6 : buffer_bursts);
+        const int32_t cap = s->getBufferCapacityInFrames();
+        const int32_t maxTarget = cap > 0 ? std::min(cap, st->burst * 6) : (st->burst * 6);
+        const int32_t targetFrames = std::max(st->burst * 2, std::min(st->burst * bursts, maxTarget));
+        s->setBufferSizeInFrames(targetFrames);
+    }
     st->bufferSize.store(s->getBufferSizeInFrames());
     st->bufferCapacity.store(s->getBufferCapacityInFrames());
     st->self = st;

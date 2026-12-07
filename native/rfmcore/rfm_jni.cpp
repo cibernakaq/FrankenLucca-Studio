@@ -23,7 +23,6 @@
 #include "RFMOboe.h"
 #include "RFMOboeInput.h"
 #include "RFMRealtime.h"
-#include "RFMMove.h"
 
 extern "C" uint32_t rfme_telemetry(rfme_t *e, uint32_t *cpu_pct, uint32_t *underruns, uint32_t *load_pct);
 
@@ -334,13 +333,15 @@ JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeStopAudio(JN
 // ---- the audio-control thread's streams (AudioControl.kt; each call on a worker of its, any may block in Android)
 // out[0] = the stream; "" or the error
 JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeStreamOpen(JNIEnv *env, jclass, jlong p, jint device,
-                                                                                  jboolean usbSafe, jintArray forbidden,
+                                                                                  jboolean usbSafe, jboolean exclusive,
+                                                                                  jint bufferBursts, jintArray forbidden,
                                                                                   jlongArray out)
 {
     char err[160] = {};
     int32_t ids[16] = {};
     const int nf = readIds(env, forbidden, ids, 16);
-    rfmo_stream_t *s = rfmo_open(host(p)->out, device, usbSafe ? 1 : 0, ids, nf, err, sizeof err);
+    rfmo_stream_t *s = rfmo_open_ex(host(p)->out, device, usbSafe ? 1 : 0, exclusive ? 1 : 0, (int)bufferBursts,
+                                    ids, nf, err, sizeof err);
     const jlong v = reinterpret_cast<jlong>(s);
     env->SetLongArrayRegion(out, 0, 1, &v);
     return utf(env, s ? "" : (err[0] ? err : "open failed"));
@@ -891,6 +892,16 @@ JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeMidiOutTake(
 // ---- speed (iOS 836a983, 3828820, 14c9b96, dfbc827) and ain1 (23bba90, c47ac4f)
 extern "C" {
 
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeSetMidiCurve(JNIEnv *, jclass, jlong p, jint curve)
+{
+    rfme_set_midi_curve(host(p)->e, (int)curve);
+}
+
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeSetConcertMode(JNIEnv *, jclass, jlong p, jboolean on)
+{
+    rfme_set_concert_mode(host(p)->e, on ? 1 : 0);
+}
+
 JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeSetLatency(JNIEnv *, jclass, jlong p, jint headroom,
                                                                               jint minBuffer)
 {
@@ -946,15 +957,33 @@ JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeAinPushF32(J
 
 // (may block in Android: the audio-control thread's) the input opened on `device` (0: the default mic) and started;
 // "" or the error. Any input before it is closed first
-JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeInputStart(JNIEnv *env, jclass, jlong p, jint device)
+JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeInputStart(JNIEnv *env, jclass, jlong p, jint device,
+                                                                                  jint preset, jfloat gain)
 {
     Host *h = host(p);
     std::lock_guard<std::mutex> g(h->inLock);
     rfmi_close(h->input);
     h->input = nullptr;
     char err[160] = {};
-    h->input = rfmi_open(h->e, device, err, sizeof err);
+    h->input = rfmi_open_ex(h->e, device, preset, gain, err, sizeof err);
     return utf(env, h->input ? "" : (err[0] ? err : "input open failed"));
+}
+
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeInputSetGain(JNIEnv *, jclass, jlong p, jfloat gain)
+{
+    Host *h = host(p);
+    std::lock_guard<std::mutex> g(h->inLock);
+    if (h->input)
+        rfmi_set_gain(h->input, gain);
+}
+
+JNIEXPORT jfloat JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeInputPeak(JNIEnv *, jclass, jlong p)
+{
+    Host *h = host(p);
+    std::unique_lock<std::mutex> g(h->inLock, std::try_to_lock);
+    if (!g.owns_lock() || !h->input)
+        return 0.0f;
+    return rfmi_peak(h->input);
 }
 
 // (may block) the input closed
@@ -1030,13 +1059,6 @@ JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeTestPacedSto
 JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeTestSlowdown(JNIEnv *, jclass, jlong p, jfloat f)
 {
     rfme_test_slowdown(host(p)->e, f);
-}
-
-// ---- (the Ableton Move, RFMMove.h) the hook on this engine's core thread (0: none)
-JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeMoveAttach(JNIEnv *, jclass, jlong p, jlong m)
-{
-    Lock l(host(p)->ctl);
-    rfme_attach_move(host(p)->e, reinterpret_cast<rfmm_t *>(m));
 }
 
 // (tests) nativeRenderBlocks with each MIDI out packet's frame: pairs (frame from the first render's start, packet)

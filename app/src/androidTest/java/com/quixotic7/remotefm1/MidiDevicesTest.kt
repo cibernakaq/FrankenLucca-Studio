@@ -15,7 +15,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.quixotic7.remotefm1.midi.ControllerInput
-import com.quixotic7.remotefm1.omx.OmxLink
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,12 +73,10 @@ class MidiDevicesTest {
     @After fun cleanUp() {
         ui {
             m.midi.input.select(ControllerInput.Selection.All)
-            if (m.midi.omx.want) m.midi.omx.disconnect()
             if (m.midi.learn.active) m.midi.learn.stop()
             m.midi.store.clear()
         }
         FakeControllerService.enable(ctx, false)
-        FakeOmxService.enable(ctx, false)
     }
 
     @Test fun aKeyboardPlaysTheKeys() {
@@ -138,37 +135,6 @@ class MidiDevicesTest {
         val k1 = panel()[PanelFeed.I_ENC + 3]
         kb.play(b(0xB0, 21, 44)); kb.play(b(0xB0, 21, 45))
         assertTrue("the knob turns KN1 (43 -> 45: 2 detents)", until(3_000) { panel()[PanelFeed.I_ENC + 3] - k1 == 2 })
-    }
-
-    @Test fun theOmx27PlaysThePanel() {
-        core()
-        assertTrue(until(15_000) { m.engineStatus.optInt("booted") != 0 })
-        FakeOmxService.enable(ctx, true)
-        val omx = m.midi.omx
-        ui { omx.connect() }
-        assertTrue("remote mode: ${omx.detail}", until(10_000) { omx.active && omx.tone == OmxLink.Tone.ON })
-        val fake = FakeOmxService.instance!!
-        assertTrue(fake.modes >= 1)
-        assertTrue("its LEDs: Range 1 lit", until(3_000) { fake.lit(11) })
-        assertTrue("its screen drawn", until(3_000) { fake.litPixels() > 100 })
-        assertTrue("left out of the MIDI input in remote mode", until(5_000) { m.midi.input.sources.none { it.name == FakeOmxService.NAME } })
-        fake.press(15)
-        assertTrue("OMX key 15 holds the FM-1's first F", until(3_000) { a().feed.holdsKey(0, PanelFeed.Source.OMX) })
-        assertTrue(until(3_000) { panel()[PanelFeed.I_KEYS] and 1 != 0 })
-        fake.release(15)
-        assertTrue(until(3_000) { !a().feed.holdsKey(0, PanelFeed.Source.OMX) })
-        // unplugged and back: it connects by itself
-        FakeOmxService.enable(ctx, false)
-        assertTrue("unplugged: ${omx.detail}", until(10_000) { !omx.active && omx.detail.contains("unplugged") })
-        until(2_000) { FakeOmxService.instance == null }
-        FakeOmxService.enable(ctx, true)
-        assertTrue("plugged in again: remote mode by itself (${omx.detail})", until(15_000) { omx.active })
-        // Disconnect: the LEDs and the screen cleared; its port the MIDI input's again
-        val f2 = FakeOmxService.instance!!
-        assertTrue(until(3_000) { f2.lit(11) })
-        ui { omx.disconnect() }
-        assertTrue("Disconnect clears it", until(3_000) { (0 until 27).none { f2.lit(it) } && f2.litPixels() == 0 })
-        assertTrue(until(5_000) { m.midi.input.sources.any { it.name == FakeOmxService.NAME } })
     }
 
     private fun a() = (rule.activity as MainActivity).appUi

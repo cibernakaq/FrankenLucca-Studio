@@ -40,6 +40,9 @@ void rfmo_free(rfmo_t *o);
 // (the USB outputs not picked): if Android routed it to one, it is closed before it starts. The stream or null (err).
 rfmo_stream_t *rfmo_open(rfmo_t *o, int32_t device_id, int usb_safe, const int32_t *forbidden, int n_forbidden,
                          char *err, uint32_t n);
+// exclusive: 1=Exclusive (default low-latency), 0=Shared; buffer_bursts: 2..6 bursts (ignored when usb_safe=1).
+rfmo_stream_t *rfmo_open_ex(rfmo_t *o, int32_t device_id, int usb_safe, int exclusive, int buffer_bursts,
+                            const int32_t *forbidden, int n_forbidden, char *err, uint32_t n);
 // (may block) starts it (its callback plays silence until it is made active). 1 ok; 0 failed (err)
 int rfmo_start(rfmo_stream_t *s, char *err, uint32_t n);
 // the stream that renders the engine from now on (the one before it plays silence)

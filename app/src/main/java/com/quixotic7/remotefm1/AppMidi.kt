@@ -32,12 +32,6 @@ import com.quixotic7.remotefm1.midi.MidiMessage
 import com.quixotic7.remotefm1.midi.MidiMode
 import com.quixotic7.remotefm1.midi.MidiSettings
 import com.quixotic7.remotefm1.midi.TransportCommand
-import com.quixotic7.remotefm1.omx.OmxAndroidMidi
-import com.quixotic7.remotefm1.omx.OmxLink
-import com.quixotic7.remotefm1.omx.OmxMainClock
-import com.quixotic7.remotefm1.omx.OmxPrefs
-import com.quixotic7.remotefm1.omx.OmxScreen
-import com.quixotic7.remotefm1.omx.PanelOmxTarget
 import com.quixotic7.remotefm1.ui.faceplate.EnginePanel
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.LedLevel
@@ -78,6 +72,8 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
     var onMacroCc: ((index: Int, value: Int) -> Unit)? = null
     /** Optional main-thread mirror callback when a Row-2 controller knob (`K5..K8` -> slot `0..3`) turns. */
     var onRow2Knob: ((slot: Int, delta: Int) -> Unit)? = null
+    /** Callback fired when audio driver mode, buffer bursts, or concert mode changes in [MidiSettings]. */
+    var onAudioPerfChanged: (() -> Unit)? = null
     val input = ControllerInput(ctx, prefs) { b, n -> engine.midiIn(b, 0, n) }
     private val learnEngine = object : LearnEngine {
         override fun learn(armed: Boolean) {
@@ -87,9 +83,6 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         override fun learnTake(msg: ByteArray) = engine.learnTake(msg)
     }
     val learn = MidiLearnMode(feed, learnEngine, store)
-    val omxTarget = PanelOmxTarget(feed)
-    val omx: OmxLink
-    val move: com.quixotic7.remotefm1.move.MoveLink
     val launchkeyDaw = LaunchkeyDawFeedback(ctx)
     var launchkeyDawStatus by mutableStateOf<String?>(null)
         private set
@@ -105,22 +98,6 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         }
         input.onMidiBytes = { desc, bytes, len -> routeControllerMidi(desc, bytes, len) }
         applySettings()
-        val omxPrefs = object : OmxPrefs {
-            override fun string(key: String) = prefs.getString(key, null)
-            override fun setString(key: String, v: String) = prefs.edit().putString(key, v).apply()
-            override fun bool(key: String) = prefs.getBoolean(key, false)
-            override fun setBool(key: String, v: Boolean) = prefs.edit().putBoolean(key, v).apply()
-        }
-        val screen = OmxScreen.of(ctx)
-        omx = OmxLink(omxTarget, OmxAndroidMidi(ctx), OmxMainClock(), omxPrefs) { screen.render(it) }
-        omx.log = { android.util.Log.i("RFMOmx", it) }
-        input.exclude = { d -> omx.ownsDevice(d.id, d.displayName) }
-        omx.onActive = { input.reconnect() }
-        omx.onToast = { t, ok -> feed.toast.show(t, if (ok) ToastCenter.Tone.OK else ToastCenter.Tone.NEUTRAL) }
-        feed.onKnobTouched = { omx.knobUsed(it) }
-        omx.auto()
-        move = makeMove(ctx)
-        move.auto()
         launchkeyDaw.onStatusChanged = { label -> mainHandler.post { launchkeyDawStatus = label } }
         launchkeyDaw.start()
         launchkeyDaw.setEnabled(settings.launchkeyDawSync)
@@ -129,10 +106,14 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
     // ---------------------------------------------------------------- the settings (iOS CorePlayer.midiSettings)
     fun update(s: MidiSettings) {
         if (s == settings) return
+        val audioOrPerfChanged = s.audioSharingExclusive != settings.audioSharingExclusive ||
+            s.audioBufferBursts != settings.audioBufferBursts ||
+            s.liveConcertMode != settings.liveConcertMode
         settings = s
         currentSettings = s
         prefs.edit().putString(MidiSettings.PREFS_KEY, s.toJson()).apply()
         applySettings()
+        if (audioOrPerfChanged) onAudioPerfChanged?.invoke()
     }
 
     private fun loadControllerProfileOverride(): MidiControllerProfile? {
@@ -283,8 +264,26 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
     private fun applySettings() {
         val m = settings
         engine.setMidi(m.keyChannel.engineValue, m.transpose, m.keyNotesToFirmware, m.useLearnedMap)
+        engine.setMidiCurve(m.velocityCurve.code)
+        engine.setConcertMode(m.liveConcertMode)
+        feed.updateVelocityCurve(m.velocityCurve)
         link.setKeyTouch(m.keyTouchFlags)
         launchkeyDaw.setEnabled(m.launchkeyDawSync)
+        syncFirmwareMidiPerfSettings()
+    }
+
+    /** Pushes MPE zone routing & Pitch Bend RPN 00 00 range to the booted firmware safely. */
+    fun syncFirmwareMidiPerfSettings() {
+        if (engine.status().optInt("booted", 0) == 0) return
+        val m = settings
+        engine.sysexIn(WorkstationSysEx.setGlobalRoute(if (m.mpeEnabled) 6 else 0))
+        engine.sysexIn(WorkstationSysEx.setMpeConfig(trk = activeTrack.coerceIn(0, 3), bendSemi = m.pitchBendSemitones))
+        val chCount = if (m.mpeEnabled) 16 else 4
+        for (ch in 0 until chCount) {
+            for (pkt in WorkstationSysEx.pitchBendRangeRpnFrames(ch, m.pitchBendSemitones)) {
+                engine.midiIn(pkt, 0, pkt.size, toFirmware = true)
+            }
+        }
     }
 
     /** Attaches live UI state & slot-label providers for Launchkey MK4 DAW pad & OLED feedback. */
@@ -314,41 +313,8 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         learn.start(ui)
     }
 
-    /** the app going away: the OMX's LEDs and screen cleared, the Move's project saved, Launchkey DAW disabled */
-    fun willClose() { omx.willClose(); move.flush(); launchkeyDaw.willClose() }
-
-    private fun makeMove(ctx: Context): com.quixotic7.remotefm1.move.MoveLink {
-        val p = object : com.quixotic7.remotefm1.move.MovePrefs {
-            override fun string(key: String) = prefs.getString(key, null)
-            override fun setString(key: String, v: String?) = prefs.edit().putString(key, v).apply()
-            override fun bool(key: String) = prefs.getBoolean(key, false)
-            override fun setBool(key: String, v: Boolean) = prefs.edit().putBoolean(key, v).apply()
-            override fun int(key: String, def: Int) = prefs.getInt(key, def)
-            override fun setInt(key: String, v: Int) = prefs.edit().putInt(key, v).apply()
-        }
-        val dir = java.io.File(ctx.filesDir, "move")
-        val app = ctx.applicationContext
-        val handler = android.os.Handler(android.os.Looper.getMainLooper())
-        // move.local: an mDNS question of our own, under a multicast lock (Android's resolver may not answer .local)
-        val mdns: (String) -> String? = { name ->
-            val wifi = app.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
-            val lock = wifi?.createMulticastLock("RemoteFM1 Move")?.apply { setReferenceCounted(false); acquire() }
-            try { com.quixotic7.remotefm1.move.MoveMdns.resolve(name) } finally { lock?.release() }
-        }
-        val m = com.quixotic7.remotefm1.move.MoveLink(
-            attach = { engine.moveAttach(it) },
-            settings = com.quixotic7.remotefm1.move.MoveSettings(p),
-            projects = com.quixotic7.remotefm1.move.MoveProjects(dir, com.quixotic7.remotefm1.move.MoveNative.FileCodec),
-            takes = com.quixotic7.remotefm1.move.MoveTakes(java.io.File(dir, "takes")),
-            library = com.quixotic7.remotefm1.move.MoveLibrary(java.io.File(dir, "library.bin"),
-                com.quixotic7.remotefm1.move.MoveNative.libraryMax),
-            mdns = mdns,
-            main = { f -> handler.post(f) },
-        )
-        m.log = { android.util.Log.i("RFMMove", it) }
-        m.onToast = { t, ok -> feed.toast.show(t, if (ok) ToastCenter.Tone.OK else ToastCenter.Tone.NEUTRAL) }
-        return m
-    }
+    /** the app going away: Launchkey DAW disabled */
+    fun willClose() { launchkeyDaw.willClose() }
 
     /** -demomap (screenshots): a few mappings, as if learned */
     fun demoMap() {

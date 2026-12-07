@@ -19,6 +19,12 @@ typedef struct rfmi rfmi_t;
 // opens and starts an input on device_id (0: Android's default input, the built-in mic); e must outlive it. The
 // RECORD_AUDIO permission must be granted. Null on failure (err)
 rfmi_t *rfmi_open(rfme_t *e, int32_t device_id, char *err, uint32_t n);
+// input_preset: 0=Mic (calibrated default), 1=VoiceRecognition, 2=Unprocessed; gain: linear multiplier 0.5..8.0
+rfmi_t *rfmi_open_ex(rfme_t *e, int32_t device_id, int32_t input_preset, float gain, char *err, uint32_t n);
+// live linear gain update (real-time safe, lock-free)
+void rfmi_set_gain(rfmi_t *s, float gain);
+// non-blocking instantaneous peak follower (0..1+)
+float rfmi_peak(rfmi_t *s);
 // stopped, closed and freed (nothing reaches the engine after it returns)
 void rfmi_close(rfmi_t *s);
 

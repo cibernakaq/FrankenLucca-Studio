@@ -579,6 +579,7 @@ sealed class WorkstationSysExReply {
         val micActive: Boolean,
         val fileLoaded: Boolean,
         val ok: Boolean,
+        val fromLcd: Boolean = false,
     ) : WorkstationSysExReply()
 
     /** `ED_CRV op 122 act 2` (`0x7A 0x02`): `#67 NEURAL` Hexagon NPU latent timbre profile ack. */
@@ -1516,6 +1517,48 @@ object WorkstationSysEx {
     fun vocoderMicToggle(trk: Int, active: Boolean): ByteArray =
         cmdFrame(CMD_VOCODER, SUBOP_VOCODER_MIC_TOGGLE, trk.coerceIn(0, 3), if (active) 1 else 0)
 
+    /** Global SysEx (`ED_SET = 3`, scope 1, id 14 = `G_ROUTE`): `0 = CH1-4`, `6 = ROUTE_MPE`. */
+    fun setGlobalRoute(routeVal: Int): ByteArray {
+        val u = (routeVal.coerceIn(0, 127) + 8192)
+        return byteArrayOf(
+            SYSEX_START,
+            ID_NON_COMMERCIAL,
+            HDR_F,
+            HDR_L,
+            0x03, // ED_SET
+            0x01, // scope 1 (global song.g[])
+            14,   // G_ROUTE
+            (u and 0x7F).toByte(),
+            ((u ushr 7) and 0x7F).toByte(),
+            SYSEX_END,
+        )
+    }
+
+    /** Op 51 (`0x33`, act=1): Configure MPE lower-zone base channel, bend range & target track (`[51, 1, trk, baseCh, bendSemi, mpeTrk, cc74Filt]`). */
+    fun setMpeConfig(trk: Int = 0, baseCh: Int = 1, bendSemi: Int = 48, cc74Filt: Boolean = false): ByteArray =
+        cmdFrame(
+            0x33,
+            1,
+            trk.coerceIn(0, 3),
+            baseCh.coerceIn(0, 15),
+            bendSemi.coerceIn(1, 96),
+            trk.coerceIn(0, 3),
+            if (cc74Filt) 1 else 0,
+        )
+
+    /** Standard MIDI RPN 00 00 Pitch Bend Sensitivity frames (`CC 101=0, CC 100=0, CC 6=semi, CC 38=0`). */
+    fun pitchBendRangeRpnFrames(channel: Int, semitones: Int): List<ByteArray> {
+        val ch = channel.coerceIn(0, 15)
+        val semi = semitones.coerceIn(1, 96)
+        val status = (0xB0 or ch).toByte()
+        return listOf(
+            byteArrayOf(status, 101, 0),
+            byteArrayOf(status, 100, 0),
+            byteArrayOf(status, 6, semi.toByte()),
+            byteArrayOf(status, 38, 0),
+        )
+    }
+
     /**
      * Op 122 (`0x7A`, act=2): Push Hexagon NPU / quantized timbre latent profile to `#67 NEURAL`
      * (`[122, 2, trk, styleId, nnModel, nnDrive, nnBias, tilt, formant, bright, warm, latent0..latent7]`).
@@ -1878,6 +1921,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     micActive = arg != 0,
                     fileLoaded = false,
                     ok = true,
+                    fromLcd = msg.size >= 11 && (msg[9].toInt() and 0x7F) == 2,
                 )
                 else -> WorkstationSysExReply.VocoderDeckState(
                     act = act,
@@ -2357,6 +2401,7 @@ class FaceplateUi {
     var soundLabStartTab by mutableIntStateOf(0)
     var knobStepLock by mutableStateOf(false)
     var vocoderDeck by mutableStateOf(VocoderDeckUiState())
+    var pendingMicPermRequest by mutableStateOf(false)
     var neuralLatentSyncSeq by mutableIntStateOf(0)
     var v090State by mutableStateOf(V090WorkstationState())
     var v100VitalisDual by mutableStateOf(VitalisDualUiState())
@@ -2603,6 +2648,11 @@ class FaceplateUi {
                         WorkstationSysEx.SUBOP_VOCODER_LOAD_FILE -> vocoderDeck.copy(fileLoaded = true, fmt = reply.fmt)
                         WorkstationSysEx.SUBOP_VOCODER_MIC_TOGGLE -> vocoderDeck.copy(micActive = reply.micActive)
                         else -> vocoderDeck.copy(fileLoaded = reply.fileLoaded, fmt = reply.fmt, micActive = reply.micActive)
+                    }
+                    if (reply.act == WorkstationSysEx.SUBOP_VOCODER_MIC_TOGGLE && reply.fromLcd) {
+                        com.quixotic7.remotefm1.AppModel.peek()?.onFirmwareVocoderMicSync(reply.micActive) {
+                            pendingMicPermRequest = true
+                        }
                     }
                 }
             }

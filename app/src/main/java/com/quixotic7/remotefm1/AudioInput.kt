@@ -37,6 +37,19 @@ class AudioInput(private val ctx: Context, private val engine: RfmEngine, privat
     /** why the input couldn't open ("" none) */
     var problem by mutableStateOf("")
         private set
+    /** live input peak level (0f..1f+) for Settings > MIDI & audio meter */
+    var peak by mutableStateOf(0f)
+        private set
+
+    enum class MicPreset(val code: Int, val label: String) {
+        MIC(0, "Mic"),
+        VOICE(1, "Voice"),
+        RAW(2, "Unproc");
+
+        companion object {
+            fun of(code: Int): MicPreset = entries.firstOrNull { it.code == code } ?: MIC
+        }
+    }
 
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "RFMAudioIn").apply { isDaemon = true } }
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -44,10 +57,26 @@ class AudioInput(private val ctx: Context, private val engine: RfmEngine, privat
 
     /** what the input should be: on for [firmwareID] on [port], given the output's latency and the engine's */
     data class Want(val on: Boolean, val firmwareID: String = "", val port: Int = 0, val outMs: Double = 0.0,
-                    val engineMs: Double = 0.0)
+                    val engineMs: Double = 0.0, val preset: Int = 0, val gain: Float = 2.5f)
 
     fun isOn(firmwareID: String): Boolean = prefs.getBoolean(KEY_ON + firmwareID, false)
     fun preferredPort(firmwareID: String): Int = prefs.getInt(KEY_PORT + firmwareID, 0)
+    fun inputPreset(): MicPreset = MicPreset.of(prefs.getInt(KEY_PRESET, 0))
+    fun micGain(): Float = prefs.getFloat(KEY_GAIN, DEFAULT_GAIN).coerceIn(MIN_GAIN, MAX_GAIN)
+
+    fun setInputPreset(preset: MicPreset) {
+        prefs.edit().putInt(KEY_PRESET, preset.code).apply()
+    }
+
+    fun setMicGain(gain: Float) {
+        val g = gain.coerceIn(MIN_GAIN, MAX_GAIN)
+        prefs.edit().putFloat(KEY_GAIN, g).apply()
+        engine.inputSetGain(g)
+    }
+
+    fun refreshPeak() {
+        peak = if (live) engine.inputPeak().coerceIn(0f, 1.5f) else 0f
+    }
 
     /** the microphone permission as it stands (never asks) */
     val granted: Boolean
@@ -74,7 +103,13 @@ class AudioInput(private val ctx: Context, private val engine: RfmEngine, privat
         val s = sent
         // (latencies only matter for a new open, or once the output's becomes known)
         if (s != null && s.on == w.on && s.firmwareID == w.firmwareID && s.port == w.port &&
-            (s.outMs > 0 || w.outMs <= 0)) return
+            s.preset == w.preset && (s.outMs > 0 || w.outMs <= 0)) {
+            if (s.gain != w.gain) {
+                sent = w
+                engine.inputSetGain(w.gain)
+            }
+            return
+        }
         sent = w
         worker.execute { apply(w) }
     }
@@ -93,9 +128,9 @@ class AudioInput(private val ctx: Context, private val engine: RfmEngine, privat
             post(false, 0, "")
             return
         }
-        if (o == null || o.port != w.port || o.firmwareID != w.firmwareID) {
+        if (o == null || o.port != w.port || o.firmwareID != w.firmwareID || o.preset != w.preset) {
             if (o != null) engine.inputStop()
-            val err = engine.inputStart(w.port)
+            val err = engine.inputStart(w.port, w.preset, w.gain)
             if (err != null) {
                 engine.audioInSet(false, 0, 0)
                 open = null
@@ -128,6 +163,11 @@ class AudioInput(private val ctx: Context, private val engine: RfmEngine, privat
         const val TAG = "RFMAudioIn"
         const val KEY_ON = "ain.on."
         const val KEY_PORT = "ain.port."
+        const val KEY_PRESET = "ain.preset"
+        const val KEY_GAIN = "ain.gain"
+        const val DEFAULT_GAIN = 2.5f
+        const val MIN_GAIN = 0.5f
+        const val MAX_GAIN = 8.0f
         /** the input ring's level at 44.1 kHz: its own share of the round trip (iOS AudioInput.ringFrames) */
         const val RING_FRAMES = 512
         private val SOURCES = setOf(AudioDeviceInfo.TYPE_BUILTIN_MIC, AudioDeviceInfo.TYPE_WIRED_HEADSET,

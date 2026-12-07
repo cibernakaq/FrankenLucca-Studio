@@ -35,8 +35,6 @@
 #include "RFMDevice.h"
 #include "RFMInternal.h"
 #include "RFMMidiMap.h"
-#include "MoveLink.h"
-#include "RFMMove.h"
 #include "RFMRealtime.h"
 #include "RFMV100.h"
 #include "RemoteLink.h"
@@ -183,10 +181,9 @@ uint8_t vuByte(float v)
 
 } // namespace
 
-struct rfme final : rfm::MoveTarget {
+struct rfme {
     rfmc_t *owner = nullptr;            // the link's handle (NULL: headless)
     RemoteLink *link = nullptr;
-    std::atomic<rfm::MoveLink *> move{nullptr};  // (rfme_attach_move) the Ableton Move: its core on this core thread
 
     // the core (the control thread changes these only with the clock stopped)
     rfm::CoreFactory factory;               // makes the backend (the load's; a power cycle makes a new one with it)
@@ -216,7 +213,7 @@ struct rfme final : rfm::MoveTarget {
     int8_t noteKey[16][128];
     uint32_t inRing[kInRing] = {};
     uint32_t inR = 0, inW = 0;
-    std::atomic<int> keyChannel{RFME_KEYS_ANY}, transpose{0}, keyNotesToFw{0};
+    std::atomic<int> keyChannel{RFME_KEYS_ANY}, transpose{0}, keyNotesToFw{0}, velCurve{0}, concertMode{0};
     std::atomic<bool> mapOn{true};
     bool mapWasOn = true;                   // (the core thread's) mapOn as syncMap last saw it
     std::atomic<int> midiOutOn{0};
@@ -551,7 +548,21 @@ struct rfme final : rfm::MoveTarget {
         bool keyNote = false;
         if (d[0] < 0xF0) {
             const uint8_t st = d[0] & 0xF0, ch = d[0] & 0x0F;
-            const uint8_t note = n > 1 ? (d[1] & 0x7F) : 0, vel = n > 2 ? (d[2] & 0x7F) : 0;
+            const uint8_t note = n > 1 ? (d[1] & 0x7F) : 0;
+            uint8_t vel = n > 2 ? (d[2] & 0x7F) : 0;
+            uint8_t scaledMsg[3] = {d[0], d[1], vel};
+            const uint8_t *fwd = d;
+            if (st == 0x90 && n >= 3 && vel > 0) {
+                const int vc = velCurve.load(std::memory_order_relaxed);
+                if (vc != 0) {
+                    const float norm = (float)vel / 127.0f;
+                    const float curved = vc == 1 ? std::pow(norm, 0.62f) : std::pow(norm, 1.65f);
+                    const int s = (int)std::lround(curved * 127.0f);
+                    vel = (uint8_t)(s < 1 ? 1 : (s > 127 ? 127 : s));
+                    scaledMsg[2] = vel;
+                    fwd = scaledMsg;
+                }
+            }
             const int kc = keyChannel.load(std::memory_order_relaxed);
             const bool keysHere = kc == RFME_KEYS_ANY || kc == ch + 1;
             if (st == 0x90 && n >= 3 && vel > 0) {
@@ -586,53 +597,11 @@ struct rfme final : rfm::MoveTarget {
                 }
             }
             pushKeys();
+            if (!keyNote || keyNotesToFw.load(std::memory_order_relaxed))
+                toFirmware(fwd, n);
+            return;
         }
-        if (!keyNote || keyNotesToFw.load(std::memory_order_relaxed))
-            toFirmware(d, n);
-    }
-
-    // ---- the Ableton Move's actions (MoveLink::coreTick, this thread; iOS ad33e95)
-    void moveEvent(const rfm_event_t &e) override { apply(e); }
-    void moveMidi(const uint8_t *d, uint32_t n) override { toFirmware(d, n); }
-    // (Android) the ring position this device millisecond's sound plays at (the audio clock's render; -1 otherwise),
-    // and how far the core thread runs ahead of what is heard: the latency
-    int64_t moveAudioPos() override { return producing ? (int64_t)(outAt + dev->render_frame()) : -1; }
-    // (0.5.10) the running core's button names for the Move (rfme_button_names' rules: the setting off, none). This
-    // thread runs only while a core is loaded; the lock is the names' readers' (a load happens with the clock stopped)
-    bool moveButtonNames(uint32_t &gen, std::array<std::string, RFM_MOVE_NBTN> &names) override
-    {
-        const uint32_t g = namesGen.load();
-        if (g == gen)
-            return false;
-        gen = g;
-        std::lock_guard<std::mutex> l(coreLock);
-        const bool use = namesUse.load() != 0 && core != nullptr;
-        for (int i = 0; i < RFM_MOVE_NBTN && i < FM1P_NB; i++)
-            names[(size_t)i] = use ? core->info().button_names[(size_t)i] : std::string();
-        return true;
-    }
-    // (0.5.11) the running core's live labels for the Move (RemoteFM1 web: the engine's labels().list, sent with the
-    // "Firmware's button names" setting on): its epoch read here, on the clock's thread, so they are read again on a
-    // new core (namesGen), the setting, or the firmware's own change
-    bool moveLabels(uint64_t &seen, std::array<std::string, RFM_MOVE_LBL_N> &lbl,
-                    std::array<uint8_t, RFM_MOVE_LBL_N> &given) override
-    {
-        const uint32_t g = namesGen.load();
-        const bool use = namesUse.load() != 0 && core != nullptr;
-        const uint32_t ep = use ? core->labels_epoch() : 0u;
-        const uint64_t key = (uint64_t)g << 32 | ep;
-        if (key == seen)
-            return false;
-        seen = key;
-        given.fill(0);
-        for (int i = 0; ep && i < RFM_MOVE_LBL_N && i < rfm::CoreBackend::kLabels; i++)
-            given[(size_t)i] = core->label(i, &lbl[(size_t)i]) ? 1 : 0;
-        return true;
-    }
-    uint32_t moveLeadUs() override
-    {
-        const double r = hostRate.load(std::memory_order_relaxed);
-        return producing && r > 0 ? (uint32_t)((double)latency.load(std::memory_order_relaxed) * 1e6 / r) : 0;
+        toFirmware(d, n);
     }
 
     // ---- the between hook (the clock thread)
@@ -826,18 +795,6 @@ struct rfme final : rfm::MoveTarget {
             for (TouchEv te{}; touchQ.pop(te);) {
             }
         }
-        // the Ableton Move (MoveLink.h; iOS ad33e95): its input, its sequencer by this clock (notes into the firmware
-        // now), the FM-1's LEDs and screen back to it
-        rfm::MoveLink *mv = move.load(std::memory_order_acquire);
-        if (mv) {
-            const fm1panel_t *h = dev->panel();
-            uint8_t lv[RFM_MOVE_NLEVELS];
-            for (int c = 0; c < 11; c++)
-                for (int l = 0; l < 4; l++)
-                    lv[c * 4 + l] = h->led[c][l];
-            // (Android: PLAY's green as its level 0..255, as the web's leds() gives it; iOS passes 0 / 1)
-            mv->coreTick(ms, *this, lv, h->led_play_green, h->master, h->lcd, h->lcd_writes);
-        }
         syncMap();                                       // (M8: a new map lets go of what the old one held)
         devMs.store(ms, std::memory_order_relaxed);
         // (kept while the audio ring is made, for the AU; 2: on every clock, for the app's web managers)
@@ -845,13 +802,6 @@ struct rfme final : rfm::MoveTarget {
         const bool keep = outOn == 2 || (producing && outOn == 1);
         for (uint32_t pkt; dev->midi_out_take(&pkt);) {    // (M4: for the AU's MIDI output; else counted, dropped)
             midiOut.fetch_add(1, std::memory_order_relaxed);
-            if (mv) {                                    // (the Move's sequencer follows the firmware's MIDI clock)
-                const uint8_t st = (uint8_t)(pkt >> 8), m[3] = {st, (uint8_t)(pkt >> 16), (uint8_t)(pkt >> 24)};
-                if (st >= 0xF8 && st <= 0xFC)
-                    mv->coreMidiOut(m, 1);
-                else if (st == 0xF2)
-                    mv->coreMidiOut(m, 3);
-            }
             if (keep)
                 (void)midiOutQ.push(OutPacket{outAt + dev->render_frame(), pkt});   // (its frame in the ring)
         }
@@ -930,13 +880,18 @@ struct rfme final : rfm::MoveTarget {
                 break;
             const uint32_t want = periodUs.load(std::memory_order_relaxed);
             const int rw = rtWant.load(std::memory_order_relaxed);
-            if (want != period || rw != rt) {           // (audio priority, its period the host buffer's: on a change)
+            const int cm = concertMode.load(std::memory_order_relaxed);
+            const int effRw = cm ? 1 : rw;
+            // In Live Concert Mode, tighten ADPF target duration slightly (70% of buffer period) for extra headroom
+            // while keeping Android UI/Binder/MIDI responsive (SCHED_FIFO priority 2 / ADPF hint, never locking cores).
+            const uint32_t adpfTargetUs = want ? (cm ? std::max(1500u, want * 7u / 10u) : want) : 0u;
+            if (want != period || effRw != rt) {
                 period = want;
-                rt = rw;
+                rt = effRw;
                 rtOk.store(rt ? rfm::setRealtime(want ? want * 1e-6 : 0) : rfm::setHighPriority(),
                            std::memory_order_relaxed);
                 // (ADPF) its work each wake against the host buffer's duration: the CPU sped up before it is late
-                hintOk.store(hint.start(want ? (int64_t)want * 1000 : 0) ? 1 : 0, std::memory_order_relaxed);
+                hintOk.store(hint.start(adpfTargetUs ? (int64_t)adpfTargetUs * 1000 : 0) ? 1 : 0, std::memory_order_relaxed);
             }
             const int c = clock.load(std::memory_order_seq_cst);
             if (c == RFME_CLOCK_AUDIO) {
@@ -1092,11 +1047,6 @@ struct rfme final : rfm::MoveTarget {
             pos = next;
         }
         flushMidiIn();
-        // (Android) the Ableton Move's metronome mixed in and Sample's take cut out, at their places in this chunk
-        if (rfm::MoveLink *mv = move.load(std::memory_order_acquire)) {
-            const uint32_t i = (uint32_t)(w & (kRingFrames - 1));   // (chunks never wrap: kRingFrames % kChunk == 0)
-            mv->coreAudio(w, bufL.get() + i, bufR.get() + i, n, (uint32_t)(rate + 0.5));
-        }
         {
             const uint32_t idx = (uint32_t)(w & (kRingFrames - 1));
             if (userDsp.isLoaded() && !userDsp.isBypassed()) {
@@ -1461,8 +1411,6 @@ int rfme_power_cycle(rfme_t *e, char *err, uint32_t n)
     return 1;
 }
 
-void rfme_attach_move(rfme_t *e, rfmm_t *m) { e->move.store(reinterpret_cast<rfm::MoveLink *>(m), std::memory_order_release); }
-
 void rfme_attach(rfme_t *e, int on)
 {
     const int prev = e->stop();
@@ -1535,6 +1483,17 @@ void rfme_set_midi(rfme_t *e, int key_channel, int transpose, int key_notes_to_f
     e->mapOn.store(use_map != 0);
     e->transpose.store(transpose < -2 ? -2 : transpose > 2 ? 2 : transpose);
     e->keyNotesToFw.store(key_notes_to_firmware != 0);
+}
+
+void rfme_set_midi_curve(rfme_t *e, int vel_curve)
+{
+    e->velCurve.store(vel_curve < 0 ? 0 : (vel_curve > 2 ? 2 : vel_curve), std::memory_order_relaxed);
+}
+
+void rfme_set_concert_mode(rfme_t *e, int on)
+{
+    e->concertMode.store(on ? 1 : 0, std::memory_order_relaxed);
+    e->wake.signal();
 }
 
 void rfme_midi_out_enable(rfme_t *e, int on) { e->midiOutOn.store(on <= 0 ? 0 : on >= 2 ? 2 : 1); }

@@ -62,8 +62,6 @@ import com.quixotic7.remotefm1.midi.MidiMapStore
 import com.quixotic7.remotefm1.midi.MidiMapping
 import com.quixotic7.remotefm1.midi.MidiMode
 import com.quixotic7.remotefm1.midi.MidiSource
-import com.quixotic7.remotefm1.omx.OmxLink
-import com.quixotic7.remotefm1.omx.OmxViews
 import com.quixotic7.remotefm1.ui.faceplate.ButtonNames
 import com.quixotic7.remotefm1.ui.sheet.Glyph
 import com.quixotic7.remotefm1.ui.sheet.SheetAsk
@@ -285,27 +283,5 @@ fun MidiInputList(input: ControllerInput) {
     }
     sources.filter { it.error.isNotEmpty() }.forEach { SheetNote("${it.name}: ${it.error}.", Palette.orange) }
     SheetNote(if (sources.isEmpty()) "No MIDI device found: plug one in over USB, or pair one over Bluetooth."
-              else "${sources.size} found. A MIDI keyboard plays the keys; its knobs can be learned. The FM-1, and an " +
-                  "OMX-27 in remote mode, are not listed.")
-}
-
-/** js/omx-link.js mountOmx: the OMX-27 as the FM-1's controller */
-@Composable
-fun OmxSection(link: OmxLink) {
-    val live = link.want && link.tone != OmxLink.Tone.BAD
-    Text("An OMX-27 becomes this FM-1's controller: its keys, encoder and pots play it, and the app lights its keys and " +
-         "draws its screen. K1 picks the view (Base, Seq, Keyboard, Quick Keys), K2 the colours, K5 is MASTER.",
-         Modifier.padding(bottom = 10.dp), style = ui(13, 400, Palette.sheetMuted2))
-    Row { SheetButton(link.buttonTitle, accent = !live, tag = "button-omx") { link.toggle() } }
-    val bad = Color(1f, 0.42f, 0.4f)
-    SheetStatus(link.detail, dot = when (link.tone) {
-        OmxLink.Tone.OFF -> Palette.sheetDim
-        OmxLink.Tone.BUSY -> Palette.sheetAccent
-        OmxLink.Tone.ON -> Palette.linkedDot
-        OmxLink.Tone.BAD -> bad
-    }, pulsing = link.tone == OmxLink.Tone.BUSY,
-        color = if (link.tone == OmxLink.Tone.ON) Palette.linkedDot else if (link.tone == OmxLink.Tone.BAD) bad else Palette.sheetMuted)
-    SheetNote("Needs the OMX-27 firmware with REMOTE mode, connected over USB. Once connected, it connects by itself " +
-              "when the app opens or the OMX-27 is plugged in. ${OmxViews.THEMES.size} colour themes on K2. ${OmxLink.LEAVE}")
-    Spacer(Modifier.height(4.dp))
+              else "${sources.size} found. A MIDI keyboard plays the keys; its knobs can be learned. The FM-1 is not listed.")
 }

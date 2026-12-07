@@ -24,7 +24,14 @@ constexpr uint32_t kScratch = 2048;     // frames handed over at a time (a bigge
 
 class Input final : public oboe::AudioStreamDataCallback {
 public:
-    explicit Input(rfme_t *e) : e_(e), L_(kScratch), R_(kScratch) {}
+    explicit Input(rfme_t *e, float initialGain = 2.5f) : e_(e), L_(kScratch), R_(kScratch) {
+        setGain(initialGain);
+    }
+
+    void setGain(float g) {
+        const float c = (g < 0.5f) ? 0.5f : (g > 8.0f ? 8.0f : g);
+        gain_.store(c, std::memory_order_relaxed);
+    }
 
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream *s, void *data, int32_t numFrames) override
     {
@@ -33,19 +40,22 @@ public:
         const float *in = static_cast<const float *>(data);
         const int ch = s->getChannelCount();
         const double rate = (double)s->getSampleRate();
+        const float g = gain_.load(std::memory_order_relaxed);
         float peak = 0;
         for (int32_t done = 0; done < numFrames;) {
             const uint32_t k = (uint32_t)(numFrames - done) < kScratch ? (uint32_t)(numFrames - done) : kScratch;
             for (uint32_t i = 0; i < k; i++) {
-                const float l = in[(done + i) * ch];
-                const float r = ch > 1 ? in[(done + i) * ch + 1] : l;
+                float l = in[(done + i) * ch] * g;
+                float r = (ch > 1 ? in[(done + i) * ch + 1] * g : l);
+                if (l > 1.0f) l = 1.0f; else if (l < -1.0f) l = -1.0f;
+                if (r > 1.0f) r = 1.0f; else if (r < -1.0f) r = -1.0f;
                 L_[i] = l;
                 R_[i] = r;
                 const float a = std::fabs(l) > std::fabs(r) ? std::fabs(l) : std::fabs(r);
                 if (a > peak)
                     peak = a;
             }
-            rfme_ain_push_f32(e_, L_.data(), ch > 1 ? R_.data() : nullptr, k, rate);
+            rfme_ain_push_f32(e_, L_.data(), R_.data(), k, rate);
             done += (int32_t)k;
         }
         frames_.fetch_add((uint64_t)numFrames, std::memory_order_relaxed);
@@ -57,6 +67,8 @@ public:
             peak_.store(winPeak_, std::memory_order_relaxed);
             winPeak_ = 0;
             winFrames_ = 0;
+        } else if (peak > peak_.load(std::memory_order_relaxed)) {
+            peak_.store(peak, std::memory_order_relaxed);
         }
         return oboe::DataCallbackResult::Continue;
     }
@@ -66,6 +78,7 @@ public:
     rfme_t *e_;
     std::vector<float> L_, R_;
     std::atomic<bool> on_{true};
+    std::atomic<float> gain_{2.5f};
     std::atomic<uint64_t> frames_{0};
     std::atomic<uint32_t> callbacks_{0};
     std::atomic<float> peak_{0};
@@ -92,26 +105,53 @@ static void putErr(char *err, uint32_t n, const char *s)
 
 extern "C" {
 
+static oboe::InputPreset resolvePreset(int32_t code)
+{
+    switch (code) {
+    case 1: return oboe::InputPreset::VoiceRecognition;
+    case 2: return oboe::InputPreset::Unprocessed;
+    default: return oboe::InputPreset::Generic;
+    }
+}
+
 rfmi_t *rfmi_open(rfme_t *e, int32_t device_id, char *err, uint32_t n)
 {
+    return rfmi_open_ex(e, device_id, 0, 2.5f, err, n);
+}
+
+rfmi_t *rfmi_open_ex(rfme_t *e, int32_t device_id, int32_t input_preset, float gain, char *err, uint32_t n)
+{
     auto *st = new rfmi;
-    st->cb = std::make_shared<Input>(e);
-    oboe::AudioStreamBuilder b;
-    b.setDirection(oboe::Direction::Input)
-        ->setFormat(oboe::AudioFormat::Float)
-        ->setChannelCount(oboe::ChannelCount::Stereo)
-        ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
-        ->setSharingMode(oboe::SharingMode::Shared)
-        ->setInputPreset(oboe::InputPreset::Unprocessed)      // (music: no voice processing, no gain control)
-        ->setChannelConversionAllowed(true)
-        ->setDataCallback(st->cb);
-    if (device_id > 0)
-        b.setDeviceId(device_id);
-    oboe::Result r = b.openStream(st->s);
-    if (r != oboe::Result::OK) {                                // (some devices have no unprocessed source)
-        LOGW("input open (unprocessed) failed: %s; trying the generic preset", oboe::convertToText(r));
-        b.setInputPreset(oboe::InputPreset::Generic);
-        r = b.openStream(st->s);
+    st->cb = std::make_shared<Input>(e, gain);
+    const oboe::InputPreset preset = resolvePreset(input_preset);
+    auto tryOpen = [&](oboe::ChannelCount ch, oboe::InputPreset pr, oboe::PerformanceMode pm) -> oboe::Result {
+        oboe::AudioStreamBuilder b;
+        b.setDirection(oboe::Direction::Input)
+            ->setFormat(oboe::AudioFormat::Float)
+            ->setChannelCount(ch)
+            ->setPerformanceMode(pm)
+            ->setSharingMode(oboe::SharingMode::Shared)
+            ->setInputPreset(pr)
+            ->setChannelConversionAllowed(true)
+            ->setDataCallback(st->cb);
+        if (device_id > 0)
+            b.setDeviceId(device_id);
+        return b.openStream(st->s);
+    };
+    // Integrated MEMS tablet mics often reject Stereo or Unprocessed/LowLatency combinations: try exact first,
+    // then gracefully fall back through Mono / Generic / Standard performance mode before giving up.
+    oboe::Result r = tryOpen(oboe::ChannelCount::Mono, preset, oboe::PerformanceMode::LowLatency);
+    if (r != oboe::Result::OK) {
+        LOGW("input open (mono, preset=%d, low-lat) failed: %s; trying stereo", (int)input_preset, oboe::convertToText(r));
+        r = tryOpen(oboe::ChannelCount::Stereo, preset, oboe::PerformanceMode::LowLatency);
+    }
+    if (r != oboe::Result::OK) {
+        LOGW("input open (stereo, preset=%d) failed: %s; trying Generic mono", (int)input_preset, oboe::convertToText(r));
+        r = tryOpen(oboe::ChannelCount::Mono, oboe::InputPreset::Generic, oboe::PerformanceMode::LowLatency);
+    }
+    if (r != oboe::Result::OK) {
+        LOGW("input open (Generic low-lat) failed: %s; trying standard performance mono", oboe::convertToText(r));
+        r = tryOpen(oboe::ChannelCount::Mono, oboe::InputPreset::Generic, oboe::PerformanceMode::None);
     }
     if (r != oboe::Result::OK) {
         char m[96];
@@ -186,6 +226,17 @@ void rfmi_info(rfmi_t *st, int refresh, rfmi_info_t *o)
     o->frames = st->cb->frames_.load();
     o->callbacks = st->cb->callbacks_.load();
     o->peak = st->cb->peak_.load();
+}
+
+void rfmi_set_gain(rfmi_t *s, float gain)
+{
+    if (s && s->cb)
+        s->cb->setGain(gain);
+}
+
+float rfmi_peak(rfmi_t *s)
+{
+    return (s && s->cb) ? s->cb->peak_.load(std::memory_order_relaxed) : 0.0f;
 }
 
 } // extern "C"

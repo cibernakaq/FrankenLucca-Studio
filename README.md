@@ -4,15 +4,15 @@
 
 # FrankenLucca Studio
 
-[![Version: 2.2.0](https://img.shields.io/badge/version-2.2.0-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v2.2.0)
-[![Paired Core: FrankenLucca Unleashed v2.20](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v2.20-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v2.20)
+[![Version: 2.2.1](https://img.shields.io/badge/version-2.2.1-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v2.2.1)
+[![Paired Core: FrankenLucca Unleashed v2.21](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v2.21-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v2.21)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** (`2.2.0`, `versionCode = 25`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v2.20`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core engine, alongside the **[Turbo Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)** and native **VST3 / CLAP / LV2** DAW + 2027+ ARM64 SBC bundles). External `.rfm1` firmware cartridges remain retired, while `wasm3` remains dedicated cleanly to `#63 USER DSP` user audio scripts (`UserDspWasm.cpp`).
+**FrankenLucca Studio** (`2.2.1`, `versionCode = 26`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v2.21`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` `float32` ARM64 Multi-Core engine, alongside the **[Turbo Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)** and native **VST3 / CLAP / LV2** DAW + 2027+ ARM64 SBC bundles). External `.rfm1` firmware cartridges remain retired, while `wasm3` remains dedicated cleanly to `#63 USER DSP` user audio scripts (`UserDspWasm.cpp`).
 
-Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning an everyday Android 10+ (`arm64-v8a`) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 4-part multi-timbral synthesizer studio.
+Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning a capable Android 10+ (`arm64-v8a`, recommended `8 GB+` RAM / octa-core `2.4 GHz+` / Android 13+ ADPF) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 4-part multi-timbral synthesizer studio.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-2.2.0.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-2.2.1.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 
@@ -201,11 +201,10 @@ Supported launch extras include `--es source fm1|tablet`, `--es mode pattern|cor
 ### Audio Output & `RFMAudioCtl`
 The Oboe audio engine always targets an explicit Android output device ID (`Automatic`, `Speaker`, `Headphones`, `Bluetooth`, or `USB` when **Settings › Sound through USB devices (experimental)** is enabled). Blocking Oboe open/close calls run on the dedicated `RFMAudioCtl` worker thread with bounded timeouts so the UI thread never stalls. Lock-free status telemetry feeds `VuHealthPill` and `Diagnostics › Core` at 15 Hz.
 
-### MIDI Controllers, MIDI Learn & OMX-27 / Ableton Move
-- **MIDI & audio › MIDI input:** Select `All`, `None`, or a specific USB/BLE MIDI device (remembered by name).
-- **Connected Controller Profile & Launchkey 49 MK4 DAW Sync:** Auto-detects 8 hardware profiles (`Novation Launchkey MK4`, `Novation Launchpad X`, `Arturia MiniLab 37`, `Arturia KeyLab Essential MK3 / KeyStep 37`, `Akai MPK`, `M-Audio Oxygen Pro`, `Nektar Impact`, `Generic CC`) or accepts a manual override. For **Novation Launchkey MK4 / Mini MK4**, **`Launchkey MK4 LEDs & OLED`** (`LaunchkeyDawFeedback`) opens the DAW port (`9F 0C 7F`/`00`) to drive 7-bit RGB pad LEDs and live `0x20`/`0x21` OLED readouts without interfering with keyboard input.
+### MIDI Controllers, Pro Audio & Live Concert Mode
+- **MIDI & audio › MIDI input & 8 Auto-Mapped Controllers:** Select `All`, `None`, or a specific USB/BLE MIDI device (remembered by name). Auto-detects 8 hardware profiles (`Novation Launchkey MK4`, `Novation Launchpad X`, `Arturia MiniLab 37`, `Arturia KeyLab Essential MK3 / KeyStep 37`, `Akai MPK`, `M-Audio Oxygen Pro`, `Nektar Impact`, `Generic CC`) or accepts a manual override. For **Novation Launchkey MK4 / Mini MK4**, **`Launchkey MK4 LEDs & OLED`** (`LaunchkeyDawFeedback`) opens the DAW port (`9F 0C 7F`/`00`) to drive 7-bit RGB pad LEDs and live `0x20`/`0x21` OLED readouts without interfering with keyboard input.
+- **Expressive Performance & Low-Latency Audio (`Settings › MIDI & audio`):** Configure **`Velocity curve`** (`Soft`, `Linear`, `Hard` applied consistently across both touch keys and native C++ MIDI input), toggle **`MPE mode`**, adjust **`Pitch bend`** range (`±2`, `±7`, `±12`, `±24`, `±48`, default `±12` via MIDI RPN `0/0` + `G_ROUTE`), switch **`Audio driver`** (`Exclusive` low-latency vs `Shared` mixable), tune **`Buffer bursts`** (`2`–`6` Oboe bursts), and engage **`Live Concert Mode`** (CPU wake lock, sustained performance mode, `FLAG_KEEP_SCREEN_ON`, exclusive `AUDIOFOCUS_GAIN`, and tight ADPF thermal headroom) plus **`Microphone (Vocoder input)`** (`Device`, `Preset`, `Sensitivity` gain `0.5×..8.0×`, and live peak level).
 - **MIDI Learn (`Knobs from MIDI › Learn`):** Outlines all learnable controls directly on the faceplate for 1-tap CC/Note binding stored in `midi-map.json`, with pickup feedback on `MASTER`, per-mapping encoder mode (`How it turns`), and `Use learned knobs` toggle.
-- **OMX-27 & Ableton Move:** Dedicated `Connect my OMX-27` remote mode (with 27-key LEDs and 128×32 OLED mirroring) and **Settings › Controllers › Ableton Move** Wi-Fi remote integration (`rfm1cs-abletonmove`).
 
 ### FM-1 Hardware Link (USB & BLE-MIDI)
 For physical FM-1 hardware linking (`1209:0001` USB or BLE-MIDI `03B80E5A-...`), `native/rfmcore/android/rfm_android.cpp` drives AMidi input/output ports with automatic reconnect and Bluetooth pacing negotiated from `HELLO_R`. See [docs/A1-DEVICE-TEST.md](docs/A1-DEVICE-TEST.md) for device test notes.
@@ -245,4 +244,4 @@ FrankenLucca Studio keeps **100% of firmware, Android host, and DAW plugin code 
 ## Thanks & Licence
 
 - **Brian White**, for the background skin concept (`PLAN.md`).
-- Licensed under **GPL-3.0-only** ([LICENSE](LICENSE)), except the MIDI map/learn (`native/rfmcore/RFMMidiMap.{h,cpp}`, `app/.../midi/MidiMap.kt`, `MidiLearn.kt`) and OMX-27 (`app/.../omx/OmxWire.kt`, `OmxViews.kt`, `OmxScreen.kt`, `OmxTransport.kt`, `OmxLink.kt`) modules, which are **MPL-2.0** ([LICENSES/MPL-2.0.txt](LICENSES/MPL-2.0.txt)). Oboe and AndroidX/Compose are Apache-2.0; Apple `lzfse` (`native/lzfse`) is BSD-3-Clause; `wasm3` (`native/wasm3`) is MIT.
+- Licensed under **GPL-3.0-only** ([LICENSE](LICENSE)), except the MIDI map/learn (`native/rfmcore/RFMMidiMap.{h,cpp}`, `app/.../midi/MidiMap.kt`, `MidiLearn.kt`) modules, which are **MPL-2.0** ([LICENSES/MPL-2.0.txt](LICENSES/MPL-2.0.txt)). Oboe and AndroidX/Compose are Apache-2.0; Apple `lzfse` (`native/lzfse`) is BSD-3-Clause; `wasm3` (`native/wasm3`) is MIT.

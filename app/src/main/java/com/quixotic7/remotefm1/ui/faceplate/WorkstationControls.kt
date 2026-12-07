@@ -1097,6 +1097,19 @@ fun WorkstationOledFlankRails(
         }
     }
 
+    LaunchedEffect(ui.pendingMicPermRequest) {
+        if (ui.pendingMicPermRequest) {
+            ui.pendingMicPermRequest = false
+            val granted = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                val ok = AppModel.peek()?.setVocoderMic(true) ?: false
+                ui.vocoderDeck = ui.vocoderDeck.copy(micActive = ok)
+            } else {
+                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
     val audioFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch { stageVocoderAudioUri(ctx, uri, ui, feed) }

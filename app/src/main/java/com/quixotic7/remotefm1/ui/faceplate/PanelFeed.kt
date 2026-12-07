@@ -28,6 +28,7 @@ import com.quixotic7.remotefm1.RfmEngine
 import com.quixotic7.remotefm1.cart.CoreCartTransport
 import com.quixotic7.remotefm1.midi.MidiSettings
 import com.quixotic7.remotefm1.midi.TouchMode
+import com.quixotic7.remotefm1.midi.VelocityCurve
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -329,7 +330,7 @@ class PanelLights {
     internal fun changed() { version++ }
 }
 
-/** live audio & CPU telemetry read from the engine every frame (isolated so only the status pill recomposes) */
+/** live audio, CPU & RAM telemetry read from the engine/OS every frame (isolated so only the status pill recomposes) */
 class TelemetryFeed {
     var vuL by mutableFloatStateOf(0f)
         internal set
@@ -338,6 +339,8 @@ class TelemetryFeed {
     var cpuPct by mutableIntStateOf(0)
         internal set
     var coreLoadPct by mutableIntStateOf(0)
+        internal set
+    var ramPct by mutableIntStateOf(0)
         internal set
     var underruns by mutableIntStateOf(0)
         internal set
@@ -352,6 +355,11 @@ class TelemetryFeed {
             if (stats[1] != underruns) underruns = stats[1]
             if (stats[2] != coreLoadPct) coreLoadPct = stats[2]
         }
+    }
+
+    fun updateRamPct(pct: Int) {
+        val c = pct.coerceIn(0, 100)
+        if (c != ramPct) ramPct = c
     }
 }
 
@@ -397,13 +405,14 @@ class PanelFeed(
     var activeModifierPrecision by mutableStateOf<KnobPrecision?>(null)
     val effectivePrecision: KnobPrecision get() = activeModifierPrecision ?: knobPrecision
     var expressiveVelocity by mutableStateOf(true)
+    var velocityCurve by mutableStateOf(VelocityCurve.LINEAR)
     /** active per-key press velocity (1..127, 0 when unpressed) for keybed glow feedback */
     val keyVelocities = IntArray(27)
     /** the running firmware's button names, read again when the engine's core or setting changes */
     var names by mutableStateOf(ButtonNames.STANDARD)
         private set
-    /** (A6) who holds a key or a button: this screen's touches, or the OMX-27 */
-    enum class Source { SCREEN, OMX }
+    /** (A6) who holds a key or a button: this screen's touches */
+    enum class Source { SCREEN }
     /** (A6) MIDI learn's state: while on, a touch picks a control instead of playing it */
     val learn = LearnFeed()
     val toast = ToastCenter()
@@ -449,9 +458,7 @@ class PanelFeed(
     private var previewSeq = 0
     private var namesGen = -1
     private val keyTouches = IntArray(27)
-    private var omxKeys = 0                                     // the OMX-27's
     private var screenLabels = 0
-    private var omxLabels = 0
     private var lastPanelPoll = -1L
     private var masterPot = -1                                  // (rfme_panel's, as last seen)
     private var pickupSeq: Int? = null
@@ -478,6 +485,10 @@ class PanelFeed(
         velocityOverridden = true
     }
 
+    fun updateVelocityCurve(curve: VelocityCurve) {
+        velocityCurve = curve
+    }
+
     internal fun syncSettingsFromPrefs(prefs: SharedPreferences?) {
         if (settingsSynced || prefs == null) return
         settingsSynced = true
@@ -485,6 +496,7 @@ class PanelFeed(
         val s = MidiSettings.fromJson(json)
         if (!touchModeOverridden) touchMode = s.touchMode
         if (!velocityOverridden) expressiveVelocity = s.expressiveVelocity
+        velocityCurve = s.velocityCurve
     }
 
     /** (fb1) request a display resolution (e.g. 480x272 or 240x240) when the booted core supports fb1 */
@@ -510,61 +522,43 @@ class PanelFeed(
         if (down) keyDown(k, source, vel) else keyUp(k, source)
     }
 
-    /** a finger (or the OMX-27) down on note key [k] (several fingers on one key: one press) */
+    /** a finger down on note key [k] (several fingers on one key: one press) */
     fun keyDown(k: Int, source: Source = Source.SCREEN, vel: Int = 0) {
         if (k !in 0 until 27) return
         val was = keyHeld(k)
-        when (source) {
-            Source.SCREEN -> keyTouches[k]++
-            Source.OMX -> omxKeys = omxKeys or (1 shl k)
-        }
+        keyTouches[k]++
         if (was) return
-        val clampedVel = if (vel > 0) vel.coerceIn(1, 127) else 0
-        keyVelocities[k] = if (clampedVel > 0) clampedVel else 100
+        val clampedVel = if (vel > 0) velocityCurve.apply(vel) else 0
+        keyVelocities[k] = if (clampedVel > 0) clampedVel else velocityCurve.apply(100)
         lights.touchedKeys = lights.touchedKeys or (1 shl k)
         lights.changed()
-        if (source == Source.SCREEN) {
-            host?.key(k, true, clampedVel)
-        } else {
-            event(RfmEngine.EV_KEY, k, 1)
-        }
+        host?.key(k, true, clampedVel)
     }
 
     fun keyUp(k: Int, source: Source = Source.SCREEN) {
         if (k !in 0 until 27) return
-        when (source) {
-            Source.SCREEN -> { if (keyTouches[k] == 0) return; keyTouches[k]-- }
-            Source.OMX -> { if (omxKeys and (1 shl k) == 0) return; omxKeys = omxKeys and (1 shl k).inv() }
-        }
+        if (keyTouches[k] == 0) return
+        keyTouches[k]--
         if (keyHeld(k)) return
         keyVelocities[k] = 0
         lights.touchedKeys = lights.touchedKeys and (1 shl k).inv()
         lights.changed()
-        if (source == Source.SCREEN) {
-            host?.key(k, false, 0)
-        } else {
-            event(RfmEngine.EV_KEY, k, 0)
-        }
+        host?.key(k, false, 0)
     }
 
-    private fun keyHeld(k: Int) = keyTouches[k] > 0 || omxKeys and (1 shl k) != 0
+    private fun keyHeld(k: Int) = keyTouches[k] > 0
 
     /** held by this source (tests, the views) */
-    fun holdsKey(k: Int, source: Source = Source.SCREEN) =
-        k in 0 until 27 && if (source == Source.SCREEN) keyTouches[k] > 0 else omxKeys and (1 shl k) != 0
-    fun holds(l: PanelLabel, source: Source = Source.SCREEN) =
-        ((if (source == Source.SCREEN) screenLabels else omxLabels) and (1 shl l.ordinal)) != 0
+    fun holdsKey(k: Int, source: Source = Source.SCREEN) = k in 0 until 27 && keyTouches[k] > 0
+    fun holds(l: PanelLabel, source: Source = Source.SCREEN) = (screenLabels and (1 shl l.ordinal)) != 0
 
-    /** a button by its label, through the panel's btn_id (the firmware's own map); down while any source holds it */
+    /** a button by its label, through the panel's btn_id (the firmware's own map) */
     fun button(l: PanelLabel, down: Boolean, source: Source = Source.SCREEN) {
         val bit = 1 shl l.ordinal
-        val mine = if (source == Source.SCREEN) screenLabels else omxLabels
-        if (((mine and bit) != 0) == down) return
-        val was = ((screenLabels or omxLabels) and bit) != 0
-        val now = if (down) mine or bit else mine and bit.inv()
-        if (source == Source.SCREEN) screenLabels = now else omxLabels = now
-        val held = ((screenLabels or omxLabels) and bit) != 0
-        if (held == was) return
+        val was = (screenLabels and bit) != 0
+        if (was == down) return
+        screenLabels = if (down) screenLabels or bit else screenLabels and bit.inv()
+        val held = (screenLabels and bit) != 0
         lights.touchedLabels = if (held) lights.touchedLabels or bit else lights.touchedLabels and bit.inv()
         lights.changed()
         val id = host?.matrixButton(l.ordinal) ?: -1

@@ -1,8 +1,8 @@
-# FrankenLucca Studio Workstation Manual (`2.2.0`)
+# FrankenLucca Studio Workstation Manual (`2.2.1`)
 
-**FrankenLucca Studio** (`2.2.0`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation embedding **FrankenLucca Unleashed (`v2.20`)**.
+**FrankenLucca Studio** (`2.2.1`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation embedding **FrankenLucca Unleashed (`v2.21`)**.
 
-This manual covers every faceplate control (including enlarged **`SEL -/+`** / **`VAL -/+`**, relocated **`2×3` utility deck**, and active **OLED Left/Right Side Rails**), **`STEP-1`** knob lock, **`VOC MIC` / `AUD FILE` (`WAV/MP3/FLAC/OGG`)** Vocoder input, **`Sound Lab`** tools (incl. Hexagon NPU **`#67 NEURAL`** latent synthesis), **`MIDI Files (.mid)` Studio**, performance surfaces, all **`67` synthesis engines** (`68` total), Virtual Carts (`/data/vocoder/`, `/data/soundfonts/`, `/data/midi/`), and adaptive `NATIVE MC` `float32` ARM64 execution in **FrankenLucca Studio `2.2.0`**. See also **[Tutorial 11 — Ordered Installation & Setup Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, the **[Turbo `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)**.
+This manual covers every faceplate control (including enlarged **`SEL -/+`** / **`VAL -/+`**, relocated **`2×3` utility deck**, active **OLED Left/Right Side Rails**, and fixed proportional **`Cxx% Ryy%`** `VuHealthPill`), **`STEP-1`** knob lock, **Pro Audio & MIDI settings (`Live Concert Mode`, `Velocity curve`, `MPE mode`, `Pitch bend` ±2..±48, `Exclusive/Shared` Oboe, `Buffer bursts`, and `Microphone` Vocoder input)**, **`VOC MIC` / `AUD FILE` (`WAV/MP3/FLAC/OGG`)** Vocoder input, **`Sound Lab`** tools (incl. Hexagon NPU **`#67 NEURAL`** latent synthesis), **`MIDI Files (.mid)` Studio**, performance surfaces, all **`67` selectable synthesis engines** (`68` total), Virtual Carts (`/data/vocoder/`, `/data/soundfonts/`, `/data/midi/`), and verified Android tablet hardware requirements. See also **[Tutorial 11 — Ordered Installation & Setup Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, **[Tutorial 12 — Vocoder Complete Guide (`WAV`/`MP3`/`FLAC`/`OGG` & Live Mic)](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/12_vocoder_wav_mp3_mic_sidechain_guide.md)**, the **[Turbo `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)**.
 
 ---
 
@@ -25,7 +25,7 @@ On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill sits directly ab
 
 ### Top Status Row
 - **Link / Mode Chip:** Displays the active host mode (`NATIVE MC` or `NATIVE <N>C` when running adaptive multi-core native ARM64 `float32`, or `FM-1 linked` / `FM-1 in use` over USB) with a live status dot.
-- **Stereo VU & CPU Health Pill (`VuHealthPill`):** Displays dual-channel real-time output meters, overall CPU/core load percentage (`cpu%`), and audio underrun alerts. Tap the pill to view a live readout of CPU load, underruns, and active knob touch mode.
+- **Stereo VU & Proportional `Cxx% Ryy%` Health Pill (`VuHealthPill`):** Displays vertical `L|R` stereo output meters alongside two strictly proportional horizontal resource bars (**`CPU`** and process **`RAM`**) and crisp percentage readout (`C14% R08%`, never inflated past the bar edge), plus audio underrun alerts. Tap the pill to view a live readout of CPU load, RAM, underruns, and active knob touch mode.
 - **Sheet Grabber:** Tap or swipe down on the centered handle to open the pull-down **Controls / Firmware / MIDI & audio / Settings** sheet.
 - **Knob Precision Pill (`1×` / `FINE` / `SFINE` / `STEP-1`):** Tap to cycle rotary precision (`1×`, `FINE`, `SFINE`, **`STEP-1`**); long-press to toggle directly. **`STEP-1`** locks rotary drags on `SELECT` and `PRESETS` into crisp single-step increments (`1-by-1` page and preset browsing) alongside hold-to-repeat **`PAGE -/+`** and **`PRST -/+`** OLED rail buttons.
 - **Firmware Wordmark:** Shows the active core name (e.g., `FRANKENLUCCA`). Tap to jump straight to the **Firmware** page.
@@ -46,7 +46,7 @@ On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill sits directly ab
 
 ### 4 Navigation Knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`)
 Positioned beside the LCD in `WS` view so core navigation remains available regardless of the under-LCD knob bank:
-- **`MASTER`:** Global output level (`0..1023`). Also syncs with Ableton Move level and learned hardware pots (with soft-pickup indicator).
+- **`MASTER`:** Global output level (`0..1023`). Also syncs cleanly with learned hardware pots (with soft-pickup indicator).
 - **`SELECT`:** Navigates pages, lists, and parameter cursors.
 - **`PRESETS`:** Browses presets, banks, engines, and values (`VAL`).
 - **`ALGORITHM`:** Adjusts active engine mode, algorithm, or secondary macro parameter.
@@ -233,9 +233,12 @@ When a **Novation Launchkey MK4** (`25/37/49/61` or `Mini MK4`) is connected ove
 3. Tap **Forget** to clear bindings on the selected control, or **Done** to exit Learn Mode.
 4. Fine-tune individual encoder polarity/scaling (`Absolute`, `Relative 64`, `Relative 2's comp`, `Relative sign`) via **MIDI & audio › How it turns**, toggle **Use learned knobs**, or adjust **Knob speed**.
 
-### OMX-27 & Ableton Move
-- **OMX-27 (`MIDI & audio › OMX-27`):** Tap **Connect my OMX-27** to drive its 27 RGB key LEDs, pots, encoder, and 128×32 OLED screen over USB MIDI.
-- **Ableton Move (`Settings › Controllers › Ableton Move`):** Connect to an Ableton Move running Move Remote over Wi-Fi (`move.local`) as a bidirectional controller, screen/LED mirror, and sequencer.
+### Pro Audio, MIDI Settings, Live Concert Mode & Microphone Input
+Open **Settings › MIDI & audio** (`MidiSheet` / `SheetPages.kt`) to tune expressive response, stage latency, and live Vocoder mic capture:
+- **`Live Concert Mode`:** Locks CPU awake (`PARTIAL_WAKE_LOCK`), keeps the faceplate lit (`FLAG_KEEP_SCREEN_ON`), enables Android **`setSustainedPerformanceMode(true)`**, claims **`AUDIOFOCUS_GAIN`**, and tightens ADPF target duration (`70%`) while preserving core Android system processes for glitch-free stage sets.
+- **Audio Engine Tuning:** Switch **`Audio driver`** between **`Exclusive`** (lowest latency, single-stream Oboe) and **`Shared`** (mixable with other apps), and adjust **`Buffer bursts`** across **`2`–`6`** bursts (`default = 2`).
+- **Expressive MIDI Tuning:** Choose **`Velocity curve`** (**`Soft`**, **`Linear`**, or **`Hard`**, applied identically on both touch surfaces and native C++ MIDI input), toggle **`MPE mode`**, and set **`Pitch bend`** range (**`±2`**, **`±7`**, **`±12`** default, **`±24`**, or **`±48`** semitones via RPN `0/0` + `G_ROUTE`).
+- **`Microphone (Vocoder input)`:** Select the hardware mic **`Device`**, choose Android **`Input preset`** (**`Mic`**, **`VoiceRecognition`**, **`Unprocessed`**, **`Default`**), dial **`Sensitivity`** preamp gain (**`0.5×..8.0×`**, default **`2.5×`**) with real-time linear RMS/peak metering bar, and monitor **`VOC MIC`** sync directly with the `480×360` `FX > VOCODER` screen (`ED_CRV op 126 sub 2`). Also note anti-silence Vocoder fail-safe: `VOC_EXT` / unloaded `VOC_FILE` stay passively transparent until live audio arrives!
 
 ### MIDI Files (`.mid`) Studio (`SheetPageId.MIDI_FILES`, `ED_CRV op 125`)
 Open **Controls › MIDI Files (.mid)** or **MIDI & audio › MIDI Files (.mid)** (or open any `.mid` / `.midi` file directly from an Android file manager via `ACTION_VIEW`) to import and export Standard MIDI Files:

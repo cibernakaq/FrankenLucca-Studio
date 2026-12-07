@@ -262,10 +262,13 @@ private fun StatusRow(theme: Theme, chip: PanelChip, chipText: () -> String, spe
 @Composable
 private fun VuHealthPill(theme: Theme, feed: PanelFeed, height: Float, font: Float, compact: Boolean) {
     val t = feed.telemetry
-    val barW = if (compact) 26f else 44f
+    val barW = if (compact) 26f else 42f
     val padH = if (compact) 6f else 8f
-    val segs = if (compact) 8 else 12
-    val cpu = max(t.cpuPct, t.coreLoadPct).coerceIn(0, 999)
+    val segs = if (compact) 8 else 10
+    val cpu = max(t.cpuPct, t.coreLoadPct).coerceIn(0, 100)
+    val ram = t.ramPct.coerceIn(0, 100)
+    val cpuNorm = cpu / 100f
+    val ramNorm = ram / 100f
     val underruns = t.underruns
     val dotColor = when {
         underruns > 0 -> Palette.recGlyph
@@ -282,34 +285,52 @@ private fun VuHealthPill(theme: Theme, feed: PanelFeed, height: Float, font: Flo
             .border(1.dp, theme.label.color.copy(alpha = 0.14f), RoundedCornerShape(50))
             .clickable(remember { MutableInteractionSource() }, null) {
                 val urText = if (underruns > 0) " · $underruns underruns" else ""
-                feed.toast.show("CPU $cpu%$urText · Knobs: ${feed.touchMode.label}", ToastCenter.Tone.NEUTRAL, 2.2)
+                val ramText = if (ram > 0) " · RAM $ram%" else ""
+                feed.toast.show("CPU $cpu%$ramText$urText · Knobs: ${feed.touchMode.label}", ToastCenter.Tone.NEUTRAL, 2.2)
             }
             .padding(horizontal = padH.dp)
             .testTag("vu-meter")
-            .semantics { contentDescription = "Stereo VU meter and CPU load $cpu percent" },
+            .semantics { contentDescription = "CPU $cpu percent RAM $ram percent and stereo audio VU meter" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(Modifier.size(5.dp).clip(CircleShape).background(dotColor))
+        // Compact vertical L/R stereo audio level bars clearly separated from the horizontal CPU/RAM bars
+        Canvas(Modifier.width(7.dp).height((height * 0.56f).dp)) {
+            val l = t.vuL.coerceIn(0f, 1f)
+            val r = t.vuR.coerceIn(0f, 1f)
+            val gapX = 1.4f * density
+            val colW = max(1f, (this.size.width - gapX) / 2f)
+            val hFull = this.size.height
+            val cr = CornerRadius(1f * density)
+            for (ch in 0..1) {
+                val lvl = if (ch == 0) l else r
+                val xOff = ch * (colW + gapX)
+                drawRoundRect(offSegColor, Offset(xOff, 0f), Size(colW, hFull), cr)
+                if (lvl > 0.01f) {
+                    val barH = max(1.5f * density, hFull * lvl)
+                    val col = if (lvl >= 0.96f) Palette.recGlyph else if (lvl >= 0.72f) Palette.orange else Color(0xFF42D6FF)
+                    drawRoundRect(col, Offset(xOff, hFull - barH), Size(colW, barH), cr)
+                }
+            }
+        }
+        // Horizontal proportional CPU (top row) and RAM (bottom row) resource meters
         Canvas(Modifier.width(barW.dp).height((height * 0.54f).dp)) {
-            val l = t.vuL
-            val r = t.vuR
             val gapX = 1.2f * density
             val gapY = 1.6f * density
             val segW = max(1f, (this.size.width - gapX * (segs - 1)) / segs)
             val segH = max(1f, (this.size.height - gapY) / 2f)
             val cr = CornerRadius(1f * density)
             for (row in 0..1) {
-                val level = if (row == 0) l else r
+                val level = if (row == 0) cpuNorm else ramNorm
                 val yOff = row * (segH + gapY)
                 for (i in 0 until segs) {
-                    val threshold = (i + 0.35f) / segs
-                    val lit = level >= threshold
+                    val lit = level > (i.toFloat() / segs)
                     val c = if (!lit) {
                         offSegColor
-                    } else if (i == segs - 1 && level >= 0.96f) {
+                    } else if (i.toFloat() / segs >= 0.80f) {
                         Palette.recGlyph
-                    } else if (i.toFloat() / segs >= 0.72f) {
+                    } else if (i.toFloat() / segs >= 0.60f) {
                         Palette.orange
                     } else {
                         Palette.linkedDot
@@ -320,11 +341,11 @@ private fun VuHealthPill(theme: Theme, feed: PanelFeed, height: Float, font: Flo
         }
         if (!compact) {
             BasicText(
-                if (underruns > 0) "$cpu%!" else "$cpu%",
+                if (underruns > 0) "$cpu%! · R$ram%" else "C$cpu% R$ram%",
                 style = TextStyle(
                     fontFamily = RfmFonts.mono,
-                    fontSize = dsp(font * 0.78f),
-                    color = if (underruns > 0) Palette.recGlyph else theme.label.color.copy(alpha = 0.85f),
+                    fontSize = dsp(font * 0.74f),
+                    color = if (underruns > 0) Palette.recGlyph else theme.label.color.copy(alpha = 0.88f),
                 ),
                 maxLines = 1,
             )

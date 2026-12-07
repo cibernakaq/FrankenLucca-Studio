@@ -131,6 +131,9 @@ void rfme_set_offline(rfme_t *e, int on);
 // still works)
 enum { RFME_KEYS_OFF = -1, RFME_KEYS_ANY = 0 };
 void rfme_set_midi(rfme_t *e, int key_channel, int transpose, int key_notes_to_firmware, int use_map);
+// Velocity curve applied to external Note-On velocities (0=Linear, 1=Soft, 2=Hard) and Live Concert headroom boost
+void rfme_set_midi_curve(rfme_t *e, int vel_curve);
+void rfme_set_concert_mode(rfme_t *e, int on);
 // the core's MIDI out kept for rfme_midi_out_take (1: the AU has a MIDI output, kept while the audio ring is made;
 // 2: kept on every clock (the app's web managers); 0: counted and dropped)
 void rfme_midi_out_enable(rfme_t *e, int on);

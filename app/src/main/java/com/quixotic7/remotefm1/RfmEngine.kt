@@ -35,6 +35,12 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     fun setMidi(keyChannel: Int = 0, transpose: Int = 0, keyNotesToFirmware: Boolean = false, useMap: Boolean = true) =
         nativeSetMidi(handle, keyChannel, transpose, keyNotesToFirmware, useMap)
 
+    /** External MIDI note-on velocity curve: 0=Linear, 1=Soft, 2=Hard. */
+    fun setMidiCurve(curve: Int) = nativeSetMidiCurve(handle, curve)
+
+    /** Live Concert Mode native priority & thermal/CPU headroom boost. */
+    fun setConcertMode(on: Boolean) = nativeSetConcertMode(handle, on)
+
     /** The core's MIDI out mode: [MIDI_OUT_OFF] (0), [MIDI_OUT_RENDER] (1, kept for [renderBlocks]), or [MIDI_OUT_CLOCK] (2, kept on every clock for web managers & host telemetry). */
     fun midiOutEnable(on: Int) = nativeMidiOutEnable(handle, on)
 
@@ -70,9 +76,12 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     // ---- the audio-control thread's streams (AudioControl.kt: each call may block in Android, never the main thread)
     /** The back end AudioControl drives: this engine's Oboe streams and its clock. */
     val streams: StreamBackend = object : StreamBackend {
-        override fun open(out: AudioOut, forbidden: IntArray): StreamBackend.Opened {
+        override fun open(out: AudioOut, forbidden: IntArray): StreamBackend.Opened =
+            open(out, forbidden, exclusive = true, bufferBursts = 2)
+
+        override fun open(out: AudioOut, forbidden: IntArray, exclusive: Boolean, bufferBursts: Int): StreamBackend.Opened {
             val h = LongArray(1)
-            val err = nativeStreamOpen(handle, out.id, out.usb, forbidden, h).ifEmpty { null }
+            val err = nativeStreamOpen(handle, out.id, out.usb, exclusive, bufferBursts.coerceIn(2, 6), forbidden, h).ifEmpty { null }
             return StreamBackend.Opened(h[0], err)
         }
         override fun start(handle: Long): String? = nativeStreamStart(handle).ifEmpty { null }
@@ -259,7 +268,14 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
 
     /** (may block in Android: never the main thread) the input on [deviceId] (0: the default mic) feeding the
      *  engine's input ring; null or the error. RECORD_AUDIO must be granted. */
-    fun inputStart(deviceId: Int = 0): String? = nativeInputStart(handle, deviceId).ifEmpty { null }
+    fun inputStart(deviceId: Int = 0, preset: Int = 0, gain: Float = 2.5f): String? =
+        nativeInputStart(handle, deviceId, preset, gain).ifEmpty { null }
+
+    /** Real-time lock-free microphone input gain update (`0.5f..8.0f`). */
+    fun inputSetGain(gain: Float) = nativeInputSetGain(handle, gain.coerceIn(0.5f, 8.0f))
+
+    /** Non-blocking microphone input peak level (`0f..1f+`). */
+    fun inputPeak(): Float = nativeInputPeak(handle)
 
     /** (may block) the input closed */
     fun inputStop() = nativeInputStop(handle)
@@ -273,9 +289,6 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     fun testPacedStop() = nativeTestPacedStop(handle)
     /** the core thread's every chunk takes [factor] times as long (a slower CPU) */
     fun testSlowdown(factor: Float) = nativeTestSlowdown(handle, factor)
-
-    // ---- (the Ableton Move, move/MoveLink.kt) the hook on the engine's core thread: a MoveNative handle, 0 none
-    fun moveAttach(move: Long) = nativeMoveAttach(handle, move)
 
     /** Tests, with [CLOCK_AUDIO] and [setOffline] on: [renderBlocks] with each MIDI out packet's frame (pairs: frame
      *  from the first render's start, packet) */
@@ -375,7 +388,8 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeLcdHash(h: Long): Int
         @JvmStatic private external fun nativeColours(h: Long): Int
         @JvmStatic private external fun nativeTestDisconnect(h: Long)
-        @JvmStatic private external fun nativeStreamOpen(h: Long, device: Int, usbSafe: Boolean, forbidden: IntArray, out: LongArray): String
+        @JvmStatic private external fun nativeStreamOpen(h: Long, device: Int, usbSafe: Boolean, exclusive: Boolean,
+                                                        bufferBursts: Int, forbidden: IntArray, out: LongArray): String
         @JvmStatic private external fun nativeStreamStart(s: Long): String
         @JvmStatic private external fun nativeStreamActivate(s: Long)
         @JvmStatic private external fun nativeStreamDeactivate(s: Long)
@@ -400,20 +414,23 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeLearn(h: Long, armed: Boolean)
         @JvmStatic private external fun nativeLearnTake(h: Long, msg: ByteArray): Boolean
         @JvmStatic private external fun nativeMidiOutTake(h: Long, out: IntArray): Int
+        @JvmStatic private external fun nativeSetMidiCurve(h: Long, curve: Int)
+        @JvmStatic private external fun nativeSetConcertMode(h: Long, on: Boolean)
         @JvmStatic private external fun nativeSetLatency(h: Long, headroomUs: Int, minBuffer: Int)
         @JvmStatic private external fun nativeSetRealtime(h: Long, on: Boolean)
         @JvmStatic private external fun nativeSetFrameMs(h: Long, ms: Int)
         @JvmStatic private external fun nativeAinMode(h: Long): Int
         @JvmStatic private external fun nativeAinSet(h: Long, on: Boolean, latency: Int, target: Int)
         @JvmStatic private external fun nativeAinPush(h: Long, stereo: ShortArray, frames: Int)
-        @JvmStatic private external fun nativeInputStart(h: Long, device: Int): String
+        @JvmStatic private external fun nativeInputStart(h: Long, device: Int, preset: Int, gain: Float): String
+        @JvmStatic private external fun nativeInputSetGain(h: Long, gain: Float)
+        @JvmStatic private external fun nativeInputPeak(h: Long): Float
         @JvmStatic private external fun nativeAinPushF32(h: Long, l: FloatArray, r: FloatArray?, frames: Int, rate: Double)
         @JvmStatic private external fun nativeInputStop(h: Long)
         @JvmStatic private external fun nativeInputLatencyMs(h: Long): Double
         @JvmStatic private external fun nativeTestPacedStart(h: Long, buffer: Int, rate: Double): Boolean
         @JvmStatic private external fun nativeTestPacedStop(h: Long)
         @JvmStatic private external fun nativeTestSlowdown(h: Long, f: Float)
-        @JvmStatic private external fun nativeMoveAttach(h: Long, move: Long)
         @JvmStatic private external fun nativeRenderMidiAt(h: Long, count: Int, frames: Int, rate: Double): IntArray
         @JvmStatic private external fun nativeUserDspLoad(h: Long, path: String): String
         @JvmStatic private external fun nativeUserDspLoadBytes(h: Long, bytes: ByteArray, label: String): String

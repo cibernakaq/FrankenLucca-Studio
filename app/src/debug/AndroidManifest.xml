@@ -28,18 +28,6 @@
                 android:name="android.media.midi.MidiDeviceService"
                 android:resource="@xml/fake_controller_device" />
         </service>
-        <service
-            android:name=".FakeOmxService"
-            android:enabled="false"
-            android:exported="true"
-            android:permission="android.permission.BIND_MIDI_DEVICE_SERVICE">
-            <intent-filter>
-                <action android:name="android.media.midi.MidiDeviceService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.media.midi.MidiDeviceService"
-                android:resource="@xml/fake_omx_device" />
-        </service>
         <!-- (Fantasy CFW) a SAF tree for SafRemoteFolder's tests: no DOCUMENTS_PROVIDER filter, so the system picker never
              lists it; always enabled (switching a component on and off makes Android rescan the app's MIDI services) -->
         <provider

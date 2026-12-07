@@ -64,17 +64,6 @@ target_sources(rfmcore PRIVATE ${R}/RFMOboeInput.cpp)
 # (Wave 2B) User DSP .wasm sandbox (UserDspWasm.cpp, wasm3) + ARM64 NEON neural preamp (RtNeuralInsert.cpp) + JNI
 target_sources(rfmcore PRIVATE ${R}/UserDspWasm.cpp ${R}/RtNeuralInsert.cpp ${R}/rfm_v100_jni.cpp)
 
-# (the Ableton Move) rfm1cs-abletonmove (vendor/rfm1cs-abletonmove, MPL-2.0, portable C99): the rfm_move core, the
-# Move Remote session (protocol, pings, retries, LED and screen pacing) and its non-blocking TCP; Move Remote's client
-# and graphics vendored inside it. In rfmcore: the socket thread and the engine hook (MoveLink.cpp), rfmm_*
-# (RFMMove.cpp), JNI (move_jni.cpp). Its tests are off as a subdirectory.
-add_subdirectory(${RFM_ROOT}/vendor/rfm1cs-abletonmove ${CMAKE_BINARY_DIR}/rfm1cs)
-foreach(t rfm1cs_move rfm1cs_session rfm1cs_tcp moveremote moveremote_gfx)
-    target_compile_options(${t} PRIVATE -O2 -Wno-unused-parameter)
-endforeach()
-target_sources(rfmcore PRIVATE ${R}/MoveLink.cpp ${R}/RFMMove.cpp ${R}/move_jni.cpp)
-target_link_libraries(rfmcore PRIVATE rfm1cs_session rfm1cs_tcp)
-
 # (Track G / Lote 3B) FrankenLucca Unleashed native ARM64 ABI 6 core (libfm1core_frankenlucca.so)
 get_filename_component(FL_ROOT "${RFM_ROOT}/../Felucca Unleashed" ABSOLUTE)
 get_filename_component(FM1_CFW_ROOT "${RFM_ROOT}/../FM-1 CFW 2 RFM1" ABSOLUTE)

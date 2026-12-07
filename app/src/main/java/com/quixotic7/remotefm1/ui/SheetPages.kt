@@ -8,9 +8,11 @@
 // output page), Settings. iOS has no dialog in the sheet: About is a page here, questions are asked in the row.
 package com.quixotic7.remotefm1.ui
 
+import android.Manifest
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -52,6 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +71,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.quixotic7.remotefm1.AudioInput
 import com.quixotic7.remotefm1.AudioRoute
 import com.quixotic7.remotefm1.AudioState
 import com.quixotic7.remotefm1.Mode
@@ -75,7 +81,9 @@ import com.quixotic7.remotefm1.firmware.FirmwareCenter
 import com.quixotic7.remotefm1.firmware.TabletStressRunner
 import com.quixotic7.remotefm1.midi.MidiControllerProfile
 import com.quixotic7.remotefm1.midi.MidiControllerRegistry
+import com.quixotic7.remotefm1.midi.MidiSettings
 import com.quixotic7.remotefm1.midi.TouchMode
+import com.quixotic7.remotefm1.midi.VelocityCurve
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScale
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScaleStore
 import com.quixotic7.remotefm1.ui.faceplate.DisplayTone
@@ -141,7 +149,6 @@ fun SheetContent(a: AppUi) {
                 SheetPageId.SOUND_LAB -> SoundLabSheetPage(a)
                 SheetPageId.MIDI_FILES -> MidiFileSheetPage(a)
                 SheetPageId.SETTINGS -> SettingsPage(a)
-                SheetPageId.MOVE -> MovePage(a)
                 SheetPageId.INSTALL -> a.fm1.installPage?.invoke { a.page = SheetPageId.SETTINGS }
                     ?: LaterPage("Install RemoteFM1", "Settings", "Installing RemoteFM1 on the FM-1 comes with milestone A7.") { a.page = SheetPageId.SETTINGS }
                 SheetPageId.CART -> a.fm1.cartPage?.invoke { a.page = if (a.cartBackTitle == "Firmware") SheetPageId.FIRMWARE else SheetPageId.SETTINGS }
@@ -565,25 +572,154 @@ private fun MidiAudioPage(a: AppUi) {
     val ms = midi.settings
     val scroll = rememberScrollState()
     var knobsAt by remember { mutableStateOf(-1) }
-    var omxAt by remember { mutableStateOf(-1) }
-    // (screenshots: -sheetscroll knobs | omx)
-    LaunchedEffect(knobsAt, omxAt) {
-        val to = when (a.launch.sheetScroll) { "knobs" -> knobsAt; "omx" -> omxAt; else -> -1 }
+    // (screenshots: -sheetscroll knobs)
+    LaunchedEffect(knobsAt) {
+        val to = when (a.launch.sheetScroll) { "knobs" -> knobsAt; else -> -1 }
         if (to >= 0) scroll.scrollTo(to)
     }
     SheetPage("MIDI & audio", back = { a.page = null }, scroll = scroll) {
+        val ain = m.audioIn
+        val fid = m.current?.firmwareID ?: "frankenlucca"
+        var micUiTick by remember { mutableStateOf(0) }
+        var micPreset by remember { mutableStateOf(ain.inputPreset()) }
+        var micGain by remember { mutableStateOf(ain.micGain()) }
+        var micPermNote by remember { mutableStateOf("") }
+        val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                micPermNote = ""
+                m.setVocoderMic(true)
+            } else {
+                micPermNote = "Allow Microphone access in Android Settings › Apps › FrankenLucca Studio › Permissions."
+            }
+            micUiTick++
+        }
+        micUiTick
+
         SheetSectionTitle("Audio", top = 12)
         SheetList {
             SheetToggle("Sound", m.soundOn, tag = "toggle-sound") { m.setSound(it) }
-            SheetRow("Audio output", value = AudioRoute.kindTitle(m.pickable, m.outputPick), divider = false, tag = "row-output") {
+            SheetRow("Audio output", value = AudioRoute.kindTitle(m.pickable, m.outputPick), tag = "row-output") {
                 a.page = SheetPageId.AUDIO_OUTPUT
+            }
+            SheetSegmented(
+                "Audio driver",
+                listOf("Exclusive", "Shared"),
+                if (ms.audioSharingExclusive) 0 else 1,
+                tag = "audio-sharing",
+            ) { idx ->
+                midi.update(ms.copy(audioSharingExclusive = idx == 0))
+            }
+            SheetStepper(
+                "Buffer bursts",
+                ms.audioBufferBursts,
+                2..6,
+                text = { "$it bursts" },
+                divider = false,
+            ) { bursts ->
+                midi.update(ms.copy(audioBufferBursts = bursts))
             }
         }
         LiveAudioLines(m)
+        SheetNote("Exclusive opens direct AAudio MMAP for lowest jitter (recommended). Switch to Shared if another app shares audio, or raise Buffer bursts (3–6) on older tablets to eliminate clicks.")
         SheetList(Modifier.padding(top = 12.dp)) {
             SheetToggle("Sound through USB devices (experimental)", m.usbAudio, divider = false, tag = "toggle-usbaudio") { m.useUsbAudio(it) }
         }
         SheetNote(AudioRoute.USB_WARNING, if (m.usbAudio) Palette.orange else Palette.sheetMuted)
+
+        SheetSectionTitle("Microphone (Vocoder input)")
+        val micEnabled = ain.isOn(fid) && ain.granted
+        val ports = remember(micEnabled, micUiTick) { ain.ports() }
+        SheetList {
+            SheetToggle("Enable Vocoder microphone", micEnabled, tag = "toggle-vocoder-mic-setting") { want ->
+                if (want && !ain.granted) {
+                    micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    m.setVocoderMic(want)
+                    a.ui.vocoderDeck = a.ui.vocoderDeck.copy(micActive = want && ain.granted)
+                    a.feed.sysexToFirmware(WorkstationSysEx.vocoderMicToggle(a.ui.activePart, want && ain.granted))
+                    micUiTick++
+                }
+            }
+            if (ports.isNotEmpty()) {
+                val nowPort = ain.portInUse
+                ports.forEachIndexed { idx, p ->
+                    SheetRow(
+                        p.name,
+                        chevron = false,
+                        check = p.id == nowPort || (nowPort == 0 && idx == 0),
+                        tag = "mic-port-${p.id}",
+                    ) {
+                        ain.set(fid, true, p.id)
+                        m.audioInChanged()
+                        micUiTick++
+                    }
+                }
+            } else {
+                SheetRow("Input device", value = "System default mic", chevron = false) {}
+            }
+            SheetSegmented(
+                "Input preset",
+                AudioInput.MicPreset.entries.map { it.label },
+                AudioInput.MicPreset.entries.indexOf(micPreset).coerceAtLeast(0),
+                tag = "mic-preset",
+            ) { idx ->
+                val p = AudioInput.MicPreset.entries[idx]
+                micPreset = p
+                ain.setInputPreset(p)
+                m.audioInChanged()
+                micUiTick++
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Input preamp gain", style = ui(15, 600))
+                    Text(String.format("%.1f×", micGain), style = ui(13, 700, Palette.sheetAccent), modifier = Modifier.testTag("mic-gain-val"))
+                }
+                Slider(
+                    value = micGain,
+                    onValueChange = { v ->
+                        micGain = v
+                        ain.setMicGain(v)
+                    },
+                    valueRange = AudioInput.MIN_GAIN..AudioInput.MAX_GAIN,
+                    modifier = Modifier.fillMaxWidth().testTag("slider-mic-gain"),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Palette.sheetAccent,
+                        activeTrackColor = Palette.sheetAccent,
+                        inactiveTrackColor = Palette.sheetRaised,
+                    ),
+                )
+                Live {
+                    val lvl = ain.peak.coerceIn(0f, 1f)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Mic level", style = ui(12, 500, Palette.sheetMuted2))
+                        Canvas(Modifier.weight(1f).height(8.dp).testTag("mic-level-meter")) {
+                            val cr = CornerRadius(4f * density)
+                            drawRoundRect(Palette.sheetRaised, Offset.Zero, size, cr)
+                            if (lvl > 0.01f) {
+                                val col = if (lvl >= 0.92f) Palette.recGlyph else if (lvl >= 0.68f) Palette.orange else Palette.linkedDot
+                                drawRoundRect(col, Offset.Zero, Size(size.width * lvl, size.height), cr)
+                            }
+                        }
+                        Text("${(lvl * 100f).roundToInt()}%", style = ui(12, 600, Palette.sheetMuted))
+                    }
+                }
+            }
+        }
+        val micWhy = micPermNote.ifEmpty { ain.problem }
+        if (micWhy.isNotEmpty()) SheetNote(micWhy, Palette.orange)
+        SheetNote("Use Mic or Voice for built-in tablet MEMS microphones (with mono auto-fallback), or Unproc for external USB audio interfaces. Raise Input preamp gain if the 20-band Vocoder bars respond weakly.")
+
+        SheetSectionTitle("Performance")
+        SheetList {
+            SheetToggle("Live Concert Mode", ms.liveConcertMode, divider = false, tag = "toggle-concert-mode") { on ->
+                midi.update(ms.copy(liveConcertMode = on))
+            }
+        }
+        SheetNote("Keeps the screen awake, locks sustained CPU performance scheduling, requests exclusive AudioFocus, and tightens ADPF render-ahead headroom while preserving Android UI & USB MIDI responsiveness.")
+
         SheetSectionTitle("MIDI")
         SheetList {
             SheetRow("MIDI input", value = midiInputValue(midi.input), tag = "row-midiinput") { a.page = SheetPageId.MIDI_INPUT }
@@ -592,6 +728,26 @@ private fun MidiAudioPage(a: AppUi) {
             }
             SheetStepper("Transpose", ms.transpose, -2..2, text = { if (it == 0) "0" else "${if (it > 0) "+" else "−"}${kotlin.math.abs(it)} oct" }) {
                 midi.update(ms.copy(transpose = it))
+            }
+            SheetSegmented(
+                "Velocity curve",
+                VelocityCurve.entries.map { it.label },
+                VelocityCurve.entries.indexOf(ms.velocityCurve).coerceAtLeast(0),
+                tag = "midi-velcurve",
+            ) { idx ->
+                midi.update(ms.copy(velocityCurve = VelocityCurve.entries[idx]))
+            }
+            SheetToggle("MPE mode (Lower Zone)", ms.mpeEnabled, tag = "toggle-mpe") { on ->
+                val nextSemi = if (on && ms.pitchBendSemitones < 24) 48 else ms.pitchBendSemitones
+                midi.update(ms.copy(mpeEnabled = on, pitchBendSemitones = nextSemi))
+            }
+            SheetSegmented(
+                "Pitch bend",
+                MidiSettings.PITCH_BEND_OPTIONS.map { "±$it" },
+                MidiSettings.PITCH_BEND_OPTIONS.indexOf(ms.pitchBendSemitones).let { if (it >= 0) it else 0 },
+                tag = "midi-pitchbend",
+            ) { idx ->
+                midi.update(ms.copy(pitchBendSemitones = MidiSettings.PITCH_BEND_OPTIONS[idx]))
             }
             SheetRow("MIDI Files (.mid)", value = "Import / Export", tag = "row-midi-files-section") {
                 a.midiFileBack = SheetPageId.MIDI
@@ -607,12 +763,6 @@ private fun MidiAudioPage(a: AppUi) {
             Column {
                 MidiMapSection(midi.store, ms.useLearnedMap, { midi.update(ms.copy(useLearnedMap = it)) }, a.feed.names,
                                pickMode = { a.modeSource = it; a.page = SheetPageId.MIDI_MODE }, learn = { midi.startLearn(a.ui) })
-            }
-        }
-        Box(Modifier.onGloballyPositioned { omxAt = it.positionInParent().y.toInt() }) {
-            Column {
-                SheetSectionTitle("OMX-27")
-                OmxSection(midi.omx)
             }
         }
     }
@@ -746,11 +896,6 @@ private fun SettingsPage(a: AppUi) {
             }
         }
         SheetNote("Relative turns incrementally from the touch point. Direct tracks dial angle or fast vertical sweep. Hold a second finger on a knob for temporary Fine control.")
-        SheetSectionTitle("Controllers")
-        SheetList {
-            SheetRow("Ableton Move", value = moveRowValue(a.model.midi.move), divider = false, tag = "row-move") { a.page = SheetPageId.MOVE }
-        }
-        SheetNote("An Ableton Move running Move Remote, over Wi-Fi, as this FM-1's controller and sequencer.")
         SheetSectionTitle("Diagnostics")
         SheetList {
             SheetRow("Diagnostics", tag = "row-diagnostics") { a.overlay = Overlay.DIAGNOSTICS }
