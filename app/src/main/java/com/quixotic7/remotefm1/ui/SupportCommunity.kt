@@ -75,8 +75,8 @@ object SupportNoticePolicy {
     const val URL_GITHUB_SPONSORS = "https://github.com/sponsors/cibernakaq"
     const val URL_KOFI = "https://ko-fi.com/cibernakaq"
     const val URL_POLAR = "https://polar.sh/cibernakaq"
-    const val URL_BOUNTIES_DISCUSSIONS = "https://github.com/cibernakaq/Felucca-Unleashed/discussions"
-    const val URL_EXPANSION_PACKS = "https://github.com/cibernakaq/Felucca-Unleashed/releases"
+    const val URL_BOUNTIES_DISCUSSIONS = "https://github.com/cibernakaq/FrankenLucca/discussions"
+    const val URL_EXPANSION_PACKS = "https://github.com/cibernakaq/FrankenLucca/releases"
 
     const val CORE_LICENSE_NOTE =
         "100% open-source GPL-3.0-only core. Every synth engine, MIDI profile, Sound Lab tool, and Native MC backend stays completely unlocked with zero nag modals."

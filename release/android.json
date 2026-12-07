@@ -1,6 +1,6 @@
 {
-  "about": "The newest RemoteFM1 Android release. The app reads this at launch (firmware/UpdateNotice.kt) and tells testers on an older build. Set build to the new APK's versionCode when a release is out.",
-  "build": 9,
-  "version": "0.4.0",
-  "url": "https://github.com/cibernakaq/RemoteFM1Android/releases/latest"
+  "about": "The newest FrankenLucca Studio Android release. The app reads this at launch (firmware/UpdateNotice.kt) and tells testers on an older build. Set build to the new APK's versionCode when a release is out.",
+  "build": 24,
+  "version": "2.1.0",
+  "url": "https://github.com/cibernakaq/FrankenLucca-Studio/releases/latest"
 }

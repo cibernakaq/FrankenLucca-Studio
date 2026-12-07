@@ -14,16 +14,24 @@ Whenever any work or `connectedDebugAndroidTest` run finishes on a connected phy
 
 1. **Plan Before Writing:** Outline structure, reading scope, and visual assets before editing manuals or tutorials.
 2. **Concise, Engaging & Modular:** Write engaging, scannable prose focused on real current capabilities (zero internal batch/lot history). Keep each tutorial concise (~60–140 lines per part); when broad topics require depth, split them cleanly into ordered, cross-linked parts/chapters with clear progression and high-quality screenshots.
-3. **Mandatory Docs & Website Sync on Every Firmware/Host Update:** Every firmware (`Felucca-Unleashed`) or host (`RemoteFM1Android`) update **must** also update `README.md`, `docs/WORKSTATION-MANUAL.md`, `docs/RELEASE-NOTES-v<ver>.md`, refreshed screenshots (`docs/images/*.png` mirrored to `Felucca Unleashed/site/assets/img/`), and the GitHub Pages website (`Felucca Unleashed/site/`).
+3. **Mandatory Docs & Website Sync on Every Core/Host Update:** Every core (`FrankenLucca`) or host (`FrankenLucca-Studio`) update **must** also update `README.md`, `docs/WORKSTATION-MANUAL.md`, `docs/RELEASE-NOTES-v<ver>.md`, refreshed screenshots (`docs/images/*.png` mirrored to `Felucca Unleashed/site/assets/img/`), and the GitHub Pages website (`Felucca Unleashed/site/`).
 
-# Paired Release Workflow Checklist (Firmware + Host)
+# Paired Release Workflow Checklist (Core + Host)
 
-Whenever cutting or publishing a release, **never stop after `git commit` / `git push`** — always update documentation + `site/` and publish **both** paired GitHub Releases together using `../Felucca Unleashed/tools/publish_releases.py`:
+Whenever cutting or publishing a release, **never stop after `git commit` / `git push`** — always update documentation + `site/`, publish **both** paired GitHub Releases together using `../Felucca Unleashed/tools/publish_releases.py`, and generate the promo flyers:
 
 1. Update `README.md`, `docs/` manuals/tutorials/release notes, verified screenshots (`docs/images/`), and the `../Felucca Unleashed/site/` GitHub Pages showcase (`site/assets/img/` + `index.html`/`app.js`).
 2. Ensure `../Felucca Unleashed/tools/sync_github_about.py --target all --sync-in-app` and `../Felucca Unleashed/tools/check_versions.py --target all` pass.
-3. Build signed `.\gradlew.bat releaseApk` (`build/release/FrankenLuccaStudio-<versionName>.apk`) and commit/push `origin/main` in both repositories (`RemoteFM1Android` and `Felucca-Unleashed`).
-4. Run `python "../Felucca Unleashed/tools/publish_releases.py" --target all` to generate `.sha256` / `SHA256SUMS.txt`, tag both repos (`v<fw_ver>` and `v<host_ver>`), verify GitHub Pages, and create **both** GitHub Releases (`cibernakaq/Felucca-Unleashed` and `cibernakaq/RemoteFM1Android`).
+3. Build signed `.\gradlew.bat releaseApk` (`build/release/FrankenLuccaStudio-<versionName>.apk`) and commit/push `origin/main` in both repositories (`FrankenLucca-Studio` and `FrankenLucca`).
+4. Run `python "../Felucca Unleashed/tools/publish_releases.py" --target all` to generate `.sha256` / `SHA256SUMS.txt`, tag both repos (`v<fw_ver>` and `v<host_ver>`), verify GitHub Pages (`https://cibernakaq.github.io/FrankenLucca/`), and create **both** GitHub Releases (`cibernakaq/FrankenLucca` and `cibernakaq/FrankenLucca-Studio`).
+5. **Generate 4–5 Promo Flyers & Bilingual Social Copy (`EN` / `ES`):** Composite `4–5` updated `1080×1350` flyers using the latest screenshots and write `promo_flyers_and_social_copy.md` with platform-ready Reddit, Facebook, and WhatsApp/X posts in Spanish and English.
+
+# Social Promo Flyers & Bilingual Copy Policy
+
+Whenever publishing or updating either project (`FrankenLucca` or `FrankenLucca-Studio`):
+
+1. **4–5 High-Resolution Promo Flyers (`1080×1350` PNG):** Generate a cohesive batch of `4` to `5` sharp promotional flyers (`1080×1350` portrait cards composited cleanly from real latest `480×360` screenshots and tablet captures, saved in the conversation artifact `flyers/` folder and presented in a carousel) showcasing flagship pillars plus the **exact latest release highlights**.
+2. **Feature Descriptions + Concise Bilingual Social Copy (`ES` & `EN`):** Deliver `promo_flyers_and_social_copy.md` with concise flyer descriptions plus ready-to-paste, attractive, persuasive social posts in **Spanish (`Español`)** and **English** (Reddit, Facebook, WhatsApp/X) pointing to `https://github.com/cibernakaq/FrankenLucca`, `https://github.com/cibernakaq/FrankenLucca-Studio`, and `https://cibernakaq.github.io/FrankenLucca/demo/`.
 
 # Audio Loudness & RMS Balance Policy
 

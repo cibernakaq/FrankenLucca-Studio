@@ -264,7 +264,7 @@ private fun FirmwarePage(a: AppUi) {
         // Native ARM64 bundle: companion Data Packs load from Documents/felucca_unleashed/
         SheetSectionTitle("Companion Data Packs")
         SheetNote(
-            "FrankenLucca Studio 2.0.0 runs the native ARM64 multi-core float32 engine directly. " +
+            "FrankenLucca Studio 2.1.0 runs the native ARM64 multi-core float32 Wave 3 engine directly. " +
                 "Companion packs (felucca_unleashed-surge_data_pack.zip and felucca_unleashed-soundfont_pack.zip) " +
                 "and .mid files load automatically from Documents/felucca_unleashed/."
         )
