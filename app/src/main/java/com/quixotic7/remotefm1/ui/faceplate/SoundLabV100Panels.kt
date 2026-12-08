@@ -91,6 +91,7 @@ import com.quixotic7.remotefm1.ai.HexagonAiCompanion
 import com.quixotic7.remotefm1.ai.HexagonQnnRunner
 import com.quixotic7.remotefm1.ai.NeuralWtRequest
 import com.quixotic7.remotefm1.dsp.UserDspNative
+import com.quixotic7.remotefm1.preset.PresetCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -2762,6 +2763,370 @@ fun MixerBusPanel(
                     style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
                     maxLines = 1,
                 )
+            }
+        }
+    }
+}
+
+private val SURGE_SCENE_MODE_NAMES = listOf("Single", "Dual", "KeySplit", "ChSplit")
+
+private val SURGE_OSC_MODE_NAMES = listOf(
+    "CLAS", "MODRN", "WTBL", "WINDW", "SINE", "FM2",
+    "FM3", "STRING", "TWIST", "ALIAS", "SHNOISE", "AUDIOIN",
+)
+
+private val SURGE_FLT1_TYPE_NAMES = listOf(
+    "LP12", "LP24", "LADDER", "OBXD", "K35", "DIODE",
+    "HP", "BP", "NOTCH", "COMB", "WARP",
+)
+
+private val SURGE_WS_TYPE_NAMES = listOf(
+    "OFF", "TANH", "ASYM", "FOLD", "SINE", "FUZZ",
+)
+
+private fun formatMidiNoteName(note: Int): String {
+    val n = note.coerceIn(0, 127)
+    val names = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+    val oct = (n / 12) - 1
+    return "${names[n % 12]}$oct ($n)"
+}
+
+/**
+ * 8th Sound Lab Tab (`SURGE`): `#53 SURGE XT v2` Dual-Scene A/B Inspector & Editor (`ED_CRV op 84`).
+ */
+@Composable
+fun SurgeXtScenePanel(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+) {
+    val haptic = LocalHapticFeedback.current
+    val cyan = Color(0xFF3EE8C8)
+    val accent = Palette.sheetAccent
+    val st = ui.surge2State
+    val trk = ui.activePart.coerceIn(0, 3)
+    val selScene = st.selectedScene.coerceIn(0, 1)
+    val scene = st.scene(selScene)
+
+    fun sendOp84Field(fieldId: Int, rawValue: Int) {
+        feed.sysexToFirmware(PresetCatalog.buildOp84SetFieldFrame(trk, fieldId, rawValue))
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // ---- Global Dual-Scene Header & Mode Controls
+        V100Card {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    V100SectionHeader("SURGE XT v2 · DUAL SCENE", cyan)
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (st.sx2Active) cyan.copy(alpha = 0.20f) else Palette.sheetRaised)
+                            .border(1.dp, if (st.sx2Active) cyan else Palette.sheetBorder, CircleShape)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .testTag("surge-sx2-badge"),
+                    ) {
+                        BasicText(
+                            if (st.sx2Active) "SX2 ON" else "SX2 IDLE",
+                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(8.8f), color = if (st.sx2Active) cyan else Palette.sheetMuted2),
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    V100MiniBtn("SYNC", "surge-op84-sync") {
+                        feed.sysexToFirmware(PresetCatalog.buildOp84QueryFrame(trk))
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                    V100MiniBtn("BROWSE", "surge-open-browser") {
+                        ui.presetBrowserPackExpanded = false
+                        ui.presetBrowserOpen = true
+                    }
+                }
+            }
+
+            V100SegmentedRow(
+                title = "Scene Mode",
+                options = SURGE_SCENE_MODE_NAMES,
+                selected = st.sceneMode.coerceIn(0, 3),
+                tagPrefix = "surge-scene-mode",
+                accent = cyan,
+            ) { mode ->
+                ui.surge2State = st.copy(sceneMode = mode, sx2Active = true)
+                sendOp84Field(PresetCatalog.SX2_FIELD_SCENE_MODE, mode)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }
+
+            V100SliderRow(
+                title = "Split Key",
+                value = st.splitKey,
+                range = 0f..127f,
+                display = formatMidiNoteName(st.splitKey),
+                accent = cyan,
+                tag = "surge-split-key",
+            ) { next ->
+                ui.surge2State = st.copy(splitKey = next, sx2Active = true)
+                sendOp84Field(PresetCatalog.SX2_FIELD_SPLIT_KEY, next)
+            }
+
+            val mixDisplay = when {
+                st.sceneMix <= 4 -> "A 100%"
+                st.sceneMix >= 123 -> "B 100%"
+                else -> "${100 - (st.sceneMix * 100 / 127)}/${st.sceneMix * 100 / 127}"
+            }
+            V100SliderRow(
+                title = "Scene Mix",
+                value = st.sceneMix,
+                range = 0f..127f,
+                display = mixDisplay,
+                accent = accent,
+                tag = "surge-scene-mix",
+            ) { next ->
+                ui.surge2State = st.copy(sceneMix = next, sx2Active = true)
+                sendOp84Field(PresetCatalog.SX2_FIELD_SCENE_MIX, next)
+            }
+        }
+
+        // ---- Scene A / B Inspector & Editor
+        V100Card {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                V100SectionHeader("SCENE ${if (selScene == 0) "A" else "B"} ARCHITECTURE", accent)
+                val wtBadgeText = when {
+                    scene.wtSlot0 >= 0 && scene.wtName0.isNotBlank() -> "WT: ${scene.wtName0} (#${scene.wtSlot0})"
+                    scene.wtSlot0 >= 0 -> "WT Slot #${scene.wtSlot0}"
+                    scene.wtName0.isNotBlank() -> "WT: ${scene.wtName0}"
+                    else -> "WT: ROM / Unbound"
+                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (scene.wtSlot0 >= 0) Palette.orange.copy(alpha = 0.18f) else Palette.sheetRaised)
+                        .border(
+                            1.dp,
+                            if (scene.wtSlot0 >= 0) Palette.orange.copy(alpha = 0.65f) else Palette.sheetBorder,
+                            RoundedCornerShape(50),
+                        )
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .testTag("surge-wt-indicator"),
+                ) {
+                    BasicText(
+                        wtBadgeText,
+                        style = TextStyle(
+                            fontFamily = RfmFonts.mono,
+                            fontSize = dsp(9f),
+                            color = if (scene.wtSlot0 >= 0) Palette.orange else Palette.sheetMuted2,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            V100SegmentedRow(
+                title = "Edit Scene",
+                options = listOf("SCENE A", "SCENE B"),
+                selected = selScene,
+                tagPrefix = "surge-scene-select",
+                accent = accent,
+            ) { scIdx ->
+                ui.surge2State = st.copy(selectedScene = scIdx)
+            }
+
+            // Oscillators 1..3
+            for (oscIdx in 0 until 3) {
+                val osc = scene.oscs.getOrElse(oscIdx) { Surge2OscUiState() }
+                val oscName = SURGE_OSC_MODE_NAMES.getOrElse(osc.type) { "CLAS" }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Palette.sheetRaised.copy(alpha = 0.55f))
+                        .border(1.dp, Palette.sheetBorder, RoundedCornerShape(10.dp))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (osc.active) cyan else Palette.sheetRaised)
+                                .border(1.dp, if (osc.active) cyan else Palette.sheetBorder, RoundedCornerShape(7.dp))
+                                .clickable(remember { MutableInteractionSource() }, null) {
+                                    val nextActive = !osc.active
+                                    val updatedOscs = scene.oscs.toMutableList().apply {
+                                        set(oscIdx, osc.copy(active = nextActive))
+                                    }
+                                    ui.surge2State = st.withScene(selScene, scene.copy(oscs = updatedOscs)).copy(sx2Active = true)
+                                    sendOp84Field(PresetCatalog.sx2OscField(selScene, oscIdx, 1), if (nextActive) 1 else 0)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("surge-osc${oscIdx + 1}-active"),
+                        ) {
+                            BasicText(
+                                "OSC ${oscIdx + 1}",
+                                style = TextStyle(
+                                    fontFamily = RfmFonts.hardware,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = dsp(9.5f),
+                                    color = if (osc.active) Color(0xFF0A1014) else Palette.sheetMuted2,
+                                ),
+                            )
+                        }
+
+                        V100MiniBtn("◀", "surge-osc${oscIdx + 1}-mode-prev") {
+                            val nextType = (osc.type + SURGE_OSC_MODE_NAMES.size - 1) % SURGE_OSC_MODE_NAMES.size
+                            val updatedOscs = scene.oscs.toMutableList().apply { set(oscIdx, osc.copy(type = nextType)) }
+                            ui.surge2State = st.withScene(selScene, scene.copy(oscs = updatedOscs)).copy(sx2Active = true)
+                            sendOp84Field(PresetCatalog.sx2OscField(selScene, oscIdx, 0), nextType)
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(Color(0xFF0B0E14))
+                                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(7.dp))
+                                .testTag("surge-osc${oscIdx + 1}-mode"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BasicText(
+                                "${osc.type}: $oscName",
+                                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = cyan),
+                                maxLines = 1,
+                            )
+                        }
+                        V100MiniBtn("▶", "surge-osc${oscIdx + 1}-mode-next") {
+                            val nextType = (osc.type + 1) % SURGE_OSC_MODE_NAMES.size
+                            val updatedOscs = scene.oscs.toMutableList().apply { set(oscIdx, osc.copy(type = nextType)) }
+                            ui.surge2State = st.withScene(selScene, scene.copy(oscs = updatedOscs)).copy(sx2Active = true)
+                            sendOp84Field(PresetCatalog.sx2OscField(selScene, oscIdx, 0), nextType)
+                        }
+                    }
+
+                    V100SliderRow(
+                        title = "Osc ${oscIdx + 1} Level",
+                        value = osc.level,
+                        range = 0f..127f,
+                        display = "${osc.level}",
+                        accent = cyan,
+                        tag = "surge-osc${oscIdx + 1}-level",
+                    ) { nextLvl ->
+                        val updatedOscs = scene.oscs.toMutableList().apply { set(oscIdx, osc.copy(level = nextLvl)) }
+                        ui.surge2State = st.withScene(selScene, scene.copy(oscs = updatedOscs)).copy(sx2Active = true)
+                        sendOp84Field(PresetCatalog.sx2OscField(selScene, oscIdx, 2), nextLvl)
+                    }
+
+                    V100SliderRow(
+                        title = "Osc ${oscIdx + 1} Pitch",
+                        value = osc.pitch,
+                        range = -48f..48f,
+                        display = if (osc.pitch > 0) "+${osc.pitch}st" else "${osc.pitch}st",
+                        accent = accent,
+                        tag = "surge-osc${oscIdx + 1}-pitch",
+                    ) { nextPitch ->
+                        val updatedOscs = scene.oscs.toMutableList().apply { set(oscIdx, osc.copy(pitch = nextPitch)) }
+                        ui.surge2State = st.withScene(selScene, scene.copy(oscs = updatedOscs)).copy(sx2Active = true)
+                        sendOp84Field(PresetCatalog.sx2OscField(selScene, oscIdx, 3), nextPitch + 48)
+                    }
+                }
+            }
+
+            // Filter 1 Type, Cutoff, Resonance
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BasicText(
+                    "Filter 1",
+                    Modifier.width(72.dp),
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12f), color = Palette.sheetText),
+                )
+                V100MiniBtn("◀", "surge-flt1-type-prev") {
+                    val nextType = (scene.flt1Type + SURGE_FLT1_TYPE_NAMES.size - 1) % SURGE_FLT1_TYPE_NAMES.size
+                    ui.surge2State = st.withScene(selScene, scene.copy(flt1Type = nextType)).copy(sx2Active = true)
+                    sendOp84Field(PresetCatalog.sx2SceneField(selScene, 1), nextType)
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Palette.sheetRaised)
+                        .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
+                        .testTag("surge-flt1-type"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        SURGE_FLT1_TYPE_NAMES.getOrElse(scene.flt1Type) { "LP12" },
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = accent),
+                        maxLines = 1,
+                    )
+                }
+                V100MiniBtn("▶", "surge-flt1-type-next") {
+                    val nextType = (scene.flt1Type + 1) % SURGE_FLT1_TYPE_NAMES.size
+                    ui.surge2State = st.withScene(selScene, scene.copy(flt1Type = nextType)).copy(sx2Active = true)
+                    sendOp84Field(PresetCatalog.sx2SceneField(selScene, 1), nextType)
+                }
+            }
+
+            V100SliderRow(
+                title = "Flt 1 Cutoff",
+                value = scene.flt1Cutoff,
+                range = 0f..127f,
+                display = "${scene.flt1Cutoff}",
+                accent = accent,
+                tag = "surge-flt1-cutoff",
+            ) { next ->
+                ui.surge2State = st.withScene(selScene, scene.copy(flt1Cutoff = next)).copy(sx2Active = true)
+                sendOp84Field(PresetCatalog.sx2SceneField(selScene, 2), next)
+            }
+
+            V100SliderRow(
+                title = "Flt 1 Reso",
+                value = scene.flt1Res,
+                range = 0f..127f,
+                display = "${scene.flt1Res}",
+                accent = accent,
+                tag = "surge-flt1-res",
+            ) { next ->
+                ui.surge2State = st.withScene(selScene, scene.copy(flt1Res = next)).copy(sx2Active = true)
+                sendOp84Field(PresetCatalog.sx2SceneField(selScene, 3), next)
+            }
+
+            // Waveshaper
+            V100SegmentedRow(
+                title = "Shaper",
+                options = SURGE_WS_TYPE_NAMES,
+                selected = scene.wsType.coerceIn(0, SURGE_WS_TYPE_NAMES.lastIndex),
+                tagPrefix = "surge-ws-type",
+                accent = Palette.orange,
+            ) { nextWs ->
+                ui.surge2State = st.withScene(selScene, scene.copy(wsType = nextWs)).copy(sx2Active = true)
+                sendOp84Field(PresetCatalog.sx2SceneField(selScene, 10), nextWs)
+            }
+
+            V100SliderRow(
+                title = "WS Drive",
+                value = scene.wsDrive,
+                range = 0f..127f,
+                display = "${scene.wsDrive}",
+                accent = Palette.orange,
+                tag = "surge-ws-drive",
+            ) { nextDrive ->
+                ui.surge2State = st.withScene(selScene, scene.copy(wsDrive = nextDrive)).copy(sx2Active = true)
+                sendOp84Field(PresetCatalog.sx2SceneField(selScene, 11), nextDrive)
             }
         }
     }

@@ -34,7 +34,7 @@ add_library(rfmcore SHARED
     ${RFM}/host/tools/fm1remote/patterns.cpp ${R}/RFMOboe.cpp ${R}/rfm_jni.cpp ${R}/rfm_link_jni.cpp)
 target_include_directories(rfmcore PRIVATE ${R} ${R}/include ${FM1VST}/engine ${FM1VST}/core-api ${FM1VST}/plugin
     ${RFM}/host/tools/fm1remote)
-target_compile_options(rfmcore PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_compile_options(rfmcore PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(rfmcore PRIVATE remotefm1 oboe::oboe amidi log dl)
 target_link_options(rfmcore PRIVATE -Wl,-z,max-page-size=16384)
 

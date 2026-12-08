@@ -186,6 +186,12 @@ private fun MainSheet(a: AppUi) {
                 SheetRow("Sound Lab", value = "MANUAL · Q1–Q4 · Scenes · DSP · AI", tag = "row-sound-lab") {
                     a.page = SheetPageId.SOUND_LAB
                 }
+                val catalogCount = a.model.presetCatalog.presets.collectAsState().value.size
+                SheetRow("Preset & Surge Browser", value = "$catalogCount presets · 70 engines · .fxp", tag = "row-preset-browser") {
+                    a.ui.presetBrowserPackExpanded = false
+                    a.ui.presetBrowserOpen = true
+                    a.closeSheet()
+                }
                 SheetRow("MIDI Files (.mid)", value = "Import / Export", tag = "row-midi-files") {
                     a.midiFileBack = null
                     a.page = SheetPageId.MIDI_FILES
@@ -306,6 +312,24 @@ private fun FirmwarePage(a: AppUi) {
         c?.let { a.firmware.fantasy(it) }?.takeIf { it.virtual && it.usesFolder }?.let { FantasyFolderSection(a, it) }
         // Native ARM64 bundle: companion Data Packs load from Documents/felucca_unleashed/
         SheetSectionTitle("Companion Data Packs")
+        val packStatus = a.model.dataPackInstaller.status()
+        val packPresets by a.model.presetCatalog.presets.collectAsState()
+        SheetList {
+            SheetRow(
+                "Surge XT Data & Expansion",
+                value = if (packStatus.fullExpansionInstalled) {
+                    "Full Expansion Ready (${packPresets.size} presets)"
+                } else {
+                    "Base 641 Ready · Tap to Expand (29 MB)"
+                },
+                divider = false,
+                tag = "row-surge-pack",
+            ) {
+                a.ui.presetBrowserPackExpanded = true
+                a.ui.presetBrowserOpen = true
+                a.closeSheet()
+            }
+        }
         SheetNote(
             "FrankenLucca Studio 2.1.0 runs the native ARM64 multi-core float32 Wave 3 engine directly. " +
                 "Companion packs (felucca_unleashed-surge_data_pack.zip and felucca_unleashed-soundfont_pack.zip) " +

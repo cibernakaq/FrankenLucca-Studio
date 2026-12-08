@@ -1,0 +1,1687 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 RemoteFM1 contributors
+// Batch 4B: Surge XT-style Multi-Column Universal Preset & Category Browser Overlay
+// Supports all 70 FrankenLucca engines, Surge XT Base (641) & Full (3,563), mounted .fxp folders,
+// arbitrary .fxp/.u2p SAF import, Favorites ★, query qualifiers (AUTH=/CAT=/ENG=/TAG=/WT=),
+// and 1-tap Expansion Pack download/install with live progress.
+package com.quixotic7.remotefm1.ui.faceplate
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.quixotic7.remotefm1.data.Incoming
+import com.quixotic7.remotefm1.preset.BundledDataPackInstaller
+import com.quixotic7.remotefm1.preset.CatalogEngine
+import com.quixotic7.remotefm1.preset.CatalogPreset
+import com.quixotic7.remotefm1.preset.Cat2
+import com.quixotic7.remotefm1.preset.FxpImporter
+import com.quixotic7.remotefm1.preset.PackInstallState
+import com.quixotic7.remotefm1.preset.PresetCatalog
+import com.quixotic7.remotefm1.preset.PresetSource
+import com.quixotic7.remotefm1.preset.SourceFilter
+import com.quixotic7.remotefm1.preset.WorkstationEngineFamily
+import com.quixotic7.remotefm1.ui.theme.Palette
+import com.quixotic7.remotefm1.ui.theme.RfmFonts
+import com.quixotic7.remotefm1.ui.theme.Theme
+import com.quixotic7.remotefm1.ui.theme.color
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private val BROWSER_CAT2_ORDER: List<Cat2> = listOf(
+    Cat2.BASS,
+    Cat2.BRASS,
+    Cat2.CHORD,
+    Cat2.DRUM,
+    Cat2.FX,
+    Cat2.KEYS,
+    Cat2.LEAD,
+    Cat2.MPE,
+    Cat2.ORGAN,
+    Cat2.PAD,
+    Cat2.PERC,
+    Cat2.PLUCK,
+    Cat2.POLY,
+    Cat2.SEQ,
+    Cat2.SPLIT,
+    Cat2.STRING,
+    Cat2.VOCAL,
+    Cat2.WIND,
+    Cat2.OTHER,
+    Cat2.INIT,
+)
+
+private val BROWSER_SOURCES: List<Pair<SourceFilter, String>> = listOf(
+    SourceFilter.ALL to "ALL",
+    SourceFilter.FAVORITES to "FAVORITES ★",
+    SourceFilter.FACTORY to "FACTORY (70)",
+    SourceFilter.SURGE_BASE to "SURGE XT BASE",
+    SourceFilter.SURGE_FULL to "SURGE XT FULL",
+    SourceFilter.SURGE_LOCAL to "MOUNTED (.FXP)",
+    SourceFilter.USER to "USER (.FXP/.U2P)",
+)
+
+/**
+ * Full-screen responsive Surge XT-style Multi-Column Universal Preset & Category Browser.
+ */
+@Composable
+fun PresetBrowserOverlay(
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    catalog: PresetCatalog,
+    installer: BundledDataPackInstaller,
+    onDismiss: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val cyan = Color(0xFF3EE8C8)
+    val accent = theme.led.color
+
+    val allPresets by catalog.presets.collectAsState()
+    val allEngines by catalog.engines.collectAsState()
+    val favorites by catalog.favorites.collectAsState()
+    val revision by catalog.revision.collectAsState()
+    val installState by installer.state.collectAsState()
+
+    var query by remember { mutableStateOf("") }
+    var selectedSource by remember { mutableStateOf(SourceFilter.ALL) }
+    var selectedCat2 by remember { mutableStateOf<Cat2?>(null) }
+    var selectedFamily by remember { mutableStateOf<WorkstationEngineFamily?>(null) }
+    var selectedEngineId by remember { mutableStateOf<Int?>(null) }
+    var packPanelOpen by remember { mutableStateOf(ui.presetBrowserPackExpanded) }
+    var isApplying by remember { mutableStateOf(false) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(ui.presetBrowserPackExpanded) {
+        if (ui.presetBrowserPackExpanded) {
+            packPanelOpen = true
+        }
+    }
+
+    val expandedFamilies = remember {
+        mutableStateMapOf<WorkstationEngineFamily, Boolean>().apply {
+            for (fam in WorkstationEngineFamily.entries) put(fam, false)
+        }
+    }
+
+    val filtered = remember(
+        allPresets,
+        favorites,
+        revision,
+        selectedSource,
+        selectedCat2,
+        selectedEngineId,
+        selectedFamily,
+        query,
+    ) {
+        catalog.filter(
+            source = selectedSource,
+            cat2 = selectedCat2,
+            engineId = selectedEngineId,
+            family = selectedFamily,
+            query = query,
+        )
+    }
+
+    val sourceCounts = remember(
+        allPresets,
+        favorites,
+        revision,
+        selectedCat2,
+        selectedEngineId,
+        selectedFamily,
+        query,
+    ) {
+        catalog.countBySource(
+            cat2 = selectedCat2,
+            engineId = selectedEngineId,
+            family = selectedFamily,
+            query = query,
+        )
+    }
+
+    val cat2Counts = remember(
+        allPresets,
+        favorites,
+        revision,
+        selectedSource,
+        selectedEngineId,
+        selectedFamily,
+        query,
+    ) {
+        catalog.countByCat2(
+            source = selectedSource,
+            engineId = selectedEngineId,
+            family = selectedFamily,
+            query = query,
+        )
+    }
+
+    val engineCounts = remember(
+        allPresets,
+        favorites,
+        revision,
+        selectedSource,
+        selectedCat2,
+        selectedFamily,
+        query,
+    ) {
+        catalog.countByEngine(
+            source = selectedSource,
+            cat2 = selectedCat2,
+            family = selectedFamily,
+            query = query,
+        )
+    }
+
+    val engineRoster: List<CatalogEngine> = remember(allEngines) {
+        if (allEngines.isNotEmpty()) {
+            allEngines
+        } else {
+            FRANKENLUCCA_ENGINES.mapIndexed { idx, e ->
+                CatalogEngine(
+                    id = e.id,
+                    name = e.name,
+                    familyRaw = e.family,
+                    family = WorkstationEngineFamily.fromEngineId(e.id),
+                    rank = idx,
+                    presetCount = 0,
+                )
+            }
+        }
+    }
+
+    val packStatus = remember(revision, installState, allPresets.size) {
+        installer.status()
+    }
+
+    fun auditionPreset(preset: CatalogPreset, rawBytesOverride: ByteArray? = null) {
+        if (isApplying) return
+        val trk = ui.activePart.coerceIn(0, 3)
+        ui.activePresetId = preset.id
+        ui.activePresetName = preset.name
+        ui.selectedEngineId = preset.engineId
+        if (preset.wtRefs.isNotEmpty()) {
+            val curA = ui.surge2State.sceneA
+            ui.surge2State = ui.surge2State.copy(sceneA = curA.copy(wtName0 = preset.wtRefs.first()))
+        }
+        isApplying = true
+        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                catalog.applyPreset(
+                    preset = preset,
+                    track = trk,
+                    sendSysEx = { frame -> feed.sysexToFirmware(frame) },
+                    readBytesFn = rawBytesOverride?.let { bytes -> { bytes } },
+                )
+            }
+            isApplying = false
+            if (res.ok) {
+                feed.requestTelemRefresh(immediate = true)
+                feed.requestV090Refresh(immediate = true)
+                if (preset.engineId == FxpImporter.ENGINE_ID_SURGE) {
+                    feed.sysexToFirmware(PresetCatalog.buildOp84QueryFrame(trk))
+                }
+                val wtNote = if (res.wavetablesBound > 0) " · ${res.wavetablesBound} WT" else ""
+                val msg = "T${trk + 1}: ${preset.name} (${preset.engineName}$wtNote)"
+                statusBanner = msg
+                feed.toast.show(msg, ToastCenter.Tone.OK, 1.8)
+            } else {
+                val err = res.error.ifBlank { "Failed to load ${preset.name}" }
+                statusBanner = err
+                feed.toast.show(err, ToastCenter.Tone.NEUTRAL, 2.2)
+            }
+        }
+    }
+
+    val importPresetLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val importedResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cr = ctx.contentResolver
+                    val rawName = Incoming.name(cr, uri).ifBlank { "imported_preset.fxp" }
+                    val safeName = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val bytes = Incoming.read(cr, uri, max = 16 shl 20)
+                    require(bytes.isNotEmpty()) { "Selected file is empty" }
+
+                    val presetsDir = File(installer.internalRoot, "presets").apply { mkdirs() }
+                    val lower = safeName.lowercase()
+                    val head = String(bytes, 0, minOf(bytes.size, 32), Charsets.US_ASCII)
+                    val isContainer = lower.endsWith(".u2p") || lower.endsWith(".u1p") ||
+                        lower.endsWith(".ulb") || lower.endsWith(".u2b") ||
+                        head.startsWith("ULP2") || head.startsWith("ULB2") ||
+                        head.startsWith("ULP1") || head.startsWith("ULB1")
+
+                    val targetFile = File(presetsDir, if (File(presetsDir, safeName).exists() && !lower.startsWith("user_")) "user_$safeName" else safeName)
+                    targetFile.writeBytes(bytes)
+
+                    if (isContainer) {
+                        val parsed = catalog.parsePresetContainerBytes(targetFile.name, bytes, PresetSource.USER, targetFile.absolutePath)
+                        require(parsed.isNotEmpty()) { "No valid presets inside ${targetFile.name}" }
+                        catalog.scanPresetDirectory(presetsDir, source = PresetSource.USER, replaceExistingUser = true)
+                        parsed.first() to bytes
+                    } else {
+                        // Treat as Surge XT .fxp / XML patch and validate via FxpImporter
+                        val meta = PresetCatalog.extractFxpQuickMeta(bytes, targetFile.name, "")
+                        catalog.scanPresetDirectory(presetsDir, source = PresetSource.USER, replaceExistingUser = true)
+                        val match = catalog.presets.value.firstOrNull {
+                            it.filePath.equals(targetFile.absolutePath, ignoreCase = true)
+                        } ?: CatalogPreset(
+                            id = "user:${targetFile.absolutePath.lowercase()}",
+                            name = meta.name,
+                            shortName = meta.name.take(12),
+                            source = PresetSource.USER,
+                            engineId = FxpImporter.ENGINE_ID_SURGE,
+                            engineName = "SURGE",
+                            family = WorkstationEngineFamily.WAVETABLE_HYBRID_ENSEMBLE,
+                            cat2 = meta.cat2,
+                            author = meta.author,
+                            categoryRaw = meta.category,
+                            tags = meta.tags,
+                            filePath = targetFile.absolutePath,
+                            wtRefs = meta.wtRefs,
+                            sceneMode = meta.sceneMode,
+                        )
+                        match to bytes
+                    }
+                }
+            }
+            importedResult.onSuccess { (preset, bytes) ->
+                selectedSource = SourceFilter.ALL
+                selectedCat2 = null
+                selectedFamily = null
+                selectedEngineId = null
+                auditionPreset(preset, rawBytesOverride = bytes)
+            }.onFailure { err ->
+                val msg = "Import error: ${err.message ?: "invalid preset file"}"
+                statusBanner = msg
+                feed.toast.show(msg, ToastCenter.Tone.NEUTRAL, 2.5)
+            }
+        }
+    }
+
+    val expansionZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    installer.installExpansionFromUri(
+                        ctx = ctx,
+                        uri = uri,
+                        expectedSha256 = null,
+                        sendSysEx = { frame -> feed.sysexToFirmware(frame) },
+                    )
+                }
+            }
+            res.onSuccess { summary ->
+                val msg = "Expansion installed: ${summary.presetsLoaded} presets · ${summary.wavetablesIndexed} WT"
+                statusBanner = msg
+                feed.toast.show(msg, ToastCenter.Tone.OK, 2.4)
+            }.onFailure { err ->
+                val msg = "ZIP install error: ${err.message ?: "failed"}"
+                statusBanner = msg
+                feed.toast.show(msg, ToastCenter.Tone.NEUTRAL, 2.5)
+            }
+        }
+    }
+
+    val surgeFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri: Uri? ->
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    installer.mountOriginalSurgeDataSafTree(ctx, treeUri)
+                }
+            }
+            res.onSuccess { mountRes ->
+                val msg = "Mounted Surge XT folder: ${mountRes.fxpCount} .fxp · ${mountRes.wavetableCount} WT"
+                statusBanner = msg
+                selectedSource = SourceFilter.SURGE_LOCAL
+                feed.toast.show(msg, ToastCenter.Tone.OK, 2.5)
+            }.onFailure { err ->
+                val msg = "Mount error: ${err.message ?: "unreadable folder"}"
+                statusBanner = msg
+                feed.toast.show(msg, ToastCenter.Tone.NEUTRAL, 2.5)
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.78f))
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+                .padding(10.dp)
+                .testTag("preset-browser-overlay"),
+            contentAlignment = Alignment.Center,
+        ) {
+            val wideTablet = maxWidth >= 720.dp
+            val mediumTablet = maxWidth in 520.dp..719.dp
+
+            Column(
+                Modifier
+                    .widthIn(max = 1140.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = minOf(maxHeight, 780.dp))
+                    .fillMaxHeight(0.95f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Palette.sheetBackground)
+                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(18.dp))
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // ---- Top Search & Action Bar
+                BrowserTopBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    filteredCount = filtered.size,
+                    activeTrack = ui.activePart,
+                    onSelectTrack = { trk ->
+                        ui.optimisticPartSelect(trk)
+                        feed.sysexToFirmware(WorkstationSysEx.partSelect(trk))
+                    },
+                    packPanelOpen = packPanelOpen,
+                    hasExpansionOrMount = packStatus.fullExpansionInstalled || packStatus.mountedSurgeDataPath.isNotEmpty(),
+                    compact = !wideTablet,
+                    accent = accent,
+                    cyan = cyan,
+                    onStepPrev = {
+                        catalog.stepAdjacent(filtered, ui.activePresetId, -1)?.let { auditionPreset(it) }
+                    },
+                    onStepNext = {
+                        catalog.stepAdjacent(filtered, ui.activePresetId, 1)?.let { auditionPreset(it) }
+                    },
+                    onImportFxp = { importPresetLauncher.launch(arrayOf("*/*")) },
+                    onTogglePackPanel = {
+                        packPanelOpen = !packPanelOpen
+                        ui.presetBrowserPackExpanded = packPanelOpen
+                    },
+                    onDismiss = onDismiss,
+                )
+
+                // ---- Optional Surge XT Expansion & Mount Bar
+                if (packPanelOpen) {
+                    ExpansionAndMountBar(
+                        status = packStatus,
+                        installState = installState,
+                        cyan = cyan,
+                        accent = accent,
+                        onDownloadOrInstallLocal = {
+                            installer.installOrDownloadFullExpansionAsync(
+                                preferLocalZip = true,
+                                sendSysEx = { frame -> feed.sysexToFirmware(frame) },
+                            )
+                        },
+                        onInstallZipSaf = {
+                            expansionZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                        },
+                        onMountFolderSaf = { surgeFolderLauncher.launch(null) },
+                        onUnmountFolder = { installer.unmountOriginalSurgeData() },
+                        onCancelInstall = { installer.cancelCurrentOperation() },
+                    )
+                }
+
+                // ---- Status Banner (active preset / apply result)
+                val activeBanner = statusBanner ?: ui.activePresetName.takeIf { it.isNotBlank() }?.let {
+                    "T${ui.activePart + 1} Active: $it"
+                }
+                if (activeBanner != null) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Palette.sheetSurface)
+                            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        BasicText(
+                            activeBanner,
+                            Modifier.weight(1f),
+                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = cyan),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (isApplying) {
+                            BasicText(
+                                "SENDING…",
+                                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Palette.orange),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                // ---- Multi-Column Browser Area
+                if (wideTablet) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SourceFilterColumn(
+                            selectedSource = selectedSource,
+                            counts = sourceCounts,
+                            accent = accent,
+                            modifier = Modifier.width(164.dp).fillMaxHeight(),
+                            onSelect = { selectedSource = it },
+                        )
+                        Cat2FilterColumn(
+                            selectedCat2 = selectedCat2,
+                            counts = cat2Counts,
+                            accent = cyan,
+                            modifier = Modifier.width(142.dp).fillMaxHeight(),
+                            onSelect = { selectedCat2 = it },
+                        )
+                        EngineFamilyColumn(
+                            engines = engineRoster,
+                            engineCounts = engineCounts,
+                            selectedFamily = selectedFamily,
+                            selectedEngineId = selectedEngineId,
+                            expandedFamilies = expandedFamilies,
+                            accent = accent,
+                            modifier = Modifier.width(194.dp).fillMaxHeight(),
+                            onSelectAll = {
+                                selectedFamily = null
+                                selectedEngineId = null
+                            },
+                            onSelectFamily = { fam ->
+                                selectedFamily = fam
+                                selectedEngineId = null
+                                expandedFamilies[fam] = true
+                            },
+                            onToggleExpand = { fam ->
+                                expandedFamilies[fam] = !(expandedFamilies[fam] ?: false)
+                            },
+                            onSelectEngine = { engId ->
+                                selectedEngineId = engId
+                                selectedFamily = null
+                            },
+                        )
+                        PatchListColumn(
+                            presets = filtered,
+                            favorites = favorites,
+                            activePresetId = ui.activePresetId,
+                            accent = accent,
+                            cyan = cyan,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            onSelectPreset = { auditionPreset(it) },
+                            onToggleFavorite = { catalog.toggleFavorite(it.id) },
+                        )
+                    }
+                } else if (mediumTablet) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CompactSourceStrip(selectedSource, sourceCounts, accent) { selectedSource = it }
+                        CompactCat2Strip(selectedCat2, cat2Counts, cyan) { selectedCat2 = it }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            EngineFamilyColumn(
+                                engines = engineRoster,
+                                engineCounts = engineCounts,
+                                selectedFamily = selectedFamily,
+                                selectedEngineId = selectedEngineId,
+                                expandedFamilies = expandedFamilies,
+                                accent = accent,
+                                modifier = Modifier.width(180.dp).fillMaxHeight(),
+                                onSelectAll = {
+                                    selectedFamily = null
+                                    selectedEngineId = null
+                                },
+                                onSelectFamily = { fam ->
+                                    selectedFamily = fam
+                                    selectedEngineId = null
+                                    expandedFamilies[fam] = true
+                                },
+                                onToggleExpand = { fam ->
+                                    expandedFamilies[fam] = !(expandedFamilies[fam] ?: false)
+                                },
+                                onSelectEngine = { engId ->
+                                    selectedEngineId = engId
+                                    selectedFamily = null
+                                },
+                            )
+                            PatchListColumn(
+                                presets = filtered,
+                                favorites = favorites,
+                                activePresetId = ui.activePresetId,
+                                accent = accent,
+                                cyan = cyan,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                onSelectPreset = { auditionPreset(it) },
+                                onToggleFavorite = { catalog.toggleFavorite(it.id) },
+                            )
+                        }
+                    }
+                } else {
+                    // Phone / narrow portrait layout
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CompactSourceStrip(selectedSource, sourceCounts, accent) { selectedSource = it }
+                        CompactCat2Strip(selectedCat2, cat2Counts, cyan) { selectedCat2 = it }
+                        CompactEngineStrip(
+                            engines = engineRoster,
+                            engineCounts = engineCounts,
+                            selectedFamily = selectedFamily,
+                            selectedEngineId = selectedEngineId,
+                            accent = accent,
+                            onSelectAll = { selectedFamily = null; selectedEngineId = null },
+                            onSelectFamily = { fam -> selectedFamily = fam; selectedEngineId = null },
+                            onSelectEngine = { engId -> selectedEngineId = engId; selectedFamily = null },
+                        )
+                        PatchListColumn(
+                            presets = filtered,
+                            favorites = favorites,
+                            activePresetId = ui.activePresetId,
+                            accent = accent,
+                            cyan = cyan,
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            onSelectPreset = { auditionPreset(it) },
+                            onToggleFavorite = { catalog.toggleFavorite(it.id) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowserTopBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    filteredCount: Int,
+    activeTrack: Int,
+    onSelectTrack: (Int) -> Unit,
+    packPanelOpen: Boolean,
+    hasExpansionOrMount: Boolean,
+    compact: Boolean,
+    accent: Color,
+    cyan: Color,
+    onStepPrev: () -> Unit,
+    onStepNext: () -> Unit,
+    onImportFxp: () -> Unit,
+    onTogglePackPanel: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BasicText(
+                "PRESET BROWSER ($filteredCount)",
+                Modifier.weight(1f),
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = dsp(if (compact) 12f else 13.5f),
+                    letterSpacing = dsp(0.7f),
+                    color = Palette.sheetText,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            // Active Track target selector T1..T4
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Palette.sheetSurface)
+                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                for (t in 0 until 4) {
+                    val active = activeTrack == t
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (active) accent else Color.Transparent)
+                            .clickable(remember { MutableInteractionSource() }, null) { onSelectTrack(t) }
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .testTag("preset-browser-trk-${t + 1}"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            "T${t + 1}",
+                            style = TextStyle(
+                                fontFamily = RfmFonts.hardware,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = dsp(9.5f),
+                                color = if (active) Palette.sheetBackground else Palette.sheetMuted2,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("preset-browser-close")
+                    .semantics { contentDescription = "Close preset browser"; role = Role.Button },
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    "CLOSE",
+                    style = TextStyle(
+                        fontFamily = RfmFonts.hardware,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = dsp(10.5f),
+                        color = Palette.sheetText,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        // Search input + Prev/Next + Import + Surge Pack
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xFF0C1016))
+                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(9.dp))
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        BasicText(
+                            if (compact) "Search or AUTH= CAT= ENG= TAG=" else "Search presets or AUTH= CAT= ENG= TAG= WT=",
+                            style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11.5f), color = Palette.sheetMuted),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        cursorBrush = SolidColor(cyan),
+                        textStyle = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(12f), color = Palette.sheetText),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {}),
+                        modifier = Modifier.fillMaxWidth().testTag("preset-browser-search"),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Palette.sheetRaised)
+                            .clickable(remember { MutableInteractionSource() }, null) { onQueryChange("") }
+                            .testTag("preset-browser-search-clear"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            "X",
+                            style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Palette.sheetText),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            ActionPillButton("◀ PREV", "preset-browser-prev", Palette.sheetRaised, Palette.sheetText, onClick = onStepPrev)
+            ActionPillButton("NEXT ▶", "preset-browser-next", Palette.sheetRaised, Palette.sheetText, onClick = onStepNext)
+            ActionPillButton(
+                if (compact) "IMPORT" else "Import .fxp / .u2p",
+                "preset-import-fxp",
+                cyan.copy(alpha = 0.16f),
+                cyan,
+                border = cyan.copy(alpha = 0.55f),
+                onClick = onImportFxp,
+            )
+            ActionPillButton(
+                if (compact) "PACK" else "Surge Pack / Folder",
+                "preset-pack-toggle",
+                if (packPanelOpen) accent else Palette.sheetRaised,
+                if (packPanelOpen) Palette.sheetBackground else if (hasExpansionOrMount) cyan else Palette.sheetText,
+                border = if (packPanelOpen) accent else if (hasExpansionOrMount) cyan.copy(alpha = 0.55f) else Palette.sheetBorder,
+                onClick = onTogglePackPanel,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionPillButton(
+    label: String,
+    tag: String,
+    bg: Color,
+    fg: Color,
+    border: Color = Palette.sheetBorder,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (enabled) bg else bg.copy(alpha = 0.45f))
+            .border(1.dp, border, RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, interactionSource = remember { MutableInteractionSource() }, indication = null) { onClick() }
+            .padding(horizontal = 9.dp)
+            .testTag(tag)
+            .semantics { contentDescription = label; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            label,
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(9.8f),
+                color = if (enabled) fg else fg.copy(alpha = 0.45f),
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ExpansionAndMountBar(
+    status: com.quixotic7.remotefm1.preset.PackAvailabilityStatus,
+    installState: PackInstallState,
+    cyan: Color,
+    accent: Color,
+    onDownloadOrInstallLocal: () -> Unit,
+    onInstallZipSaf: () -> Unit,
+    onMountFolderSaf: () -> Unit,
+    onUnmountFolder: () -> Unit,
+    onCancelInstall: () -> Unit,
+) {
+    val busy = installState is PackInstallState.Checking ||
+        installState is PackInstallState.Downloading ||
+        installState is PackInstallState.Extracting ||
+        installState is PackInstallState.Mounting
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Palette.sheetSurface)
+            .border(1.dp, cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(10.dp)
+            .testTag("preset-pack-panel"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                BasicText(
+                    "SURGE XT DATA PACKS & FOLDER MOUNT",
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), letterSpacing = dsp(0.6f), color = cyan),
+                )
+                val baseText = if (status.basePackInstalled) "Base: 641 Factory + 221 WT ready" else "Base: Catalog loaded (${status.presetCount} presets)"
+                val fullText = when {
+                    status.fullExpansionInstalled -> "Full Expansion: 3,563 Presets + 1,097 WT installed"
+                    status.localExpansionZipFound != null -> "Local Expansion ZIP found: ${status.localExpansionZipFound.name}"
+                    else -> "Full Expansion (3,563 Presets + 1,097 WT): Ready to download (29 MB)"
+                }
+                BasicText(
+                    "$baseText · $fullText",
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11.5f), color = Palette.sheetText),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (status.mountedSurgeDataPath.isNotEmpty()) {
+                    BasicText(
+                        "Mounted Surge XT Folder: ${status.mountedSurgeDataPath}",
+                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = Palette.sheetMuted2),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!status.fullExpansionInstalled) {
+                val dlLabel = if (status.localExpansionZipFound != null) {
+                    "Install Local Pack (29 MB)"
+                } else {
+                    "Download Full Pack (29 MB)"
+                }
+                ActionPillButton(
+                    label = dlLabel,
+                    tag = "preset-pack-download",
+                    bg = accent,
+                    fg = Palette.sheetBackground,
+                    border = accent,
+                    enabled = !busy,
+                    onClick = onDownloadOrInstallLocal,
+                )
+            }
+            ActionPillButton(
+                label = "Install .zip (SAF)",
+                tag = "preset-pack-install-zip",
+                bg = Palette.sheetRaised,
+                fg = Palette.sheetText,
+                enabled = !busy,
+                onClick = onInstallZipSaf,
+            )
+            ActionPillButton(
+                label = "Mount Surge Data Folder (SAF)",
+                tag = "preset-pack-mount-folder",
+                bg = Palette.sheetRaised,
+                fg = cyan,
+                border = cyan.copy(alpha = 0.50f),
+                enabled = !busy,
+                onClick = onMountFolderSaf,
+            )
+            if (status.mountedSurgeDataPath.isNotEmpty()) {
+                ActionPillButton(
+                    label = "Unmount",
+                    tag = "preset-pack-unmount",
+                    bg = Palette.recGlyph.copy(alpha = 0.20f),
+                    fg = Palette.recGlyph,
+                    border = Palette.recGlyph.copy(alpha = 0.55f),
+                    enabled = !busy,
+                    onClick = onUnmountFolder,
+                )
+            }
+        }
+
+        // Live PackInstallState progress
+        when (installState) {
+            is PackInstallState.Idle -> Unit
+            is PackInstallState.Checking -> {
+                BasicText(installState.message, style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = cyan))
+            }
+            is PackInstallState.Downloading -> {
+                val total = installState.totalBytes.coerceAtLeast(1L)
+                val frac = (installState.bytesReceived.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                val rxMb = installState.bytesReceived / (1024f * 1024f)
+                val totMb = total / (1024f * 1024f)
+                PackProgressRow(
+                    progress = frac,
+                    text = "Downloading Full Expansion: %.1f / %.1f MB (%d%%)".format(rxMb, totMb, (frac * 100f).toInt()),
+                    barColor = accent,
+                    onCancel = onCancelInstall,
+                )
+            }
+            is PackInstallState.Extracting -> {
+                val total = installState.entriesTotal.coerceAtLeast(1)
+                val frac = (installState.entriesDone.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                PackProgressRow(
+                    progress = frac,
+                    text = "Extracting ${installState.entriesDone}/$total: ${installState.currentFile.substringAfterLast('/')}",
+                    barColor = cyan,
+                    onCancel = onCancelInstall,
+                )
+            }
+            is PackInstallState.Mounting -> {
+                BasicText(
+                    "Mounting Surge XT folder (${installState.filesScanned} files)...",
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = cyan),
+                )
+            }
+            is PackInstallState.Done -> {
+                val s = installState.summary
+                BasicText(
+                    "Ready (${s.packKind}): ${s.presetsLoaded} presets · ${s.wavetablesIndexed} wavetables",
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = cyan),
+                )
+            }
+            is PackInstallState.Error -> {
+                BasicText(
+                    "Error: ${installState.message}",
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = Palette.orange),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PackProgressRow(
+    progress: Float,
+    text: String,
+    barColor: Color,
+    onCancel: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BasicText(
+                text,
+                Modifier.weight(1f),
+                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = Palette.sheetText),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Palette.recGlyph.copy(alpha = 0.22f))
+                    .clickable(remember { MutableInteractionSource() }, null) { onCancel() }
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .testTag("preset-pack-cancel"),
+            ) {
+                BasicText("CANCEL", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9f), color = Palette.recGlyph))
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Palette.sheetRaised),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(progress.coerceIn(0.02f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(barColor),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceFilterColumn(
+    selectedSource: SourceFilter,
+    counts: Map<SourceFilter, Int>,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onSelect: (SourceFilter) -> Unit,
+) {
+    BrowserColumnShell(title = "SOURCE & FAVS", modifier = modifier) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for ((sf, label) in BROWSER_SOURCES) {
+                val count = counts[sf] ?: 0
+                val active = selectedSource == sf
+                BrowserSidebarRow(
+                    label = label,
+                    count = count,
+                    active = active,
+                    accent = accent,
+                    tag = "preset-source-${sf.name.lowercase()}",
+                    onClick = { onSelect(sf) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Cat2FilterColumn(
+    selectedCat2: Cat2?,
+    counts: Map<Cat2, Int>,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onSelect: (Cat2?) -> Unit,
+) {
+    val totalCount = counts.values.sum()
+    BrowserColumnShell(title = "CATEGORY", modifier = modifier) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            BrowserSidebarRow(
+                label = "ALL",
+                count = totalCount,
+                active = selectedCat2 == null,
+                accent = accent,
+                tag = "preset-cat-all",
+                onClick = { onSelect(null) },
+            )
+            for (c in BROWSER_CAT2_ORDER) {
+                val cnt = counts[c] ?: 0
+                if (cnt > 0 || selectedCat2 == c) {
+                    BrowserSidebarRow(
+                        label = c.label,
+                        count = cnt,
+                        active = selectedCat2 == c,
+                        accent = accent,
+                        tag = "preset-cat-${c.name.lowercase()}",
+                        onClick = { onSelect(if (selectedCat2 == c) null else c) },
+                    )
+                }
+            }
+            val noneCnt = counts[Cat2.NONE] ?: 0
+            if (noneCnt > 0 || selectedCat2 == Cat2.NONE) {
+                BrowserSidebarRow(
+                    label = "UNCATEG",
+                    count = noneCnt,
+                    active = selectedCat2 == Cat2.NONE,
+                    accent = accent,
+                    tag = "preset-cat-none",
+                    onClick = { onSelect(if (selectedCat2 == Cat2.NONE) null else Cat2.NONE) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EngineFamilyColumn(
+    engines: List<CatalogEngine>,
+    engineCounts: Map<Int, Int>,
+    selectedFamily: WorkstationEngineFamily?,
+    selectedEngineId: Int?,
+    expandedFamilies: Map<WorkstationEngineFamily, Boolean>,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onSelectAll: () -> Unit,
+    onSelectFamily: (WorkstationEngineFamily) -> Unit,
+    onToggleExpand: (WorkstationEngineFamily) -> Unit,
+    onSelectEngine: (Int) -> Unit,
+) {
+    val totalCount = engineCounts.values.sum()
+    val grouped = remember(engines) {
+        WorkstationEngineFamily.entries.associateWith { fam ->
+            engines.filter { it.family == fam }
+        }
+    }
+
+    BrowserColumnShell(title = "ENGINE / FAMILY", modifier = modifier) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            BrowserSidebarRow(
+                label = "ALL (${engines.size})",
+                count = totalCount,
+                active = selectedFamily == null && selectedEngineId == null,
+                accent = accent,
+                tag = "preset-engine-all",
+                onClick = onSelectAll,
+            )
+
+            for (fam in WorkstationEngineFamily.entries) {
+                val famEngines = grouped[fam].orEmpty()
+                val famCount = famEngines.sumOf { engineCounts[it.id] ?: 0 }
+                val famActive = selectedFamily == fam && selectedEngineId == null
+                val expanded = expandedFamilies[fam] == true || selectedFamily == fam ||
+                    famEngines.any { it.id == selectedEngineId }
+
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (famActive) accent else Palette.sheetRaised.copy(alpha = 0.85f))
+                        .border(1.dp, if (famActive) accent else Palette.sheetBorder, RoundedCornerShape(7.dp))
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            onSelectFamily(fam)
+                        }
+                        .padding(horizontal = 7.dp, vertical = 6.dp)
+                        .testTag("preset-family-${fam.name.lowercase()}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    BasicText(
+                        if (expanded) "▾" else "▸",
+                        Modifier
+                            .clickable(remember { MutableInteractionSource() }, null) { onToggleExpand(fam) }
+                            .padding(end = 2.dp),
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontSize = dsp(10f),
+                            color = if (famActive) Palette.sheetBackground else Palette.sheetMuted2,
+                        ),
+                    )
+                    BasicText(
+                        fam.label.uppercase(),
+                        Modifier.weight(1f),
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = dsp(9f),
+                            color = if (famActive) Palette.sheetBackground else Palette.sheetText,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    BasicText(
+                        "$famCount",
+                        style = TextStyle(
+                            fontFamily = RfmFonts.mono,
+                            fontSize = dsp(9.5f),
+                            color = if (famActive) Palette.sheetBackground else Palette.sheetMuted2,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+
+                if (expanded) {
+                    for (eng in famEngines) {
+                        val cnt = engineCounts[eng.id] ?: 0
+                        if (cnt > 0 || selectedEngineId == eng.id) {
+                            val engActive = selectedEngineId == eng.id
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 10.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (engActive) accent.copy(alpha = 0.24f) else Color.Transparent)
+                                    .border(
+                                        1.dp,
+                                        if (engActive) accent else Color.Transparent,
+                                        RoundedCornerShape(6.dp),
+                                    )
+                                    .clickable(remember { MutableInteractionSource() }, null) {
+                                        onSelectEngine(eng.id)
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                                    .testTag("preset-engine-${eng.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                BasicText(
+                                    "#${eng.id} ${eng.name}",
+                                    Modifier.weight(1f),
+                                    style = TextStyle(
+                                        fontFamily = RfmFonts.hardware,
+                                        fontSize = dsp(9.2f),
+                                        color = if (engActive) accent else Palette.sheetText,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                BasicText(
+                                    "$cnt",
+                                    style = TextStyle(
+                                        fontFamily = RfmFonts.mono,
+                                        fontSize = dsp(9f),
+                                        color = if (engActive) accent else Palette.sheetMuted2,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PatchListColumn(
+    presets: List<CatalogPreset>,
+    favorites: Set<String>,
+    activePresetId: String?,
+    accent: Color,
+    cyan: Color,
+    modifier: Modifier = Modifier,
+    onSelectPreset: (CatalogPreset) -> Unit,
+    onToggleFavorite: (CatalogPreset) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    BrowserColumnShell(title = "PATCHES (${presets.size})", modifier = modifier) {
+        if (presets.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                BasicText(
+                    "No patches match the active filters.",
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(12.5f), color = Palette.sheetMuted2, textAlign = TextAlign.Center),
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().testTag("preset-patch-list"),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                items(presets, key = { it.id }) { preset ->
+                    val isSelected = activePresetId == preset.id
+                    val isFav = preset.id in favorites
+                    PatchRowCard(
+                        preset = preset,
+                        selected = isSelected,
+                        isFavorite = isFav,
+                        accent = accent,
+                        cyan = cyan,
+                        onSelect = { onSelectPreset(preset) },
+                        onToggleFavorite = { onToggleFavorite(preset) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PatchRowCard(
+    preset: CatalogPreset,
+    selected: Boolean,
+    isFavorite: Boolean,
+    accent: Color,
+    cyan: Color,
+    onSelect: () -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) accent.copy(alpha = 0.16f) else Palette.sheetRaised.copy(alpha = 0.72f))
+            .border(1.dp, if (selected) accent else Palette.sheetBorder, RoundedCornerShape(9.dp))
+            .clickable(remember { MutableInteractionSource() }, null) { onSelect() }
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .testTag("preset-row-${preset.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BasicText(
+                    preset.name,
+                    Modifier.weight(1f),
+                    style = TextStyle(
+                        fontFamily = RfmFonts.ui,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = dsp(13f),
+                        color = if (selected) accent else Palette.sheetText,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (preset.author.isNotBlank()) {
+                    BasicText(
+                        preset.author,
+                        style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(10.5f), color = Palette.sheetMuted2),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                SmallMetaPill(
+                    text = "#${preset.engineId} ${preset.engineName}",
+                    bg = Color.Black.copy(alpha = 0.28f),
+                    fg = accent,
+                )
+                if (preset.cat2 != Cat2.NONE) {
+                    SmallMetaPill(
+                        text = preset.cat2.label,
+                        bg = cyan.copy(alpha = 0.14f),
+                        fg = cyan,
+                    )
+                }
+                if (preset.wtRefs.isNotEmpty()) {
+                    val wtShort = preset.wtRefs.first().substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
+                    SmallMetaPill(
+                        text = "WT: ${wtShort.ifBlank { "1" }}",
+                        bg = Palette.orange.copy(alpha = 0.15f),
+                        fg = Palette.orange,
+                    )
+                }
+                if (preset.source == PresetSource.SURGE_LOCAL || preset.source == PresetSource.USER) {
+                    SmallMetaPill(
+                        text = preset.source.label,
+                        bg = Color.White.copy(alpha = 0.08f),
+                        fg = Palette.sheetMuted2,
+                    )
+                }
+            }
+        }
+
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isFavorite) Color(0xFFF5B731).copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.22f))
+                .border(
+                    1.dp,
+                    if (isFavorite) Color(0xFFF5B731).copy(alpha = 0.75f) else Palette.sheetBorder,
+                    RoundedCornerShape(8.dp),
+                )
+                .clickable(remember { MutableInteractionSource() }, null) { onToggleFavorite() }
+                .testTag("preset-fav-${preset.id}")
+                .semantics {
+                    contentDescription = if (isFavorite) "Remove ${preset.name} from favorites" else "Add ${preset.name} to favorites"
+                    role = Role.Button
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                if (isFavorite) "★" else "☆",
+                style = TextStyle(
+                    fontFamily = RfmFonts.ui,
+                    fontSize = dsp(15f),
+                    color = if (isFavorite) Color(0xFFF5B731) else Palette.sheetMuted2,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SmallMetaPill(text: String, bg: Color, fg: Color) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(bg)
+            .padding(horizontal = 5.dp, vertical = 2.dp),
+    ) {
+        BasicText(
+            text,
+            style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = fg),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun BrowserColumnShell(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Palette.sheetSurface)
+            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(12.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        BasicText(
+            title,
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(9.5f),
+                letterSpacing = dsp(0.7f),
+                color = Palette.sheetMuted2,
+            ),
+            maxLines = 1,
+        )
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun BrowserSidebarRow(
+    label: String,
+    count: Int,
+    active: Boolean,
+    accent: Color,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (active) accent else Palette.sheetRaised.copy(alpha = 0.65f))
+            .border(1.dp, if (active) accent else Palette.sheetBorder, RoundedCornerShape(7.dp))
+            .clickable(remember { MutableInteractionSource() }, null) { onClick() }
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag(tag)
+            .semantics {
+                this.selected = active
+                role = Role.Tab
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        BasicText(
+            label,
+            Modifier.weight(1f),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(9.3f),
+                color = if (active) Palette.sheetBackground else Palette.sheetText,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(4.dp))
+        BasicText(
+            "$count",
+            style = TextStyle(
+                fontFamily = RfmFonts.mono,
+                fontSize = dsp(9.5f),
+                color = if (active) Palette.sheetBackground else Palette.sheetMuted2,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun CompactSourceStrip(
+    selectedSource: SourceFilter,
+    counts: Map<SourceFilter, Int>,
+    accent: Color,
+    onSelect: (SourceFilter) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        for ((sf, label) in BROWSER_SOURCES) {
+            val active = selectedSource == sf
+            val count = counts[sf] ?: 0
+            CompactChip("$label ($count)", active, accent, "preset-source-${sf.name.lowercase()}") { onSelect(sf) }
+        }
+    }
+}
+
+@Composable
+private fun CompactCat2Strip(
+    selectedCat2: Cat2?,
+    counts: Map<Cat2, Int>,
+    accent: Color,
+    onSelect: (Cat2?) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        CompactChip("ALL (${counts.values.sum()})", selectedCat2 == null, accent, "preset-cat-all") { onSelect(null) }
+        for (c in BROWSER_CAT2_ORDER) {
+            val cnt = counts[c] ?: 0
+            if (cnt > 0 || selectedCat2 == c) {
+                CompactChip("${c.label} ($cnt)", selectedCat2 == c, accent, "preset-cat-${c.name.lowercase()}") {
+                    onSelect(if (selectedCat2 == c) null else c)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactEngineStrip(
+    engines: List<CatalogEngine>,
+    engineCounts: Map<Int, Int>,
+    selectedFamily: WorkstationEngineFamily?,
+    selectedEngineId: Int?,
+    accent: Color,
+    onSelectAll: () -> Unit,
+    onSelectFamily: (WorkstationEngineFamily) -> Unit,
+    onSelectEngine: (Int) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        CompactChip("ALL ENG", selectedFamily == null && selectedEngineId == null, accent, "preset-engine-all", onSelectAll)
+        for (fam in WorkstationEngineFamily.entries) {
+            CompactChip(
+                fam.label.uppercase(),
+                selectedFamily == fam && selectedEngineId == null,
+                accent,
+                "preset-family-${fam.name.lowercase()}",
+            ) { onSelectFamily(fam) }
+        }
+        for (eng in engines) {
+            val cnt = engineCounts[eng.id] ?: 0
+            if (cnt > 0 || selectedEngineId == eng.id) {
+                CompactChip(
+                    "#${eng.id} ${eng.name} ($cnt)",
+                    selectedEngineId == eng.id,
+                    accent,
+                    "preset-engine-${eng.id}",
+                ) { onSelectEngine(eng.id) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactChip(
+    label: String,
+    active: Boolean,
+    accent: Color,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) accent else Palette.sheetSurface)
+            .border(1.dp, if (active) accent else Palette.sheetBorder, RoundedCornerShape(8.dp))
+            .clickable(remember { MutableInteractionSource() }, null) { onClick() }
+            .padding(horizontal = 9.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            label,
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(9.5f),
+                color = if (active) Palette.sheetBackground else Palette.sheetText,
+            ),
+            maxLines = 1,
+        )
+    }
+}

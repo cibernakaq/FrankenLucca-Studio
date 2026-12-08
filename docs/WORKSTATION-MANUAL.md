@@ -1,6 +1,6 @@
-# FrankenLucca Studio Workstation Manual (`2.4.1`)
+# FrankenLucca Studio Workstation Manual (`2.5.0`)
 
-**FrankenLucca Studio** (`2.4.1`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation embedding **FrankenLucca Unleashed (`v2.41`)** + **Google AI Edge `LiteRT 2.4.1` Qualcomm QNN Hexagon HTP** + **Multi-ABI Plugdata (`hvcc`) & Faust `.wasm` MIDI Host**.
+**FrankenLucca Studio** (`2.5.0`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation embedding **FrankenLucca Unleashed (`v2.50`)** + **Universal Multi-Column Preset Browser (`ULP2`/`ULB2`, `21` categories, `.fxp`/`.wt` transcoder, embedded Surge Base + optional `3,563`-patch Full Expansion)** + **Reimplemented Dual-Scene `#53 SURGE v2`** + **Google AI Edge `LiteRT 2.4.1` Qualcomm QNN Hexagon HTP** + **Multi-ABI Plugdata (`hvcc`) & Faust `.wasm` MIDI Host**.
 
 This manual covers every faceplate control (including enlarged **`SEL -/+`** / **`VAL -/+`**, relocated **`2×3` utility deck**, active **OLED Left/Right Side Rails**, `PARAM 8` active `SMAT 40` micro-badges, and fixed proportional **`Cxx% Ryy%`** `VuHealthPill`), **`STEP-1`** knob lock, **Pro Audio & MIDI settings (`Live Concert Mode`, `Velocity curve`, `MPE mode`, `Pitch bend` ±2..±48, `Exclusive/Shared` Oboe, `Buffer bursts`, and `Microphone` Vocoder input)**, **`VOC MIC` / `AUD FILE` (`WAV/MP3/FLAC/OGG`)** Vocoder input, **`Sound Lab`** (7 tabs incl. Hexagon NPU **`Neural-INR`** 32-node WT streaming, **Multi-ABI Plugdata/Faust `.wasm` + `12` procedural examples** in `DSP/AI`, & **`MIXER`** console), **`MIDI Files (.mid)` Studio**, performance surfaces, all **`70` selectable synthesis engines** (`71` total incl. `#1 DIGITAL` — including `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA`), Virtual Carts (`/data/vocoder/`, `/data/soundfonts/`, `/data/midi/`), and verified Android tablet hardware requirements. See also **[Tutorial 11 — Ordered Installation & Setup Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, **[Tutorial 12 — Vocoder Complete Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/12_vocoder_wav_mp3_mic_sidechain_guide.md)**, **[Tutorial 13 — Hexagon NPU AI & `Neural-INR`](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/13_hexagon_npu_neural_inr_ai_guide.md)**, **[Tutorial 14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA`](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/14_mosaic_attractor_spectra_engines_guide.md)**, **[Tutorial 15 — Plugdata (`hvcc`) & Faust `.wasm` MIDI Instruments](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/15_plugdata_hvcc_faust_wasm_guide.md)**, the **[Turbo `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)**.
 
@@ -18,6 +18,10 @@ On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill and the always-v
 | Workstation View (`WS`) | `4×4 RGB Pads` Pro (`PADS`) | Controls View (`CTRL`) |
 | :---: | :---: | :---: |
 | ![Workstation view](images/tablet_ws_home.png) | ![4x4 RGB Pads Pro](images/tablet_pads_4x4.png) | ![Controls view](images/tablet_ctrl_view.png) |
+
+| Universal Multi-Column Preset Browser (`2,722`–`5,644`) | `#53 SURGE v2` Dual-Scene (`Sound Lab › SURGE`) | Sound Lab (`MANUAL`, `Q1–Q4`, `VITALIS`, `DSP/AI`) |
+| :---: | :---: | :---: |
+| ![Preset Browser](images/tablet_preset_browser.png) | ![SURGE v2 Tab](images/tablet_surge_tab.png) | ![Sound Lab](images/tablet_sound_lab.png) |
 
 ---
 
@@ -254,17 +258,17 @@ Open **Controls › MIDI Files (.mid)** or **MIDI & audio › MIDI Files (.mid)*
 
 ---
 
-## 6. Complete 64 Selectable Synthesis Engines (`65` Total Incl. `#1 DIGITAL`)
+## 6. Complete 70 Selectable Synthesis Engines (`71` Total Incl. `#1 DIGITAL`)
 
-Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) to choose any of the **64 selectable FrankenLucca Unleashed engines** across 6 families (**`1,989`** audited preset slots):
+Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) or **Preset Browser (`quick-preset-browser`)** to choose any of the **70 selectable FrankenLucca Unleashed engines** across 6 families (**`2,081` built-in factory presets + `641` embedded Surge Factory / up to `3,563` Expansion `.fxp` patches**):
 
 | Family | Count | Selectable Engines (Name & Firmware ID) |
 | :--- | :---: | :--- |
 | **Analog & Bass** | 15 | `ANALOG` (0), **`VA PRO`** (56 · Tri-VCO / 36 presets), `P5 REV4` (32), `P600` (48), `PROPHET` (24), `RODEO` (44), `MARE` (45), `JUNO` (26), `SEM` (41), `HADES` (42), `CS80` (18), `ACID` (28), **`BS-MONO`** (59), `SUPER` (20), `TRIO` (6) |
 | **FM, PD & Organ** | 7 | `FM6` (12), `FMX` (46), `HYPER8` (55), `TONE` (31), `CZ` (27), `PHASE` (2), `WHEEL` (7) |
-| **Wavetable, Hybrid & Ensemble** | 15 | `WAVE` (29), `DWAVE` (49), `SURGE` (53), **`VITALIS`** (61), `HYBRID` (47), `WSEQ` (17), `VECTOR` (22), `SEEDS` (57), `VPS` (15), `TERRAIN` (21), `STRINGS` (16), `ENSEMB` (43), `ADDTV` (33), `SID` (23), `LOFI` (3) |
-| **Mutable & Physical** | 10 | `PLAITS` (35), `BRAIDS` (38), `ELEM` (36), `RINGS` (37), `BEADS` (39), `PL:LIT` (25), `PHYS` (9), **`PHYS 2`** (51 · incl. Helmholtz `OCARNA` / 32 presets), **`FRODHES`** (58), **`FAUNA`** (62 · 16 species / 32 presets) |
-| **Sample, Granular, Vocal & Noise** | 14 | **`SAMPLE`** (4 · `SAMPLE PRO` 64 presets / `.sf2` + `.sfz`), `ADPCM` (14), `SLICE` (13), `GRAIN` (8), `STRETCH` (30), `GRNSM` (50), `VOICE` (5), `VOX PRO` (52 · 11 tracts), `VOX SING` (54 · 12v + EN/ES `text/*.txt`), **`DRONE`** (19 · 8v polyphonic), **`GRIMM`** (60), `NOISE` (11), **`USER DSP`** (63), **`NOISE PRO`** (64 · 8 algos / 24 presets) |
+| **Wavetable, Hybrid & Ensemble** | 18 | `WAVE` (29), `DWAVE` (49), **`SURGE`** (53 · `v2` Dual-Scene `.fxp`/`.wt`), **`VITALIS`** (61), `HYBRID` (47), `WSEQ` (17), `VECTOR` (22), `SEEDS` (57), `VPS` (15), `TERRAIN` (21), `ATTRACTOR` (69), `SPECTRA` (70), `STRINGS` (16), `ENSEMB` (43), `ADDTV` (33), `SID` (23), `LOFI` (3) |
+| **Mutable & Physical** | 11 | `PLAITS` (35), `BRAIDS` (38), `ELEM` (36), `RINGS` (37), `BEADS` (39), `PL:LIT` (25), `PHYS` (9), **`PHYS 2`** (51 · incl. Helmholtz `OCARNA` / 32 presets), **`FRODHES`** (58), `SCANNED` (66), **`FAUNA`** (62 · 16 species / 32 presets) |
+| **Sample, Granular, Vocal, Neural & Noise** | 17 | **`SAMPLE`** (4 · `SAMPLE PRO` 64 presets / `.sf2` + `.sfz`), `ADPCM` (14), `SLICE` (13), `GRAIN` (8), `STRETCH` (30), `GRNSM` (50), `MOSAIC` (68), `VOICE` (5), `VOX PRO` (52 · 11 tracts), `VOX SING` (54 · 12v + EN/ES `text/*.txt`), `PULSAR` (65), **`DRONE`** (19 · 8v polyphonic), **`GRIMM`** (60), `NOISE` (11), **`USER DSP`** (63 · Plugdata/Faust `.wasm`), `NEURAL` (67), **`NOISE PRO`** (64 · 8 algos / 24 presets) |
 | **Drums & Percussion** | 3 | `DRUM` (10), `DRUM-X` (34), `HEX` (40) |
 
 ### Highlighted Engines
@@ -298,9 +302,10 @@ FrankenLucca Studio maps Virtual Carts (`fs1`) to your shared Android Storage Ac
   └── p600/         <-- Prophet-600 .syx patches
 ```
 
-### Auto-Sync, Surge Data Pack 1 & SoundFont `CC0 1.0` Data Pack 2
-- **Data Pack 1 (`felucca_unleashed-surge_data_pack.zip`):** Copy `presets/*.u1p`, `wavetables/*.wt`, and `tunings/*.scl`/`*.kbm` into the corresponding folders above. At boot or foreground resume, `fs1_sync` scans new files in the background with strict content/signature deduplication. To rescan manually, go to **`SAVE > FILES`**, pick **`PRST`** or **`WTAB`**, highlight **`* [SYNC ALL]`**, and press **`LOAD`**.
-- **Data Pack 2 (`felucca_unleashed-soundfont_pack.zip`) & Optional `gm_default.sf2`:** Copy the `19` `CC0 1.0` `.sf2` banks (`soundfonts/*.sf2`) into **`/data/soundfonts/`** (`<Selected_Folder>/RemoteFM1/data/frankenlucca_unleashed/soundfonts/` or `/sdcard/Documents/felucca_unleashed/soundfonts/`), and optionally copy `samples/*` (`GrandPiano.sfz`, `ChamberStrings.sfz`, `Ocarina.sfz` + `.wav` audio) into **`/data/samples/`**. Selecting presets `12..63` on **`#12 SAMPLE`** (`SET = SF2/Z`) auto-loads the matching `.sf2` directly from `/data/soundfonts/` (or load any `.sf2`/`.sfz` manually in **`SAVE > FILES > SAMP`**). For full 128-program accompaniment in **Hybrid `4 Synth + 12 GM Bus`** mode, drop a custom GM SoundFont named **`/data/soundfonts/gm_default.sf2`** into `soundfonts/`; when absent, both `#12 SAMPLE` and the GM Backing Bus fall back seamlessly to Data Pack 2 `.sf2` banks + built-in CC0 waveforms. See **[Tutorial 11 — Ordered Installation & Setup Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**.
+### Universal Preset Browser, Embedded Surge Base Pack, Full Expansion & SoundFont Pack
+- **Bundled Surge Base Pack (`assets/packs/felucca_unleashed-surge_data_pack.zip`, `3.27 MiB`):** Pre-embedded in Studio `2.5.0` and extracted non-blockingly on first launch (**`641`** Surge XT Factory `.u2p` patches, **`221`** `"vawt"` `.wt` tables, **`2,081`**-preset catalog across all `70` engines, `6` tunings, `14` lyric files).
+- **Optional Full Expansion Pack (`felucca_unleashed-surge_full_expansion_pack.zip`, `29.04 MiB`) & Folder Mount:** Inside **Preset Browser**, tap **`Download Full Pack`**, import a local `.zip`, or **`Mount Original Surge Folder`** (`resources/data` via SAF) to unlock all **`3,563`** patches + **`1,097`** `.wt` + **`200`** tunings and stream arbitrary `.fxp` / `.wt` files over `ED_CRV ops 83 & 84`.
+- **SoundFont `CC0 1.0` Pack (`felucca_unleashed-soundfont_pack.zip`) & Optional `gm_default.sf2`:** Copy the `19` `CC0 1.0` `.sf2` banks (`soundfonts/*.sf2`) into **`/data/soundfonts/`** (`<Selected_Folder>/RemoteFM1/data/frankenlucca_unleashed/soundfonts/` or `/sdcard/Documents/felucca_unleashed/soundfonts/`), and optionally copy `samples/*` (`GrandPiano.sfz`, `ChamberStrings.sfz`, `Ocarina.sfz` + `.wav` audio) into **`/data/samples/`**. Selecting presets `12..63` on **`#12 SAMPLE`** (`SET = SF2/Z`) auto-loads the matching `.sf2` directly from `/data/soundfonts/` (or load any `.sf2`/`.sfz` manually in **`SAVE > FILES > SAMP`**). For full 128-program accompaniment in **Hybrid `4 Synth + 12 GM Bus`** mode, drop a custom GM SoundFont named **`/data/soundfonts/gm_default.sf2`** into `soundfonts/`; when absent, both `#12 SAMPLE` and the GM Backing Bus fall back seamlessly to Data Pack 2 `.sf2` banks + built-in CC0 waveforms. See **[Tutorial 11 — Ordered Installation & Setup Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**.
 
 ---
 

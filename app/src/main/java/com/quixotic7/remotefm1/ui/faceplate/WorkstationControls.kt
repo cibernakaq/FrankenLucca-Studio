@@ -293,7 +293,12 @@ fun WorkstationQuickNavBar(
     ui: FaceplateUi,
     scale: Float,
     modifier: Modifier = Modifier,
+    onOpenPresetBrowser: () -> Unit = {
+        ui.presetBrowserPackExpanded = false
+        ui.presetBrowserOpen = true
+    },
 ) {
+    val haptic = LocalHapticFeedback.current
     val fontSize = max(9f, 11.5f * scale)
     val corner = RoundedCornerShape(12.dp)
     Row(
@@ -323,6 +328,36 @@ fun WorkstationQuickNavBar(
             tag = "quick-presets",
             modifier = Modifier.weight(1f).fillMaxHeight(),
         )
+        Box(
+            Modifier
+                .weight(0.68f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (ui.presetBrowserOpen) theme.hi.color else theme.bed.color.copy(alpha = 0.72f))
+                .border(1.dp, theme.led.color.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onOpenPresetBrowser()
+                }
+                .testTag("quick-preset-browser")
+                .semantics { contentDescription = "Open Universal Preset and Surge Browser"; role = Role.Button },
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                "PRST",
+                Modifier.padding(horizontal = 3.dp),
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = dsp(fontSize * 0.86f),
+                    letterSpacing = dsp(fontSize * 0.04f),
+                    color = theme.led.color,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize * 0.90f)),
+            )
+        }
     }
 }
 

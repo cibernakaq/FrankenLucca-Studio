@@ -78,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.quixotic7.remotefm1.preset.PresetCatalog
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Theme
@@ -185,6 +186,7 @@ private enum class SoundLabSection(val label: String, val tag: String) {
     MB_NEURAL("MB/NN", "soundlab-tab-mbnn"),
     DSP_AI("DSP/AI", "soundlab-tab-dspai"),
     MIXER_BUS("MIXER", "soundlab-tab-mixer"),
+    SURGE_XT("SURGE", "soundlab-tab-surge"),
 }
 
 private enum class VitalisEditorMode(val label: String, val tag: String) {
@@ -306,6 +308,7 @@ fun SoundLabPanel(
         feed.sysexToFirmware(WorkstationSysEx.sceneMatrixGet())
         feed.sysexToFirmware(WorkstationSysEx.userDspGet(trk))
         feed.sysexToFirmware(WorkstationSysEx.midiGmQuery())
+        feed.sysexToFirmware(PresetCatalog.buildOp84QueryFrame(trk))
     }
 
     val v090 = ui.v090State
@@ -489,6 +492,7 @@ fun SoundLabPanel(
             SoundLabSection.MB_NEURAL -> MbSplitterNeuralPanel(ui = ui, feed = feed)
             SoundLabSection.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)
             SoundLabSection.MIXER_BUS -> MixerBusPanel(ui = ui, feed = feed)
+            SoundLabSection.SURGE_XT -> SurgeXtScenePanel(ui = ui, feed = feed)
         }
     }
 }

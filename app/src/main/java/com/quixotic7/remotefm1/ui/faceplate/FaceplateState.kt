@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import com.quixotic7.remotefm1.preset.PresetSysExReply
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -667,6 +668,48 @@ data class TrackMixerUiState(
     val soloMask: Int = 0,
     val filterTopology: Int = 0, // 0=SER, 1=PAR, 2=SPLIT
 )
+
+/** Live per-oscillator state for `#53 SURGE XT v2` (`ED_CRV op 84`). */
+data class Surge2OscUiState(
+    val type: Int = 0,      // 0..11 (SG2_CLAS..SG2_AUDIOIN)
+    val active: Boolean = true,
+    val level: Int = 100,   // 0..127
+    val pitch: Int = 0,     // -48..48 semitones
+)
+
+/** Live per-scene state for `#53 SURGE XT v2` (`ED_CRV op 84`). */
+data class Surge2SceneUiState(
+    val oscs: List<Surge2OscUiState> = listOf(
+        Surge2OscUiState(type = 0, active = true, level = 100, pitch = 0),
+        Surge2OscUiState(type = 0, active = false, level = 0, pitch = 0),
+        Surge2OscUiState(type = 0, active = false, level = 0, pitch = 0),
+    ),
+    val flt1Type: Int = 0,     // 0..10 (SG2_FLT_*)
+    val flt1Cutoff: Int = 96,  // 0..127
+    val flt1Res: Int = 16,     // 0..127
+    val wsType: Int = 0,       // 0..5 (SG2_WS_*)
+    val wsDrive: Int = 0,      // 0..127
+    val wtSlot0: Int = -1,     // -1 if unbound
+    val wtName0: String = "",
+)
+
+/** Live `#53 SURGE XT v2` Dual-Scene inspector state (`ED_CRV op 84`). */
+data class Surge2InspectUiState(
+    val trk: Int = 0,
+    val sx2Active: Boolean = false,
+    val sceneMode: Int = 0,    // 0=Single, 1=Dual, 2=KeySplit, 3=ChSplit
+    val splitKey: Int = 60,    // 0..127
+    val sceneMix: Int = 64,    // 0..127
+    val selectedScene: Int = 0, // 0=A, 1=B
+    val sceneA: Surge2SceneUiState = Surge2SceneUiState(),
+    val sceneB: Surge2SceneUiState = Surge2SceneUiState(),
+    val synced: Boolean = false,
+) {
+    fun scene(idx: Int): Surge2SceneUiState = if ((idx and 1) == 0) sceneA else sceneB
+
+    fun withScene(idx: Int, next: Surge2SceneUiState): Surge2InspectUiState =
+        if ((idx and 1) == 0) copy(sceneA = next) else copy(sceneB = next)
+}
 
 /** Live 16-Channel GM Backing Bus summary state (`ED_CRV op 125 sub 3`). */
 data class GmBusUiState(
@@ -2474,6 +2517,11 @@ class FaceplateUi {
         get() = liveEngineId
         set(value) { liveEngineId = value }
     var enginePickerOpen by mutableStateOf(false)
+    var presetBrowserOpen by mutableStateOf(false)
+    var presetBrowserPackExpanded by mutableStateOf(false)
+    var activePresetId by mutableStateOf<String?>(null)
+    var activePresetName by mutableStateOf("")
+    var surge2State by mutableStateOf(Surge2InspectUiState())
     var modGridOpen by mutableStateOf(false)
     var soundLabOpen by mutableStateOf(false)
     var soundLabStartTab by mutableIntStateOf(0)
@@ -2799,6 +2847,106 @@ class FaceplateUi {
         }
     }
 
+    /** Applies a decoded `ED_CRV op 83` / `op 84` Surge XT & preset-library reply. */
+    fun applyPresetSysExReply(reply: PresetSysExReply) {
+        when (reply) {
+            is PresetSysExReply.Op84Summary -> {
+                val curA = surge2State.sceneA
+                val curB = surge2State.sceneB
+                val nextAOscs = List(3) { idx ->
+                    val old = curA.oscs.getOrElse(idx) { Surge2OscUiState() }
+                    old.copy(type = reply.sceneAOscTypes.getOrElse(idx) { old.type }.coerceIn(0, 11))
+                }
+                val nextBOscs = List(3) { idx ->
+                    val old = curB.oscs.getOrElse(idx) { Surge2OscUiState() }
+                    old.copy(type = reply.sceneBOscTypes.getOrElse(idx) { old.type }.coerceIn(0, 11))
+                }
+                surge2State = surge2State.copy(
+                    trk = reply.track.coerceIn(0, 3),
+                    sx2Active = reply.sx2Active,
+                    sceneMode = reply.sceneMode.coerceIn(0, 3),
+                    splitKey = reply.splitKey.coerceIn(0, 127),
+                    sceneMix = reply.sceneMix.coerceIn(0, 127),
+                    sceneA = curA.copy(
+                        oscs = nextAOscs,
+                        flt1Type = reply.sceneAFlt1Type.coerceIn(0, 10),
+                        flt1Cutoff = reply.sceneAFlt1Cutoff.coerceIn(0, 127),
+                        flt1Res = reply.sceneAFlt1Res.coerceIn(0, 127),
+                        wtSlot0 = reply.wtSlotA0,
+                    ),
+                    sceneB = curB.copy(
+                        oscs = nextBOscs,
+                        wtSlot0 = reply.wtSlotB0,
+                    ),
+                    synced = true,
+                )
+            }
+            is PresetSysExReply.Op84SetFieldAck -> {
+                if (!reply.ok) return
+                var next = surge2State.copy(
+                    trk = reply.track.coerceIn(0, 3),
+                    sx2Active = reply.sx2Active,
+                    synced = true,
+                )
+                val fid = reply.fieldId
+                val v = reply.rawValue
+                when (fid) {
+                    0 -> next = next.copy(sceneMode = v.coerceIn(0, 3))
+                    1 -> next = next.copy(splitKey = v.coerceIn(0, 127))
+                    2 -> next = next.copy(sceneMix = v.coerceIn(0, 127))
+                    3 -> next = next.copy(sx2Active = v != 0)
+                    in 16..55 -> {
+                        val s = (fid - 16) / 20
+                        val f = (fid - 16) % 20
+                        val curSc = next.scene(s)
+                        val updatedSc = when (f) {
+                            1 -> curSc.copy(flt1Type = v.coerceIn(0, 10))
+                            2 -> curSc.copy(flt1Cutoff = v.coerceIn(0, 127))
+                            3 -> curSc.copy(flt1Res = v.coerceIn(0, 127))
+                            10 -> curSc.copy(wsType = v.coerceIn(0, 5))
+                            11 -> curSc.copy(wsDrive = v.coerceIn(0, 127))
+                            else -> curSc
+                        }
+                        next = next.withScene(s, updatedSc)
+                    }
+                    in 56..127 -> {
+                        val so = (fid - 56) / 12
+                        val p = (fid - 56) % 12
+                        val s = so / 3
+                        val o = so % 3
+                        val curSc = next.scene(s)
+                        val curOsc = curSc.oscs.getOrElse(o) { Surge2OscUiState() }
+                        val updatedOsc = when (p) {
+                            0 -> curOsc.copy(type = v.coerceIn(0, 11))
+                            1 -> curOsc.copy(active = v != 0)
+                            2 -> curOsc.copy(level = v.coerceIn(0, 127))
+                            3 -> curOsc.copy(pitch = (v - 48).coerceIn(-48, 48))
+                            else -> curOsc
+                        }
+                        val nextOscs = curSc.oscs.toMutableList().apply { set(o, updatedOsc) }
+                        next = next.withScene(s, curSc.copy(oscs = nextOscs))
+                    }
+                }
+                surge2State = next
+            }
+            is PresetSysExReply.Op83LibLoadAck -> {
+                if (reply.ok) {
+                    activePart = reply.track.coerceIn(0, 3)
+                    liveEngineId = reply.engineId
+                }
+            }
+            is PresetSysExReply.Op83BindWtAck -> {
+                if (reply.ok) {
+                    val curSc = surge2State.scene(reply.scene)
+                    if (reply.osc == 0) {
+                        surge2State = surge2State.withScene(reply.scene, curSc.copy(wtSlot0 = reply.cacheSlot))
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
     /** Clears live firmware telemetry when a core unloads or switches. */
     fun clearWorkstationTelemetry() {
         for (i in 0 until slotTelem.size) {
@@ -2809,6 +2957,7 @@ class FaceplateUi {
         }
         v090State = V090WorkstationState()
         vaproTriVco = VaproTriVcoUiState()
+        surge2State = Surge2InspectUiState()
         compareHasA = false
         compareShowingA = false
         telemArmed = false

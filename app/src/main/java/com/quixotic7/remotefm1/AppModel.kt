@@ -156,6 +156,9 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         private set
     /** (E: ain1, iOS c47ac4f) the firmware's audio input */
     val audioIn by lazy { AudioInput(ctx, engine, prefs) }
+    /** (Batch 4A) Unified 70-engine + Surge XT + User preset catalog & bundled data pack installer */
+    val presetCatalog by lazy { com.quixotic7.remotefm1.preset.PresetCatalog.android(ctx) }
+    val dataPackInstaller by lazy { com.quixotic7.remotefm1.preset.BundledDataPackInstaller.android(ctx, presetCatalog) }
     var message by mutableStateOf("")
         private set
     /** the output picked, as a kind (AudioRoute.AUTO, SPEAKER, HEADPHONES, BLUETOOTH, USB); USB is never saved */
@@ -262,6 +265,9 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         mirrorSync()
         com.quixotic7.remotefm1.folder.RemoteFolderNative.start()       // (the native file API follows the folder)
         com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(ctx)     // (a Fantasy CFW's RemoteFM1 folder)
+        dataPackInstaller.ensureBasePackAsync(sendSysEx = { frame ->
+            if (booted == "frankenlucca") sendWorkstationSysEx(frame) else false
+        })
         val r = fw.resolveSelection(options.core, CoreRef.fromJson(prefs.getString(KEY_CORE_REF, null)), prefs.getString(KEY_CORE, null))
         selected = r?.key ?: ""
         fallbackNote = r?.note ?: ""
@@ -575,6 +581,9 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         midi.onCoreCartRunningChanged(isRemoteCart)
         midi.feed.resetWorkstationTelemetry()
         midi.syncFirmwareMidiPerfSettings()
+        if (selected == "frankenlucca" && dataPackInstaller.status().basePackInstalled) {
+            sendWorkstationSysEx(com.quixotic7.remotefm1.preset.PresetCatalog.buildFs1RescanSysEx())
+        }
         message = listOf(fallbackNote, note).filter { it.isNotEmpty() }.joinToString(" ")
         return true
     }

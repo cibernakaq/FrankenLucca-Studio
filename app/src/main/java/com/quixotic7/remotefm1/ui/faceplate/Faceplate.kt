@@ -71,7 +71,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.quixotic7.remotefm1.AppModel
 import com.quixotic7.remotefm1.RfmEngine
+import com.quixotic7.remotefm1.preset.BundledDataPackInstaller
+import com.quixotic7.remotefm1.preset.PresetCatalog
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Skin
@@ -92,7 +95,10 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                   modifier: Modifier = Modifier, kind: FaceplateLayout.Kind? = null, chrome: Boolean = true,
                   poll: Boolean = true, onWord: (() -> Unit)? = null, openSheet: () -> Unit = {},
                   openSoundLab: (() -> Unit)? = null, skin: Skin? = null, chipText: () -> String = { chip.text },
-                  onOpenModSlot: ((Int) -> Unit)? = null) {
+                  onOpenModSlot: ((Int) -> Unit)? = null,
+                  presetCatalog: PresetCatalog? = null,
+                  dataPackInstaller: BundledDataPackInstaller? = null,
+                  onOpenPresetBrowser: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     LaunchedEffect(feed) {
@@ -214,11 +220,38 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                 ui.openModSlot(slotIdx, feed)
             }
         }
+        val openPresetBrowserAction: () -> Unit = {
+            if (onOpenPresetBrowser != null) {
+                onOpenPresetBrowser()
+            } else {
+                ui.presetBrowserPackExpanded = false
+                ui.presetBrowserOpen = true
+            }
+        }
         Crossfade(ui.page, animationSpec = tween(250), label = "page") { page ->
             when (page) {
-                FaceplateUi.Page.FULL -> FullView(feed, ui, theme, chip, chipText, k, w, h, chrome, onWord, openSheet, openSoundLab, openModSlotAction)
+                FaceplateUi.Page.FULL -> FullView(feed, ui, theme, chip, chipText, k, w, h, chrome, onWord, openSheet, openSoundLab, openModSlotAction, openPresetBrowserAction)
                 FaceplateUi.Page.CONTROLS -> ControlsView(feed, ui, theme, chip, chipText, w, h, chrome, onWord, openSheet, openModSlotAction)
             }
+        }
+        if (ui.presetBrowserOpen) {
+            val resolvedCatalog = remember(presetCatalog, ctx) {
+                presetCatalog ?: AppModel.peek()?.presetCatalog ?: PresetCatalog.android(ctx)
+            }
+            val resolvedInstaller = remember(dataPackInstaller, resolvedCatalog, ctx) {
+                dataPackInstaller ?: AppModel.peek()?.dataPackInstaller ?: BundledDataPackInstaller.android(ctx, resolvedCatalog)
+            }
+            PresetBrowserOverlay(
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                catalog = resolvedCatalog,
+                installer = resolvedInstaller,
+                onDismiss = {
+                    ui.presetBrowserOpen = false
+                    ui.presetBrowserPackExpanded = false
+                },
+            )
         }
     }
 }
@@ -690,7 +723,8 @@ internal fun resolveWorkstationSourceDims(feed: PanelFeed): Pair<Int, Int> =
 private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChip, chipText: () -> String,
                      kind: FaceplateLayout.Kind, w: Float, h: Float, chrome: Boolean, onWord: (() -> Unit)?,
                      openSheet: () -> Unit, openSoundLab: (() -> Unit)? = null,
-                     onOpenModSlot: (Int) -> Unit = { slotIdx -> ui.openModSlot(slotIdx, feed) }) {
+                     onOpenModSlot: (Int) -> Unit = { slotIdx -> ui.openModSlot(slotIdx, feed) },
+                     onOpenPresetBrowser: () -> Unit = { ui.presetBrowserPackExpanded = false; ui.presetBrowserOpen = true }) {
     val animatedScale by animateFloatAsState(DisplayScalePrefs.sanitize(ui.displayScale), tween(160), label = "displayScale")
     val keysAndWheelsHidden = ui.effectiveHideKeysAndWheels
     val (srcW, srcH) = resolveWorkstationSourceDims(feed)
@@ -726,6 +760,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
             ui = ui,
             scale = s,
             modifier = Modifier.place(m.rect(L.quickNav)),
+            onOpenPresetBrowser = onOpenPresetBrowser,
         )
         L.utilityDeck?.let { utilRect ->
             WorkstationUtilityGrid(

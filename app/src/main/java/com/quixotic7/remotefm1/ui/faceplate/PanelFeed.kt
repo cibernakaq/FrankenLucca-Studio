@@ -29,6 +29,8 @@ import com.quixotic7.remotefm1.cart.CoreCartTransport
 import com.quixotic7.remotefm1.midi.MidiSettings
 import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.midi.VelocityCurve
+import com.quixotic7.remotefm1.preset.PresetCatalog
+import com.quixotic7.remotefm1.preset.PresetSysExReply
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -140,6 +142,7 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
     var v090Enabled: Boolean = false
     var onReply: ((WorkstationSysExReply) -> Unit)? = null
     var onMidiFileReply: ((WorkstationSysExReply) -> Unit)? = null
+    var onPresetReply: ((PresetSysExReply) -> Unit)? = null
     var telemUpdates: Int = 0
         private set
     var v090Updates: Int = 0
@@ -244,7 +247,21 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
         var gotTelem = false
         val msgs = takeSysEx()
         for (msg in msgs) {
-            val reply = parseWorkstationSysExReply(msg) ?: continue
+            val reply = parseWorkstationSysExReply(msg)
+            if (reply == null) {
+                val presetReply = PresetCatalog.parseOp83Or84Reply(msg)
+                if (presetReply != null) {
+                    telemUi?.applyPresetSysExReply(presetReply)
+                    if ((presetReply is PresetSysExReply.Op83LibLoadAck && presetReply.ok) ||
+                        (presetReply is PresetSysExReply.Op83StreamCommitAck && presetReply.ok)
+                    ) {
+                        dirty = true
+                        v090Dirty = true
+                    }
+                    onPresetReply?.invoke(presetReply)
+                }
+                continue
+            }
             telemUi?.applyWorkstationReply(reply)
             when (reply) {
                 is WorkstationSysExReply.Telemetry -> {
