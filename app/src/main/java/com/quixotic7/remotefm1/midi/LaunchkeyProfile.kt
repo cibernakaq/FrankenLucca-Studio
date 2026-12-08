@@ -19,6 +19,15 @@ object LaunchkeyProfile {
     const val ENCODER_CC_START = 21
     const val ENCODER_CC_END = 28
 
+    const val FADER_CC_START = 5
+    const val FADER_CC_END = 13
+    const val FADER_COUNT = 9
+
+    const val FADER_BUTTON_CC_START = 37
+    const val FADER_BUTTON_CC_END = 45
+
+    const val CC_TOUCH_CHANNEL = 15 // 0xBE (Channel 15, 1-based)
+
     const val MACRO_CC_START = 56
     const val MACRO_CC_END = 63
     const val MACRO_CC_OFFSET = MACRO_CC_START - ENCODER_CC_START // +35
@@ -26,12 +35,69 @@ object LaunchkeyProfile {
     const val CC_TRANSPORT_PLAY = 115
     const val CC_TRANSPORT_STOP = 116
     const val CC_TRANSPORT_REC = 117
+    const val CC_TRANSPORT_LOOP = 118
+
+    const val CC_TRACK_NEXT = 102
+    const val CC_TRACK_PREV = 103
+    const val CC_SCENE_LAUNCH = 104
+    const val CC_FUNCTION = 105
+    const val CC_ALT_TRACK_NEXT = 106
+    const val CC_ALT_TRACK_PREV = 107
+
+    const val CC_PAGE_UP = 51
+    const val CC_PAGE_DOWN = 52
+    const val CC_PAD_BANK_UP = 66
+    const val CC_PAD_BANK_DOWN = 67
+    const val CC_SHIFT = 63
+    const val CC_CAPTURE_MIDI = 74
+    const val CC_QUANTISE = 75
+    const val CC_METRONOME = 76
+    const val CC_UNDO = 77
 
     const val CC_SNAPSHOT_START = 104
     const val CC_SNAPSHOT_END = 107
     const val CC_FELUCCA_ARP_SNAPSHOT = 90
 
+    const val FEATURE_CH_STATUS = 0xB6
+    const val FEATURE_CC_RELATIVE_ENCODERS = 0x45
+    const val FEATURE_CC_TOUCH_EVENTS = 0x47
+    const val FEATURE_CC_EXT_FEEDBACK = 0x73
+
     val MACRO_NAMES = listOf("TIMB", "ENV", "FILT", "CHAR", "MOTN", "SPAC", "DRIV", "PTCH")
+    val GLOBAL_SEND_NAMES = listOf("REVERB", "DELAY", "SCN MIX", "TEMPO", "VOC MIX")
+
+    /** Configurable Launchkey MK4 DAW CC map so firmware variants can be recalibrated without code changes. */
+    data class LaunchkeyDawCcMap(
+        val faderStartCc: Int = FADER_CC_START,
+        val faderCount: Int = FADER_COUNT,
+        val faderButtonStartCc: Int = FADER_BUTTON_CC_START,
+        val encoderStartCc: Int = ENCODER_CC_START,
+        val trackPrevCc: Int = CC_TRACK_PREV,
+        val trackNextCc: Int = CC_TRACK_NEXT,
+        val altTrackPrevCc: Int? = CC_ALT_TRACK_PREV,
+        val altTrackNextCc: Int? = CC_ALT_TRACK_NEXT,
+        val pageUpCc: Int = CC_PAGE_UP,
+        val pageDownCc: Int = CC_PAGE_DOWN,
+        val padBankUpCc: Int = CC_PAD_BANK_UP,
+        val padBankDownCc: Int = CC_PAD_BANK_DOWN,
+        val sceneLaunchCc: Int = CC_SCENE_LAUNCH,
+        val functionCc: Int = CC_FUNCTION,
+        val shiftCc: Int? = CC_SHIFT,
+        val captureMidiCc: Int = CC_CAPTURE_MIDI,
+        val quantiseCc: Int = CC_QUANTISE,
+        val metronomeCc: Int = CC_METRONOME,
+        val undoCc: Int = CC_UNDO,
+        val playCc: Int = CC_TRANSPORT_PLAY,
+        val stopCc: Int = CC_TRANSPORT_STOP,
+        val recordCc: Int = CC_TRANSPORT_REC,
+        val loopCc: Int = CC_TRANSPORT_LOOP,
+    )
+
+    @Volatile var dawCcMap: LaunchkeyDawCcMap = LaunchkeyDawCcMap()
+
+    fun resetDawCcMap() {
+        dawCcMap = LaunchkeyDawCcMap()
+    }
 
     private val LK_MK4_REGEX = Regex("(?:\\blk\\s*[-_]?\\s*mk\\s*4\\b|lkmk4)", RegexOption.IGNORE_CASE)
 
@@ -233,6 +299,117 @@ object LaunchkeyProfile {
     /** Launchkey MK4 DAW Mode disable handshake (`9F 0C 00`). */
     fun disableDawMode(): ByteArray = byteArrayOf(0x9F.toByte(), 0x0C.toByte(), 0x00.toByte())
 
+    /**
+     * Launchkey MK4 Channel 7 (`0xB6`) Feature Control CCs enabling External Pad/Button Feedback (`CC 0x73`)
+     * and Continuous Control Touch Events (`CC 0x47`) upon DAW Mode activation.
+     */
+    fun buildFeatureControlCcs(enable: Boolean = true): List<ByteArray> {
+        val v = (if (enable) 0x7F else 0x00).toByte()
+        val ch7 = FEATURE_CH_STATUS.toByte()
+        return listOf(
+            byteArrayOf(ch7, FEATURE_CC_EXT_FEEDBACK.toByte(), v),
+            byteArrayOf(ch7, FEATURE_CC_TOUCH_EVENTS.toByte(), v),
+        )
+    }
+
+    /**
+     * Launchkey MK4 Channel 7 (`0xB6`) Feature Control CC enabling Relative Encoder Mode (`CC 0x45` / `69`).
+     * Value `0x7F` switches encoders on the DAW port to 2's complement relative detents (`REL2C`); `0x00` restores absolute.
+     */
+    fun buildRelativeEncoderModeCc(enable: Boolean = true): ByteArray = byteArrayOf(
+        FEATURE_CH_STATUS.toByte(),
+        FEATURE_CC_RELATIVE_ENCODERS.toByte(),
+        (if (enable) 0x7F else 0x00).toByte(),
+    )
+
+    /** Maps a DAW-mode pad MIDI note (`96..103`, `112..119`) back to logical pad index `0..15`, or null. */
+    fun padIndexForDawNote(note: Int): Int? {
+        val idx = DAW_PAD_NOTE_IDS.indexOf(note)
+        return if (idx >= 0) idx else null
+    }
+
+    /** Decodes Channel 15 (`0xBE`) Launchkey MK4 capacitive touch events for faders (`0x05..0x0D`) & encoders (`0x15..0x1C`). */
+    fun decodeDawTouch(
+        cc: Int,
+        value: Int,
+        rawCh: Int,
+        ccMap: LaunchkeyDawCcMap = dawCcMap,
+    ): Action.ControlTouch? {
+        if (rawCh != CC_TOUCH_CHANNEL) return null
+        val touched = value >= 64
+        if (cc in ccMap.faderStartCc until (ccMap.faderStartCc + ccMap.faderCount)) {
+            return Action.ControlTouch(TouchControlKind.FADER, cc - ccMap.faderStartCc, touched)
+        }
+        if (cc in ccMap.encoderStartCc until (ccMap.encoderStartCc + 8)) {
+            return Action.ControlTouch(TouchControlKind.ENCODER, cc - ccMap.encoderStartCc, touched)
+        }
+        return null
+    }
+
+    /** Decodes Launchkey MK4 9-fader DAW bank (`CC 5` Master, `CC 6..9` T1..T4 Vol, `CC 10..13` Global Sends). */
+    fun decodeFaderCc(
+        cc: Int,
+        value: Int,
+        effectiveCh: Int,
+        ccMap: LaunchkeyDawCcMap = dawCcMap,
+    ): Action? {
+        val idx = cc - ccMap.faderStartCc
+        if (idx !in 0 until ccMap.faderCount) return null
+        return when (idx) {
+            0 -> Action.MasterVolume(value = value, channel = effectiveCh)
+            in 1..4 -> Action.TrackVolume(trackIndex = idx - 1, value = value, channel = effectiveCh)
+            5 -> Action.GlobalSend(kind = GlobalSendKind.REVERB, value = value, channel = effectiveCh)
+            6 -> Action.GlobalSend(kind = GlobalSendKind.DELAY, value = value, channel = effectiveCh)
+            7 -> Action.GlobalSend(kind = GlobalSendKind.SCENE_MIX, value = value, channel = effectiveCh)
+            8 -> Action.GlobalSend(kind = GlobalSendKind.TEMPO_BPM, value = value, channel = effectiveCh)
+            else -> null
+        }
+    }
+
+    /** Decodes Launchkey MK4 fader buttons (`CC 37..45` -> `index 0..8`). */
+    fun decodeFaderButtonCc(
+        cc: Int,
+        value: Int,
+        effectiveCh: Int,
+        ccMap: LaunchkeyDawCcMap = dawCcMap,
+    ): Action.FaderButton? {
+        val idx = cc - ccMap.faderButtonStartCc
+        if (idx !in 0 until ccMap.faderCount) return null
+        return Action.FaderButton(index = idx, down = value >= 64, channel = effectiveCh)
+    }
+
+    /** Decodes Launchkey MK4 DAW navigation, bank, workflow, and transport CCs via [ccMap]. */
+    fun decodeDawNavOrTransportCc(
+        cc: Int,
+        value: Int,
+        rawCh: Int,
+        ccMap: LaunchkeyDawCcMap = dawCcMap,
+    ): Action? {
+        val down = value >= 64
+        return when (cc) {
+            ccMap.playCc -> Action.Transport(TransportCommand.PLAY, down = down, value = value)
+            ccMap.stopCc -> Action.Transport(TransportCommand.STOP, down = down, value = value)
+            ccMap.recordCc -> Action.Transport(TransportCommand.REC, down = down, value = value)
+            ccMap.loopCc -> Action.NavButton(NavCommand.LOOP, down = down, value = value)
+            ccMap.trackPrevCc -> Action.NavButton(NavCommand.TRACK_PREV, down = down, value = value)
+            ccMap.trackNextCc -> Action.NavButton(NavCommand.TRACK_NEXT, down = down, value = value)
+            ccMap.altTrackPrevCc -> Action.NavButton(NavCommand.TRACK_PREV, down = down, value = value)
+            ccMap.altTrackNextCc -> Action.NavButton(NavCommand.TRACK_NEXT, down = down, value = value)
+            ccMap.pageUpCc -> Action.NavButton(NavCommand.PAGE_UP, down = down, value = value)
+            ccMap.pageDownCc -> Action.NavButton(NavCommand.PAGE_DOWN, down = down, value = value)
+            ccMap.padBankUpCc -> Action.NavButton(NavCommand.PAD_BANK_UP, down = down, value = value)
+            ccMap.padBankDownCc -> Action.NavButton(NavCommand.PAD_BANK_DOWN, down = down, value = value)
+            ccMap.sceneLaunchCc -> Action.NavButton(NavCommand.SCENE_LAUNCH, down = down, value = value)
+            ccMap.functionCc -> Action.NavButton(NavCommand.FUNCTION, down = down, value = value)
+            ccMap.captureMidiCc -> Action.NavButton(NavCommand.CAPTURE_MIDI, down = down, value = value)
+            ccMap.quantiseCc -> Action.NavButton(NavCommand.QUANTISE, down = down, value = value)
+            ccMap.metronomeCc -> Action.NavButton(NavCommand.METRONOME, down = down, value = value)
+            ccMap.undoCc -> Action.NavButton(NavCommand.UNDO, down = down, value = value)
+            ccMap.shiftCc -> if (rawCh == 16) Action.NavButton(NavCommand.SHIFT, down = down, value = value) else null
+            else -> null
+        }
+    }
+
     /** Maps logical pad index `0..15` to either DAW note ID (`96..103`, `112..119`) or sequential `0..15`. */
     fun padIdForIndex(index: Int, useDawNoteIds: Boolean = true): Int {
         val clamped = index.coerceIn(0, DAW_PAD_COUNT - 1)
@@ -352,6 +529,22 @@ object LaunchkeyProfile {
     }
 
     /**
+     * Builds the 16 SysEx packets lighting all 16 Launchkey MK4 pads from an explicit [colors] override list.
+     */
+    fun buildPadSysExMessages(
+        modelId: Int,
+        colors: List<PadRgb7>,
+        useDawNoteIds: Boolean = true,
+    ): List<ByteArray> {
+        val out = ArrayList<ByteArray>(DAW_PAD_COUNT)
+        for (idx in 0 until DAW_PAD_COUNT) {
+            val rgb7 = colors.getOrNull(idx) ?: PadRgb7(0, 0, 0)
+            out.add(buildPadRgbSysEx(modelId, padIdForIndex(idx, useDawNoteIds), rgb7))
+        }
+        return out
+    }
+
+    /**
      * Builds the 16 SysEx packets lighting all 16 Launchkey MK4 pads from [theme], [activeTrack], and [surfaceMode].
      */
     fun buildPadSysExMessages(
@@ -361,12 +554,11 @@ object LaunchkeyProfile {
         surfaceMode: LaunchkeySurfaceMode = LaunchkeySurfaceMode.SCALE,
         latchedFxMask: Int = 0,
         useDawNoteIds: Boolean = true,
-    ): List<ByteArray> {
-        val colors = derivePadColors(theme, activeTrack, surfaceMode, latchedFxMask)
-        return colors.mapIndexed { idx, rgb7 ->
-            buildPadRgbSysEx(modelId, padIdForIndex(idx, useDawNoteIds), rgb7)
-        }
-    }
+    ): List<ByteArray> = buildPadSysExMessages(
+        modelId = modelId,
+        colors = derivePadColors(theme, activeTrack, surfaceMode, latchedFxMask),
+        useDawNoteIds = useDawNoteIds,
+    )
 
     /**
      * Sanitizes text for the Launchkey MK4 OLED into 7-bit printable ASCII (`0x20..0x7E`),

@@ -42,6 +42,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,6 +50,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,6 +127,60 @@ private val BROWSER_SOURCES: List<Pair<SourceFilter, String>> = listOf(
     SourceFilter.SURGE_LOCAL to "MOUNTED (.FXP)",
     SourceFilter.USER to "USER (.FXP/.U2P)",
 )
+
+/** Hardware controller callbacks registered while [PresetBrowserOverlay] is open. */
+data class PresetBrowserNavCallbacks(
+    val stepPreset: (delta: Int) -> Unit,
+    val stepCategory: (delta: Int) -> Unit,
+    val stepEngine: (delta: Int) -> Unit,
+    val commitAndClose: () -> Unit,
+)
+
+/**
+ * Pure-Kotlin external navigation bridge allowing hardware MIDI controllers (e.g. Launchkey MK4 encoders/nav)
+ * to step presets, categories, and engines inside the currently open [PresetBrowserOverlay].
+ */
+object PresetBrowserNavigator {
+    @Volatile
+    private var activeCallbacks: PresetBrowserNavCallbacks? = null
+
+    val isRegistered: Boolean
+        get() = activeCallbacks != null
+
+    fun register(callbacks: PresetBrowserNavCallbacks) {
+        activeCallbacks = callbacks
+    }
+
+    fun unregister(callbacks: PresetBrowserNavCallbacks? = null) {
+        if (callbacks == null || activeCallbacks === callbacks) {
+            activeCallbacks = null
+        }
+    }
+
+    fun stepPreset(delta: Int): Boolean {
+        val cb = activeCallbacks ?: return false
+        cb.stepPreset(delta)
+        return true
+    }
+
+    fun stepCategory(delta: Int): Boolean {
+        val cb = activeCallbacks ?: return false
+        cb.stepCategory(delta)
+        return true
+    }
+
+    fun stepEngine(delta: Int): Boolean {
+        val cb = activeCallbacks ?: return false
+        cb.stepEngine(delta)
+        return true
+    }
+
+    fun commitAndClose(): Boolean {
+        val cb = activeCallbacks ?: return false
+        cb.commitAndClose()
+        return true
+    }
+}
 
 /**
  * Full-screen responsive Surge XT-style Multi-Column Universal Preset & Category Browser.
@@ -299,6 +355,64 @@ fun PresetBrowserOverlay(
                 statusBanner = err
                 feed.toast.show(err, ToastCenter.Tone.NEUTRAL, 2.2)
             }
+        }
+    }
+
+    val currentStepPreset by rememberUpdatedState<(Int) -> Unit> { delta ->
+        if (delta != 0) {
+            val stepDir = if (delta < 0) -1 else 1
+            catalog.stepAdjacent(filtered, ui.activePresetId, stepDir)?.let { target ->
+                auditionPreset(target)
+            }
+        }
+    }
+    val currentStepCategory by rememberUpdatedState<(Int) -> Unit> { delta ->
+        if (delta != 0) {
+            val options = buildList<Cat2?> {
+                add(null)
+                for (c in BROWSER_CAT2_ORDER) {
+                    if ((cat2Counts[c] ?: 0) > 0 || selectedCat2 == c) add(c)
+                }
+            }
+            if (options.isNotEmpty()) {
+                val curIdx = options.indexOf(selectedCat2).coerceAtLeast(0)
+                val step = if (delta < 0) -1 else 1
+                val nextIdx = (curIdx + step + options.size) % options.size
+                selectedCat2 = options[nextIdx]
+            }
+        }
+    }
+    val currentStepEngine by rememberUpdatedState<(Int) -> Unit> { delta ->
+        if (delta != 0) {
+            val nonEmptyEngines = engineRoster.filter {
+                (engineCounts[it.id] ?: 0) > 0 || it.id == selectedEngineId
+            }
+            val sourceList = if (nonEmptyEngines.isNotEmpty()) nonEmptyEngines else engineRoster
+            val options = listOf<Int?>(null) + sourceList.map { it.id }
+            if (options.isNotEmpty()) {
+                val curIdx = options.indexOf(selectedEngineId).coerceAtLeast(0)
+                val step = if (delta < 0) -1 else 1
+                val nextIdx = (curIdx + step + options.size) % options.size
+                selectedEngineId = options[nextIdx]
+                selectedFamily = null
+            }
+        }
+    }
+    val currentCommitAndClose by rememberUpdatedState<() -> Unit> {
+        ui.presetBrowserOpen = false
+        onDismiss()
+    }
+
+    DisposableEffect(Unit) {
+        val callbacks = PresetBrowserNavCallbacks(
+            stepPreset = { d -> currentStepPreset(d) },
+            stepCategory = { d -> currentStepCategory(d) },
+            stepEngine = { d -> currentStepEngine(d) },
+            commitAndClose = { currentCommitAndClose() },
+        )
+        PresetBrowserNavigator.register(callbacks)
+        onDispose {
+            PresetBrowserNavigator.unregister(callbacks)
         }
     }
 
@@ -1329,6 +1443,15 @@ private fun PatchListColumn(
     onToggleFavorite: (CatalogPreset) -> Unit,
 ) {
     val listState = rememberLazyListState()
+    LaunchedEffect(activePresetId, presets) {
+        if (activePresetId != null && presets.isNotEmpty()) {
+            val idx = presets.indexOfFirst { it.id == activePresetId }
+            if (idx >= 0) {
+                val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+                if (!visible) listState.scrollToItem(idx)
+            }
+        }
+    }
     BrowserColumnShell(title = "PATCHES (${presets.size})", modifier = modifier) {
         if (presets.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

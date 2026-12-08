@@ -248,9 +248,12 @@ class LaunchkeyDawFeedbackTest {
         assertTrue(engine.isConnected)
         assertEquals(0x13, engine.activeModelId)
         assertEquals(1, transport.openCount)
-        // First packet must be enableDawMode [9F 0C 7F], followed by 16 pad SysEx + 1 stationary OLED = 18 packets
+        // First packet must be enableDawMode [9F 0C 7F], followed by 2 Feature Control CCs [B6 73 7F, B6 47 7F],
+        // 16 pad SysEx + 1 stationary OLED = 20 packets
         assertArrayEquals(LaunchkeyProfile.enableDawMode(), transport.sent[0])
-        assertEquals(18, transport.sent.size)
+        assertArrayEquals(byteArrayOf(0xB6.toByte(), 0x73.toByte(), 0x7F.toByte()), transport.sent[1])
+        assertArrayEquals(byteArrayOf(0xB6.toByte(), 0x47.toByte(), 0x7F.toByte()), transport.sent[2])
+        assertEquals(20, transport.sent.size)
 
         // Identical state later emits 0 packets (deduplicated)
         transport.sent.clear()
@@ -306,6 +309,37 @@ class LaunchkeyDawFeedbackTest {
         engine.stop()
         assertFalse(engine.isConnected)
         assertArrayEquals(LaunchkeyProfile.disableDawMode(), transport.sent[0])
+    }
+
+    @Test
+    fun syncEngineSendRawSendControlCcAndResendDawInitWork() {
+        val transport = FakeDawTransport()
+        val dawPort = DawPortCandidate(1, "Launchkey MK4 49", portNumber = 1, portName = "Launchkey MK4 49 DAW", totalInputPortsOnDevice = 2)
+        transport.candidatesList = listOf(dawPort)
+
+        val engine = LaunchkeyDawSyncEngine(transport, minIntervalMs = 34L, tempCooldownMs = 1500L)
+        assertFalse(engine.sendRaw(byteArrayOf(0xBF.toByte(), 0x73, 0x7F)))
+        assertFalse(engine.resendDawInit(nowMs = 10L))
+
+        val stellar = loadTheme("Stellar Freak")
+        engine.syncState(LaunchkeyDawState(stellar, activeTrack = 1), nowMs = 50L)
+        engine.start(nowMs = 100L)
+        assertTrue(engine.isConnected)
+
+        transport.sent.clear()
+        assertTrue(engine.sendControlCc(channel1Based = 16, cc = 115, value = 127))
+        assertArrayEquals(byteArrayOf(0xBF.toByte(), 115, 127), transport.sent.single())
+
+        transport.sent.clear()
+        assertTrue(engine.sendRaw(byteArrayOf(0x9F.toByte(), 0x0C, 0x7F)))
+        assertArrayEquals(byteArrayOf(0x9F.toByte(), 0x0C, 0x7F), transport.sent.single())
+
+        transport.sent.clear()
+        assertTrue(engine.resendDawInit(nowMs = 200L))
+        assertArrayEquals(LaunchkeyProfile.enableDawMode(), transport.sent[0])
+        assertArrayEquals(byteArrayOf(0xB6.toByte(), 0x73.toByte(), 0x7F.toByte()), transport.sent[1])
+        assertArrayEquals(byteArrayOf(0xB6.toByte(), 0x47.toByte(), 0x7F.toByte()), transport.sent[2])
+        assertEquals(20, transport.sent.size)
     }
 
     @Test

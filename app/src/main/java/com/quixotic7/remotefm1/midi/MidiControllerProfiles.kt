@@ -8,6 +8,39 @@ import com.quixotic7.remotefm1.MidiDesc
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
 import kotlin.math.abs
 
+/** Global send / master parameter targets for multi-fader DAW controllers. */
+enum class GlobalSendKind {
+    REVERB,
+    DELAY,
+    SCENE_MIX,
+    TEMPO_BPM,
+    VOCODER_MIX,
+}
+
+/** Hardware control surface element kind for capacitive/touch-sensitive controls. */
+enum class TouchControlKind {
+    FADER,
+    ENCODER,
+}
+
+/** Hardware DAW navigation, bank, and workflow buttons emitted by controllers. */
+enum class NavCommand {
+    TRACK_PREV,
+    TRACK_NEXT,
+    PAGE_UP,
+    PAGE_DOWN,
+    PAD_BANK_UP,
+    PAD_BANK_DOWN,
+    SHIFT,
+    FUNCTION,
+    SCENE_LAUNCH,
+    CAPTURE_MIDI,
+    QUANTISE,
+    METRONOME,
+    UNDO,
+    LOOP,
+}
+
 /** Supported hardware transport & workstation quick-action commands emitted by controllers. */
 enum class TransportCommand {
     PLAY,
@@ -24,6 +57,7 @@ enum class EncoderMode {
     REL64,
     REL2C,
     RELSIGN,
+    MK4_DAW_AUTO,
 }
 
 /**
@@ -67,6 +101,50 @@ sealed class Action {
     ) : Action() {
         fun toMidiBytes(): ByteArray =
             byteArrayOf((0xB0 or ((channel - 1) and 0x0F)).toByte(), (80 + trackIndex.coerceIn(0, 3)).toByte(), value.coerceIn(0, 127).toByte())
+    }
+
+    /** Workstation Master Output Volume fader (`0..127`). */
+    data class MasterVolume(
+        val value: Int,
+        val channel: Int,
+    ) : Action()
+
+    /** Global workstation FX send / scene mix / tempo fader (`0..127`). */
+    data class GlobalSend(
+        val kind: GlobalSendKind,
+        val value: Int,
+        val channel: Int,
+    ) : Action()
+
+    /** Per-fader mute / select button (`index` 0..8). */
+    data class FaderButton(
+        val index: Int,
+        val down: Boolean,
+        val channel: Int,
+    ) : Action()
+
+    /** Capacitive touch-on/off notification from hardware faders or encoders (e.g. MK4 Ch 15 `0xBE`). */
+    data class ControlTouch(
+        val kind: TouchControlKind,
+        val index: Int,
+        val touched: Boolean,
+    ) : Action()
+
+    /** Hardware navigation, bank step, or DAW workflow button event. */
+    data class NavButton(
+        val command: NavCommand,
+        val down: Boolean,
+        val value: Int = if (down) 127 else 0,
+    ) : Action()
+
+    /** Polyphonic key/pad aftertouch (`0xA0..0xAF`) preserving channel and note/pad identity. */
+    data class PolyAftertouch(
+        val note: Int,
+        val pressure: Int,
+        val channel: Int,
+    ) : Action() {
+        fun toMidiBytes(): ByteArray =
+            byteArrayOf((0xA0 or ((channel - 1) and 0x0F)).toByte(), (note and 0x7F).toByte(), pressure.coerceIn(0, 127).toByte())
     }
 
     /** Channel-10 Finger Drumming pad (`padIndex` 0..15 for MIDI notes 36..51). */
@@ -230,10 +308,10 @@ enum class MidiControllerProfile(
         shortName = "Launchkey MK4",
         keywords = listOf("launchkey"),
         encoderCcs = intArrayOf(21, 22, 23, 24, 25, 26, 27, 28),
-        faderCcs = intArrayOf(53, 54, 55, 56),
+        faderCcs = intArrayOf(5, 6, 7, 8, 9, 10, 11, 12, 13),
         macroCcs = intArrayOf(57, 58, 59, 60),
         supportsRelativeEncoders = true,
-        summary = "Encoders CC 21..28 -> K1..K8, Faders CC 53..56 -> T1..T4 Vol, CC 57..60 -> Macros 1..4, Pads Ch10, Transport CC 115..118",
+        summary = "Encoders CC 21..28 -> K1..K8, Faders CC 5 Master / 6..9 T1..T4 / 10..13 Sends, Buttons CC 37..45, Pads Ch10, DAW Nav/Transport",
     ),
     NOVATION_LP_X(
         displayName = "Novation Launchpad X / Mini MK3",
@@ -388,6 +466,21 @@ object MidiControllerRegistry {
     }
 
     /**
+     * Resolves the effective [EncoderMode] for an incoming encoder CC, automatically switching Novation Launchkey MK4
+     * DAW port messages (or Channel 16 messages under [EncoderMode.MK4_DAW_AUTO]) to 2's complement relative (`REL2C`).
+     */
+    fun detectDawEncoderMode(
+        profile: MidiControllerProfile,
+        rawCh: Int,
+        isDawPort: Boolean = false,
+        requestedMode: EncoderMode = EncoderMode.ABSOLUTE,
+    ): EncoderMode = when {
+        requestedMode == EncoderMode.REL64 || requestedMode == EncoderMode.REL2C || requestedMode == EncoderMode.RELSIGN -> requestedMode
+        profile == MidiControllerProfile.NOVATION_LK_MK4 && (isDawPort || (requestedMode == EncoderMode.MK4_DAW_AUTO && rawCh == 16)) -> EncoderMode.REL2C
+        else -> EncoderMode.ABSOLUTE
+    }
+
+    /**
      * Translates a single channel MIDI message using [profile] into zero or more semantic [Action]s.
      */
     fun translateMidiEvent(
@@ -398,6 +491,7 @@ object MidiControllerRegistry {
         encoderMode: EncoderMode = EncoderMode.ABSOLUTE,
         state: ControllerTranslationState? = null,
         enabled: Boolean = true,
+        isDawPort: Boolean = false,
     ): List<Action> {
         if (msg.isEmpty()) return emptyList()
         val b0 = msg[0].toInt() and 0xFF
@@ -454,6 +548,13 @@ object MidiControllerRegistry {
             return listOf(Action.Note(note = note, velocity = vel, down = down, channel = effectiveCh))
         }
 
+        // Polyphonic Aftertouch (0xA0..0xAF)
+        if (status == 0xA0 && msg.size >= 3) {
+            val note = msg[1].toInt() and 0x7F
+            val pressure = msg[2].toInt() and 0x7F
+            return listOf(Action.PolyAftertouch(note = note, pressure = pressure, channel = effectiveCh))
+        }
+
         // Pitch Bend
         if (status == 0xE0 && msg.size >= 3) {
             val lsb = msg[1].toInt() and 0x7F
@@ -476,6 +577,7 @@ object MidiControllerRegistry {
                 encoderMode = encoderMode,
                 state = state,
                 originalMsg = msg,
+                isDawPort = isDawPort,
             )
         }
 
@@ -491,6 +593,7 @@ object MidiControllerRegistry {
         encoderMode: EncoderMode = EncoderMode.ABSOLUTE,
         state: ControllerTranslationState? = null,
         enabled: Boolean = true,
+        isDawPort: Boolean = false,
     ): List<Action> = translateMidiEvent(
         profile = detect(deviceName),
         msg = msg,
@@ -499,6 +602,7 @@ object MidiControllerRegistry {
         encoderMode = encoderMode,
         state = state,
         enabled = enabled,
+        isDawPort = isDawPort,
     )
 
     /** Auto-Learn suggestion helper for [MidiControllerProfile.GENERIC_CC] or manual CC binding. */
@@ -534,6 +638,7 @@ object MidiControllerRegistry {
         encoderMode: EncoderMode,
         state: ControllerTranslationState?,
         originalMsg: ByteArray,
+        isDawPort: Boolean = false,
     ): List<Action> {
         // Universal MIDI Panic (CC 120 All Sound Off / CC 123 All Notes Off)
         if (cc == 120 || cc == 123) {
@@ -550,20 +655,25 @@ object MidiControllerRegistry {
 
         when (profile) {
             MidiControllerProfile.NOVATION_LK_MK4 -> {
-                val encIdx = profile.encoderCcs.indexOf(cc)
+                LaunchkeyProfile.decodeDawTouch(cc, value, rawCh)?.let { return listOf(it) }
+
+                val ccMap = LaunchkeyProfile.dawCcMap
+                val encIdx = if (cc in ccMap.encoderStartCc until ccMap.encoderStartCc + 8) {
+                    cc - ccMap.encoderStartCc
+                } else {
+                    profile.encoderCcs.indexOf(cc)
+                }
                 if (encIdx >= 0) {
-                    return listOfNotNull(translateEncoder(encIdx, value, effectiveCh, encoderMode, state))
+                    val effectiveEncoderMode = detectDawEncoderMode(profile, rawCh, isDawPort, encoderMode)
+                    return listOfNotNull(translateEncoder(encIdx, value, effectiveCh, effectiveEncoderMode, state))
                 }
-                val faderIdx = profile.faderCcs.indexOf(cc)
-                if (faderIdx >= 0) {
-                    return listOf(Action.TrackVolume(trackIndex = faderIdx, value = value, channel = effectiveCh))
-                }
+                LaunchkeyProfile.decodeFaderCc(cc, value, effectiveCh, ccMap)?.let { return listOf(it) }
+                LaunchkeyProfile.decodeFaderButtonCc(cc, value, effectiveCh, ccMap)?.let { return listOf(it) }
+                LaunchkeyProfile.decodeDawNavOrTransportCc(cc, value, rawCh, ccMap)?.let { return listOf(it) }
+
                 val macroIdx = profile.macroCcs.indexOf(cc)
                 if (macroIdx >= 0) {
                     return listOf(Action.Macro(macroIndex = macroIdx, value = value, channel = effectiveCh))
-                }
-                if (cc in 104..107) {
-                    return if (value >= 64) listOf(Action.ArpSnapshot(slot = cc - 104, channel = effectiveCh)) else emptyList()
                 }
                 translateStandardTransportCc(cc, value)?.let { return listOf(it) }
             }
@@ -586,7 +696,8 @@ object MidiControllerRegistry {
             MidiControllerProfile.ARTURIA_MINILAB37 -> {
                 val encIdx = profile.encoderCcs.indexOf(cc)
                 if (encIdx >= 0) {
-                    return listOfNotNull(translateEncoder(encIdx, value, effectiveCh, encoderMode, state))
+                    val effectiveEncoderMode = detectDawEncoderMode(profile, rawCh, isDawPort, encoderMode)
+                    return listOfNotNull(translateEncoder(encIdx, value, effectiveCh, effectiveEncoderMode, state))
                 }
                 val faderIdx = profile.faderCcs.indexOf(cc)
                 if (faderIdx >= 0) {
@@ -614,7 +725,8 @@ object MidiControllerRegistry {
             MidiControllerProfile.AKAI_MPK -> {
                 val encIdx = profile.encoderCcs.indexOf(cc)
                 if (encIdx >= 0) {
-                    return listOfNotNull(translateEncoder(encIdx, value, effectiveCh, encoderMode, state))
+                    val effectiveEncoderMode = detectDawEncoderMode(profile, rawCh, isDawPort, encoderMode)
+                    return listOfNotNull(translateEncoder(encIdx, value, effectiveCh, effectiveEncoderMode, state))
                 }
                 translateStandardTransportCc(cc, value)?.let { return listOf(it) }
             }
@@ -622,7 +734,8 @@ object MidiControllerRegistry {
             MidiControllerProfile.MAUDIO_OXYGEN_PRO -> {
                 val encIdx = profile.encoderCcs.indexOf(cc)
                 if (encIdx >= 0) {
-                    return listOfNotNull(translateEncoder(encIdx, value, effectiveCh, encoderMode, state))
+                    val effectiveEncoderMode = detectDawEncoderMode(profile, rawCh, isDawPort, encoderMode)
+                    return listOfNotNull(translateEncoder(encIdx, value, effectiveCh, effectiveEncoderMode, state))
                 }
                 val faderIdx = profile.faderCcs.indexOf(cc)
                 if (faderIdx >= 0) {
@@ -638,7 +751,8 @@ object MidiControllerRegistry {
             MidiControllerProfile.NEKTAR_IMPACT -> {
                 val encIdx = profile.encoderCcs.indexOf(cc)
                 if (encIdx >= 0) {
-                    return listOfNotNull(translateEncoder(encIdx, value, effectiveCh, encoderMode, state))
+                    val effectiveEncoderMode = detectDawEncoderMode(profile, rawCh, isDawPort, encoderMode)
+                    return listOfNotNull(translateEncoder(encIdx, value, effectiveCh, effectiveEncoderMode, state))
                 }
                 val faderIdx = profile.faderCcs.indexOf(cc).takeIf { it >= 0 } ?: NEKTAR_ALT_FADER_CCS.indexOf(cc)
                 if (faderIdx >= 0) {
@@ -707,9 +821,20 @@ object MidiControllerRegistry {
                 Action.KnobTurn(knobIndex = knobIndex, value = null, delta = delta, isRelative = true, channel = channel)
             }
             EncoderMode.REL2C -> {
-                val delta = if (clamped == 0) 0 else if (clamped <= 63) clamped else clamped - 128
+                val delta = when {
+                    clamped == 0 || clamped == 64 -> 0
+                    clamped <= 63 -> clamped
+                    else -> clamped - 128
+                }
                 if (delta == 0) return null
                 Action.KnobTurn(knobIndex = knobIndex, value = null, delta = delta, isRelative = true, channel = channel)
+            }
+            EncoderMode.MK4_DAW_AUTO -> {
+                if (channel == 16) {
+                    translateEncoder(knobIndex, clamped, channel, EncoderMode.REL2C, state)
+                } else {
+                    translateEncoder(knobIndex, clamped, channel, EncoderMode.ABSOLUTE, state)
+                }
             }
             EncoderMode.RELSIGN -> {
                 val mag = clamped and 0x3F
@@ -769,6 +894,7 @@ fun translateMidiEvent(
     encoderMode: EncoderMode = EncoderMode.ABSOLUTE,
     state: ControllerTranslationState? = null,
     enabled: Boolean = true,
+    isDawPort: Boolean = false,
 ): List<Action> = MidiControllerRegistry.translateMidiEvent(
     profile = profile,
     msg = msg,
@@ -777,6 +903,7 @@ fun translateMidiEvent(
     encoderMode = encoderMode,
     state = state,
     enabled = enabled,
+    isDawPort = isDawPort,
 )
 
 /** Package-level convenience alias for [MidiControllerRegistry.translateMidiEvent] by device name. */
@@ -788,6 +915,7 @@ fun translateMidiEvent(
     encoderMode: EncoderMode = EncoderMode.ABSOLUTE,
     state: ControllerTranslationState? = null,
     enabled: Boolean = true,
+    isDawPort: Boolean = false,
 ): List<Action> = MidiControllerRegistry.translateMidiEvent(
     deviceName = deviceName,
     msg = msg,
@@ -796,4 +924,5 @@ fun translateMidiEvent(
     encoderMode = encoderMode,
     state = state,
     enabled = enabled,
+    isDawPort = isDawPort,
 )

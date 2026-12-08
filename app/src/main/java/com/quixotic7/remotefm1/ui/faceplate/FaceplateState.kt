@@ -394,6 +394,22 @@ sealed class WorkstationSysExReply {
         val ok: Boolean,
     ) : WorkstationSysExReply()
 
+    /** `ED_CRV op 85` (`0x55`): Workstation DAW controller live status & 16-step Skiff mask reply. */
+    data class DawCtrlState(
+        val sub: Int,
+        val ok: Boolean,
+        val masterVol7: Int,
+        val bpm: Int,
+        val playing: Boolean,
+        val recording: Boolean,
+        val clickOn: Boolean,
+        val songLoop: Boolean,
+        val partsOffMask: Int,
+        val activeTrack: Int,
+        val skiffStepMask16: Int,
+        val playStep16: Int,
+    ) : WorkstationSysExReply()
+
     /** `ED_CRV op 118 subop 0` (`0x76 0x00`): full v0.90 workstation state snapshot. */
     data class V090State(
         val state: V090WorkstationState,
@@ -837,6 +853,7 @@ object WorkstationSysEx {
     const val CMD_VOCODER: Byte = 0x7E // (op 126) Vocoder FILE modulator deck & Mic toggle
     const val CMD_HEX_NEURAL_WT: Byte = 0x7F // (op 127) Hexagon Neural-INR 32-node wavetable push
     const val CMD_OSC_VIEW_MODE: Byte = 0x52 // (op 82, 7-bit safe alias for logical op 128) Osc visualizer mode
+    const val CMD_DAW_CTRL: Byte = 0x55 // (op 85) Workstation DAW controller master/sends/mute/page/skiff
     const val CMD_VAPRO: Byte = 0x6A // (op 106)
 
     const val NEURAL_ENGINE_ID = 67
@@ -897,6 +914,13 @@ object WorkstationSysEx {
     const val SUBOP_RESET_GROUP = 1
     const val SUBOP_RESET_TRACK = 2
 
+    const val FX_PAD_ACT_PRESSURE = 4
+    const val SUBOP_DAW_MASTER_VOL = 0
+    const val SUBOP_DAW_GLOBAL_SEND = 1
+    const val SUBOP_DAW_PART_MUTE = 2
+    const val SUBOP_DAW_PAGE_STEP = 3
+    const val SUBOP_DAW_SKIFF_STEP = 4
+
     const val SUBOP_V090_STATE = 0
     const val SUBOP_V090_MANUAL = 1
     const val SUBOP_V090_QUICK_RECALL = 2
@@ -937,6 +961,7 @@ object WorkstationSysEx {
     const val V090_STATE_REPLY_BYTES = 36
     const val V090_MANUAL_REPLY_BYTES = 10
     const val V090_QUICK_RECALL_REPLY_BYTES = 12
+    const val DAW_CTRL_REPLY_BYTES = 22
 
     private fun cmdFrame(op: Byte, vararg args: Int): ByteArray {
         val out = ByteArray(7 + args.size)
@@ -1074,6 +1099,36 @@ object WorkstationSysEx {
     /** Op 117 (`0x75`): Instant FX Pad trigger/toggle/query (`[action, pad, fxId]`). */
     fun fxPad(action: Int, pad: Int, fxId: Int): ByteArray =
         cmdFrame(CMD_FX_PAD, action.coerceIn(0, 127), pad.coerceIn(0, 127), fxId.coerceIn(0, 127))
+
+    /** Op 117 (`0x75`, n=3): Momentary punch-in FX hold/release preserving each pad's configured `PF_DEF` / custom `fx_id`. */
+    fun fxPadHold(padIndex: Int, down: Boolean): ByteArray =
+        cmdFrame(CMD_FX_PAD, if (down) 0 else 1, padIndex.coerceIn(0, 15))
+
+    /** Op 117 (`0x75`, action=4): Continuous Poly-Aftertouch pad pressure (`0..127`) for FX Pad [padIndex] (`0..15`). */
+    fun fxPadPressure(padIndex: Int, pressure7: Int): ByteArray =
+        cmdFrame(CMD_FX_PAD, FX_PAD_ACT_PRESSURE, padIndex.coerceIn(0, 15), pressure7.coerceIn(0, 127))
+
+    /** Op 85 (`0x55`, sub=0): Set workstation Master Output Volume (`0..127`). */
+    fun masterVolume(val7: Int): ByteArray =
+        cmdFrame(CMD_DAW_CTRL, SUBOP_DAW_MASTER_VOL, val7.coerceIn(0, 127))
+
+    /** Op 85 (`0x55`, sub=1): Set Global Send (`0=REVERB, 1=DELAY, 2=SCENE_MIX, 3=TEMPO_BPM, 4=VOCODER_MIX`) to `0..127`. */
+    fun globalSend(which: Int, val7: Int): ByteArray =
+        cmdFrame(CMD_DAW_CTRL, SUBOP_DAW_GLOBAL_SEND, which.coerceIn(0, 127), val7.coerceIn(0, 127))
+
+    /** Op 85 (`0x55`, sub=2): Set/toggle track mute (`trk` 0..3; `mode` 0=unmute, 1=mute, 2=toggle). */
+    fun partMute(trk: Int, mode: Int = 2): ByteArray =
+        cmdFrame(CMD_DAW_CTRL, SUBOP_DAW_PART_MUTE, trk.coerceIn(0, 3), mode.coerceIn(0, 2))
+
+    /** Op 85 (`0x55`, sub=3): Step workstation parameter page (`dir` -1 prev / +1 next, biased by +64). */
+    fun pageStep(dir: Int): ByteArray {
+        val step = if (dir < 0) -1 else if (dir > 0) 1 else 0
+        return cmdFrame(CMD_DAW_CTRL, SUBOP_DAW_PAGE_STEP, step + 64)
+    }
+
+    /** Op 85 (`0x55`, sub=4): Step or trigger skiff / pad-bank control (`act`, `step` 0..127). */
+    fun skiffStep(act: Int, step: Int): ByteArray =
+        cmdFrame(CMD_DAW_CTRL, SUBOP_DAW_SKIFF_STEP, act.coerceIn(0, 127), step.coerceIn(0, 127))
 
     /** Op 118 (`0x76`, subop 0): Query full v0.90 workstation state (allocation, takeover, JN-80, mod deltas, join dirs, Vitalis). */
     fun stateV090Query(): ByteArray =
@@ -1882,6 +1937,39 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
             val ok = (msg[9].toInt() and 0x7F) == 0
             WorkstationSysExReply.FxPadAck(action = action, pad = pad, fxId = fxId, ok = ok)
         }
+        WorkstationSysEx.CMD_DAW_CTRL -> {
+            if (msg.size < WorkstationSysEx.DAW_CTRL_REPLY_BYTES) return null
+            val sub = msg[6].toInt() and 0x7F
+            val rc = msg[7].toInt() and 0x7F
+            val masterVol7 = (msg[8].toInt() and 0x7F).coerceIn(0, 127)
+            val bpm = (msg[9].toInt() and 0x7F) or ((msg[10].toInt() and 0x7F) shl 7)
+            val playing = (msg[11].toInt() and 0x7F) != 0
+            val recording = (msg[12].toInt() and 0x7F) != 0
+            val clickOn = (msg[13].toInt() and 0x7F) != 0
+            val songLoop = (msg[14].toInt() and 0x7F) != 0
+            val partsOffMask = msg[15].toInt() and 0x0F
+            val activeTrack = (msg[16].toInt() and 0x7F).coerceIn(0, 3)
+            val stepLo7 = msg[17].toInt() and 0x7F
+            val stepMid7 = msg[18].toInt() and 0x7F
+            val stepHi2 = msg[19].toInt() and 0x03
+            val skiffStepMask16 = stepLo7 or (stepMid7 shl 7) or (stepHi2 shl 14)
+            val rawPlayStep = msg[20].toInt() and 0x7F
+            val playStep16 = if (rawPlayStep in 0..15) rawPlayStep else 127
+            WorkstationSysExReply.DawCtrlState(
+                sub = sub,
+                ok = rc == 0,
+                masterVol7 = masterVol7,
+                bpm = bpm,
+                playing = playing,
+                recording = recording,
+                clickOn = clickOn,
+                songLoop = songLoop,
+                partsOffMask = partsOffMask,
+                activeTrack = activeTrack,
+                skiffStepMask16 = skiffStepMask16,
+                playStep16 = playStep16,
+            )
+        }
         WorkstationSysEx.CMD_V090 -> {
             when (msg[6].toInt() and 0x7F) {
                 WorkstationSysEx.SUBOP_V090_STATE -> {
@@ -2510,6 +2598,16 @@ class FaceplateUi {
     var compareHasA by mutableStateOf(false)
     var compareShowingA by mutableStateOf(false)
     var telemArmed by mutableStateOf(false)
+    var dawMasterVol7 by mutableIntStateOf(127)
+    var dawBpm by mutableIntStateOf(120)
+    var dawPlaying by mutableStateOf(false)
+    var dawRecording by mutableStateOf(false)
+    var dawClickOn by mutableStateOf(false)
+    var dawSongLoop by mutableStateOf(false)
+    var dawPartsOffMask by mutableIntStateOf(0)
+    var dawSkiffStepMask16 by mutableIntStateOf(0)
+    var dawPlayStep16 by mutableIntStateOf(127)
+    var dawFxLatchedMask by mutableIntStateOf(0)
     var selectedPart: Int
         get() = activePart
         set(value) { activePart = value.coerceIn(0, 3) }
@@ -2687,7 +2785,29 @@ class FaceplateUi {
                     activePart = reply.trk.coerceIn(0, 3)
                 }
             }
-            is WorkstationSysExReply.FxPadAck -> Unit
+            is WorkstationSysExReply.FxPadAck -> {
+                if (reply.ok && reply.pad in 0..15) {
+                    val bit = 1 shl reply.pad
+                    dawFxLatchedMask = when (reply.action) {
+                        0 -> dawFxLatchedMask or bit
+                        1 -> dawFxLatchedMask and bit.inv()
+                        2 -> dawFxLatchedMask xor bit
+                        else -> dawFxLatchedMask
+                    }
+                }
+            }
+            is WorkstationSysExReply.DawCtrlState -> {
+                dawMasterVol7 = reply.masterVol7.coerceIn(0, 127)
+                if (reply.bpm > 0) dawBpm = reply.bpm
+                dawPlaying = reply.playing
+                dawRecording = reply.recording
+                dawClickOn = reply.clickOn
+                dawSongLoop = reply.songLoop
+                dawPartsOffMask = reply.partsOffMask and 0x0F
+                activePart = reply.activeTrack.coerceIn(0, 3)
+                dawSkiffStepMask16 = reply.skiffStepMask16 and 0xFFFF
+                dawPlayStep16 = if (reply.playStep16 in 0..15) reply.playStep16 else 127
+            }
             is WorkstationSysExReply.V090State -> {
                 activePart = reply.state.trk.coerceIn(0, 3)
                 liveEngineId = reply.state.engineId
@@ -2961,6 +3081,16 @@ class FaceplateUi {
         compareHasA = false
         compareShowingA = false
         telemArmed = false
+        dawMasterVol7 = 127
+        dawBpm = 120
+        dawPlaying = false
+        dawRecording = false
+        dawClickOn = false
+        dawSongLoop = false
+        dawPartsOffMask = 0
+        dawSkiffStepMask16 = 0
+        dawPlayStep16 = 127
+        dawFxLatchedMask = 0
     }
 
     /** the next or previous view (a sideways swipe: +1 / -1) */

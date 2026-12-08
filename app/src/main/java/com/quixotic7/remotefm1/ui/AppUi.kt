@@ -12,10 +12,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.quixotic7.remotefm1.AppModel
+import com.quixotic7.remotefm1.LaunchkeyButtonLedSnapshot
 import com.quixotic7.remotefm1.LinkState
 import com.quixotic7.remotefm1.Mode
 import com.quixotic7.remotefm1.Source
 import com.quixotic7.remotefm1.midi.LaunchkeyDawState
+import com.quixotic7.remotefm1.midi.LaunchkeyEncoderBank
 import com.quixotic7.remotefm1.midi.LaunchkeyProfile
 import com.quixotic7.remotefm1.ui.faceplate.DisplayToneStore
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
@@ -23,7 +25,10 @@ import com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode
 import com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore
 import com.quixotic7.remotefm1.ui.faceplate.PanelChip
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
+import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
+import com.quixotic7.remotefm1.ui.faceplate.PresetBrowserNavigator
 import com.quixotic7.remotefm1.ui.faceplate.ScreenProtector
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
 import com.quixotic7.remotefm1.ui.sheet.DataPagesModel
 import com.quixotic7.remotefm1.ui.sheet.FM1PagesModel
@@ -181,16 +186,21 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
             "midifiles" -> { midiFileBack = null; page = SheetPageId.MIDI_FILES; ui.sheetOpen = true }
         }
         val weakUi = java.lang.ref.WeakReference(this)
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        val presetApplyExec = java.util.concurrent.Executors.newSingleThreadExecutor {
+            Thread(it, "LkPresetApply")
+        }
         model.midi.attachUiState(
             stateProvider = {
                 val u = weakUi.get() ?: return@attachUiState null
                 val activeTheme = u.skin?.theme ?: u.themes.current
-                val engineName = frankenLuccaEngineById(u.ui.liveEngineId)?.name
+                val engId = u.ui.liveEngineId
+                val engineName = frankenLuccaEngineById(engId)?.name
                     ?: u.current?.name
                     ?: u.ui.word
                 val surfaceMode = when (KeybedSettingsStore.mode) {
                     HostKeybedMode.PERF_PADS_4X4 -> when {
-                        u.ui.liveEngineId in setOf(10, 34, 40) -> LaunchkeyProfile.LaunchkeySurfaceMode.DRUM
+                        engId in setOf(10, 34, 40) -> LaunchkeyProfile.LaunchkeySurfaceMode.DRUM
                         u.ui.arpLatchActive -> LaunchkeyProfile.LaunchkeySurfaceMode.ARP
                         else -> LaunchkeyProfile.LaunchkeySurfaceMode.SCALE
                     }
@@ -198,29 +208,149 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
                     HostKeybedMode.COMPACT_TEST, HostKeybedMode.DUAL_ROW_8OCT -> LaunchkeyProfile.LaunchkeySurfaceMode.KEYS
                 }
                 val pageName = when {
+                    u.model.midi.encoderBridge.bank == LaunchkeyEncoderBank.BROWSE -> "BROWSE"
                     u.ui.modGridOpen -> "MOD MATRIX"
                     u.ui.soundLabOpen -> "SOUND LAB"
                     u.ui.knobBank == FaceplateUi.KnobBank.MACROS -> "MACROS"
                     u.ui.knobSet == FaceplateUi.KnobSet.KN -> "KN1-4"
-                    else -> u.ui.page.title.uppercase()
+                    else -> u.ui.page.title
                 }
                 val presetName = when {
+                    u.ui.activePresetName.isNotBlank() -> u.ui.activePresetName
                     u.model.mode == Mode.PATTERN -> "TEST PATTERN"
                     u.ui.compareShowingA -> "COMPARE A"
                     u.ui.arpLatchActive -> "ARP LATCH"
-                    else -> KeybedSettingsStore.mode.label.uppercase()
+                    else -> KeybedSettingsStore.mode.label
                 }
+                val trk = u.ui.activePart.coerceIn(0, 3)
+                val padColors = u.model.midi.padBanks.renderPadColors(
+                    theme = activeTheme,
+                    activeTrack = trk,
+                    fxActiveMask = u.ui.dawFxLatchedMask,
+                    skiffStepMask16 = u.ui.dawSkiffStepMask16,
+                    playStep16 = u.ui.dawPlayStep16,
+                    activeClips = u.ui.v100SceneMatrix.activeClips,
+                    quickRecallMask = u.ui.v090State.quickRecallMask,
+                )
                 LaunchkeyDawState(
                     theme = activeTheme,
-                    activeTrack = u.ui.activePart.coerceIn(0, 3),
+                    activeTrack = trk,
                     surfaceMode = surfaceMode,
                     engineName = engineName,
                     presetName = presetName,
                     pageName = pageName,
+                    latchedFxMask = u.ui.dawFxLatchedMask,
+                    engineId = engId,
+                    padColorsOverride = padColors,
+                    padBankBanner = u.model.midi.padBanks.activeBank.shortTitle,
                 )
             },
             paramLabelProvider = { idx ->
                 weakUi.get()?.ui?.slotTelem?.getOrNull(idx)?.label?.takeIf { it.isNotBlank() }
+            },
+        )
+        model.midi.attachWorkstationBridge(
+            paramValueText = { idx ->
+                val t = weakUi.get()?.ui?.slotTelem?.getOrNull(idx)
+                if (t != null && t.label.isNotBlank() && t.normVal in 0..127) "${t.normVal}" else null
+            },
+            faderValueText = { idx ->
+                val u = weakUi.get() ?: return@attachWorkstationBridge null
+                when (idx) {
+                    0 -> "${u.ui.dawMasterVol7}"
+                    in 1..4 -> "${u.ui.mixerState.levels.getOrElse(idx - 1) { 100 }}"
+                    7 -> "${u.ui.surge2State.sceneMix}"
+                    8 -> "${u.ui.dawBpm} BPM"
+                    else -> null
+                }
+            },
+            engineLabel = {
+                val u = weakUi.get() ?: return@attachWorkstationBridge "ENGINE"
+                frankenLuccaEngineById(u.ui.liveEngineId)?.let { "#${it.id} ${it.name}" }
+                    ?: (u.ui.liveEngineId?.let { "#$it" } ?: "ENGINE")
+            },
+            presetLabel = {
+                weakUi.get()?.ui?.activePresetName?.ifBlank { "PRESET" } ?: "PRESET"
+            },
+            browserOpen = { weakUi.get()?.ui?.presetBrowserOpen == true },
+            buttonLedSnapshot = {
+                val u = weakUi.get() ?: return@attachWorkstationBridge LaunchkeyButtonLedSnapshot()
+                LaunchkeyButtonLedSnapshot(
+                    playing = u.ui.dawPlaying || u.feed.lights.playGreen > 0,
+                    recording = u.ui.dawRecording || u.feed.lights.buttons[PanelLabel.REC.ordinal] > 0,
+                    songLoop = u.ui.dawSongLoop,
+                    clickOn = u.ui.dawClickOn,
+                    partsOffMask = u.ui.dawPartsOffMask,
+                    compareShowingA = u.ui.compareShowingA,
+                )
+            },
+            activeClips = { weakUi.get()?.ui?.v100SceneMatrix?.activeClips.orEmpty() },
+            syncEncoderBank = { bank ->
+                val u = weakUi.get() ?: return@attachWorkstationBridge
+                when (bank) {
+                    LaunchkeyEncoderBank.PARAM_8 -> u.ui.knobBank = FaceplateUi.KnobBank.PANEL
+                    LaunchkeyEncoderBank.MACROS -> u.ui.knobBank = FaceplateUi.KnobBank.MACROS
+                    LaunchkeyEncoderBank.BROWSE -> Unit
+                }
+            },
+            stepCategory = { delta, cat2 ->
+                if (!PresetBrowserNavigator.stepCategory(delta)) {
+                    weakUi.get()?.model?.midi?.launchkeyDaw?.showTempParam("CATEGORY", cat2?.label ?: "ALL")
+                }
+            },
+            stepEngine = { delta ->
+                val u = weakUi.get() ?: return@attachWorkstationBridge
+                if (!PresetBrowserNavigator.stepEngine(delta)) {
+                    val nextId = u.model.midi.encoderBridge.stepEngineId(u.ui.liveEngineId, delta)
+                    u.ui.liveEngineId = nextId
+                    u.feed.sysexToFirmware(WorkstationSysEx.engineSet(nextId))
+                    val eng = frankenLuccaEngineById(nextId)
+                    u.model.midi.launchkeyDaw.showTempParam(
+                        "ENGINE",
+                        if (eng != null) "#${eng.id} ${eng.name}" else "#$nextId",
+                    )
+                }
+            },
+            stepPreset = { delta ->
+                val u = weakUi.get() ?: return@attachWorkstationBridge
+                if (PresetBrowserNavigator.stepPreset(delta)) return@attachWorkstationBridge
+                val list = u.model.presetCatalog.filter(
+                    cat2 = u.model.midi.encoderBridge.currentCat2(),
+                    engineId = null,
+                )
+                if (list.isEmpty()) return@attachWorkstationBridge
+                val curIdx = u.ui.activePresetId?.let { id -> list.indexOfFirst { it.id == id } } ?: -1
+                val step = if (delta < 0) -1 else 1
+                val nextIdx = if (curIdx < 0) {
+                    if (step > 0) 0 else list.lastIndex
+                } else {
+                    (curIdx + step + list.size) % list.size
+                }
+                val preset = list[nextIdx]
+                val trk = u.ui.activePart.coerceIn(0, 3)
+                u.ui.activePresetId = preset.id
+                u.ui.activePresetName = preset.name
+                u.ui.selectedEngineId = preset.engineId
+                val (l1, l2) = u.model.midi.encoderBridge.formatBrowseOled(preset)
+                u.model.midi.launchkeyDaw.showTempParam(l1, l2)
+                presetApplyExec.execute {
+                    val res = u.model.presetCatalog.applyPreset(
+                        preset = preset,
+                        track = trk,
+                        sendSysEx = { frame -> mainHandler.post { u.feed.sysexToFirmware(frame) } },
+                    )
+                    if (res.ok) {
+                        mainHandler.post {
+                            u.feed.requestTelemRefresh(immediate = true)
+                            u.feed.requestV090Refresh(immediate = true)
+                        }
+                    }
+                }
+            },
+            quantisePressed = {
+                val u = weakUi.get() ?: return@attachWorkstationBridge
+                val nextQuant = (u.ui.v100SceneMatrix.quant + 1) % 4
+                u.feed.sysexToFirmware(WorkstationSysEx.sceneSetQuant(nextQuant))
             },
         )
     }

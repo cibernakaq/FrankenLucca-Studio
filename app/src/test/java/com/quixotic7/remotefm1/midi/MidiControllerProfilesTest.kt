@@ -97,12 +97,26 @@ class MidiControllerProfilesTest {
         assertTrue(caught[0] is Action.KnobTurn)
         assertEquals(82, (caught[0] as Action.KnobTurn).value)
 
-        // Faders CC 53..56 -> T1..T4 Vol; CC 57..60 -> Macros 1..4
+        // Faders CC 5 -> MasterVolume; CC 6..9 -> T1..T4 Vol; CC 10..13 -> Global Sends; CC 57..60 -> Macros 1..4
+        assertEquals(
+            listOf(Action.MasterVolume(value = 110, channel = 1)),
+            translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, ccMsg(5, 110)),
+        )
         for (t in 0..3) {
-            val vol = translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, ccMsg(53 + t, 110))
+            val vol = translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, ccMsg(6 + t, 110))
             val expected = Action.TrackVolume(trackIndex = t, value = 110, channel = 1)
             assertEquals(listOf(expected), vol)
             assertArrayEquals(ccMsg(80 + t, 110, ch = 1), expected.toMidiBytes())
+        }
+        val expectedSends = listOf(
+            GlobalSendKind.REVERB,
+            GlobalSendKind.DELAY,
+            GlobalSendKind.SCENE_MIX,
+            GlobalSendKind.TEMPO_BPM,
+        )
+        expectedSends.forEachIndexed { idx, kind ->
+            val send = translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, ccMsg(10 + idx, 90))
+            assertEquals(listOf(Action.GlobalSend(kind = kind, value = 90, channel = 1)), send)
         }
         for (m in 0..3) {
             val mac = translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, ccMsg(57 + m, 77))
@@ -113,7 +127,7 @@ class MidiControllerProfilesTest {
         val padHit = translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, noteOnMsg(51, 120, ch = 10))
         assertEquals(listOf(Action.DrumPad(padIndex = 15, note = 51, velocity = 120, down = true, channel = 10)), padHit)
 
-        // Transport CC 115..118
+        // Transport CC 115..117 & Loop CC 118
         assertEquals(
             listOf(Action.Transport(TransportCommand.PLAY, down = true, value = 127)),
             translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, ccMsg(115, 127)),
@@ -127,7 +141,7 @@ class MidiControllerProfilesTest {
             translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, ccMsg(117, 127)),
         )
         assertEquals(
-            listOf(Action.Transport(TransportCommand.ARP, down = true, value = 127)),
+            listOf(Action.NavButton(NavCommand.LOOP, down = true, value = 127)),
             translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, ccMsg(118, 127)),
         )
         assertEquals(PanelLabel.PLAY, Action.Transport(TransportCommand.PLAY, true).toPanelLabel())

@@ -84,20 +84,61 @@ data class LaunchkeyDawState(
     val presetName: String = "WORK",
     val pageName: String = "SCALE",
     val latchedFxMask: Int = 0,
+    val engineId: Int? = null,
+    val padColorsOverride: List<LaunchkeyProfile.PadRgb7>? = null,
+    val padBankBanner: String? = null,
+    val mixPreservingCase: Boolean = true,
 ) {
     fun oledLine1(): String {
         val trk = "T${activeTrack.coerceIn(0, 3) + 1}"
-        val eng = engineName.trim().ifEmpty { "FELUCCA" }.uppercase()
+        val rawEng = engineName.trim().ifEmpty { "FELUCCA" }
+        val eng = if (mixPreservingCase) rawEng else rawEng.uppercase()
+        if (engineId != null) {
+            val prefix = "$trk #$engineId "
+            val full = LaunchkeyProfile.sanitizeOledAscii(prefix + eng, Int.MAX_VALUE)
+            if (full.length <= LaunchkeyProfile.OLED_MAX_LINE_CHARS) {
+                return full
+            }
+            val remaining = (LaunchkeyProfile.OLED_MAX_LINE_CHARS - prefix.length).coerceAtLeast(1)
+            val engCompact = LaunchkeyProfile.sanitizeOledAscii(eng, Int.MAX_VALUE)
+                .replace(" ", "")
+                .take(remaining)
+            return LaunchkeyProfile.sanitizeOledAscii(prefix + engCompact)
+        }
         return LaunchkeyProfile.sanitizeOledAscii("$trk $eng")
     }
 
     fun oledLine2(): String {
-        val p = presetName.trim().uppercase()
-        val pg = pageName.trim().uppercase()
+        val rawPreset = presetName.trim()
+        val p = LaunchkeyProfile.sanitizeOledAscii(
+            if (mixPreservingCase) rawPreset else rawPreset.uppercase(),
+            maxChars = Int.MAX_VALUE,
+        )
+        val rawBanner = padBankBanner?.trim().orEmpty()
+        val rawPage = pageName.trim()
+        val rawTag = if (rawBanner.isNotEmpty()) rawBanner else rawPage
+        val tag = LaunchkeyProfile.sanitizeOledAscii(
+            if (mixPreservingCase) rawTag else rawTag.uppercase(),
+            maxChars = Int.MAX_VALUE,
+        )
         val combined = when {
-            p.isNotEmpty() && pg.isNotEmpty() && p != pg -> "$p/$pg"
+            p.isNotEmpty() && tag.isNotEmpty() && !p.equals(tag, ignoreCase = true) -> {
+                val full = "$p/$tag"
+                if (full.length <= LaunchkeyProfile.OLED_MAX_LINE_CHARS) {
+                    full
+                } else {
+                    val compactTag = if (tag.length <= 4) tag else tag.replace(" ", "").take(3)
+                    val maxPreset = LaunchkeyProfile.OLED_MAX_LINE_CHARS - 1 - compactTag.length
+                    if (maxPreset >= 6) {
+                        val pFit = p.take(maxPreset).trimEnd()
+                        "$pFit/$compactTag"
+                    } else {
+                        p
+                    }
+                }
+            }
             p.isNotEmpty() -> p
-            pg.isNotEmpty() -> pg
+            tag.isNotEmpty() -> tag
             else -> surfaceMode.label
         }
         return LaunchkeyProfile.sanitizeOledAscii(combined)
@@ -244,6 +285,9 @@ class LaunchkeyDawSyncEngine(
                 pendingStateFlush = latestState != null
                 lastStateFlushMs = -1L
                 if (dawModeActive) {
+                    for (pkt in LaunchkeyProfile.buildFeatureControlCcs(true)) {
+                        transport.send(pkt)
+                    }
                     connectedLabelOut = target.displayName
                     flushStateLocked(nowMs)
                 }
@@ -291,17 +335,63 @@ class LaunchkeyDawSyncEngine(
         }
     }
 
+    /** Sends an arbitrary MIDI/SysEx packet over the open Launchkey DAW port (used for button LED feedback). */
+    fun sendRaw(bytes: ByteArray): Boolean {
+        if (bytes.isEmpty()) return false
+        synchronized(lock) {
+            if (!enabled || !dawModeActive || connectedPort == null) return false
+            return transport.send(bytes)
+        }
+    }
+
+    /** Sends a 7-bit Control Change message on [channel1Based] (`1..16`) over the Launchkey DAW port. */
+    fun sendControlCc(channel1Based: Int, cc: Int, value: Int): Boolean {
+        val ch = (channel1Based - 1).coerceIn(0, 15)
+        val pkt = byteArrayOf(
+            (0xB0 or ch).toByte(),
+            (cc and 0x7F).toByte(),
+            value.coerceIn(0, 127).toByte(),
+        )
+        return sendRaw(pkt)
+    }
+
+    /** Re-sends `9F 0C 7F`, Channel 7 Feature Control CCs, and full pad/OLED state on the open DAW port. */
+    fun resendDawInit(nowMs: Long = 0L): Boolean {
+        synchronized(lock) {
+            if (!started || !enabled || connectedPort == null) return false
+            dawModeActive = transport.send(LaunchkeyProfile.enableDawMode())
+            if (dawModeActive) {
+                for (pkt in LaunchkeyProfile.buildFeatureControlCcs(true)) {
+                    transport.send(pkt)
+                }
+                clearFrameCacheLocked()
+                pendingStateFlush = latestState != null
+                flushStateLocked(nowMs)
+            }
+            return dawModeActive
+        }
+    }
+
     private fun flushStateLocked(nowMs: Long) {
         val state = latestState ?: return
         pendingStateFlush = false
-        val pads = LaunchkeyProfile.buildPadSysExMessages(
-            modelId = modelId,
-            theme = state.theme,
-            activeTrack = state.activeTrack,
-            surfaceMode = state.surfaceMode,
-            latchedFxMask = state.latchedFxMask,
-            useDawNoteIds = useDawNoteIds,
-        )
+        val overrideColors = state.padColorsOverride
+        val pads = if (overrideColors != null && overrideColors.size == LaunchkeyProfile.DAW_PAD_COUNT) {
+            LaunchkeyProfile.buildPadSysExMessages(
+                modelId = modelId,
+                colors = overrideColors,
+                useDawNoteIds = useDawNoteIds,
+            )
+        } else {
+            LaunchkeyProfile.buildPadSysExMessages(
+                modelId = modelId,
+                theme = state.theme,
+                activeTrack = state.activeTrack,
+                surfaceMode = state.surfaceMode,
+                latchedFxMask = state.latchedFxMask,
+                useDawNoteIds = useDawNoteIds,
+            )
+        }
         var sentAny = false
         for (i in pads.indices) {
             val pkt = pads[i]
@@ -583,4 +673,15 @@ class LaunchkeyDawFeedback(ctx: Context) {
         engine.showTempParam(label, valueText, nowMs)
 
     fun tick(nowMs: Long = SystemClock.elapsedRealtime()) = engine.tick(nowMs)
+
+    fun sendRaw(bytes: ByteArray): Boolean = engine.sendRaw(bytes)
+
+    fun sendControlCc(channel1Based: Int, cc: Int, value: Int): Boolean =
+        engine.sendControlCc(channel1Based, cc, value)
+
+    fun resendDawInit(nowMs: Long = SystemClock.elapsedRealtime()): Boolean {
+        if (engine.resendDawInit(nowMs)) return true
+        engine.scan(nowMs)
+        return engine.isConnected
+    }
 }

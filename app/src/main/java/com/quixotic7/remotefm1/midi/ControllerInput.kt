@@ -30,6 +30,23 @@ import com.quixotic7.remotefm1.MidiDesc
 import com.quixotic7.remotefm1.RfmMidi
 import java.util.concurrent.Executor
 
+/**
+ * Pure-Kotlin helper classifying whether output port [portIndex] on [desc] is a Launchkey/controller DAW port
+ * (explicit `"daw"` tag, or fallback port index `1` on multi-port MK4 USB devices without `"midi"`-only port names).
+ */
+fun isDawOutputPort(desc: MidiDesc, portIndex: Int): Boolean {
+    if (portIndex < 0) return false
+    val portName = desc.outputPorts.getOrNull(portIndex)
+    if (portName != null && portName.contains("daw", ignoreCase = true)) return true
+    val isStandaloneMidi = portName != null &&
+        portName.contains("midi", ignoreCase = true) &&
+        !portName.contains("daw", ignoreCase = true)
+    if (isStandaloneMidi) return false
+    return LaunchkeyProfile.isLaunchkey(desc) &&
+        desc.outputPorts.size >= 2 &&
+        portIndex == 1
+}
+
 /** where a controller's channel messages go (RfmEngine.midiIn; any thread) */
 fun interface MidiInSink {
     fun midiIn(data: ByteArray, len: Int)
@@ -80,6 +97,8 @@ class ControllerInput(ctx: Context, private val prefs: SharedPreferences, sink: 
     @Volatile var sink: MidiInSink? = sink
     /** optional source-aware MIDI hook (receives device descriptor, message bytes, and length); overrides [sink] when set */
     @Volatile var onMidiBytes: ((MidiDesc, ByteArray, Int) -> Unit)? = null
+    /** optional port-aware MIDI hook `(desc, portIndex, isDawPort, bytes, len)`; overrides [onMidiBytes] & [sink] when set */
+    @Volatile var onMidiPortBytes: ((MidiDesc, Int, Boolean, ByteArray, Int) -> Unit)? = null
 
     private val app = ctx.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -186,12 +205,18 @@ class ControllerInput(ctx: Context, private val prefs: SharedPreferences, sink: 
                     Log.w(TAG, "${d.displayName}: output port $p would not open")
                     continue
                 }
+                val isDawPort = isDawOutputPort(d, p)
                 val parser = MidiParser { b, n ->
-                    val hook = this.onMidiBytes
-                    if (hook != null) {
-                        hook(d, b, n)
+                    val portHook = this.onMidiPortBytes
+                    if (portHook != null) {
+                        portHook(d, p, isDawPort, b, n)
                     } else {
-                        this.sink?.midiIn(b, n)
+                        val hook = this.onMidiBytes
+                        if (hook != null) {
+                            hook(d, b, n)
+                        } else {
+                            this.sink?.midiIn(b, n)
+                        }
                     }
                 }
                 port.connect(object : MidiReceiver() {

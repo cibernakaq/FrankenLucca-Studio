@@ -280,6 +280,10 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.Control -> if (reply.ok) {
                     v090Dirty = true
                 }
+                is WorkstationSysExReply.DawCtrlState -> if (reply.ok && (reply.sub == 2 || reply.sub == 3)) {
+                    dirty = true
+                    v090Dirty = true
+                }
                 is WorkstationSysExReply.V090State -> {
                     v090Updates++
                 }

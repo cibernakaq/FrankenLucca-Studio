@@ -62,6 +62,10 @@ import com.quixotic7.remotefm1.Mode
 import com.quixotic7.remotefm1.PanelEvent
 import com.quixotic7.remotefm1.RfmMidi
 import com.quixotic7.remotefm1.Source
+import com.quixotic7.remotefm1.midi.LaunchkeyProfile
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** a full-screen page (dark, Material for the system bits) with its own Done */
 @Composable
@@ -92,6 +96,7 @@ class Pages(val model: AppModel, val done: () -> Unit, val bluetooth: () -> Unit
                     Preview(300)
                     PanelCard()
                     MidiCard()
+                    LaunchkeyLiveTraceCard()
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (m.mode == Mode.CORE) CoreCard()
@@ -238,6 +243,72 @@ class Pages(val model: AppModel, val done: () -> Unit, val bluetooth: () -> Unit
                     e.error.isNotEmpty() -> e.error
                     else -> "not used: ${e.candidacy.why}"
                 }, DebugTheme.dim, 11)
+            }
+        }
+    }
+
+    @Composable
+    internal fun LaunchkeyLiveTraceCard() {
+        val midi = model.midi
+        val version = midi.launchkeyProbeVersion
+        val events = remember(version) { midi.launchkeyProbe.snapshot().asReversed() }
+        val dawStatus = midi.launchkeyDawStatus
+        val ccMap = LaunchkeyProfile.dawCcMap
+        val timeFmt = remember { SimpleDateFormat("HH:mm:ss.SSS", Locale.US) }
+
+        Card("Novation Launchkey MK4 Live Trace") {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Mono(dawStatus ?: "DAW port not connected", if (dawStatus != null) DebugTheme.teal else DebugTheme.dim, 11)
+                    Mono(
+                        "Map: Faders CC ${ccMap.faderStartCc}..${ccMap.faderStartCc + ccMap.faderCount - 1} · " +
+                            "Trk ${ccMap.trackPrevCc}/${ccMap.trackNextCc} · Pg ${ccMap.pageUpCc}/${ccMap.pageDownCc}",
+                        DebugTheme.dim,
+                        10,
+                    )
+                }
+                OutlinedButton(
+                    onClick = { midi.resendLaunchkeyDawInit() },
+                    modifier = Modifier.testTag("lk4-resend-init"),
+                ) { Text("Resend DAW Init") }
+                OutlinedButton(
+                    onClick = { midi.launchkeyProbe.clear() },
+                    modifier = Modifier.testTag("lk4-clear-trace"),
+                ) { Text("Clear") }
+            }
+            if (events.isEmpty()) {
+                Mono("No Launchkey MK4 events yet: move any fader, knob, pad, or DAW button.", DebugTheme.dim, 11)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    events.take(12).forEach { ev ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Mono(timeFmt.format(Date(ev.timestampMs)), DebugTheme.dim, 10)
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background((if (ev.isDawPort) DebugTheme.teal else DebugTheme.accent).copy(alpha = 0.22f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            ) {
+                                Text(
+                                    ev.portBadge,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (ev.isDawPort) DebugTheme.teal else DebugTheme.accent,
+                                )
+                            }
+                            Mono(ev.rawHex, Color.White, 11)
+                            Mono(ev.decodedLabel, DebugTheme.dim, 11)
+                        }
+                    }
+                }
             }
         }
     }

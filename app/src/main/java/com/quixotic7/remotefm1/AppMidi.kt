@@ -14,6 +14,7 @@ package com.quixotic7.remotefm1
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.quixotic7.remotefm1.managers.UsbMidiDecoder
@@ -21,8 +22,15 @@ import com.quixotic7.remotefm1.midi.Action
 import com.quixotic7.remotefm1.midi.ControllerInput
 import com.quixotic7.remotefm1.midi.ControllerTranslationState
 import com.quixotic7.remotefm1.midi.EncoderMode
+import com.quixotic7.remotefm1.midi.GlobalSendKind
 import com.quixotic7.remotefm1.midi.LaunchkeyDawFeedback
 import com.quixotic7.remotefm1.midi.LaunchkeyDawState
+import com.quixotic7.remotefm1.midi.LaunchkeyEncoderAction
+import com.quixotic7.remotefm1.midi.LaunchkeyEncoderBank
+import com.quixotic7.remotefm1.midi.LaunchkeyEncoderBridge
+import com.quixotic7.remotefm1.midi.LaunchkeyPadAction
+import com.quixotic7.remotefm1.midi.LaunchkeyPadBank
+import com.quixotic7.remotefm1.midi.LaunchkeyPadBankController
 import com.quixotic7.remotefm1.midi.LaunchkeyProfile
 import com.quixotic7.remotefm1.midi.LearnEngine
 import com.quixotic7.remotefm1.midi.MidiControllerProfile
@@ -31,19 +39,127 @@ import com.quixotic7.remotefm1.midi.MidiMapStore
 import com.quixotic7.remotefm1.midi.MidiMessage
 import com.quixotic7.remotefm1.midi.MidiMode
 import com.quixotic7.remotefm1.midi.MidiSettings
+import com.quixotic7.remotefm1.midi.NavCommand
+import com.quixotic7.remotefm1.midi.TouchControlKind
 import com.quixotic7.remotefm1.midi.TransportCommand
+import com.quixotic7.remotefm1.preset.Cat2
 import com.quixotic7.remotefm1.ui.faceplate.EnginePanel
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.LedLevel
 import com.quixotic7.remotefm1.ui.faceplate.MidiLearnMode
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.PanelKnob
+import com.quixotic7.remotefm1.ui.faceplate.PresetBrowserNavigator
 import com.quixotic7.remotefm1.ui.faceplate.ToastCenter
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.triggerMidiPanic
 import com.quixotic7.remotefm1.ui.theme.ThemeTokens
 import kotlinx.coroutines.delay
 import java.util.concurrent.ConcurrentHashMap
+
+/** One decoded incoming Launchkey MK4 MIDI / DAW event stored in [LaunchkeyProbeLog]. */
+data class LaunchkeyProbeEvent(
+    val timestampMs: Long,
+    val isDawPort: Boolean,
+    val rawHex: String,
+    val decodedLabel: String,
+) {
+    val portBadge: String get() = if (isDawPort) "DAW" else "MIDI"
+}
+
+/**
+ * Thread-safe bounded ring buffer (default last 32 events) capturing incoming Launchkey MK4 MIDI/DAW traffic
+ * for the Diagnostics Live Trace & Calibrator view.
+ */
+class LaunchkeyProbeLog(val capacity: Int = 32) {
+    private val lock = Any()
+    private val ring = ArrayDeque<LaunchkeyProbeEvent>(capacity.coerceAtLeast(1))
+    @Volatile var onChanged: (() -> Unit)? = null
+
+    fun record(
+        timestampMs: Long,
+        isDawPort: Boolean,
+        bytes: ByteArray,
+        len: Int = bytes.size,
+        decodedLabel: String,
+    ) {
+        val hex = formatHexBytes(bytes, len)
+        val entry = LaunchkeyProbeEvent(
+            timestampMs = timestampMs,
+            isDawPort = isDawPort,
+            rawHex = hex,
+            decodedLabel = decodedLabel,
+        )
+        synchronized(lock) {
+            if (ring.size >= capacity.coerceAtLeast(1)) {
+                ring.removeFirst()
+            }
+            ring.addLast(entry)
+        }
+        onChanged?.invoke()
+    }
+
+    fun snapshot(): List<LaunchkeyProbeEvent> = synchronized(lock) { ring.toList() }
+
+    fun clear() {
+        synchronized(lock) { ring.clear() }
+        onChanged?.invoke()
+    }
+
+    companion object {
+        fun formatHexBytes(bytes: ByteArray, len: Int = bytes.size): String {
+            val safeLen = len.coerceIn(0, bytes.size)
+            if (safeLen == 0) return ""
+            val sb = StringBuilder(safeLen * 3 - 1)
+            for (i in 0 until safeLen) {
+                if (i > 0) sb.append(' ')
+                val v = bytes[i].toInt() and 0xFF
+                sb.append(HEX_CHARS[v ushr 4])
+                sb.append(HEX_CHARS[v and 0x0F])
+            }
+            return sb.toString()
+        }
+
+        fun describeActions(actions: List<Action>): String {
+            if (actions.isEmpty()) return "Consumed"
+            return actions.joinToString("; ") { describeAction(it) }
+        }
+
+        fun describeAction(action: Action): String = when (action) {
+            is Action.KnobTurn -> "K${action.knobIndex + 1} ${action.value ?: "d${action.delta}"}"
+            is Action.PickupPending -> "K${action.knobIndex + 1} Pickup (${action.hardwareValue}->${action.targetValue})"
+            is Action.Macro -> "Macro ${action.macroIndex + 1} ${action.value}"
+            is Action.TrackVolume -> "T${action.trackIndex + 1} Vol ${action.value}"
+            is Action.MasterVolume -> "Master Vol ${action.value}"
+            is Action.GlobalSend -> "Send ${action.kind.name} ${action.value}"
+            is Action.FaderButton -> "FaderBtn ${action.index + 1} ${if (action.down) "DN" else "UP"}"
+            is Action.ControlTouch -> "Touch ${action.kind.name} ${action.index + 1} ${if (action.touched) "ON" else "OFF"}"
+            is Action.NavButton -> "Nav ${action.command.name} ${if (action.down) "DN" else "UP"}"
+            is Action.DrumPad -> "DrumPad ${action.padIndex + 1} v${action.velocity} ${if (action.down) "ON" else "OFF"}"
+            is Action.GridPad -> "Grid (${action.row},${action.col}) v${action.velocity}"
+            is Action.Transport -> "Transport ${action.command.name} ${if (action.down) "DN" else "UP"}"
+            is Action.ArpSnapshot -> "ArpSnap ${action.slot + 1}"
+            is Action.Note -> "Note ${action.note} v${action.velocity} ch${action.channel}"
+            is Action.PitchBend -> "Bend ${action.value14} ch${action.channel}"
+            is Action.ModWheel -> "Mod ${action.value} ch${action.channel}"
+            is Action.Sustain -> "Sustain ${if (action.down) "DN" else "UP"} ch${action.channel}"
+            is Action.PolyAftertouch -> "PolyAT n${action.note} p${action.pressure} ch${action.channel}"
+            is Action.PassThrough -> "Pass ch${action.channel}"
+        }
+
+        private const val HEX_CHARS = "0123456789ABCDEF"
+    }
+}
+
+/** Live DAW transport, mute, and compare flags mirrored onto Launchkey MK4 button LEDs. */
+data class LaunchkeyButtonLedSnapshot(
+    val playing: Boolean = false,
+    val recording: Boolean = false,
+    val songLoop: Boolean = false,
+    val clickOn: Boolean = false,
+    val partsOffMask: Int = 0,
+    val compareShowingA: Boolean = false,
+)
 
 class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: RfmLink, private val prefs: SharedPreferences) {
     val feed: PanelFeed = PanelFeed(
@@ -72,8 +188,15 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
     var onMacroCc: ((index: Int, value: Int) -> Unit)? = null
     /** Optional main-thread mirror callback when a Row-2 controller knob (`K5..K8` -> slot `0..3`) turns. */
     var onRow2Knob: ((slot: Int, delta: Int) -> Unit)? = null
+    /** Optional main-thread hook for Launchkey MK4 fader buttons (`0..8`) ready for Batch 2 surface wiring. */
+    var onFaderButton: ((index: Int, down: Boolean) -> Unit)? = null
+    /** Optional main-thread hook for Launchkey MK4 DAW navigation/workflow buttons ready for Batch 2 wiring. */
+    var onNavButton: ((command: NavCommand, down: Boolean) -> Unit)? = null
     /** Callback fired when audio driver mode, buffer bursts, or concert mode changes in [MidiSettings]. */
     var onAudioPerfChanged: (() -> Unit)? = null
+    val launchkeyProbe = LaunchkeyProbeLog()
+    var launchkeyProbeVersion by mutableIntStateOf(0)
+        private set
     val input = ControllerInput(ctx, prefs) { b, n -> engine.midiIn(b, 0, n) }
     private val learnEngine = object : LearnEngine {
         override fun learn(armed: Boolean) {
@@ -84,10 +207,25 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
     }
     val learn = MidiLearnMode(feed, learnEngine, store)
     val launchkeyDaw = LaunchkeyDawFeedback(ctx)
+    val padBanks = LaunchkeyPadBankController()
+    val encoderBridge = LaunchkeyEncoderBridge()
+    private val dawButtonLedCache = IntArray(LaunchkeyPadBankController.DAW_BUTTON_LED_COUNT) { -1 }
     var launchkeyDawStatus by mutableStateOf<String?>(null)
         private set
     @Volatile private var dawStateProvider: (() -> LaunchkeyDawState?)? = null
     @Volatile private var dawParamLabelProvider: ((Int) -> String?)? = null
+    @Volatile private var dawParamValueTextProvider: ((Int) -> String?)? = null
+    @Volatile private var dawFaderValueTextProvider: ((Int) -> String?)? = null
+    @Volatile private var dawEngineLabelProvider: (() -> String)? = null
+    @Volatile private var dawPresetLabelProvider: (() -> String)? = null
+    @Volatile private var dawBrowserOpenProvider: (() -> Boolean)? = null
+    @Volatile private var dawButtonLedSnapshotProvider: (() -> LaunchkeyButtonLedSnapshot)? = null
+    @Volatile private var dawActiveClipsProvider: (() -> List<Int>)? = null
+    var onSyncEncoderBank: ((LaunchkeyEncoderBank) -> Unit)? = null
+    var onStepCategory: ((delta: Int, cat2: Cat2?) -> Unit)? = null
+    var onStepEngine: ((delta: Int) -> Unit)? = null
+    var onStepPreset: ((delta: Int) -> Unit)? = null
+    var onQuantisePressed: (() -> Unit)? = null
     private var lastDawPageName: String? = null
     private val fallbackTheme by lazy { ThemeTokens(ThemeTokens.FALLBACK).presets[0] }
 
@@ -96,9 +234,18 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
             engine.setMidiMap(e, sp)
             learnedSources = store.mappings.mapTo(HashSet()) { it.src }
         }
-        input.onMidiBytes = { desc, bytes, len -> routeControllerMidi(desc, bytes, len) }
+        input.onMidiPortBytes = { desc, portIndex, isDawPort, bytes, len ->
+            routeControllerMidi(desc, portIndex, isDawPort, bytes, len)
+        }
+        launchkeyProbe.onChanged = { mainHandler.post { launchkeyProbeVersion++ } }
         applySettings()
-        launchkeyDaw.onStatusChanged = { label -> mainHandler.post { launchkeyDawStatus = label } }
+        launchkeyDaw.onStatusChanged = { label ->
+            mainHandler.post { launchkeyDawStatus = label }
+            if (label != null) {
+                dawButtonLedCache.fill(-1)
+                launchkeyDaw.sendRaw(LaunchkeyProfile.buildRelativeEncoderModeCc(true))
+            }
+        }
         launchkeyDaw.start()
         launchkeyDaw.setEnabled(settings.launchkeyDawSync)
     }
@@ -137,7 +284,114 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         return if (connected != null) MidiControllerRegistry.detect(connected.name) else MidiControllerProfile.GENERIC_CC
     }
 
-    private fun routeControllerMidi(desc: MidiDesc, bytes: ByteArray, len: Int) {
+    private fun globalSendIndex(kind: GlobalSendKind): Int = when (kind) {
+        GlobalSendKind.REVERB -> 0
+        GlobalSendKind.DELAY -> 1
+        GlobalSendKind.SCENE_MIX -> 2
+        GlobalSendKind.TEMPO_BPM -> 3
+        GlobalSendKind.VOCODER_MIX -> 4
+    }
+
+    /** Re-sends the Launchkey MK4 DAW handshake (`9F 0C 7F` + Channel 7 Feature Controls) and full pad/OLED state. */
+    fun resendLaunchkeyDawInit(): Boolean {
+        dawButtonLedCache.fill(-1)
+        val ok = launchkeyDaw.resendDawInit()
+        if (ok) {
+            launchkeyDaw.sendRaw(LaunchkeyProfile.buildRelativeEncoderModeCc(true))
+        }
+        return ok
+    }
+
+    private fun dispatchPadActions(actions: List<LaunchkeyPadAction>, syncMacros: Boolean = true) {
+        for (padAct in actions) {
+            when (padAct) {
+                is LaunchkeyPadAction.FirmwareSysEx -> mainHandler.post {
+                    feed.sysexToFirmware(padAct.bytes)
+                }
+                is LaunchkeyPadAction.EngineMidi -> {
+                    engine.midiIn(padAct.bytes, 0, padAct.bytes.size)
+                }
+                is LaunchkeyPadAction.MacroToggle -> {
+                    if (syncMacros) encoderBridge.syncMacro(padAct.macroIndex, padAct.value)
+                    onMacroCc?.let { cb -> mainHandler.post { cb(padAct.macroIndex, padAct.value) } }
+                }
+                is LaunchkeyPadAction.OledFlash -> launchkeyDaw.showTempParam(padAct.line1, padAct.line2)
+                LaunchkeyPadAction.RequestBankSync -> mainHandler.post { syncLaunchkeyDaw() }
+            }
+        }
+    }
+
+    private fun dispatchEncoderActions(actions: List<LaunchkeyEncoderAction>, isLaunchkey: Boolean) {
+        for (encAct in actions) {
+            when (encAct) {
+                is LaunchkeyEncoderAction.TurnKnob -> {
+                    val delta = encAct.delta.coerceIn(-24, 24)
+                    if (delta != 0) {
+                        if (encAct.knobIndex in 0..3) {
+                            val k = PanelKnob.KN[encAct.knobIndex]
+                            mainHandler.post { feed.turn(k, delta) }
+                        } else if (encAct.knobIndex in 4..7) {
+                            val slot = encAct.knobIndex - 4
+                            mainHandler.post {
+                                feed.sysexToFirmware(WorkstationSysEx.knobRow2(slot, delta))
+                                onRow2Knob?.invoke(slot, delta)
+                            }
+                        }
+                        if (isLaunchkey) {
+                            launchkeyDaw.showTempParam(encAct.oledLabel, encAct.oledValue)
+                        }
+                    }
+                }
+                is LaunchkeyEncoderAction.SendMacro -> {
+                    val out = byteArrayOf(
+                        (0xB0 or (activeTrack.coerceIn(0, 3) and 0x0F)).toByte(),
+                        (56 + encAct.macroIndex).toByte(),
+                        encAct.value.coerceIn(0, 127).toByte(),
+                    )
+                    engine.midiIn(out, 0, out.size)
+                    onMacroCc?.let { cb -> mainHandler.post { cb(encAct.macroIndex, encAct.value) } }
+                    if (isLaunchkey) launchkeyDaw.showTempParam(encAct.oledLabel, encAct.oledValue)
+                }
+                is LaunchkeyEncoderAction.SelectTrack -> mainHandler.post {
+                    val trk = encAct.track.coerceIn(0, 3)
+                    activeTrack = trk
+                    encoderBridge.syncTrack(trk)
+                    feed.sysexToFirmware(WorkstationSysEx.partSelect(trk))
+                    if (isLaunchkey) launchkeyDaw.showTempParam("TRACK", "T${trk + 1}")
+                }
+                is LaunchkeyEncoderAction.StepCategory -> mainHandler.post {
+                    val cat2 = encoderBridge.currentCat2()
+                    onStepCategory?.invoke(encAct.delta, cat2)
+                    if (isLaunchkey) launchkeyDaw.showTempParam("CATEGORY", encoderBridge.currentCat2Label())
+                }
+                is LaunchkeyEncoderAction.StepEngine -> mainHandler.post {
+                    onStepEngine?.invoke(encAct.delta)
+                }
+                is LaunchkeyEncoderAction.StepPreset -> mainHandler.post {
+                    onStepPreset?.invoke(encAct.delta)
+                }
+                is LaunchkeyEncoderAction.CommitBrowse -> mainHandler.post {
+                    PresetBrowserNavigator.commitAndClose()
+                    if (isLaunchkey) launchkeyDaw.showTempParam("PRESET", encAct.presetId ?: "LOCKED")
+                }
+                is LaunchkeyEncoderAction.ShowOledTemp -> {
+                    if (isLaunchkey) launchkeyDaw.showTempParam(encAct.line1, encAct.line2)
+                }
+                is LaunchkeyEncoderAction.SwitchEncoderBank -> mainHandler.post {
+                    onSyncEncoderBank?.invoke(encAct.bank)
+                    if (isLaunchkey) launchkeyDaw.showTempParam("ENC BANK", encAct.bank.label)
+                }
+            }
+        }
+    }
+
+    private fun routeControllerMidi(
+        desc: MidiDesc,
+        @Suppress("UNUSED_PARAMETER") portIndex: Int,
+        isDawPort: Boolean,
+        bytes: ByteArray,
+        len: Int,
+    ) {
         if (len <= 0) return
         val msg = bytes.copyOf(len)
         val ms = currentSettings
@@ -145,14 +399,49 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         if (detectedControllerProfile != detected) {
             mainHandler.post { detectedControllerProfile = detected }
         }
+        val profile = profileOverrideVolatile ?: detected
+        val isLaunchkey = profile == MidiControllerProfile.NOVATION_LK_MK4 || LaunchkeyProfile.isLaunchkey(desc)
         val rawLearned = ms.useLearnedMap && MidiMessage.of(msg)?.source?.let { it in learnedSources } == true
         val autoMap = ms.launchkeyAutoMap && !learnArmed && !rawLearned
         if (!autoMap) {
+            if (isLaunchkey) {
+                launchkeyProbe.record(System.currentTimeMillis(), isDawPort, msg, msg.size, "RAW PASS (autoMap off)")
+            }
             engine.midiIn(msg, 0, msg.size)
             return
         }
 
-        val profile = profileOverrideVolatile ?: detected
+        // Route Launchkey MK4 DAW-port 16 physical pads through the 64-pad virtual matrix first
+        if (isLaunchkey && isDawPort && msg.size >= 3) {
+            val st = msg[0].toInt() and 0xF0
+            if (st == 0x90 || st == 0x80) {
+                val padIdx = LaunchkeyProfile.padIndexForDawNote(msg[1].toInt() and 0x7F)
+                if (padIdx != null) {
+                    val rawVel = msg[2].toInt() and 0x7F
+                    val down = st == 0x90 && rawVel > 0
+                    val trk = activeTrack.coerceIn(0, 3)
+                    launchkeyProbe.record(
+                        timestampMs = System.currentTimeMillis(),
+                        isDawPort = true,
+                        bytes = msg,
+                        len = msg.size,
+                        decodedLabel = "Pad ${padBanks.activeBank.shortTitle} #${padIdx + 1} ${if (down) "ON v$rawVel" else "OFF"}",
+                    )
+                    val actions = padBanks.onPadNote(
+                        padIndex = padIdx,
+                        down = down,
+                        velocity = rawVel,
+                        shiftHeld = encoderBridge.shiftHeld,
+                        activeTrack = trk,
+                        activeClips = dawActiveClipsProvider?.invoke().orEmpty(),
+                    )
+                    dispatchPadActions(actions)
+                    mainHandler.post { syncLaunchkeyDaw() }
+                    return
+                }
+            }
+        }
+
         val state = controllerStates.getOrPut(desc.displayName) { ControllerTranslationState() }
         val actions = MidiControllerRegistry.translateMidiEvent(
             profile = profile,
@@ -162,35 +451,50 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
             encoderMode = EncoderMode.ABSOLUTE,
             state = state,
             enabled = true,
+            isDawPort = isDawPort,
         )
+        if (isLaunchkey) {
+            launchkeyProbe.record(
+                timestampMs = System.currentTimeMillis(),
+                isDawPort = isDawPort,
+                bytes = msg,
+                len = msg.size,
+                decodedLabel = LaunchkeyProbeLog.describeActions(actions),
+            )
+        }
         for (action in actions) {
             when (action) {
                 is Action.KnobTurn -> {
-                    val delta = action.delta.coerceIn(-24, 24)
-                    if (delta != 0) {
-                        if (action.knobIndex in 0..3) {
-                            val k = PanelKnob.KN[action.knobIndex]
-                            mainHandler.post { feed.turn(k, delta) }
-                        } else if (action.knobIndex in 4..7) {
-                            val slot = action.knobIndex - 4
-                            mainHandler.post {
-                                feed.sysexToFirmware(WorkstationSysEx.knobRow2(slot, delta))
-                                onRow2Knob?.invoke(slot, delta)
+                    if (isLaunchkey) {
+                        val encActions = encoderBridge.onKnobTurn(
+                            knobIndex = action.knobIndex,
+                            delta = action.delta,
+                            value = if (action.isRelative) null else action.value,
+                            paramLabel = { idx -> dawParamLabelProvider?.invoke(idx) },
+                        )
+                        dispatchEncoderActions(encActions, isLaunchkey = true)
+                    } else {
+                        val delta = action.delta.coerceIn(-24, 24)
+                        if (delta != 0) {
+                            if (action.knobIndex in 0..3) {
+                                val k = PanelKnob.KN[action.knobIndex]
+                                mainHandler.post { feed.turn(k, delta) }
+                            } else if (action.knobIndex in 4..7) {
+                                val slot = action.knobIndex - 4
+                                mainHandler.post {
+                                    feed.sysexToFirmware(WorkstationSysEx.knobRow2(slot, delta))
+                                    onRow2Knob?.invoke(slot, delta)
+                                }
                             }
-                        }
-                        if (profile == MidiControllerProfile.NOVATION_LK_MK4 || LaunchkeyProfile.isLaunchkey(desc)) {
-                            val label = dawParamLabelProvider?.invoke(action.knobIndex)
-                                ?: LaunchkeyProfile.MACRO_NAMES.getOrElse(action.knobIndex) { "K${action.knobIndex + 1}" }
-                            val valText = action.value?.toString() ?: "${if (action.delta > 0) "+" else ""}${action.delta}"
-                            launchkeyDaw.showTempParam(label, valText)
                         }
                     }
                 }
                 is Action.Macro -> {
                     val out = action.toMidiBytes()
                     engine.midiIn(out, 0, out.size)
+                    encoderBridge.syncMacro(action.macroIndex, action.value)
                     onMacroCc?.let { cb -> mainHandler.post { cb(action.macroIndex, action.value) } }
-                    if (profile == MidiControllerProfile.NOVATION_LK_MK4 || LaunchkeyProfile.isLaunchkey(desc)) {
+                    if (isLaunchkey) {
                         val label = LaunchkeyProfile.MACRO_NAMES.getOrElse(action.macroIndex) { "MAC ${action.macroIndex + 1}" }
                         launchkeyDaw.showTempParam(label, "${action.value}")
                     }
@@ -198,8 +502,173 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
                 is Action.TrackVolume -> {
                     val out = action.toMidiBytes()
                     engine.midiIn(out, 0, out.size)
-                    if (profile == MidiControllerProfile.NOVATION_LK_MK4 || LaunchkeyProfile.isLaunchkey(desc)) {
+                    if (isLaunchkey) {
                         launchkeyDaw.showTempParam("T${action.trackIndex + 1} VOL", "${action.value}")
+                    }
+                }
+                is Action.MasterVolume -> {
+                    mainHandler.post { feed.sysexToFirmware(WorkstationSysEx.masterVolume(action.value)) }
+                    if (isLaunchkey) {
+                        launchkeyDaw.showTempParam("MASTER", "${action.value}")
+                    }
+                }
+                is Action.GlobalSend -> {
+                    val which = globalSendIndex(action.kind)
+                    mainHandler.post { feed.sysexToFirmware(WorkstationSysEx.globalSend(which, action.value)) }
+                    if (isLaunchkey) {
+                        val label = LaunchkeyProfile.GLOBAL_SEND_NAMES.getOrElse(which) { action.kind.name }
+                        val valText = if (action.kind == GlobalSendKind.TEMPO_BPM) {
+                            "${40 + (action.value.coerceIn(0, 127) * 200) / 127} BPM"
+                        } else {
+                            "${action.value}"
+                        }
+                        launchkeyDaw.showTempParam(label, valText)
+                    }
+                }
+                is Action.FaderButton -> {
+                    mainHandler.post {
+                        if (action.down) {
+                            when (action.index) {
+                                in 0..3 -> {
+                                    val trk = action.index
+                                    activeTrack = trk
+                                    encoderBridge.syncTrack(trk)
+                                    feed.sysexToFirmware(WorkstationSysEx.partSelect(trk))
+                                    if (isLaunchkey) launchkeyDaw.showTempParam("TRACK", "T${trk + 1}")
+                                }
+                                in 4..7 -> {
+                                    val trk = action.index - 4
+                                    feed.sysexToFirmware(WorkstationSysEx.partMute(trk, 2))
+                                    if (isLaunchkey) launchkeyDaw.showTempParam("T${trk + 1} MUTE", "TOGGLE")
+                                }
+                                8 -> {
+                                    feed.sysexToFirmware(WorkstationSysEx.compareToggle())
+                                    if (isLaunchkey) launchkeyDaw.showTempParam("COMPARE", "A / B")
+                                }
+                            }
+                        }
+                        onFaderButton?.invoke(action.index, action.down)
+                    }
+                }
+                is Action.ControlTouch -> {
+                    if (action.touched && isLaunchkey) {
+                        val peek = encoderBridge.onTouch(
+                            kind = action.kind,
+                            index = action.index,
+                            touched = true,
+                            paramLabel = { idx -> dawParamLabelProvider?.invoke(idx) },
+                            paramValueText = { idx ->
+                                dawParamValueTextProvider?.invoke(idx)
+                                    ?: state.targetKnobValues.getOrNull(idx)?.toString()
+                            },
+                            faderValueText = { idx -> dawFaderValueTextProvider?.invoke(idx) },
+                            engineLabel = dawEngineLabelProvider?.invoke().orEmpty(),
+                            presetLabel = dawPresetLabelProvider?.invoke().orEmpty(),
+                        )
+                        if (peek != null) {
+                            launchkeyDaw.showTempParam(peek.line1, peek.line2)
+                        }
+                    }
+                }
+                is Action.NavButton -> {
+                    if (action.command == NavCommand.SHIFT) {
+                        encoderBridge.shiftHeld = action.down
+                    }
+                    mainHandler.post {
+                        if (action.down) {
+                            val browserOpen = dawBrowserOpenProvider?.invoke() == true || PresetBrowserNavigator.isRegistered
+                            when (action.command) {
+                                NavCommand.TRACK_PREV,
+                                NavCommand.TRACK_NEXT -> {
+                                    val navActions = encoderBridge.handleNavForBrowserOrSurface(
+                                        cmd = action.command,
+                                        browserOpen = browserOpen,
+                                        shiftHeld = encoderBridge.shiftHeld,
+                                    )
+                                    dispatchEncoderActions(navActions, isLaunchkey = isLaunchkey)
+                                }
+                                NavCommand.PAGE_UP,
+                                NavCommand.PAGE_DOWN -> {
+                                    val navActions = encoderBridge.handleNavForBrowserOrSurface(
+                                        cmd = action.command,
+                                        browserOpen = browserOpen,
+                                        shiftHeld = encoderBridge.shiftHeld,
+                                    )
+                                    if (navActions.isNotEmpty()) {
+                                        dispatchEncoderActions(navActions, isLaunchkey = isLaunchkey)
+                                    } else {
+                                        val dir = if (action.command == NavCommand.PAGE_UP) -1 else 1
+                                        feed.sysexToFirmware(WorkstationSysEx.pageStep(dir))
+                                        if (isLaunchkey) launchkeyDaw.showTempParam("PAGE", if (dir < 0) "PREV" else "NEXT")
+                                    }
+                                }
+                                NavCommand.PAD_BANK_UP -> {
+                                    val bank = padBanks.stepBank(1)
+                                    if (bank == LaunchkeyPadBank.SKIFF_OR_SCENE) {
+                                        feed.sysexToFirmware(WorkstationSysEx.skiffStep(0, 0))
+                                    }
+                                    if (isLaunchkey) launchkeyDaw.showTempParam(bank.bannerLine1, bank.bannerLine2)
+                                    syncLaunchkeyDaw()
+                                }
+                                NavCommand.PAD_BANK_DOWN -> {
+                                    val bank = padBanks.stepBank(-1)
+                                    if (bank == LaunchkeyPadBank.SKIFF_OR_SCENE) {
+                                        feed.sysexToFirmware(WorkstationSysEx.skiffStep(0, 0))
+                                    }
+                                    if (isLaunchkey) launchkeyDaw.showTempParam(bank.bannerLine1, bank.bannerLine2)
+                                    syncLaunchkeyDaw()
+                                }
+                                NavCommand.UNDO -> {
+                                    feed.sysexToFirmware(WorkstationSysEx.undo())
+                                    if (isLaunchkey) launchkeyDaw.showTempParam("UNDO", "OK")
+                                }
+                                NavCommand.SCENE_LAUNCH -> {
+                                    if (browserOpen) {
+                                        PresetBrowserNavigator.commitAndClose()
+                                        if (isLaunchkey) launchkeyDaw.showTempParam("PRESET", "SELECTED")
+                                    } else if (padBanks.activeBank == LaunchkeyPadBank.SKIFF_OR_SCENE && padBanks.page3SceneMode) {
+                                        feed.sysexToFirmware(WorkstationSysEx.sceneLaunch(activeTrack.coerceIn(0, 3)))
+                                        if (isLaunchkey) launchkeyDaw.showTempParam("SCENE", "LAUNCH ALL")
+                                    } else if (isLaunchkey) {
+                                        launchkeyDaw.showTempParam("SCENE", "LAUNCH")
+                                    }
+                                }
+                                NavCommand.FUNCTION -> {
+                                    if (padBanks.activeBank == LaunchkeyPadBank.SKIFF_OR_SCENE) {
+                                        val sceneMode = padBanks.togglePage3SceneMode()
+                                        if (isLaunchkey) {
+                                            launchkeyDaw.showTempParam(
+                                                "PAD 3/4",
+                                                if (sceneMode) "4x4 SCENES" else "16-STEP SKIFF",
+                                            )
+                                        }
+                                        syncLaunchkeyDaw()
+                                    } else if (isLaunchkey) {
+                                        launchkeyDaw.showTempParam("FUNC", "PRESS")
+                                    }
+                                }
+                                NavCommand.CAPTURE_MIDI -> {
+                                    feed.sysexToFirmware(WorkstationSysEx.skiffStep(4, 0))
+                                    if (isLaunchkey) launchkeyDaw.showTempParam("CAPTURE", "RETRO REC")
+                                }
+                                NavCommand.QUANTISE -> {
+                                    onQuantisePressed?.invoke()
+                                    if (isLaunchkey) launchkeyDaw.showTempParam("QUANTISE", "1/16 SNAP")
+                                }
+                                NavCommand.METRONOME -> {
+                                    feed.sysexToFirmware(WorkstationSysEx.skiffStep(2, 0))
+                                    if (isLaunchkey) launchkeyDaw.showTempParam("METRO", "TOGGLE")
+                                }
+                                NavCommand.LOOP -> {
+                                    feed.sysexToFirmware(WorkstationSysEx.skiffStep(3, 0))
+                                    if (isLaunchkey) launchkeyDaw.showTempParam("LOOP", "TOGGLE")
+                                }
+                                NavCommand.SHIFT -> {
+                                    if (isLaunchkey) launchkeyDaw.showTempParam("SHIFT", "HELD")
+                                }
+                            }
+                        }
+                        onNavButton?.invoke(action.command, action.down)
                     }
                 }
                 is Action.DrumPad -> {
@@ -213,7 +682,7 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
                 is Action.ArpSnapshot -> {
                     val out = action.toMidiBytes()
                     engine.midiIn(out, 0, out.size)
-                    if (profile == MidiControllerProfile.NOVATION_LK_MK4 || LaunchkeyProfile.isLaunchkey(desc)) {
+                    if (isLaunchkey) {
                         launchkeyDaw.showTempParam("ARP SNAP", "SLOT ${action.slot + 1}")
                     }
                 }
@@ -232,6 +701,25 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
                 is Action.Sustain -> {
                     val out = action.toMidiBytes()
                     engine.midiIn(out, 0, out.size)
+                }
+                is Action.PolyAftertouch -> {
+                    val padIdx = if (isLaunchkey && isDawPort) {
+                        LaunchkeyProfile.padIndexForDawNote(action.note)
+                            ?: if (action.note in 36..51) action.note - 36 else null
+                    } else {
+                        null
+                    }
+                    if (padIdx != null) {
+                        val patActions = padBanks.onPadPolyAftertouch(
+                            padIndex = padIdx,
+                            pressure = action.pressure,
+                            activeTrack = activeTrack.coerceIn(0, 3),
+                        )
+                        dispatchPadActions(patActions, syncMacros = false)
+                    } else {
+                        val out = action.toMidiBytes()
+                        engine.midiIn(out, 0, out.size)
+                    }
                 }
                 is Action.PassThrough -> {
                     engine.midiIn(action.bytes, 0, action.bytes.size)
@@ -286,18 +774,48 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         }
     }
 
-    /** Attaches live UI state & slot-label providers for Launchkey MK4 DAW pad & OLED feedback. */
+    /** Attaches live UI state & slot-label providers for Launchkey MK4 DAW pad, OLED, touch-to-peek, and browse feedback. */
     fun attachUiState(stateProvider: () -> LaunchkeyDawState?, paramLabelProvider: (Int) -> String?) {
         dawStateProvider = stateProvider
         dawParamLabelProvider = paramLabelProvider
     }
 
-    /** Periodic main-thread sync pushing updated Theme/Track/Surface/OLED frames to Launchkey MK4 DAW port. */
+    /** Attaches extended Launchkey MK4 bridge providers (value text, button LED telemetry, and browser/engine steppers). */
+    fun attachWorkstationBridge(
+        paramValueText: (Int) -> String?,
+        faderValueText: (Int) -> String?,
+        engineLabel: () -> String,
+        presetLabel: () -> String,
+        browserOpen: () -> Boolean,
+        buttonLedSnapshot: () -> LaunchkeyButtonLedSnapshot,
+        activeClips: () -> List<Int>,
+        syncEncoderBank: (LaunchkeyEncoderBank) -> Unit,
+        stepCategory: (delta: Int, cat2: Cat2?) -> Unit,
+        stepEngine: (delta: Int) -> Unit,
+        stepPreset: (delta: Int) -> Unit,
+        quantisePressed: () -> Unit,
+    ) {
+        dawParamValueTextProvider = paramValueText
+        dawFaderValueTextProvider = faderValueText
+        dawEngineLabelProvider = engineLabel
+        dawPresetLabelProvider = presetLabel
+        dawBrowserOpenProvider = browserOpen
+        dawButtonLedSnapshotProvider = buttonLedSnapshot
+        dawActiveClipsProvider = activeClips
+        onSyncEncoderBank = syncEncoderBank
+        onStepCategory = stepCategory
+        onStepEngine = stepEngine
+        onStepPreset = stepPreset
+        onQuantisePressed = quantisePressed
+    }
+
+    /** Periodic main-thread sync pushing updated Theme/Track/Surface/OLED frames & button LEDs to Launchkey MK4 DAW port. */
     fun syncLaunchkeyDaw(nowMs: Long = android.os.SystemClock.elapsedRealtime()) {
         val state = dawStateProvider?.invoke() ?: LaunchkeyDawState(
             theme = fallbackTheme,
             activeTrack = activeTrack.coerceIn(0, 3),
         )
+        encoderBridge.syncTrack(state.activeTrack)
         val prevPage = lastDawPageName
         if (prevPage != null && prevPage != state.pageName) {
             launchkeyDaw.showTempParam("PAGE", state.pageName, nowMs)
@@ -305,6 +823,23 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         lastDawPageName = state.pageName
         launchkeyDaw.syncState(state, nowMs)
         launchkeyDaw.tick(nowMs)
+        if (launchkeyDawStatus != null) {
+            val leds = dawButtonLedSnapshotProvider?.invoke() ?: LaunchkeyButtonLedSnapshot()
+            val pkts = padBanks.buildDawButtonLedPackets(
+                ccMap = LaunchkeyProfile.dawCcMap,
+                playing = leds.playing,
+                recording = leds.recording,
+                songLoop = leds.songLoop,
+                clickOn = leds.clickOn,
+                activeTrack = state.activeTrack,
+                partsOffMask = leds.partsOffMask,
+                compareShowingA = leds.compareShowingA,
+                cache = dawButtonLedCache,
+            )
+            for (pkt in pkts) {
+                launchkeyDaw.sendRaw(pkt)
+            }
+        }
     }
 
     /** Learn: the sheet closes, the faceplate picks controls (a MIDI input on: All when it was None) */
