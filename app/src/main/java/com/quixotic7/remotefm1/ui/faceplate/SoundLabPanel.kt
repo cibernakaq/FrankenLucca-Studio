@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -187,6 +188,7 @@ private enum class SoundLabSection(val label: String, val tag: String) {
     DSP_AI("DSP/AI", "soundlab-tab-dspai"),
     MIXER_BUS("MIXER", "soundlab-tab-mixer"),
     SURGE_XT("SURGE", "soundlab-tab-surge"),
+    AUDIO_MIDI("AUDIO→MIDI", "soundlab-tab-audio-midi"),
 }
 
 private enum class VitalisEditorMode(val label: String, val tag: String) {
@@ -298,7 +300,7 @@ fun SoundLabPanel(
     }
 
     LaunchedEffect(feed, ui.activePart) {
-        val trk = ui.activePart.coerceIn(0, 3)
+        val trk = ui.activePart.coerceIn(0, 7)
         feed.sysexToFirmware(WorkstationSysEx.stateV090Query())
         feed.sysexToFirmware(WorkstationSysEx.quickRecall(WorkstationSysEx.V090_QR_QUERY, 0))
         feed.sysexToFirmware(WorkstationSysEx.vaproTriVcoGet(trk))
@@ -442,7 +444,7 @@ fun SoundLabPanel(
             )
         }
 
-        // ---- Section Switcher: 7 Workstation Sound Lab Tabs
+        // ---- Section Switcher: Scrollable Workstation Sound Lab Tabs
         Row(
             Modifier
                 .fillMaxWidth()
@@ -450,35 +452,35 @@ fun SoundLabPanel(
                 .clip(RoundedCornerShape(12.dp))
                 .background(Palette.sheetSurface)
                 .border(1.dp, Palette.sheetBorder, RoundedCornerShape(12.dp))
+                .horizontalScroll(rememberScrollState())
                 .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             for (tab in SoundLabSection.entries) {
                 val active = section == tab
                 Box(
                     Modifier
-                        .weight(1f)
+                        .widthIn(min = 60.dp)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(9.dp))
                         .background(if (active) Palette.sheetAccent else Color.Transparent)
                         .clickable(remember { MutableInteractionSource() }, null) { section = tab }
+                        .padding(horizontal = 10.dp)
                         .testTag(tab.tag)
                         .semantics { role = Role.Tab; selected = active },
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(
                         tab.label,
-                        Modifier.padding(horizontal = 2.dp),
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9.5f),
-                            letterSpacing = dsp(0.2f),
+                            fontSize = dsp(10f),
+                            letterSpacing = dsp(0.3f),
                             color = if (active) Palette.sheetBackground else Palette.sheetMuted2,
                             textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(10f)),
                     )
                 }
             }
@@ -493,6 +495,7 @@ fun SoundLabPanel(
             SoundLabSection.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)
             SoundLabSection.MIXER_BUS -> MixerBusPanel(ui = ui, feed = feed)
             SoundLabSection.SURGE_XT -> SurgeXtScenePanel(ui = ui, feed = feed)
+            SoundLabSection.AUDIO_MIDI -> AudioToMidiPanel(ui = ui, feed = feed, accent = accent)
         }
     }
 }

@@ -235,6 +235,10 @@ object LaunchkeyProfile {
         Rgb.hex("#FF7A2F")!!, // T2: Warm Orange
         Rgb.hex("#34D399")!!, // T3: Emerald Mint
         Rgb.hex("#C084FC")!!, // T4: Electric Violet
+        Rgb.hex("#F472B6")!!, // T5: Rose Pink
+        Rgb.hex("#FBBF24")!!, // T6: Amber Gold
+        Rgb.hex("#60A5FA")!!, // T7: Cobalt Blue
+        Rgb.hex("#A3E635")!!, // T8: Lime Acid
     )
 
     private val FX_PUNCH_ALERT = Rgb.hex("#FF3B30")!!
@@ -450,7 +454,7 @@ object LaunchkeyProfile {
 
     /**
      * Derives the 16 7-bit RGB pad colors dynamically from the active [theme] palette (`led`, `mark`, `body`, `key`),
-     * active track (`0..3` -> `T1..T4`), and active [surfaceMode].
+     * active track (`0..7` -> `T1..T8`), and active [surfaceMode].
      */
     fun derivePadColors(
         theme: Theme,
@@ -458,7 +462,7 @@ object LaunchkeyProfile {
         surfaceMode: LaunchkeySurfaceMode = LaunchkeySurfaceMode.SCALE,
         latchedFxMask: Int = 0,
     ): List<PadRgb7> {
-        val track = activeTrack.coerceIn(0, 3)
+        val track = activeTrack.coerceIn(0, 7)
         val trackAccent = TRACK_ACCENTS[track]
         val chassisTint = mixRgb(theme.key, theme.body, 0.45)
         val primaryLed = mixRgb(theme.led, trackAccent, 0.25)

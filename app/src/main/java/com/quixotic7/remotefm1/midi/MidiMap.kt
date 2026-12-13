@@ -99,7 +99,7 @@ data class MidiTarget(
                 (1..8).mapIndexed { idx, m ->
                     MidiTarget("M$m", isNative = false, isMacro = true, extIndex = idx)
                 } +
-                (1..4).mapIndexed { idx, t ->
+                (1..8).mapIndexed { idx, t ->
                     MidiTarget("T$t", isNative = false, isExtendedButton = true, extIndex = idx)
                 } +
                 EXTENDED_BUTTON_IDS.mapIndexed { idx, id ->

@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -395,6 +396,7 @@ fun WorkstationRibbonStrip(
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val activeChannel by rememberUpdatedState((ui?.activePart ?: 0).coerceIn(0, 7))
     val kp = remember(keybedTheme, theme) { keybedTheme.paletteFor(theme) }
     val glowAccent = kp.activeGlow.color
     val ledAccent = theme.led.color
@@ -438,7 +440,9 @@ fun WorkstationRibbonStrip(
         onDispose {
             if (controller.pitchSigned != RibbonStripSpec.PITCH_BEND_CENTER) {
                 controller.pitchSigned = RibbonStripSpec.PITCH_BEND_CENTER
-                feed?.midiToFirmware(RibbonStripSpec.pitchBendBytes(RibbonStripSpec.PITCH_BEND_CENTER))
+                feed?.midiToFirmware(
+                    RibbonStripSpec.pitchBendBytes(RibbonStripSpec.PITCH_BEND_CENTER, channel = activeChannel),
+                )
             }
         }
     }
@@ -482,7 +486,7 @@ fun WorkstationRibbonStrip(
                     .border(1.2.dp, glowAccent.copy(alpha = 0.52f), modePillCorner)
                     .clickable(remember { MutableInteractionSource() }, null) {
                         if (controller.mode == RibbonMode.PITCH && controller.pitchSigned != 0) {
-                            controller.releaseDrag { feed?.midiToFirmware(it) }
+                            controller.releaseDrag(channel = activeChannel) { feed?.midiToFirmware(it) }
                             scope.launch { pitchAnim.snapTo(0.5f) }
                         }
                         val next = controller.cycleMode()
@@ -550,7 +554,7 @@ fun WorkstationRibbonStrip(
                                 } else if (activeMode == RibbonMode.MOD) {
                                     scope.launch { modAnim.snapTo(initX) }
                                 }
-                                controller.applyDrag(initX, initY) { feed?.midiToFirmware(it) }
+                                controller.applyDrag(initX, initY, channel = activeChannel) { feed?.midiToFirmware(it) }
                                 while (true) {
                                     val ev = awaitPointerEvent(PointerEventPass.Main)
                                     val c = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -563,7 +567,7 @@ fun WorkstationRibbonStrip(
                                     } else if (activeMode == RibbonMode.MOD) {
                                         scope.launch { modAnim.snapTo(nx) }
                                     }
-                                    controller.applyDrag(nx, ny) { feed?.midiToFirmware(it) }
+                                    controller.applyDrag(nx, ny, channel = activeChannel) { feed?.midiToFirmware(it) }
 
                                     if (activeMode == RibbonMode.PITCH) {
                                         val nowCenter = controller.pitchSigned == 0
@@ -602,16 +606,16 @@ fun WorkstationRibbonStrip(
                                                 val s = RibbonStripSpec.normalizedToSignedPitch(value)
                                                 if (s != controller.pitchSigned) {
                                                     controller.pitchSigned = s
-                                                    feed?.midiToFirmware(RibbonStripSpec.pitchBendBytes(s))
+                                                    feed?.midiToFirmware(RibbonStripSpec.pitchBendBytes(s, channel = activeChannel))
                                                 }
                                             }
                                         } finally {
                                             pitchAnim.snapTo(0.5f)
-                                            controller.releaseDrag { feed?.midiToFirmware(it) }
+                                            controller.releaseDrag(channel = activeChannel) { feed?.midiToFirmware(it) }
                                         }
                                     }
                                 } else {
-                                    controller.releaseDrag { feed?.midiToFirmware(it) }
+                                    controller.releaseDrag(channel = activeChannel) { feed?.midiToFirmware(it) }
                                 }
                             }
                         }

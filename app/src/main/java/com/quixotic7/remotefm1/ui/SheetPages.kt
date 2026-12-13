@@ -87,7 +87,9 @@ import com.quixotic7.remotefm1.midi.MidiControllerRegistry
 import com.quixotic7.remotefm1.midi.MidiSettings
 import com.quixotic7.remotefm1.midi.TouchMode
 import com.quixotic7.remotefm1.midi.VelocityCurve
+import com.quixotic7.remotefm1.ui.faceplate.AudioToMidiSheetPage
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScale
+import com.quixotic7.remotefm1.ui.faceplate.AudioToMidiSheetPage
 import com.quixotic7.remotefm1.ui.faceplate.DisplayScaleStore
 import com.quixotic7.remotefm1.ui.faceplate.DisplayTone
 import com.quixotic7.remotefm1.ui.faceplate.DisplayTonePrefs
@@ -152,6 +154,7 @@ fun SheetContent(a: AppUi, onOpenStressBenchmark: (() -> Unit)? = null) {
                 SheetPageId.TRANSFER -> TransferPage(a)
                 SheetPageId.SOUND_LAB -> SoundLabSheetPage(a)
                 SheetPageId.MIDI_FILES -> MidiFileSheetPage(a)
+                SheetPageId.AUDIO_TO_MIDI -> AudioToMidiSheetPage(a)
                 SheetPageId.SETTINGS -> SettingsPage(a, onOpenStressBenchmark)
                 SheetPageId.INSTALL -> a.fm1.installPage?.invoke { a.page = SheetPageId.SETTINGS }
                     ?: LaterPage("Install RemoteFM1", "Settings", "Installing RemoteFM1 on the FM-1 comes with milestone A7.") { a.page = SheetPageId.SETTINGS }
@@ -188,6 +191,9 @@ private fun MainSheet(a: AppUi) {
                 SheetRow("MIDI Files (.mid)", value = "Import / Export", tag = "row-midi-files") {
                     a.midiFileBack = null
                     a.page = SheetPageId.MIDI_FILES
+                }
+                SheetRow("Audio to MIDI", value = "pYIN · Basic Pitch AI", tag = "row-audio-to-midi") {
+                    a.page = SheetPageId.AUDIO_TO_MIDI
                 }
                 SheetRow("Audio output", value = AudioRoute.kindTitle(m.pickable, m.outputPick), divider = false, tag = "row-output-main") {
                     a.page = SheetPageId.AUDIO_OUTPUT

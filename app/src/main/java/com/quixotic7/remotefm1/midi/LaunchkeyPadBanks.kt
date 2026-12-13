@@ -108,7 +108,7 @@ class LaunchkeyPadBankController {
         scaleIntervals: IntArray = DEFAULT_SCALE_INTERVALS,
     ): List<LaunchkeyPadAction> {
         if (padIndex !in 0 until LaunchkeyProfile.DAW_PAD_COUNT) return emptyList()
-        val trk = activeTrack.coerceIn(0, 3)
+        val trk = activeTrack.coerceIn(0, 7)
         val vel = if (down) velocity.coerceIn(1, 127) else 0
 
         return when (activeBank) {
@@ -218,7 +218,7 @@ class LaunchkeyPadBankController {
     ): List<LaunchkeyPadAction> {
         if (padIndex !in 0 until LaunchkeyProfile.DAW_PAD_COUNT) return emptyList()
         val p7 = pressure.coerceIn(0, 127)
-        val trk = activeTrack.coerceIn(0, 3)
+        val trk = activeTrack.coerceIn(0, 7)
 
         return when (activeBank) {
             LaunchkeyPadBank.FX_PUNCH -> listOf(
@@ -258,8 +258,8 @@ class LaunchkeyPadBankController {
         activeClips: List<Int>,
         quickRecallMask: Int,
     ): List<LaunchkeyProfile.PadRgb7> {
-        val track = activeTrack.coerceIn(0, 3)
-        val trackAccent = TRACK_ACCENTS[track]
+        val track = activeTrack.coerceIn(0, 7)
+        val trackAccent = TRACK_ACCENTS[track % TRACK_ACCENTS.size]
         val chassisTint = mixRgb(theme.key, theme.body, 0.45)
         val combinedFxMask = fxActiveMask or heldFxPadsMask
 
@@ -352,7 +352,7 @@ class LaunchkeyPadBankController {
         cache: IntArray? = null,
     ): List<ByteArray> {
         val out = ArrayList<ByteArray>(DAW_BUTTON_LED_COUNT)
-        val trk = activeTrack.coerceIn(0, 3)
+        val trk = activeTrack.coerceIn(0, 7)
 
         fun emit(slot: Int, cc: Int, value: Int) {
             val v = value.coerceIn(0, 127)
@@ -370,11 +370,12 @@ class LaunchkeyPadBankController {
         emit(4, ccMap.captureMidiCc, 48)
         emit(5, ccMap.undoCc, 48)
 
+        val bankBase = if (trk >= 4) 4 else 0
         for (i in 0 until LaunchkeyProfile.FADER_COUNT) {
             val cc = ccMap.faderButtonStartCc + i
             val value = when (i) {
-                in 0..3 -> if (i == trk) 127 else 24
-                in 4..7 -> if ((partsOffMask and (1 shl (i - 4))) != 0) 12 else 127
+                in 0..3 -> if (i == (trk % 4)) 127 else 24
+                in 4..7 -> if ((partsOffMask and (1 shl (bankBase + i - 4))) != 0) 12 else 127
                 else -> if (compareShowingA) 127 else 32
             }
             emit(6 + i, cc, value)
@@ -414,6 +415,10 @@ class LaunchkeyPadBankController {
             Rgb.hex("#FF7A2F")!!, // T2: Warm Orange
             Rgb.hex("#34D399")!!, // T3: Emerald Mint
             Rgb.hex("#C084FC")!!, // T4: Electric Violet
+            Rgb.hex("#F472B6")!!, // T5: Rose Pink
+            Rgb.hex("#FBBF24")!!, // T6: Amber Gold
+            Rgb.hex("#60A5FA")!!, // T7: Cobalt Blue
+            Rgb.hex("#A3E635")!!, // T8: Lime Acid
         )
 
         private fun mixRgb(a: Rgb, b: Rgb, t: Double): Rgb {

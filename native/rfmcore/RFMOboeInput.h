@@ -39,6 +39,13 @@ typedef struct {
 // refresh: Oboe's getters asked again (may ask Android: not on the main thread)
 void rfmi_info(rfmi_t *s, int refresh, rfmi_info_t *out);
 
+// Shared non-blocking mono analysis tap (32,768-frame lock-free SPSC ringbuffer fed by Input::onAudioReady).
+// Allows Audio-to-MIDI (pYIN / Basic Pitch) and Mic-In Vocoder to read live audio concurrently.
+uint32_t rfmi_tap_available(void);
+uint32_t rfmi_tap_read(float *dst, uint32_t max_frames);
+int32_t rfmi_tap_sample_rate(void);
+void rfmi_tap_clear(void);
+
 #ifdef __cplusplus
 }
 #endif

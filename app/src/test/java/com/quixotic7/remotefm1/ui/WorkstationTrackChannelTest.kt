@@ -23,8 +23,14 @@ class WorkstationTrackChannelTest {
         val ui = FaceplateUi()
         assertEquals(0, ui.activePart)
         assertEquals(0, ui.selectedPart)
+        assertEquals(8, ui.trackCount)
+        assertEquals(0xF0, ui.partsOffMask)
+        assertFalse(ui.isTrackDisabled(0))
+        assertFalse(ui.isTrackDisabled(3))
+        assertTrue(ui.isTrackDisabled(4))
+        assertTrue(ui.isTrackDisabled(7))
 
-        for (p in 0..3) {
+        for (p in 0..7) {
             ui.optimisticPartSelect(p)
             assertEquals(p, ui.activePart)
             assertEquals(p, ui.selectedPart)
@@ -35,6 +41,12 @@ class WorkstationTrackChannelTest {
         assertEquals(0, ui.selectedPart)
 
         ui.optimisticPartSelect(9)
+        assertEquals(7, ui.activePart)
+        assertEquals(7, ui.selectedPart)
+
+        // Legacy 4-track cores clamp selection cleanly to 0..3
+        ui.trackCount = 4
+        ui.optimisticPartSelect(6)
         assertEquals(3, ui.activePart)
         assertEquals(3, ui.selectedPart)
     }
@@ -185,10 +197,10 @@ class WorkstationTrackChannelTest {
             WorkstationSysEx.resetGroup(),
         )
         assertArrayEquals(
-            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_RESET, 2, 3, 0xF7.toByte()),
-            WorkstationSysEx.resetTrack(3),
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_RESET, 2, 7, 0xF7.toByte()),
+            WorkstationSysEx.resetTrack(7),
         )
-        assertEquals(55, FRANKENLUCCA_ENGINES.size)
+        assertEquals(58, FRANKENLUCCA_ENGINES.size)
         assertEquals(2, FaceplateUi.Page.entries.size)
         assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("screen"))
         assertEquals(FaceplateUi.Page.CONTROLS, FaceplateUi.Page.of("ctrl"))

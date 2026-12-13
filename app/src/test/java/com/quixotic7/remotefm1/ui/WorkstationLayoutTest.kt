@@ -25,6 +25,7 @@ import com.quixotic7.remotefm1.ui.faceplate.WORKSTATION_MACROS
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationTelemPoller
+import com.quixotic7.remotefm1.ui.faceplate.Xyz3dPadGeometry
 import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
 import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
 import org.junit.Assert.assertArrayEquals
@@ -322,8 +323,8 @@ class WorkstationLayoutTest {
         assertEquals(2, ui.activePart)
         assertEquals(2, ui.selectedPart)
         ui.optimisticPartSelect(99)
-        assertEquals(3, ui.activePart)
-        assertEquals(3, ui.selectedPart)
+        assertEquals(7, ui.activePart)
+        assertEquals(7, ui.selectedPart)
 
         // Reset op 116 (0x74)
         val rp = WorkstationSysEx.resetPage()
@@ -575,11 +576,12 @@ class WorkstationLayoutTest {
 
     @Test
     fun ribbonVisibilityAndExpandedBottomSurfaceAcrossAllKindsAndModes() {
-        // Policy check: ribbon is hidden only for PERF_PADS_4X4 and STEP_STRIP_16 when alwaysShowRibbon == false
+        // Policy check: ribbon is hidden for PERF_PADS_4X4, STEP_STRIP_16, and XYZ_3D when alwaysShowRibbon == false
         assertTrue(FaceplateLayout.shouldShowRibbonStrip(HostKeybedMode.COMPACT_TEST, alwaysShowRibbon = false))
         assertTrue(FaceplateLayout.shouldShowRibbonStrip(HostKeybedMode.DUAL_ROW_8OCT, alwaysShowRibbon = false))
         assertFalse(FaceplateLayout.shouldShowRibbonStrip(HostKeybedMode.PERF_PADS_4X4, alwaysShowRibbon = false))
         assertFalse(FaceplateLayout.shouldShowRibbonStrip(HostKeybedMode.STEP_STRIP_16, alwaysShowRibbon = false))
+        assertFalse(FaceplateLayout.shouldShowRibbonStrip(HostKeybedMode.XYZ_3D, alwaysShowRibbon = false))
         for (mode in HostKeybedMode.entries) {
             assertTrue(
                 "$mode with alwaysShowRibbon=true must show ribbon",
@@ -599,8 +601,8 @@ class WorkstationLayoutTest {
                     assertEquals("${k.name} $mode alwaysShowRibbon=true keeps keybed", w.keybed, FaceplateLayout.effectiveKeybedRect(w, mode, alwaysShowRibbon = true))
                 }
 
-                // Performance modes expand into ribbonStrip + gap when alwaysShowRibbon == false
-                for (perfMode in listOf(HostKeybedMode.PERF_PADS_4X4, HostKeybedMode.STEP_STRIP_16)) {
+                // Performance modes (including XYZ_3D) expand into ribbonStrip + gap when alwaysShowRibbon == false
+                for (perfMode in listOf(HostKeybedMode.PERF_PADS_4X4, HostKeybedMode.STEP_STRIP_16, HostKeybedMode.XYZ_3D)) {
                     val eff = FaceplateLayout.effectiveKeybedRect(w, perfMode, alwaysShowRibbon = false)
                     assertEquals("${k.name} $perfMode x unchanged", w.keybed.x, eff.x, 0.01f)
                     assertEquals("${k.name} $perfMode w unchanged", w.keybed.w, eff.w, 0.01f)
@@ -649,7 +651,36 @@ class WorkstationLayoutTest {
                     "${k.name} expanded skiff step height (${expSkiffGeo.steps[0].rect.h}) > base (${baseSkiffGeo.steps[0].rect.h})",
                     expSkiffGeo.steps[0].rect.h > baseSkiffGeo.steps[0].rect.h + 10f,
                 )
+
+                val effXyz = FaceplateLayout.effectiveKeybedRect(w, HostKeybedMode.XYZ_3D, alwaysShowRibbon = false)
+                val xyzGeo = Xyz3dPadGeometry(PSize(effXyz.w, effXyz.h))
+                assertTrue("${k.name} xyz header inside bay", xyzGeo.headerRect.maxY <= effXyz.h + 0.01f)
+                assertTrue("${k.name} xyz pad inside bay", xyzGeo.padRect.maxY <= effXyz.h + 0.01f)
+                assertFalse("${k.name} xyz pad vs zMeter", overlaps(xyzGeo.padRect, xyzGeo.zMeterRect))
             }
+        }
+    }
+
+    @Test
+    fun xyz3dModeAcrossAllFourFormFactorsAndFivePillSwitcherBudget() {
+        assertEquals(5, HostKeybedMode.entries.size)
+        assertEquals(HostKeybedMode.XYZ_3D, HostKeybedMode.of("xyz3d"))
+        assertFalse(HostKeybedMode.XYZ_3D.isKeyboard)
+
+        for (k in FaceplateLayout.Kind.entries) {
+            val w = FaceplateLayout.workstation(k)
+            assertTrue("${k.name} hasValidNonOverlappingLayout", w.hasValidNonOverlappingLayout())
+            assertTrue("${k.name} surfaceSwitcher min width >= 160dp for 5 pills", w.surfaceSwitcher.w >= 160f)
+
+            val eff = FaceplateLayout.effectiveKeybedRect(w, HostKeybedMode.XYZ_3D, alwaysShowRibbon = false)
+            if (k == FaceplateLayout.Kind.PAD_LANDSCAPE) {
+                assertEquals(236f, eff.h, 0.01f)
+            } else if (k == FaceplateLayout.Kind.PAD_PORTRAIT) {
+                assertEquals(290f, eff.h, 0.01f)
+            }
+            val geo = Xyz3dPadGeometry(PSize(eff.w, eff.h))
+            assertTrue("${k.name} xyz pad width > 200", geo.padRect.w > 200f)
+            assertTrue("${k.name} xyz pad height >= 100", geo.padRect.h >= 100f)
         }
     }
 

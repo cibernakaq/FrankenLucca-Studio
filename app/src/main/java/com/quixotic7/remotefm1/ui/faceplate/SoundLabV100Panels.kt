@@ -26,6 +26,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -59,6 +60,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -131,7 +133,7 @@ fun VitalisDualWarpCard(
     feed: PanelFeed,
 ) {
     val st = ui.v100VitalisDual
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
     val cyan = Color(0xFF3EE8C8)
     val sliderColors = SliderDefaults.colors(
         thumbColor = cyan,
@@ -270,7 +272,7 @@ fun VaproTriVcoCard(
     feed: PanelFeed,
 ) {
     val st = ui.vaproTriVco
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
     val isVaProActive = (ui.liveEngineId ?: ui.v090State.engineId) == 56
     var expanded by remember(isVaProActive) { mutableStateOf(isVaProActive) }
     val cyan = Color(0xFF3EE8C8)
@@ -444,6 +446,10 @@ fun SceneMatrixPanel(
     val haptic = LocalHapticFeedback.current
     val st = ui.v100SceneMatrix
     val accent = Palette.sheetAccent
+    val trkCount = ui.trackCount.coerceIn(1, 8)
+    val hScroll = rememberScrollState()
+    val curClips = List(8) { st.activeClips.getOrElse(it) { -1 } }
+    val curSlots = List(32) { st.patternSlots.getOrElse(it) { it } }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         V100Card {
@@ -452,7 +458,7 @@ fun SceneMatrixPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                V100SectionHeader("SCENE MATRIX 4×4", accent)
+                V100SectionHeader("SCENE MATRIX ${trkCount}×4", accent)
                 Box(
                     Modifier
                         .height(28.dp)
@@ -460,8 +466,8 @@ fun SceneMatrixPanel(
                         .background(Palette.recGlyph.copy(alpha = 0.20f))
                         .border(1.dp, Palette.recGlyph.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
                         .clickable(remember { MutableInteractionSource() }, null) {
-                            for (t in 0 until 4) feed.sysexToFirmware(WorkstationSysEx.sceneStopTrack(t))
-                            ui.v100SceneMatrix = st.copy(activeScene = -1, activeClips = listOf(-1, -1, -1, -1))
+                            for (t in 0 until trkCount) feed.sysexToFirmware(WorkstationSysEx.sceneStopTrack(t))
+                            ui.v100SceneMatrix = st.copy(activeScene = -1, activeClips = List(8) { -1 })
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
                         .padding(horizontal = 10.dp)
@@ -486,129 +492,148 @@ fun SceneMatrixPanel(
                 feed.sysexToFirmware(WorkstationSysEx.sceneSetQuant(q))
             }
 
-            // Track column headers
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.width(52.dp), contentAlignment = Alignment.Center) {
-                    BasicText("SCENE", style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(9.5f), color = Palette.sheetMuted))
-                }
-                for (t in 0 until 4) {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        BasicText(
-                            "T${t + 1}",
-                            style = TextStyle(
-                                fontFamily = RfmFonts.hardware,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = dsp(10.5f),
-                                color = if (ui.activePart == t) accent else Palette.sheetMuted2,
-                            ),
-                        )
-                    }
-                }
-            }
-
-            // 4 Scene rows x 4 Track clips
-            for (row in 0 until 4) {
-                val scenePlaying = st.activeScene == row
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val visibleCols = trkCount.coerceAtMost(4).coerceAtLeast(1)
+                val colW = ((maxWidth - 58.dp - (6.dp * (visibleCols - 1))) / visibleCols).coerceAtLeast(52.dp)
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Box(
-                        Modifier
-                            .width(52.dp)
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (scenePlaying) accent else Palette.sheetRaised)
-                            .border(1.dp, if (scenePlaying) accent else Palette.sheetBorder, RoundedCornerShape(9.dp))
-                            .clickable(remember { MutableInteractionSource() }, null) {
-                                ui.v100SceneMatrix = st.copy(activeScene = row, activeClips = List(4) { row })
-                                feed.sysexToFirmware(WorkstationSysEx.sceneLaunch(row))
-                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            }
-                            .testTag("scene-launch-$row"),
-                        contentAlignment = Alignment.Center,
+                    // Pinned SCENE + S1..S4 column
+                    Column(
+                        Modifier.width(52.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        BasicText(
-                            "S${row + 1}",
-                            style = TextStyle(
-                                fontFamily = RfmFonts.hardware,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = dsp(11.5f),
-                                color = if (scenePlaying) Palette.sheetBackground else Palette.sheetText,
-                            ),
-                        )
-                    }
-
-                    for (trk in 0 until 4) {
-                        val playing = st.activeClips.getOrElse(trk) { -1 } == row
-                        val pat = st.patternSlots.getOrElse(trk * 4 + row) { trk * 4 + row }
-                        val cellColor = if (playing) Color(0xFF3EE8C8) else Palette.sheetRaised
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(cellColor.copy(alpha = if (playing) 0.25f else 1f))
-                                .border(1.dp, if (playing) Color(0xFF3EE8C8) else Palette.sheetBorder, RoundedCornerShape(9.dp))
-                                .combinedClickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        val nextClips = st.activeClips.toMutableList().apply { set(trk, row) }
-                                        ui.v100SceneMatrix = st.copy(activeClips = nextClips, activeScene = -1)
-                                        feed.sysexToFirmware(WorkstationSysEx.clipLaunch(trk, row))
-                                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                    },
-                                    onLongClick = {
-                                        val nextPat = (pat + 1) % 16
-                                        val nextPats = st.patternSlots.toMutableList().apply { set(trk * 4 + row, nextPat) }
-                                        ui.v100SceneMatrix = st.copy(patternSlots = nextPats)
-                                        feed.sysexToFirmware(WorkstationSysEx.clipAssignPattern(trk, row, nextPat))
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    },
-                                )
-                                .testTag("scene-clip-$trk-$row"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BasicText(
-                                "P${pat + 1}",
-                                style = TextStyle(
-                                    fontFamily = RfmFonts.hardware,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = dsp(10.5f),
-                                    color = if (playing) Color(0xFF3EE8C8) else Palette.sheetText,
-                                ),
-                            )
+                        Box(Modifier.fillMaxWidth().height(16.dp), contentAlignment = Alignment.Center) {
+                            BasicText("SCENE", style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(9.5f), color = Palette.sheetMuted))
                         }
+                        for (row in 0 until 4) {
+                            val scenePlaying = st.activeScene == row
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (scenePlaying) accent else Palette.sheetRaised)
+                                    .border(1.dp, if (scenePlaying) accent else Palette.sheetBorder, RoundedCornerShape(9.dp))
+                                    .clickable(remember { MutableInteractionSource() }, null) {
+                                        ui.v100SceneMatrix = st.copy(
+                                            activeScene = row,
+                                            activeClips = List(8) { idx -> if (idx < trkCount) row else -1 },
+                                        )
+                                        feed.sysexToFirmware(WorkstationSysEx.sceneLaunch(row))
+                                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    }
+                                    .testTag("scene-launch-$row"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BasicText(
+                                    "S${row + 1}",
+                                    style = TextStyle(
+                                        fontFamily = RfmFonts.hardware,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = dsp(11.5f),
+                                        color = if (scenePlaying) Palette.sheetBackground else Palette.sheetText,
+                                    ),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(28.dp))
                     }
-                }
-            }
 
-            // Per-track STOP row
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Spacer(Modifier.width(52.dp))
-                for (trk in 0 until 4) {
-                    Box(
+                    // Horizontally scrollable track columns (T1..T8)
+                    Row(
                         Modifier
                             .weight(1f)
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(Color.White.copy(alpha = 0.05f))
-                            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(7.dp))
-                            .clickable(remember { MutableInteractionSource() }, null) {
-                                val nextClips = st.activeClips.toMutableList().apply { set(trk, -1) }
-                                ui.v100SceneMatrix = st.copy(activeClips = nextClips, activeScene = -1)
-                                feed.sysexToFirmware(WorkstationSysEx.sceneStopTrack(trk))
-                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            }
-                            .testTag("scene-stop-trk-$trk"),
-                        contentAlignment = Alignment.Center,
+                            .horizontalScroll(hScroll),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        BasicText(
-                            "STOP",
-                            style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(9f), color = Palette.sheetMuted2),
-                        )
+                        for (trk in 0 until trkCount) {
+                            val trackOff = ui.isTrackDisabled(trk)
+                            Column(
+                                Modifier
+                                    .width(colW)
+                                    .alpha(if (trackOff) 0.42f else 1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(Modifier.fillMaxWidth().height(16.dp), contentAlignment = Alignment.Center) {
+                                    BasicText(
+                                        if (trackOff) "T${trk + 1} OFF" else "T${trk + 1}",
+                                        style = TextStyle(
+                                            fontFamily = RfmFonts.hardware,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = dsp(if (trackOff) 9f else 10.5f),
+                                            color = if (ui.activePart == trk) accent else Palette.sheetMuted2,
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                }
+                                for (row in 0 until 4) {
+                                    val playing = curClips.getOrElse(trk) { -1 } == row
+                                    val pat = curSlots.getOrElse(trk * 4 + row) { trk * 4 + row }
+                                    val cellColor = if (playing) Color(0xFF3EE8C8) else Palette.sheetRaised
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(40.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(cellColor.copy(alpha = if (playing) 0.25f else 1f))
+                                            .border(1.dp, if (playing) Color(0xFF3EE8C8) else Palette.sheetBorder, RoundedCornerShape(9.dp))
+                                            .combinedClickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = {
+                                                    val nextClips = curClips.toMutableList().apply { set(trk, row) }
+                                                    ui.v100SceneMatrix = st.copy(activeClips = nextClips, activeScene = -1)
+                                                    feed.sysexToFirmware(WorkstationSysEx.clipLaunch(trk, row))
+                                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                                },
+                                                onLongClick = {
+                                                    val nextPat = (pat + 1) % 16
+                                                    val nextPats = curSlots.toMutableList().apply { set(trk * 4 + row, nextPat) }
+                                                    ui.v100SceneMatrix = st.copy(patternSlots = nextPats)
+                                                    feed.sysexToFirmware(WorkstationSysEx.clipAssignPattern(trk, row, nextPat))
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                },
+                                            )
+                                            .testTag("scene-clip-$trk-$row"),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        BasicText(
+                                            "P${pat + 1}",
+                                            style = TextStyle(
+                                                fontFamily = RfmFonts.hardware,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = dsp(10.5f),
+                                                color = if (playing) Color(0xFF3EE8C8) else Palette.sheetText,
+                                            ),
+                                        )
+                                    }
+                                }
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color.White.copy(alpha = 0.05f))
+                                        .border(1.dp, Palette.sheetBorder, RoundedCornerShape(7.dp))
+                                        .clickable(remember { MutableInteractionSource() }, null) {
+                                            val nextClips = curClips.toMutableList().apply { set(trk, -1) }
+                                            ui.v100SceneMatrix = st.copy(activeClips = nextClips, activeScene = -1)
+                                            feed.sysexToFirmware(WorkstationSysEx.sceneStopTrack(trk))
+                                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        }
+                                        .testTag("scene-stop-trk-$trk"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    BasicText(
+                                        "STOP",
+                                        style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(9f), color = Palette.sheetMuted2),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -626,7 +651,7 @@ fun ChaosAndDrawFilterPanel(
     ui: FaceplateUi,
     feed: PanelFeed,
 ) {
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
     val lfoIdx = ui.v100LfoIdx.coerceIn(0, 1)
     val lfoState = ui.v100LfoPaths[lfoIdx]
     val drawState = ui.v100DrawFlt
@@ -915,7 +940,7 @@ fun MbSplitterNeuralPanel(
     feed: PanelFeed,
 ) {
     val haptic = LocalHapticFeedback.current
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
     val st = ui.v100MbNeural
     val accent = Palette.sheetAccent
     val cyan = Color(0xFF3EE8C8)
@@ -1206,7 +1231,7 @@ fun UserDspAndAiPanel(
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
     val dspSt = ui.v100UserDsp
     val cyan = Color(0xFF3EE8C8)
     val accent = Palette.sheetAccent
@@ -1710,25 +1735,69 @@ fun UserDspAndAiPanel(
                 feed.sysexToFirmware(WorkstationSysEx.userDspSetBypass(trk, dspSt.bypass, m))
             }
 
-            val chIndex = when (dspSt.channelMode) {
-                1 -> 1
-                17 -> 2
+            val pinnedCh = (if (dspSt.channelMode in 1..16) dspSt.channelMode else dspSt.pinnedChannel).coerceIn(1, 16)
+            val chIndex = when {
+                dspSt.channelMode == UserDspUiState.CHANNEL_ACTIVE -> 1
+                dspSt.channelMode in 1..16 -> 2
+                dspSt.channelMode == UserDspUiState.CHANNEL_MPE -> 3
                 else -> 0
             }
             V100SegmentedRow(
                 title = "MIDI Ch",
-                options = listOf("ALL", "CH 1", "MPE"),
+                options = listOf("ALL", "ACTIVE", "CH $pinnedCh", "MPE"),
                 selected = chIndex,
                 tagPrefix = "userdsp-midi-ch",
                 accent = cyan,
             ) { idx ->
                 val chMode = when (idx) {
-                    1 -> 1
-                    2 -> 17
-                    else -> 0
+                    1 -> UserDspUiState.CHANNEL_ACTIVE
+                    2 -> pinnedCh
+                    3 -> UserDspUiState.CHANNEL_MPE
+                    else -> UserDspUiState.CHANNEL_ALL
                 }
-                ui.v100UserDsp = dspSt.copy(channelMode = chMode)
+                ui.v100UserDsp = dspSt.copy(channelMode = chMode, pinnedChannel = pinnedCh)
                 feed.userDspSetMidiConfig(chMode, dspSt.polyVoices, dspSt.dryWet / 127f)
+            }
+
+            if (dspSt.channelMode == UserDspUiState.CHANNEL_ACTIVE) {
+                BasicText(
+                    "Routing: Following Track T${trk + 1} (MIDI Ch ${trk + 1})",
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(10.5f), color = Palette.sheetMuted2),
+                )
+            } else if (dspSt.channelMode in 1..16) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (chNum in 1..16) {
+                        val isSel = dspSt.channelMode == chNum
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (isSel) cyan else Palette.sheetRaised)
+                                .border(1.dp, if (isSel) cyan else Palette.sheetBorder, RoundedCornerShape(6.dp))
+                                .clickable(remember { MutableInteractionSource() }, null) {
+                                    ui.v100UserDsp = dspSt.copy(channelMode = chNum, pinnedChannel = chNum)
+                                    feed.userDspSetMidiConfig(chNum, dspSt.polyVoices, dspSt.dryWet / 127f)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("userdsp-midi-ch-num-$chNum"),
+                        ) {
+                            BasicText(
+                                "$chNum",
+                                style = TextStyle(
+                                    fontFamily = RfmFonts.hardware,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = dsp(10f),
+                                    color = if (isSel) Color(0xFF0A1014) else Palette.sheetMuted2,
+                                ),
+                            )
+                        }
+                    }
+                }
             }
 
             val polyIdx = when (dspSt.polyVoices) {
@@ -1776,10 +1845,14 @@ fun UserDspAndAiPanel(
                 val valNow = dspSt.params.getOrElse(pIdx) { 64 }
                 val pLabel = dspSt.paramNames.getOrElse(pIdx) { "Param P${pIdx + 1}" }
                 V100SliderRow(pLabel, valNow, 0f..127f, "$valNow", cyan, "userdsp-p-$pIdx") { next ->
-                    val nextList = dspSt.params.toMutableList().apply { set(pIdx, next) }
-                    ui.v100UserDsp = dspSt.copy(params = nextList)
-                    feed.userDspSetParam(pIdx, next / 127f)
-                    feed.sysexToFirmware(WorkstationSysEx.userDspSetParam(trk, pIdx, next, dspSt.mode))
+                    if (feed.learnActive) {
+                        feed.learn.pick(WorkstationMidiTargets.userDspTargetId(pIdx))
+                    } else {
+                        val nextList = dspSt.params.toMutableList().apply { set(pIdx, next) }
+                        ui.v100UserDsp = dspSt.copy(params = nextList)
+                        feed.userDspSetParam(pIdx, next / 127f)
+                        feed.sysexToFirmware(WorkstationSysEx.userDspSetParam(trk, pIdx, next, dspSt.mode))
+                    }
                 }
             }
         }
@@ -2186,7 +2259,7 @@ fun HexagonNeuralWtPreviewCard(
     val haptic = LocalHapticFeedback.current
     val ctx = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
     val cyan = Color(0xFF3EE8C8)
     val accent = Palette.sheetAccent
 
@@ -2413,7 +2486,7 @@ fun MixerBusPanel(
     val accent = Palette.sheetAccent
     val mix = ui.mixerState
     val gm = ui.gmBusState
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
 
     fun pushTrackMix(trackIndex: Int, nextMix: TrackMixerUiState) {
         val anySolo = nextMix.soloMask != 0
@@ -2496,13 +2569,15 @@ fun MixerBusPanel(
             ) { topo -> applyTopology(topo) }
         }
 
-        // ---- 4-Track Workstation Mixer Console
+        // ---- Dynamic Workstation Mixer Console (4 or 8 disableable tracks)
         V100Card {
-            V100SectionHeader("4-TRACK MIXING CONSOLE", accent)
+            val trkCount = ui.trackCount.coerceIn(1, 8)
+            V100SectionHeader("MIXING CONSOLE", accent)
             val anySolo = mix.soloMask != 0
-            for (t in 0 until 4) {
+            for (t in 0 until trkCount) {
                 val trackBit = 1 shl t
                 val isSelected = trk == t
+                val isOff = ui.isTrackDisabled(t)
                 val isMuted = (mix.muteMask and trackBit) != 0
                 val isSoloed = (mix.soloMask and trackBit) != 0
                 val level = mix.levels.getOrElse(t) { 100 }.coerceIn(0, 127)
@@ -2511,18 +2586,19 @@ fun MixerBusPanel(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(9.dp))
                         .background(if (isSelected) Palette.sheetRaised.copy(alpha = 0.9f) else Color.Transparent)
+                        .alpha(if (isOff) 0.58f else 1f)
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Box(
                         Modifier
-                            .width(34.dp)
+                            .width(32.dp)
                             .height(28.dp)
                             .clip(RoundedCornerShape(7.dp))
                             .background(if (isSelected) accent else Palette.sheetRaised)
                             .clickable(remember { MutableInteractionSource() }, null) {
-                                ui.activePart = t
+                                ui.optimisticPartSelect(t)
                                 feed.sysexToFirmware(WorkstationSysEx.partSelect(t))
                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             }
@@ -2536,6 +2612,46 @@ fun MixerBusPanel(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = dsp(10f),
                                 color = if (isSelected) Palette.sheetBackground else Palette.sheetText,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+
+                    // Track DSP Power ON/OFF toggle pill
+                    Box(
+                        Modifier
+                            .width(34.dp)
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isOff) Palette.sheetRaised else Color(0xFF1F4E3D))
+                            .border(
+                                1.dp,
+                                if (isOff) Palette.sheetBorder else Color(0xFF42D68A),
+                                RoundedCornerShape(6.dp),
+                            )
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                val fullMask = (1 shl trkCount) - 1
+                                val activeMaskBefore = fullMask and ui.partsOffMask.inv()
+                                val turningOff = !isOff
+                                val isLastActive = turningOff && activeMaskBefore == trackBit
+                                if (!isLastActive) {
+                                    ui.partsOffMask = ui.partsOffMask xor trackBit
+                                }
+                                val mode = if (isOff) WorkstationSysEx.TRACK_MODE_ON else WorkstationSysEx.TRACK_MODE_OFF
+                                feed.sysexToFirmware(WorkstationSysEx.setTrackEnabled(t, mode))
+                                feed.requestTelemRefresh(immediate = true)
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                            .testTag("mixer-t${t + 1}-power"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            if (isOff) "OFF" else "ON",
+                            style = TextStyle(
+                                fontFamily = RfmFonts.hardware,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = dsp(8.5f),
+                                color = if (isOff) Palette.sheetMuted else Color(0xFF6CF2AD),
                             ),
                             maxLines = 1,
                         )
@@ -2581,7 +2697,7 @@ fun MixerBusPanel(
                                 val nextMask = mix.soloMask xor trackBit
                                 val next = mix.copy(soloMask = nextMask)
                                 ui.mixerState = next
-                                for (idx in 0 until 4) pushTrackMix(idx, next)
+                                for (idx in 0 until trkCount) pushTrackMix(idx, next)
                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             }
                             .testTag("mixer-t${t + 1}-solo"),
@@ -2604,7 +2720,9 @@ fun MixerBusPanel(
                         onValueChange = { raw ->
                             val nextVal = raw.roundToInt().coerceIn(0, 127)
                             if (nextVal != level) {
-                                val updatedLevels = mix.levels.toMutableList().apply { this[t] = nextVal }
+                                val updatedLevels = List(8) { idx ->
+                                    if (idx == t) nextVal else mix.levels.getOrElse(idx) { 100 }
+                                }
                                 val next = mix.copy(levels = updatedLevels)
                                 ui.mixerState = next
                                 pushTrackMix(t, next)
@@ -2613,16 +2731,16 @@ fun MixerBusPanel(
                         valueRange = 0f..127f,
                         modifier = Modifier.weight(1f).testTag("mixer-t${t + 1}-vol"),
                         colors = SliderDefaults.colors(
-                            thumbColor = if (isMuted) Palette.sheetMuted else accent,
-                            activeTrackColor = if (isMuted) Palette.sheetMuted else accent,
+                            thumbColor = if (isMuted || isOff) Palette.sheetMuted else accent,
+                            activeTrackColor = if (isMuted || isOff) Palette.sheetMuted else accent,
                             inactiveTrackColor = Palette.sheetRaised,
                         ),
                     )
 
                     BasicText(
                         level.toString(),
-                        Modifier.width(30.dp),
-                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
+                        Modifier.width(28.dp),
+                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
                         maxLines = 1,
                     )
                 }
@@ -2803,7 +2921,7 @@ fun SurgeXtScenePanel(
     val cyan = Color(0xFF3EE8C8)
     val accent = Palette.sheetAccent
     val st = ui.surge2State
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
     val selScene = st.selectedScene.coerceIn(0, 1)
     val scene = st.scene(selScene)
 

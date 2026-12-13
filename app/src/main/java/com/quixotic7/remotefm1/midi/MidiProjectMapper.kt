@@ -18,13 +18,13 @@ enum class MidiRole(val label: String) {
     EMPTY("Empty"),
 }
 
-/** Strategy for mapping N MIDI tracks/channels onto Felucca's 4 live synth tracks (`T1..T4`) + optional 16-ch GM Bus. */
+/** Strategy for mapping N MIDI tracks/channels onto Felucca's 8 live synth tracks (`T1..T8`) + optional 16-ch GM Bus. */
 enum class MidiMappingStrategy(val label: String) {
-    AUTO_SMART("Auto Smart 4-Track"),
+    AUTO_SMART("Auto Smart 8-Track"),
     CUSTOM_MULTI_MAP("Pick / Merge Tracks"),
     MERGE_ROLES("Merge by Role"),
     LONG_SONG_SPLIT("Split Long Song"),
-    HYBRID_16CH("4 Synth + 12 GM Bus"),
+    HYBRID_16CH("8 Synth + 8 GM Bus"),
 }
 
 /** Step grid quantization mode for `.mid` -> Felucca conversion. */
@@ -35,13 +35,17 @@ enum class MidiQuantizeMode(val label: String) {
     QUARTER("1/4"),
 }
 
-/** Target Felucca track slot (`T1..T4`), `GM_BUS` backing synth, or excluded (`SKIP`). */
+/** Target Felucca track slot (`T1..T8`), `GM_BUS` backing synth, or excluded (`SKIP`). */
 enum class MidiTrackTarget(val trackIndex: Int, val label: String) {
     T1(0, "T1"),
     T2(1, "T2"),
     T3(2, "T3"),
     T4(3, "T4"),
-    GM_BUS(4, "GM"),
+    T5(4, "T5"),
+    T6(5, "T6"),
+    T7(6, "T7"),
+    T8(7, "T8"),
+    GM_BUS(8, "GM"),
     SKIP(-1, "Off");
 
     companion object {
@@ -50,7 +54,11 @@ enum class MidiTrackTarget(val trackIndex: Int, val label: String) {
             1 -> T2
             2 -> T3
             3 -> T4
-            4 -> GM_BUS
+            4 -> T5
+            5 -> T6
+            6 -> T7
+            7 -> T8
+            8 -> GM_BUS
             else -> SKIP
         }
     }
@@ -182,11 +190,11 @@ data class MidiImportResult(
 )
 
 /**
- * Analyzes Standard MIDI Files (1, 4, or 7+ tracks, Type 0 or Type 1) and maps them deterministically
- * onto Felucca Unleashed's 4-track × 512-step × 4-voice + 8-lane DRUM architecture, plus bidirectional export.
+ * Analyzes Standard MIDI Files (1, 4, 8, or 9+ tracks, Type 0 or Type 1) and maps them deterministically
+ * onto Felucca Unleashed's 8-track × 512-step × 4-voice + 8-lane DRUM architecture, plus bidirectional export.
  */
 object MidiProjectMapper {
-    const val NTRK = 4
+    const val NTRK = 8
     const val MAX_STEPS_PER_SLOT = 512
     const val MAX_SLOTS = 8
     const val CHAIN_SILENT = 8
@@ -293,10 +301,10 @@ object MidiProjectMapper {
         val notes: List<SmfNote>,
     )
 
-    /** Suggests `HYBRID_16CH` by default for 5..16 track multi-instrument arrangements, else `AUTO_SMART`. */
+    /** Suggests `HYBRID_16CH` by default for 9..16 track multi-instrument arrangements, else `AUTO_SMART`. */
     fun suggestedStrategyFor(smf: SmfFile): MidiMappingStrategy {
         val count = extractSourceSlices(smf).size
-        return if (count in 5..16) MidiMappingStrategy.HYBRID_16CH else MidiMappingStrategy.AUTO_SMART
+        return if (count in (NTRK + 1)..16) MidiMappingStrategy.HYBRID_16CH else MidiMappingStrategy.AUTO_SMART
     }
 
     /** Inspects [smf] and produces an interactive [MidiImportPlan] with smart default assignments. */
@@ -409,7 +417,7 @@ object MidiProjectMapper {
             overflowTruncatedSteps = (alignedTotalSteps - MAX_STEPS_PER_SLOT).coerceAtLeast(0)
         }
 
-        // Group source slices by target track index 0..3
+        // Group source slices by target track index 0..7
         val sourcesPerTrack = Array(NTRK) { ArrayList<SourceSlice>() }
         val gmBusSlices = ArrayList<SourceSlice>()
         for (info in plan.sources) {
@@ -567,7 +575,7 @@ object MidiProjectMapper {
         )
     }
 
-    /** Exports a single 4-track Felucca pattern (`T1..T4`) to an [SmfFile] (`480 PPQN`). */
+    /** Exports a single 8-track Felucca pattern (`T1..T8`) to an [SmfFile] (`480 PPQN`). */
     fun exportPatternToSmf(
         tracks: List<FeluccaTrackData>,
         bpm: Double = 120.0,
@@ -576,7 +584,7 @@ object MidiProjectMapper {
         format: Int = 1,
         ppqn: Int = SmfFile.DEFAULT_PPQN,
     ): SmfFile {
-        val melodicChannels = intArrayOf(0, 1, 2, 3, 4)
+        val melodicChannels = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7)
         var nextMelodicChIdx = 0
 
         val smfTracks = ArrayList<SmfTrack>(NTRK)
@@ -917,22 +925,21 @@ object MidiProjectMapper {
             return mapOf(sources[0].sourceId to MidiTrackTarget.T1)
         }
         if (sources.size <= NTRK) {
-            // 2..4 tracks: deterministic 1:1 mapping; DRUM track keeps its slot and receives #10 DRUM engine.
+            // 2..8 tracks: deterministic 1:1 mapping; DRUM track keeps its slot and receives #10 DRUM engine.
             return sources.mapIndexed { idx, s -> s.sourceId to MidiTrackTarget.forTrackIndex(idx) }.toMap()
         }
 
-        // 5+ / 7+ tracks: Smart 4-Track Fold
-        // - All DRUM / Ch10 merged to T4 (#10 DRUM)
-        // - Primary Bass -> T1
-        // - Primary Lead -> T2
-        // - Remaining Chords / Keys / Strings / Pads folded across T3 (and T4 if no DRUM track exists)
+        // 9+ tracks: Smart 8-Track Fold
+        // - All DRUM / Ch10 merged to T8 (#10 DRUM)
+        // - Primary Bass -> T1, Primary Lead -> T2
+        // - Remaining melodic tracks fill T3..T7 (and T8 if no DRUM track exists), then fold overflow
         val out = LinkedHashMap<String, MidiTrackTarget>(sources.size)
         val drums = sources.filter { it.role == MidiRole.DRUM }
         val melodic = sources.filter { it.role != MidiRole.DRUM }
 
         val hasDrums = drums.isNotEmpty()
         for (d in drums) {
-            out[d.sourceId] = MidiTrackTarget.T4
+            out[d.sourceId] = MidiTrackTarget.T8
         }
 
         val bass = melodic.filter { it.role == MidiRole.BASS }
@@ -947,17 +954,20 @@ object MidiProjectMapper {
         val freeMelodicSlots = ArrayList<MidiTrackTarget>()
         if (bass == null) freeMelodicSlots.add(MidiTrackTarget.T1)
         if (lead == null) freeMelodicSlots.add(MidiTrackTarget.T2)
-        freeMelodicSlots.add(MidiTrackTarget.T3)
-        if (!hasDrums) freeMelodicSlots.add(MidiTrackTarget.T4)
+        for (ti in 2 until 7) freeMelodicSlots.add(MidiTrackTarget.forTrackIndex(ti))
+        if (!hasDrums) freeMelodicSlots.add(MidiTrackTarget.T8)
 
         if (remaining.isNotEmpty()) {
-            // Fill any unused primary slots first, then fold surplus harmonic layers into T3 (or T3/T4 if no drums).
             var idx = 0
             while (idx < remaining.size && idx < freeMelodicSlots.size) {
                 out[remaining[idx].sourceId] = freeMelodicSlots[idx]
                 idx++
             }
-            val foldTargets = if (hasDrums) listOf(MidiTrackTarget.T3) else listOf(MidiTrackTarget.T3, MidiTrackTarget.T4)
+            val foldTargets = if (hasDrums) {
+                listOf(MidiTrackTarget.T3, MidiTrackTarget.T4, MidiTrackTarget.T5, MidiTrackTarget.T6, MidiTrackTarget.T7)
+            } else {
+                listOf(MidiTrackTarget.T3, MidiTrackTarget.T4, MidiTrackTarget.T5, MidiTrackTarget.T6, MidiTrackTarget.T7, MidiTrackTarget.T8)
+            }
             var foldCursor = 0
             while (idx < remaining.size) {
                 out[remaining[idx].sourceId] = foldTargets[foldCursor % foldTargets.size]
@@ -973,11 +983,11 @@ object MidiProjectMapper {
         val hasDrums = sources.any { it.role == MidiRole.DRUM }
         for (s in sources) {
             out[s.sourceId] = when (s.role) {
-                MidiRole.DRUM -> MidiTrackTarget.T4
+                MidiRole.DRUM -> MidiTrackTarget.T8
                 MidiRole.BASS -> MidiTrackTarget.T1
                 MidiRole.CHORDS_PAD -> MidiTrackTarget.T2
                 MidiRole.LEAD -> MidiTrackTarget.T3
-                MidiRole.ARP_FX -> if (hasDrums) MidiTrackTarget.T3 else MidiTrackTarget.T4
+                MidiRole.ARP_FX -> if (hasDrums) MidiTrackTarget.T4 else MidiTrackTarget.T8
                 MidiRole.EMPTY -> MidiTrackTarget.SKIP
             }
         }
@@ -995,8 +1005,8 @@ object MidiProjectMapper {
 
         val drumHero = sources.filter { it.role == MidiRole.DRUM }.maxByOrNull { it.noteCount }
         if (drumHero != null) {
-            out[drumHero.sourceId] = MidiTrackTarget.T4
-            usedTracks[3] = true
+            out[drumHero.sourceId] = MidiTrackTarget.T8
+            usedTracks[7] = true
         }
 
         val bassHero = sources.filter { it.role == MidiRole.BASS && it.sourceId !in out }.maxByOrNull { it.noteCount }
@@ -1017,7 +1027,7 @@ object MidiProjectMapper {
             usedTracks[2] = true
         }
 
-        // Fill any remaining free T1..T4 slots 1:1 with top active tracks
+        // Fill any remaining free T1..T8 slots 1:1 with top active tracks
         for (ti in 0 until NTRK) {
             if (usedTracks[ti]) continue
             val nextHero = sources.filter { it.sourceId !in out && it.role != MidiRole.EMPTY }.maxByOrNull { it.noteCount }
@@ -1027,7 +1037,7 @@ object MidiProjectMapper {
             }
         }
 
-        // Route ALL remaining tracks/channels (5..16) to 16-Channel GM Backing Bus
+        // Route ALL remaining tracks/channels (9..16) to 16-Channel GM Backing Bus
         for (s in sources) {
             if (s.sourceId !in out) {
                 out[s.sourceId] = MidiTrackTarget.GM_BUS

@@ -92,7 +92,8 @@ enum class SheetPageId(val raw: String) {
     MIDI_INPUT("midiinput"), KEY_CHANNEL("keychannel"), MIDI_MODE("midimode"),
     TRANSFER("transfer"),
     SOUND_LAB("soundlab"),
-    MIDI_FILES("midifiles");          // (F, iOS 9494ebe) From another device: an opened .rfm1transfer
+    MIDI_FILES("midifiles"),          // (F, iOS 9494ebe) From another device: an opened .rfm1transfer
+    AUDIO_TO_MIDI("audiomidi");       // Audio-to-MIDI (pYIN Live/Record + Basic Pitch LiteRT)
 
     companion object { fun of(s: String?) = entries.firstOrNull { it.raw == s } }
 }
@@ -185,6 +186,7 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
             "stress" -> overlay = Overlay.STRESS_BENCHMARK
             "settings" -> { page = SheetPageId.SETTINGS; ui.sheetOpen = true }
             "midifiles" -> { midiFileBack = null; page = SheetPageId.MIDI_FILES; ui.sheetOpen = true }
+            "audiomidi" -> { page = SheetPageId.AUDIO_TO_MIDI; ui.sheetOpen = true }
         }
         val weakUi = java.lang.ref.WeakReference(this)
         val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -206,6 +208,7 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
                         else -> LaunchkeyProfile.LaunchkeySurfaceMode.SCALE
                     }
                     HostKeybedMode.STEP_STRIP_16 -> LaunchkeyProfile.LaunchkeySurfaceMode.SKIFF
+                    HostKeybedMode.XYZ_3D -> LaunchkeyProfile.LaunchkeySurfaceMode.WP
                     HostKeybedMode.COMPACT_TEST, HostKeybedMode.DUAL_ROW_8OCT -> LaunchkeyProfile.LaunchkeySurfaceMode.KEYS
                 }
                 val pageName = when {
@@ -223,7 +226,7 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
                     u.ui.arpLatchActive -> "ARP LATCH"
                     else -> KeybedSettingsStore.mode.label
                 }
-                val trk = u.ui.activePart.coerceIn(0, 3)
+                val trk = u.ui.activePart.coerceIn(0, 7)
                 val padColors = u.model.midi.padBanks.renderPadColors(
                     theme = activeTheme,
                     activeTrack = trk,
@@ -328,7 +331,7 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
                     (curIdx + step + list.size) % list.size
                 }
                 val preset = list[nextIdx]
-                val trk = u.ui.activePart.coerceIn(0, 3)
+                val trk = u.ui.activePart.coerceIn(0, 7)
                 u.ui.activePresetId = preset.id
                 u.ui.activePresetName = preset.name
                 u.ui.selectedEngineId = preset.engineId

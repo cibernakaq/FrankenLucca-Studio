@@ -203,8 +203,13 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
         }
     }
     LaunchedEffect(feed, feed.lights.booted, poll) {
-        if (poll && feed.lights.booted && ui.firmwareEngineCount == null) {
-            feed.sysexToFirmware(PresetCatalog.buildOp83LibraryQueryFrame())
+        if (poll && feed.lights.booted) {
+            if (ui.firmwareEngineCount == null) {
+                feed.sysexToFirmware(PresetCatalog.buildOp83LibraryQueryFrame())
+            }
+            if (!ui.trackConfigSynced) {
+                feed.sysexToFirmware(WorkstationSysEx.queryTrackConfig())
+            }
         }
     }
     CompositionLocalProvider(LocalFaceplateUi provides ui) {
@@ -571,6 +576,7 @@ private fun SurfaceSwitcherPill(
         "2ROW" to HostKeybedMode.DUAL_ROW_8OCT,
         "PADS" to HostKeybedMode.PERF_PADS_4X4,
         "SKIFF" to HostKeybedMode.STEP_STRIP_16,
+        "XYZ" to HostKeybedMode.XYZ_3D,
     )
     Row(
         modifier
@@ -605,7 +611,7 @@ private fun SurfaceSwitcherPill(
             ) {
                 BasicText(
                     title,
-                    Modifier.padding(horizontal = 2.dp),
+                    Modifier.padding(horizontal = 1.dp),
                     style = TextStyle(
                         fontFamily = RfmFonts.hardware,
                         fontSize = dsp(fontSize),
@@ -823,18 +829,30 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         }
         if (L.hasWheelsAndKeybed && !keysAndWheelsHidden) {
             val kr = m.rect(FaceplateLayout.effectiveKeybedRect(L, surfaceMode, alwaysShowRibbon))
-            WorkstationBottomSurface(
-                theme = theme,
-                feed = feed,
-                ui = ui,
-                w = kr.w,
-                h = kr.h,
-                mode = surfaceMode,
-                visibleNaturalsPerRow = KeybedSettingsStore.visibleNaturalsPerRow,
-                onZoomChange = { KeybedSettingsStore.setZoom(prefs, it) },
-                keybedTheme = KeybedThemeStore.current,
-                modifier = Modifier.place(kr),
-            )
+            if (surfaceMode == HostKeybedMode.XYZ_3D) {
+                Xyz3dPadView(
+                    theme = theme,
+                    feed = feed,
+                    ui = ui,
+                    w = kr.w,
+                    h = kr.h,
+                    keybedTheme = KeybedThemeStore.current,
+                    modifier = Modifier.place(kr),
+                )
+            } else {
+                WorkstationBottomSurface(
+                    theme = theme,
+                    feed = feed,
+                    ui = ui,
+                    w = kr.w,
+                    h = kr.h,
+                    mode = surfaceMode,
+                    visibleNaturalsPerRow = KeybedSettingsStore.visibleNaturalsPerRow,
+                    onZoomChange = { KeybedSettingsStore.setZoom(prefs, it) },
+                    keybedTheme = KeybedThemeStore.current,
+                    modifier = Modifier.place(kr),
+                )
+            }
         }
         if (ui.enginePickerOpen) {
             WorkstationEnginePickerOverlay(theme, feed, ui) { ui.enginePickerOpen = false }

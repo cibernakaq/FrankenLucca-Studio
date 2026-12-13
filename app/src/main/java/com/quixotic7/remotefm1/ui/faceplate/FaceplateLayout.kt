@@ -464,7 +464,10 @@ object FaceplateLayout {
         alwaysShowRibbon: Boolean,
         hideKeysAndWheels: Boolean = false,
     ): Boolean =
-        hideKeysAndWheels || alwaysShowRibbon || (mode != HostKeybedMode.PERF_PADS_4X4 && mode != HostKeybedMode.STEP_STRIP_16)
+        hideKeysAndWheels || alwaysShowRibbon ||
+            (mode != HostKeybedMode.PERF_PADS_4X4 &&
+                mode != HostKeybedMode.STEP_STRIP_16 &&
+                mode != HostKeybedMode.XYZ_3D)
 
     /**
      * Effective bottom surface rectangle in reference dp for [w] given [mode] and [alwaysShowRibbon].

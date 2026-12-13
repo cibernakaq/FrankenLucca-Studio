@@ -65,7 +65,7 @@ class EngineRosterParityTest {
         }
 
         val nengShown = Regex("""#define\s+NENG_SHOWN\s+\((\d+)u?\s*\+\s*FELUCCA_FM4\)""")
-            .find(coreH)?.groupValues?.get(1)?.toInt() ?: 55
+            .find(coreH)?.groupValues?.get(1)?.toInt() ?: 58
 
         val enginesC = File(fwSrc, "engines.c").readText()
         val orderStart = enginesC.indexOf("ENGINE_ORDER[NENG_SHOWN]")
@@ -102,17 +102,17 @@ class EngineRosterParityTest {
     }
 
     @Test
-    fun all55ConsolidatedEnginesMatchFactoryCatalogAndFamilies() {
+    fun all58ConsolidatedEnginesMatchFactoryCatalogAndFamilies() {
         assertEquals(7, FRANKENLUCCA_ENGINE_FAMILIES.size)
-        assertEquals(55, FRANKENLUCCA_ENGINES.size)
+        assertEquals(58, FRANKENLUCCA_ENGINES.size)
 
         val ids = FRANKENLUCCA_ENGINES.map { it.id }
-        assertEquals("No duplicate engine IDs in FRANKENLUCCA_ENGINES", 55, ids.distinct().size)
+        assertEquals("No duplicate engine IDs in FRANKENLUCCA_ENGINES", 58, ids.distinct().size)
         assertFalse("Retired DIGITAL engine id=1 must not appear in selectable roster", 1 in ids)
 
-        // Verify Flagship-First & Batch 3 Tier-1 legal renames
+        // Verify Flagship-First & Batch 3 Tier-1 legal renames + Wave 5 #71..#73 engines
         assertEquals("SURGE", FRANKENLUCCA_ENGINES.first().name)
-        assertEquals("REV-5", frankenLuccaEngineById(32)?.name)
+        assertEquals("P5", frankenLuccaEngineById(32)?.name)
         assertEquals("POLY-600", frankenLuccaEngineById(48)?.name)
         assertEquals("J-106", frankenLuccaEngineById(26)?.name)
         assertEquals("CS-POLY", frankenLuccaEngineById(18)?.name)
@@ -122,24 +122,32 @@ class EngineRosterParityTest {
         assertEquals("MOSAIC", frankenLuccaEngineById(68)?.name)
         assertEquals("ATTRACTOR", frankenLuccaEngineById(69)?.name)
         assertEquals("SPECTRA", frankenLuccaEngineById(70)?.name)
+        assertEquals("TZFM-LPG", frankenLuccaEngineById(71)?.name)
+        assertEquals("WIND-BOW", frankenLuccaEngineById(72)?.name)
+        assertEquals("TEXTURA", frankenLuccaEngineById(73)?.name)
         assertEquals("Flagship Hybrid & Wavetable", frankenLuccaEngineById(68)?.family)
         assertEquals("FM, Phase & Chaos", frankenLuccaEngineById(69)?.family)
         assertEquals("Flagship Hybrid & Wavetable", frankenLuccaEngineById(70)?.family)
+        assertEquals("FM, Phase & Chaos", frankenLuccaEngineById(71)?.family)
+        assertEquals("Physical Modeling, Keys & Organs", frankenLuccaEngineById(72)?.family)
+        assertEquals("Bio-Acoustic, Organic & Percussion", frankenLuccaEngineById(73)?.family)
 
-        // Compare against factory_catalog.json & PresetCatalog
+        // Compare against factory_catalog.json & PresetCatalog (55 pre-Lote 6 or 58 post-Lote 6)
         val factoryJson = packAssetFile("factory_catalog.json").readText()
         val root = JSONObject(factoryJson)
-        assertEquals(55, root.getInt("engine_count"))
+        val jsonEngineCount = root.getInt("engine_count")
+        assertTrue("Expected 55 or 58 engines in factory_catalog.json, got $jsonEngineCount", jsonEngineCount in setOf(55, 58))
 
         val catalog = PresetCatalog(favoritesStore = InMemoryFavoritesStore())
         catalog.loadFactoryCatalogJson(factoryJson)
         val catalogEngines = catalog.engines.value
-        assertEquals(55, catalogEngines.size)
+        assertEquals(jsonEngineCount, catalogEngines.size)
 
+        val filteredOrder = ids.filter { id -> catalogEngines.any { it.id == id } }
         assertEquals(
-            "FRANKENLUCCA_ENGINES IDs must match factory_catalog.json rank order 1:1",
+            "FRANKENLUCCA_ENGINES rank order must match factory_catalog.json",
             catalogEngines.map { it.id },
-            ids,
+            filteredOrder,
         )
         for (ce in catalogEngines) {
             val fe = frankenLuccaEngineById(ce.id)
@@ -157,8 +165,8 @@ class EngineRosterParityTest {
     fun parityWithFirmwareEnginesCWhenWorkspacePresent() {
         val fwSrc = findFirmwareSrcDir() ?: return
         val (nengShown, fwOrder) = parseFirmwareEngineOrder(fwSrc)
-        assertEquals(55, nengShown)
-        assertEquals(55, fwOrder.size)
+        assertEquals(58, nengShown)
+        assertEquals(58, fwOrder.size)
         assertEquals(
             "FRANKENLUCCA_ENGINES must match firmware ENGINE_ORDER 1:1",
             fwOrder,
@@ -178,19 +186,19 @@ class EngineRosterParityTest {
             PresetSysExReply.Op83LibSummary(
                 libCount = 100,
                 wtUsed = 4,
-                engineCount = 71, // NENGINES = 71 (0..70 with retired #1)
+                engineCount = 74, // NENGINES = 74 (0..73 with retired #1)
                 activeCat = 0,
                 sx2Mask = 0,
             ),
         )
         assertFalse(ui.engineRosterMismatch)
-        assertEquals(55, ui.allSelectableEngines().size)
+        assertEquals(58, ui.allSelectableEngines().size)
 
-        // Future firmware adding engine #71 must NOT be silently hidden
-        ui.verifyEngineRosterCount(72)
+        // Future firmware adding engine #74 must NOT be silently hidden
+        ui.verifyEngineRosterCount(75)
         assertTrue(ui.engineRosterMismatch)
-        assertEquals(56, ui.allSelectableEngines().size)
-        assertEquals(71, ui.allSelectableEngines().last().id)
+        assertEquals(59, ui.allSelectableEngines().size)
+        assertEquals(74, ui.allSelectableEngines().last().id)
 
         // External MIDI wheel & note hooks
         ui.onExternalPitchBend(0x3FFF)

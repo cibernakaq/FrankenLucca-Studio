@@ -106,7 +106,7 @@ class Wave2BV100Test {
         assertEquals(2, ui.v100MbNeural.nnModel)
         assertEquals(75, ui.v100MbNeural.nnDrive)
 
-        // 123: SCENE MATRIX 4x4
+        // 123: SCENE MATRIX 8x4
         val op123Scene = WorkstationSysEx.sceneLaunch(2)
         assertValidSysex(op123Scene, 123)
         assertArrayEquals(
@@ -115,12 +115,28 @@ class Wave2BV100Test {
         )
         ui.applyWorkstationReply(parseWorkstationSysExReply(op123Scene)!!)
         assertEquals(2, ui.v100SceneMatrix.activeScene)
-        assertEquals(listOf(2, 2, 2, 2), ui.v100SceneMatrix.activeClips)
+        assertEquals(List(8) { 2 }, ui.v100SceneMatrix.activeClips)
 
-        val op123Assign = WorkstationSysEx.clipAssignPattern(trk = 3, col = 1, patSlot = 12)
+        val op123Assign = WorkstationSysEx.clipAssignPattern(trk = 6, col = 1, patSlot = 12)
         assertValidSysex(op123Assign, 123)
         ui.applyWorkstationReply(parseWorkstationSysExReply(op123Assign)!!)
-        assertEquals(12, ui.v100SceneMatrix.patternSlots[3 * 4 + 1])
+        assertEquals(12, ui.v100SceneMatrix.patternSlots[6 * 4 + 1])
+
+        // 123 act=0 full 8-track snapshot
+        val op123Snap = ByteArray(10 + 48 + 1).apply {
+            this[0] = 0xF0.toByte(); this[1] = 0x7D; this[2] = 0x46; this[3] = 0x4C; this[4] = 0x63
+            this[5] = 123; this[6] = 0; this[7] = 127; this[8] = 2 // act=0, activeScene=-1, quant=1BAR
+            for (t in 0 until 8) {
+                this[9 + t] = if (t == 5) 3 else 127
+                this[9 + 8 + t] = 127
+            }
+            for (i in 0 until 32) this[9 + 16 + i] = i.toByte()
+            this[lastIndex] = 0xF7.toByte()
+        }
+        val dec123Snap = parseWorkstationSysExReply(op123Snap) as WorkstationSysExReply.SceneMatrixState
+        assertEquals(8, dec123Snap.trackCount)
+        ui.applyWorkstationReply(dec123Snap)
+        assertEquals(3, ui.v100SceneMatrix.activeClips[5])
 
         // 124: #63 USER DSP
         val op124Param = WorkstationSysEx.userDspSetParam(trk = 0, paramIdx = 3, val0127 = 99, mode = 1)

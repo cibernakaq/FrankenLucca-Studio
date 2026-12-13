@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,7 +77,7 @@ fun triggerModGridOpen(
     ui: FaceplateUi,
     sendSysEx: (ByteArray) -> Boolean,
 ): Pair<ByteArray, ByteArray> {
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
     val first = WorkstationSysEx.smatReadRange(trk = trk, start = 0, count = 20)
     val second = WorkstationSysEx.smatReadRange(trk = trk, start = 20, count = 20)
     sendSysEx(first)
@@ -95,7 +96,7 @@ fun commitModMatrixSlot(
     sendSysEx: (ByteArray) -> Boolean,
 ): ByteArray {
     val idx = slot.slotIndex.coerceIn(0, WorkstationSysEx.SMAT_SLOT_COUNT - 1)
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
     val normalized = slot.copy(
         slotIndex = idx,
         amt = slot.amt.coerceIn(-100, 100),
@@ -122,7 +123,7 @@ fun clearModMatrixTrack(
     ui: FaceplateUi,
     sendSysEx: (ByteArray) -> Boolean,
 ): ByteArray {
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
     for (i in 0 until ui.modSlots.size) {
         ui.modSlots[i] = ModMatrixSlot(slotIndex = i)
     }
@@ -320,16 +321,19 @@ private fun ModMatrixOverlayContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Track selector T1..T4
+                // Track selector T1..T8
                 Row(
                     Modifier
+                        .weight(1f, fill = false)
                         .clip(RoundedCornerShape(8.dp))
                         .background(rowBg)
                         .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                        .horizontalScroll(rememberScrollState())
                         .padding(2.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    for (trk in 0..3) {
+                    val trkCount = ui.trackCount.coerceIn(1, 8)
+                    for (trk in 0 until trkCount) {
                         val sel = ui.activePart == trk
                         Box(
                             Modifier
@@ -396,7 +400,7 @@ private fun ModMatrixOverlayContent(
                         .background(rowBg)
                         .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
                         .clickable(remember { MutableInteractionSource() }, null) {
-                            val trk = ui.activePart.coerceIn(0, 3)
+                            val trk = ui.activePart.coerceIn(0, 7)
                             sendSysEx(WorkstationSysEx.smatReadRange(trk, 0, 20))
                             sendSysEx(WorkstationSysEx.smatReadRange(trk, 20, 20))
                             haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)

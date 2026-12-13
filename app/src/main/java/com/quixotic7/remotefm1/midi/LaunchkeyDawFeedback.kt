@@ -90,7 +90,7 @@ data class LaunchkeyDawState(
     val mixPreservingCase: Boolean = true,
 ) {
     fun oledLine1(): String {
-        val trk = "T${activeTrack.coerceIn(0, 3) + 1}"
+        val trk = "T${activeTrack.coerceIn(0, 7) + 1}"
         val rawEng = engineName.trim().ifEmpty { "FELUCCA" }
         val eng = if (mixPreservingCase) rawEng else rawEng.uppercase()
         if (engineId != null) {

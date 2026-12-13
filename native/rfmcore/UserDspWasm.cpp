@@ -298,26 +298,49 @@ void setParamName(UserDspWasm::ParamMeta &m, const std::string &nm)
     std::snprintf(m.name, sizeof(m.name), "%s", nm.c_str());
 }
 
+struct FaustUiBind {
+    int freqIdx = -1;
+    float freqMin = 20.0f;
+    float freqMax = 20000.0f;
+    int gainIdx = -1;
+    float gainMin = 0.0f;
+    float gainMax = 1.0f;
+    int gateIdx = -1;
+    int chanPressIdx = -1;
+    float chanPressMin = 0.0f;
+    float chanPressMax = 1.0f;
+    int polyPressIdx = -1;
+    float polyPressMin = 0.0f;
+    float polyPressMax = 1.0f;
+    int clockIdx = -1;
+    float clockMin = 0.0f;
+    float clockMax = 1.0f;
+    int bpmIdx = -1;
+    float bpmMin = 20.0f;
+    float bpmMax = 300.0f;
+    int transportIdx = -1;
+    float transportMin = 0.0f;
+    float transportMax = 1.0f;
+};
+
 void walkFaustUi(
     const JsonVal &node,
     UserDspWasm::ParamMeta *params,
     int &slot,
-    int &freqIdx, float &freqMin, float &freqMax,
-    int &gainIdx, float &gainMin, float &gainMax,
-    int &gateIdx,
+    FaustUiBind &bind,
     int depth)
 {
     if (depth > 16) return;
     if (node.type == JsonVal::Arr) {
         for (const auto &el : node.arr) {
-            walkFaustUi(el, params, slot, freqIdx, freqMin, freqMax, gainIdx, gainMin, gainMax, gateIdx, depth + 1);
+            walkFaustUi(el, params, slot, bind, depth + 1);
         }
         return;
     }
     if (node.type != JsonVal::Obj) return;
 
     if (const JsonVal *items = node.get("items")) {
-        walkFaustUi(*items, params, slot, freqIdx, freqMin, freqMax, gainIdx, gainMin, gainMax, gateIdx, depth + 1);
+        walkFaustUi(*items, params, slot, bind, depth + 1);
     }
 
     const JsonVal *typeV = node.get("type");
@@ -342,31 +365,71 @@ void walkFaustUi(
     else defV = minV;
 
     int cc = -1;
+    bool metaChanPress = false;
+    bool metaPolyPress = false;
+    bool metaClock = false;
+    bool metaTransport = false;
     if (const JsonVal *metaArr = node.get("meta"); metaArr && metaArr->type == JsonVal::Arr) {
         for (const auto &me : metaArr->arr) {
             if (const JsonVal *mv = me.get("midi"); mv && mv->type == JsonVal::Str) {
                 const int parsed = parseMidiCtrlNumber(mv->str);
                 if (parsed >= 0) cc = parsed;
+                const std::string mLow = toLowerAscii(mv->str);
+                if (mLow.find("chanpress") != std::string::npos) metaChanPress = true;
+                if (mLow.find("keypress") != std::string::npos || mLow.find("polypress") != std::string::npos) {
+                    metaPolyPress = true;
+                }
+                if (mLow.find("clock") != std::string::npos) metaClock = true;
+                if (mLow.find("start") != std::string::npos || mLow.find("stop") != std::string::npos ||
+                    mLow.find("transport") != std::string::npos) {
+                    metaTransport = true;
+                }
             }
         }
     }
 
     const std::string low = toLowerAscii(label);
     if (low == "freq") {
-        freqIdx = idx;
-        freqMin = minV;
-        freqMax = maxV > minV ? maxV : 20000.0f;
+        bind.freqIdx = idx;
+        bind.freqMin = minV;
+        bind.freqMax = maxV > minV ? maxV : 20000.0f;
         return;
     }
     if (low == "gain") {
-        gainIdx = idx;
-        gainMin = minV;
-        gainMax = maxV > minV ? maxV : 1.0f;
+        bind.gainIdx = idx;
+        bind.gainMin = minV;
+        bind.gainMax = maxV > minV ? maxV : 1.0f;
         return;
     }
     if (low == "gate") {
-        gateIdx = idx;
+        bind.gateIdx = idx;
         return;
+    }
+
+    if (metaChanPress || (bind.chanPressIdx < 0 && (low == "chanpress" || low == "aftertouch" || low == "pressure"))) {
+        bind.chanPressIdx = idx;
+        bind.chanPressMin = minV;
+        bind.chanPressMax = maxV > minV ? maxV : 1.0f;
+    }
+    if (metaPolyPress || (bind.polyPressIdx < 0 && (low == "keypress" || low == "polypress"))) {
+        bind.polyPressIdx = idx;
+        bind.polyPressMin = minV;
+        bind.polyPressMax = maxV > minV ? maxV : 1.0f;
+    }
+    if (metaClock || (bind.clockIdx < 0 && low == "clock")) {
+        bind.clockIdx = idx;
+        bind.clockMin = minV;
+        bind.clockMax = maxV > minV ? maxV : 1.0f;
+    }
+    if (metaTransport || (bind.transportIdx < 0 && (low == "transport" || low == "transport_play" || low == "playing"))) {
+        bind.transportIdx = idx;
+        bind.transportMin = minV;
+        bind.transportMax = maxV > minV ? maxV : 1.0f;
+    }
+    if (bind.bpmIdx < 0 && (low == "bpm" || low == "tempo" || low == "clock_bpm")) {
+        bind.bpmIdx = idx;
+        bind.bpmMin = minV;
+        bind.bpmMax = maxV > minV ? maxV : 300.0f;
     }
 
     if (slot < UserDspWasm::kNumParams) {
@@ -386,9 +449,7 @@ void applyMetaJson(
     std::string &outName,
     uint32_t &outDspSize,
     UserDspWasm::ParamMeta *params,
-    int &freqIdx, float &freqMin, float &freqMax,
-    int &gainIdx, float &gainMin, float &gainMax,
-    int &gateIdx)
+    FaustUiBind &bind)
 {
     JsonVal root;
     if (!parseJsonString(jsonText, root) || root.type != JsonVal::Obj) return;
@@ -400,13 +461,13 @@ void applyMetaJson(
         outDspSize = (uint32_t)v->num;
     }
     if (const JsonVal *v = root.get("faust_freq_idx"); v && v->type == JsonVal::Num) {
-        freqIdx = (int)v->num;
+        bind.freqIdx = (int)v->num;
     }
     if (const JsonVal *v = root.get("faust_gain_idx"); v && v->type == JsonVal::Num) {
-        gainIdx = (int)v->num;
+        bind.gainIdx = (int)v->num;
     }
     if (const JsonVal *v = root.get("faust_gate_idx"); v && v->type == JsonVal::Num) {
-        gateIdx = (int)v->num;
+        bind.gateIdx = (int)v->num;
     }
 
     if (const JsonVal *pArr = root.get("params"); pArr && pArr->type == JsonVal::Arr) {
@@ -436,21 +497,41 @@ void applyMetaJson(
             pm.hasMeta = true;
 
             const std::string low = toLowerAscii(nm);
-            if (low == "freq" && freqIdx < 0) {
-                freqIdx = pm.idx;
-                freqMin = pm.min;
-                freqMax = pm.max > pm.min ? pm.max : 20000.0f;
-            } else if (low == "gain" && gainIdx < 0) {
-                gainIdx = pm.idx;
-                gainMin = pm.min;
-                gainMax = pm.max > pm.min ? pm.max : 1.0f;
-            } else if (low == "gate" && gateIdx < 0) {
-                gateIdx = pm.idx;
+            if (low == "freq" && bind.freqIdx < 0) {
+                bind.freqIdx = pm.idx;
+                bind.freqMin = pm.min;
+                bind.freqMax = pm.max > pm.min ? pm.max : 20000.0f;
+            } else if (low == "gain" && bind.gainIdx < 0) {
+                bind.gainIdx = pm.idx;
+                bind.gainMin = pm.min;
+                bind.gainMax = pm.max > pm.min ? pm.max : 1.0f;
+            } else if (low == "gate" && bind.gateIdx < 0) {
+                bind.gateIdx = pm.idx;
+            } else if ((low == "chanpress" || low == "aftertouch" || low == "pressure") && bind.chanPressIdx < 0) {
+                bind.chanPressIdx = pm.idx;
+                bind.chanPressMin = pm.min;
+                bind.chanPressMax = pm.max > pm.min ? pm.max : 1.0f;
+            } else if ((low == "keypress" || low == "polypress") && bind.polyPressIdx < 0) {
+                bind.polyPressIdx = pm.idx;
+                bind.polyPressMin = pm.min;
+                bind.polyPressMax = pm.max > pm.min ? pm.max : 1.0f;
+            } else if (low == "clock" && bind.clockIdx < 0) {
+                bind.clockIdx = pm.idx;
+                bind.clockMin = pm.min;
+                bind.clockMax = pm.max > pm.min ? pm.max : 1.0f;
+            } else if ((low == "bpm" || low == "tempo" || low == "clock_bpm") && bind.bpmIdx < 0) {
+                bind.bpmIdx = pm.idx;
+                bind.bpmMin = pm.min;
+                bind.bpmMax = pm.max > pm.min ? pm.max : 300.0f;
+            } else if ((low == "transport" || low == "transport_play" || low == "playing") && bind.transportIdx < 0) {
+                bind.transportIdx = pm.idx;
+                bind.transportMin = pm.min;
+                bind.transportMax = pm.max > pm.min ? pm.max : 1.0f;
             }
         }
     } else if (const JsonVal *uiArr = root.get("ui"); uiArr && uiArr->type == JsonVal::Arr) {
         int slot = 0;
-        walkFaustUi(*uiArr, params, slot, freqIdx, freqMin, freqMax, gainIdx, gainMin, gainMax, gateIdx, 0);
+        walkFaustUi(*uiArr, params, slot, bind, 0);
     } else if (const JsonVal *paramsObj = root.get("parameters"); paramsObj && paramsObj->type == JsonVal::Obj) {
         const JsonVal *inObj = paramsObj->get("in");
         const JsonVal *src = (inObj && inObj->type == JsonVal::Obj) ? inObj : paramsObj;
@@ -833,21 +914,36 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
     next->label = label ? label : "user.wasm";
 
     // Parse embedded ".felucca_meta" custom section and/or caller-supplied metaJson
+    FaustUiBind faustBind;
     const std::string embeddedMeta = extractFeluccaMetaSection(next->wasmBytes.data(), next->wasmBytes.size());
     if (!embeddedMeta.empty()) {
-        applyMetaJson(
-            embeddedMeta, next->metaName, next->metaDspSize, next->paramMeta,
-            next->faustFreqIdx, next->faustFreqMin, next->faustFreqMax,
-            next->faustGainIdx, next->faustGainMin, next->faustGainMax,
-            next->faustGateIdx);
+        applyMetaJson(embeddedMeta, next->metaName, next->metaDspSize, next->paramMeta, faustBind);
     }
     if (metaJson && metaJson[0]) {
-        applyMetaJson(
-            std::string(metaJson), next->metaName, next->metaDspSize, next->paramMeta,
-            next->faustFreqIdx, next->faustFreqMin, next->faustFreqMax,
-            next->faustGainIdx, next->faustGainMin, next->faustGainMax,
-            next->faustGateIdx);
+        applyMetaJson(std::string(metaJson), next->metaName, next->metaDspSize, next->paramMeta, faustBind);
     }
+    next->faustFreqIdx = faustBind.freqIdx;
+    next->faustFreqMin = faustBind.freqMin;
+    next->faustFreqMax = faustBind.freqMax;
+    next->faustGainIdx = faustBind.gainIdx;
+    next->faustGainMin = faustBind.gainMin;
+    next->faustGainMax = faustBind.gainMax;
+    next->faustGateIdx = faustBind.gateIdx;
+    next->faustChanPressIdx = faustBind.chanPressIdx;
+    next->faustChanPressMin = faustBind.chanPressMin;
+    next->faustChanPressMax = faustBind.chanPressMax;
+    next->faustPolyPressIdx = faustBind.polyPressIdx;
+    next->faustPolyPressMin = faustBind.polyPressMin;
+    next->faustPolyPressMax = faustBind.polyPressMax;
+    next->faustClockIdx = faustBind.clockIdx;
+    next->faustClockMin = faustBind.clockMin;
+    next->faustClockMax = faustBind.clockMax;
+    next->faustBpmIdx = faustBind.bpmIdx;
+    next->faustBpmMin = faustBind.bpmMin;
+    next->faustBpmMax = faustBind.bpmMax;
+    next->faustTransportIdx = faustBind.transportIdx;
+    next->faustTransportMin = faustBind.transportMin;
+    next->faustTransportMax = faustBind.transportMax;
 
     next->env = m3_NewEnvironment();
     if (!next->env) {
@@ -914,6 +1010,12 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
         if (m3_FindFunction(&flMidi, next->rt, "fl_dsp_midi") == nullptr &&
             checkSignature(flMidi, 3, midiArgs, 0)) {
             next->fnMidi = flMidi;
+        }
+        M3Function *flTransport = nullptr;
+        const M3ValueType trArgs[3] = {c_m3Type_f32, c_m3Type_i32, c_m3Type_f32};
+        if (m3_FindFunction(&flTransport, next->rt, "fl_dsp_transport") == nullptr &&
+            checkSignature(flTransport, 3, trArgs, 0)) {
+            next->fnTransport = flTransport;
         }
     } else if (M3Function *hvNew = findHvConstructor(mod)) {
         // 2) ABI_HVCC_HEAVY
@@ -1119,19 +1221,21 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
         }
 
         const bool polyCapable = (next->faustFreqIdx >= 0 || next->faustGateIdx >= 0);
-        int wantVoices = polyCapable ? std::clamp(polyVoices_.load(std::memory_order_relaxed), 1, kMaxPolyVoices) : 1;
-        uint32_t needBytes = voiceBase + (uint32_t)wantVoices * dspSize + scratchTotal;
+        next->faustPolyCapable = polyCapable;
+        // Pre-allocate all kMaxPolyVoices Faust DSP voice slots when poly-capable so 1V/2V/4V toggles live cleanly
+        int allocVoices = polyCapable ? kMaxPolyVoices : 1;
+        uint32_t needBytes = voiceBase + (uint32_t)allocVoices * dspSize + scratchTotal;
         if (needBytes > memBytes) {
             const uint32_t needPages = (needBytes + d_m3MemPageSize - 1u) / d_m3MemPageSize;
             if (ResizeMemory(next->rt, needPages) == nullptr) {
                 mem = m3_GetMemory(next->rt, &memBytes, 0);
             }
         }
-        while (wantVoices > 1 && voiceBase + (uint32_t)wantVoices * dspSize + scratchTotal > memBytes) {
-            wantVoices--;
+        while (allocVoices > 1 && voiceBase + (uint32_t)allocVoices * dspSize + scratchTotal > memBytes) {
+            allocVoices--;
         }
-        if (voiceBase + (uint32_t)wantVoices * dspSize + scratchTotal > memBytes) {
-            if (mod->numDataSegments == 0 && (uint32_t)wantVoices * dspSize + scratchTotal <= memBytes) {
+        if (voiceBase + (uint32_t)allocVoices * dspSize + scratchTotal > memBytes) {
+            if (mod->numDataSegments == 0 && (uint32_t)allocVoices * dspSize + scratchTotal <= memBytes) {
                 voiceBase = 0;
             } else {
                 writeErr(err, errCap, "insufficient wasm linear memory for Faust DSP");
@@ -1139,12 +1243,27 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
                 return false;
             }
         }
-        next->effectiveVoices = wantVoices;
-        for (int v = 0; v < wantVoices; v++) {
+        next->allocatedVoices = allocVoices;
+        next->effectiveVoices = polyCapable
+            ? std::clamp(polyVoices_.load(std::memory_order_relaxed), 1, allocVoices)
+            : 1;
+        for (int v = 0; v < allocVoices; v++) {
             next->faustVoiceOff[v] = voiceBase + (uint32_t)v * dspSize;
             std::memset(mem + next->faustVoiceOff[v], 0, dspSize);
         }
-        scratchBase = voiceBase + (uint32_t)wantVoices * dspSize;
+        scratchBase = voiceBase + (uint32_t)allocVoices * dspSize;
+    }
+
+    for (int ch = 0; ch < 16; ch++) {
+        next->rpnMsb[ch] = 0x7Fu;
+        next->rpnLsb[ch] = 0x7Fu;
+        next->channelBendRangeSemis[ch] = (ch == 0) ? 2.0f : 48.0f;
+        next->rpnBendRangeSet[ch] = false;
+        next->channelSustainDown[ch] = false;
+        next->channelAftertouch01[ch] = 0.0f;
+        for (int c = 0; c < 128; c++) {
+            next->channelCc01[ch][c] = -1.0f;
+        }
     }
 
     next->inLOff = scratchBase;
@@ -1232,7 +1351,7 @@ bool UserDspWasm::setParamLocked(Instance &inst, int idx, float v01)
         const auto &pm = inst.paramMeta[idx];
         if (!pm.hasMeta || pm.idx < 0) return true;
         const float mapped = (pm.max > pm.min) ? (pm.min + v01 * (pm.max - pm.min)) : v01;
-        for (int v = 0; v < inst.effectiveVoices; v++) {
+        for (int v = 0; v < inst.allocatedVoices; v++) {
             if (!callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[v], pm.idx, mapped)) {
                 lastError_ = "faust setParamValue trapped";
                 return false;
@@ -1242,6 +1361,119 @@ bool UserDspWasm::setParamLocked(Instance &inst, int idx, float v01)
     }
 
     return true;
+}
+
+bool UserDspWasm::setParamVoiceRawLocked(Instance &inst, int voiceIdx, int faustIdx, float rawVal)
+{
+    if (inst.abi != kAbiFaustWasm || faustIdx < 0) return true;
+    if (voiceIdx < 0 || voiceIdx >= inst.allocatedVoices) return true;
+    if (!callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[voiceIdx], faustIdx, rawVal)) {
+        lastError_ = "faust setParamValue trapped";
+        return false;
+    }
+    return true;
+}
+
+bool UserDspWasm::setParamVoiceLocked(Instance &inst, int voiceIdx, int idx, float v01)
+{
+    if (idx < 0 || idx >= kNumParams) return true;
+    v01 = std::clamp(v01, 0.0f, 1.0f);
+    if (inst.abi != kAbiFaustWasm) {
+        return setParamLocked(inst, idx, v01);
+    }
+    const auto &pm = inst.paramMeta[idx];
+    if (!pm.hasMeta || pm.idx < 0) return true;
+    const float mapped = (pm.max > pm.min) ? (pm.min + v01 * (pm.max - pm.min)) : v01;
+    return setParamVoiceRawLocked(inst, voiceIdx, pm.idx, mapped);
+}
+
+void UserDspWasm::syncPolyVoicesLocked(Instance &inst)
+{
+    const int target = inst.faustPolyCapable
+        ? std::clamp(polyVoices_.load(std::memory_order_relaxed), 1, inst.allocatedVoices)
+        : 1;
+    if (target == inst.effectiveVoices) return;
+    if (inst.abi == kAbiFaustWasm) {
+        if (target < inst.effectiveVoices) {
+            for (int v = target; v < inst.effectiveVoices; v++) {
+                if (inst.voices[v].active || inst.voices[v].sustained) {
+                    inst.voices[v].active = false;
+                    inst.voices[v].sustained = false;
+                    if (inst.faustGateIdx >= 0) {
+                        (void)callFaustSetParam(
+                            inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[v], inst.faustGateIdx, 0.0f);
+                    }
+                }
+            }
+        } else {
+            for (int v = inst.effectiveVoices; v < target; v++) {
+                inst.voices[v] = FaustVoice{};
+                if (inst.faustGateIdx >= 0) {
+                    (void)callFaustSetParam(
+                        inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[v], inst.faustGateIdx, 0.0f);
+                }
+            }
+        }
+    }
+    inst.effectiveVoices = target;
+}
+
+void UserDspWasm::applyTransportLocked(Instance &inst, bool force)
+{
+    const float bpm = std::clamp(transportBpm_.load(std::memory_order_relaxed), 20.0f, 300.0f);
+    const bool playing = transportPlaying_.load(std::memory_order_relaxed);
+    const float beatPos = std::max(0.0f, transportBeatPos_.load(std::memory_order_relaxed));
+
+    if (inst.abi == kAbiFelucca) {
+        if (inst.fnTransport) {
+            float bArg = bpm;
+            int32_t pArg = playing ? 1 : 0;
+            float posArg = beatPos;
+            const void *args[3] = {&bArg, &pArg, &posArg};
+            (void)m3_Call(inst.fnTransport, 3, args);
+        }
+        inst.lastSentBpm = bpm;
+        inst.lastSentPlaying = playing ? 1 : 0;
+        return;
+    }
+
+    if (inst.abi == kAbiHvccHeavy) {
+        if (!inst.fnHvSendFloat || inst.hvCtxOff == 0) return;
+        if (inst.hvClockBpmHash != 0 && (force || std::fabs(bpm - inst.lastSentBpm) > 0.01f)) {
+            uint32_t ctx = inst.hvCtxOff;
+            uint32_t h = inst.hvClockBpmHash;
+            float val = bpm;
+            const void *args[3] = {&ctx, &h, &val};
+            (void)m3_Call(inst.fnHvSendFloat, 3, args);
+            inst.lastSentBpm = bpm;
+        }
+        if (inst.hvTransportPlayHash != 0 && (force || (playing ? 1 : 0) != inst.lastSentPlaying)) {
+            uint32_t ctx = inst.hvCtxOff;
+            uint32_t h = inst.hvTransportPlayHash;
+            float val = playing ? 1.0f : 0.0f;
+            const void *args[3] = {&ctx, &h, &val};
+            (void)m3_Call(inst.fnHvSendFloat, 3, args);
+            inst.lastSentPlaying = playing ? 1 : 0;
+        }
+        return;
+    }
+
+    if (inst.abi == kAbiFaustWasm) {
+        if (inst.faustBpmIdx >= 0 && (force || std::fabs(bpm - inst.lastSentBpm) > 0.01f)) {
+            const float rawBpm = std::clamp(bpm, inst.faustBpmMin, inst.faustBpmMax);
+            for (int v = 0; v < inst.allocatedVoices; v++) {
+                (void)setParamVoiceRawLocked(inst, v, inst.faustBpmIdx, rawBpm);
+            }
+            inst.lastSentBpm = bpm;
+        }
+        if (inst.faustTransportIdx >= 0 && (force || (playing ? 1 : 0) != inst.lastSentPlaying)) {
+            const float rawPlay = playing ? inst.faustTransportMax : inst.faustTransportMin;
+            for (int v = 0; v < inst.allocatedVoices; v++) {
+                (void)setParamVoiceRawLocked(inst, v, inst.faustTransportIdx, rawPlay);
+            }
+            inst.lastSentPlaying = playing ? 1 : 0;
+        }
+    }
 }
 
 bool UserDspWasm::applyInitAndParamsLocked(Instance &inst, int sr)
@@ -1287,6 +1519,12 @@ bool UserDspWasm::applyInitAndParamsLocked(Instance &inst, int sr)
                 inst.hvPolyTouchInHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_polytouchin");
                 inst.hvPgmInHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_pgmin");
                 inst.hvMidiInHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_midiin");
+                inst.hvClockHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_clock");
+                inst.hvStartHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_start");
+                inst.hvStopHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_stop");
+                inst.hvContinueHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "__hv_continue");
+                inst.hvClockBpmHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "clock_bpm");
+                inst.hvTransportPlayHash = computeHvHash(inst.rt, inst.fnHvStringToHash, inst.scratchOff, "transport_play");
                 for (int i = 0; i < kNumParams; i++) {
                     if (inst.paramMeta[i].hasMeta && inst.paramMeta[i].hvHash == 0 && inst.paramMeta[i].name[0]) {
                         inst.paramMeta[i].hvHash = computeHvHash(
@@ -1324,7 +1562,7 @@ bool UserDspWasm::applyInitAndParamsLocked(Instance &inst, int sr)
                 return false;
             }
         }
-        for (int v = 0; v < inst.effectiveVoices; v++) {
+        for (int v = 0; v < inst.allocatedVoices; v++) {
             uint32_t dspArg = inst.faustVoiceOff[v];
             uint32_t srArg = (uint32_t)safeSr;
             const void *args[2] = {&dspArg, &srArg};
@@ -1362,6 +1600,7 @@ bool UserDspWasm::applyInitAndParamsLocked(Instance &inst, int sr)
         }
         paramDirty_[i].store(false, std::memory_order_relaxed);
     }
+    applyTransportLocked(inst, true);
     return true;
 }
 
@@ -1411,19 +1650,46 @@ float UserDspWasm::param(int idx) const
 
 void UserDspWasm::setChannelFilter(int ch)
 {
-    const int clamped = (ch < 0 || ch > kChannelMpe) ? kChannelAll : ch;
+    const int clamped = (ch < 0 || ch > kChannelActive) ? kChannelAll : ch;
     channelFilter_.store(clamped, std::memory_order_relaxed);
+}
+
+void UserDspWasm::setActiveChannel(int ch1)
+{
+    activeChannel_.store(std::clamp(ch1, 1, 16), std::memory_order_relaxed);
 }
 
 void UserDspWasm::setPolyVoices(int voices)
 {
     const int clamped = voices <= 1 ? 1 : (voices <= 2 ? 2 : 4);
-    polyVoices_.store(clamped, std::memory_order_relaxed);
+    if (polyVoices_.exchange(clamped, std::memory_order_relaxed) != clamped) {
+        polyDirty_.store(true, std::memory_order_release);
+    }
+    std::unique_lock<std::mutex> lk(mu_, std::try_to_lock);
+    if (lk.owns_lock() && inst_) {
+        syncPolyVoicesLocked(*inst_);
+        polyDirty_.store(false, std::memory_order_release);
+    }
 }
 
 void UserDspWasm::setDryWet(float mix01)
 {
     dryWet_.store(std::clamp(mix01, 0.0f, 1.0f), std::memory_order_relaxed);
+}
+
+void UserDspWasm::setTransportState(float bpm, bool playing, float beatPos)
+{
+    const float safeBpm = std::clamp(std::isfinite(bpm) ? bpm : 120.0f, 20.0f, 300.0f);
+    const float safeBeat = (std::isfinite(beatPos) && beatPos >= 0.0f) ? beatPos : 0.0f;
+    const float prevBpm = transportBpm_.load(std::memory_order_relaxed);
+    const bool prevPlay = transportPlaying_.load(std::memory_order_relaxed);
+    const float prevBeat = transportBeatPos_.load(std::memory_order_relaxed);
+    transportBpm_.store(safeBpm, std::memory_order_relaxed);
+    transportPlaying_.store(playing, std::memory_order_relaxed);
+    transportBeatPos_.store(safeBeat, std::memory_order_relaxed);
+    if (std::fabs(safeBpm - prevBpm) > 0.01f || playing != prevPlay || std::fabs(safeBeat - prevBeat) > 0.0001f) {
+        transportDirty_.store(true, std::memory_order_release);
+    }
 }
 
 bool UserDspWasm::pushMidi(uint8_t status, uint8_t d1, uint8_t d2)
@@ -1464,11 +1730,14 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
     const uint8_t d1 = ev.d1;
     const uint8_t d2 = ev.d2;
 
-    // Channel filter (system realtime >= 0xF0 always passes; channel 0 = ALL, 1..16 = ch+1, 17 = MPE)
+    // Channel filter (system realtime >= 0xF0 always passes; 0 = ALL, 1..16 = ch+1, 17 = MPE, 18 = ACTIVE)
     if (st < 0xF0u) {
         const int cf = channelFilter_.load(std::memory_order_relaxed);
         const int ch1 = (int)(st & 0x0Fu) + 1;
         if (cf >= 1 && cf <= 16 && ch1 != cf) {
+            return;
+        }
+        if (cf == kChannelActive && ch1 != activeChannel_.load(std::memory_order_relaxed)) {
             return;
         }
     }
@@ -1476,14 +1745,45 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
 
     const uint8_t cmd = st & 0xF0u;
     const uint8_t ch0 = st & 0x0Fu;
+    const bool isFaustMpe = (inst.abi == kAbiFaustWasm && channelFilter_.load(std::memory_order_relaxed) == kChannelMpe);
 
-    // CC -> metadata mapped param update (applies across all 3 ABIs when metadata declares cc)
+    // RPN 00 00 (Pitch Bend Sensitivity) & CC -> metadata mapped param update
     if (cmd == 0xB0u) {
+        if (d1 == 101u) {
+            inst.rpnMsb[ch0] = d2;
+        } else if (d1 == 100u) {
+            inst.rpnLsb[ch0] = d2;
+        } else if (d1 == 6u && inst.rpnMsb[ch0] == 0u && inst.rpnLsb[ch0] == 0u) {
+            inst.channelBendRangeSemis[ch0] = (float)d2;
+            inst.rpnBendRangeSet[ch0] = true;
+        } else if (d1 == 38u && inst.rpnMsb[ch0] == 0u && inst.rpnLsb[ch0] == 0u) {
+            inst.channelBendRangeSemis[ch0] = std::floor(inst.channelBendRangeSemis[ch0]) + (float)d2 / 100.0f;
+            inst.rpnBendRangeSet[ch0] = true;
+        }
+
         const float v01 = (float)d2 / 127.0f;
-        for (int i = 0; i < kNumParams; i++) {
-            if (inst.paramMeta[i].hasMeta && inst.paramMeta[i].cc == (int)d1) {
-                params_[i].store(v01, std::memory_order_relaxed);
-                (void)setParamLocked(inst, i, v01);
+        if (isFaustMpe && ch0 != 0) {
+            inst.channelCc01[ch0][d1] = v01;
+            for (int i = 0; i < kNumParams; i++) {
+                if (inst.paramMeta[i].hasMeta && inst.paramMeta[i].cc == (int)d1) {
+                    for (int v = 0; v < inst.effectiveVoices; v++) {
+                        auto &vc = inst.voices[v];
+                        if (vc.channel == ch0 && (vc.active || vc.sustained)) {
+                            if (d1 == 74u) vc.slide01 = v01;
+                            (void)setParamVoiceLocked(inst, v, i, v01);
+                        }
+                    }
+                }
+            }
+        } else {
+            if (isFaustMpe && ch0 == 0) {
+                inst.channelCc01[0][d1] = v01;
+            }
+            for (int i = 0; i < kNumParams; i++) {
+                if (inst.paramMeta[i].hasMeta && inst.paramMeta[i].cc == (int)d1) {
+                    params_[i].store(v01, std::memory_order_relaxed);
+                    (void)setParamLocked(inst, i, v01);
+                }
             }
         }
     }
@@ -1563,6 +1863,18 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
             }
         };
 
+        auto sendBang = [&](uint32_t hash) {
+            if (hash == 0) return;
+            if (inst.fnHvSendBang) {
+                uint32_t ctx = inst.hvCtxOff;
+                uint32_t h = hash;
+                const void *args[2] = {&ctx, &h};
+                (void)m3_Call(inst.fnHvSendBang, 2, args);
+                return;
+            }
+            sendMsgFloats(hash, 1, 1.0f, 0.0f, 0.0f);
+        };
+
         if (cmd == 0x90u || cmd == 0x80u) {
             const float vel = (cmd == 0x80u) ? 0.0f : (float)d2;
             sendMsgFloats(inst.hvNoteInHash, 3, (float)d1, vel, (float)(ch0 + 1));
@@ -1577,12 +1889,51 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
             sendMsgFloats(inst.hvPolyTouchInHash, 3, (float)d2, (float)d1, (float)(ch0 + 1));
         } else if (cmd == 0xC0u) {
             sendMsgFloats(inst.hvPgmInHash, 2, (float)d1, (float)(ch0 + 1), 0.0f);
+        } else if (st == 0xF8u) {
+            sendBang(inst.hvClockHash);
+        } else if (st == 0xFAu) {
+            sendBang(inst.hvStartHash);
+            if (inst.hvTransportPlayHash && inst.fnHvSendFloat) {
+                uint32_t ctx = inst.hvCtxOff;
+                uint32_t h = inst.hvTransportPlayHash;
+                float val = 1.0f;
+                const void *args[3] = {&ctx, &h, &val};
+                (void)m3_Call(inst.fnHvSendFloat, 3, args);
+                inst.lastSentPlaying = 1;
+            }
+        } else if (st == 0xFBu) {
+            sendBang(inst.hvContinueHash);
+            if (inst.hvTransportPlayHash && inst.fnHvSendFloat) {
+                uint32_t ctx = inst.hvCtxOff;
+                uint32_t h = inst.hvTransportPlayHash;
+                float val = 1.0f;
+                const void *args[3] = {&ctx, &h, &val};
+                (void)m3_Call(inst.fnHvSendFloat, 3, args);
+                inst.lastSentPlaying = 1;
+            }
+        } else if (st == 0xFCu) {
+            sendBang(inst.hvStopHash);
+            if (inst.hvTransportPlayHash && inst.fnHvSendFloat) {
+                uint32_t ctx = inst.hvCtxOff;
+                uint32_t h = inst.hvTransportPlayHash;
+                float val = 0.0f;
+                const void *args[3] = {&ctx, &h, &val};
+                (void)m3_Call(inst.fnHvSendFloat, 3, args);
+                inst.lastSentPlaying = 0;
+            }
         }
         if (inst.hvMidiInHash) {
             sendMsgFloats(inst.hvMidiInHash, 2, (float)st, 1.0f, 0.0f);
-            sendMsgFloats(inst.hvMidiInHash, 2, (float)d1, 1.0f, 0.0f);
-            if (cmd != 0xC0u && cmd != 0xD0u && st < 0xF0u) {
+            if (st < 0xF0u) {
+                sendMsgFloats(inst.hvMidiInHash, 2, (float)d1, 1.0f, 0.0f);
+                if (cmd != 0xC0u && cmd != 0xD0u) {
+                    sendMsgFloats(inst.hvMidiInHash, 2, (float)d2, 1.0f, 0.0f);
+                }
+            } else if (st == 0xF2u) {
+                sendMsgFloats(inst.hvMidiInHash, 2, (float)d1, 1.0f, 0.0f);
                 sendMsgFloats(inst.hvMidiInHash, 2, (float)d2, 1.0f, 0.0f);
+            } else if (st == 0xF1u || st == 0xF3u) {
+                sendMsgFloats(inst.hvMidiInHash, 2, (float)d1, 1.0f, 0.0f);
             }
         }
         return;
@@ -1597,6 +1948,10 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
             float hz = midiNoteToHz(inst.voices[v].note, inst.voices[v].bendSemis);
             hz = std::clamp(hz, inst.faustFreqMin, inst.faustFreqMax);
             (void)callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[v], inst.faustFreqIdx, hz);
+        };
+
+        auto isSustainedForVoice = [&](const FaustVoice &vc) {
+            return inst.sustainDown || (isMpe && inst.channelSustainDown[vc.channel]);
         };
 
         if (cmd == 0x90u && d2 > 0) {
@@ -1631,9 +1986,27 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
             vc.note = d1;
             vc.channel = ch0;
             vc.age = ++inst.voiceAge;
-            vc.bendSemis = inst.channelBendSemis[ch0];
+            vc.bendSemis = isMpe
+                ? (inst.channelBendSemis[0] + (ch0 == 0 ? 0.0f : inst.channelBendSemis[ch0]))
+                : inst.channelBendSemis[ch0];
             vc.baseFreqHz = midiNoteToHz(d1, 0.0f);
             updateVoiceFreq(chosen);
+            if (isMpe) {
+                for (int i = 0; i < kNumParams; i++) {
+                    const auto &pm = inst.paramMeta[i];
+                    if (!pm.hasMeta || pm.cc < 0 || pm.cc > 127) continue;
+                    float v01 = inst.channelCc01[ch0][pm.cc];
+                    if (v01 < 0.0f) v01 = params_[i].load(std::memory_order_relaxed);
+                    if (pm.cc == 74) vc.slide01 = v01;
+                    (void)setParamVoiceLocked(inst, chosen, i, v01);
+                }
+            }
+            if (inst.faustChanPressIdx >= 0) {
+                const float at01 = inst.channelAftertouch01[ch0];
+                vc.aftertouch01 = at01;
+                const float rawAt = inst.faustChanPressMin + at01 * (inst.faustChanPressMax - inst.faustChanPressMin);
+                (void)setParamVoiceRawLocked(inst, chosen, inst.faustChanPressIdx, rawAt);
+            }
             if (inst.faustGainIdx >= 0) {
                 const float gNorm = (float)d2 / 127.0f;
                 const float g = inst.faustGainMin + gNorm * (inst.faustGainMax - inst.faustGainMin);
@@ -1646,7 +2019,7 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
             for (int v = 0; v < nV; v++) {
                 auto &vc = inst.voices[v];
                 if (vc.active && vc.note == d1 && (!isMpe || vc.channel == ch0)) {
-                    if (inst.sustainDown) {
+                    if (isSustainedForVoice(vc)) {
                         vc.active = false;
                         vc.sustained = true;
                     } else {
@@ -1660,24 +2033,64 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
             }
         } else if (cmd == 0xE0u) {
             const float norm = ((float)((int)d1 | ((int)d2 << 7)) - 8192.0f) / 8192.0f;
-            const float rangeSemis = (isMpe && ch0 != 0) ? 48.0f : 2.0f;
+            const float rangeSemis = inst.rpnBendRangeSet[ch0]
+                ? inst.channelBendRangeSemis[ch0]
+                : ((isMpe && ch0 != 0) ? 48.0f : 2.0f);
             const float semis = norm * rangeSemis;
             inst.channelBendSemis[ch0] = semis;
             for (int v = 0; v < nV; v++) {
-                if (!isMpe || inst.voices[v].channel == ch0) {
-                    inst.voices[v].bendSemis = semis;
-                    if (inst.voices[v].active || inst.voices[v].sustained) {
+                auto &vc = inst.voices[v];
+                const bool match = !isMpe || ch0 == 0 || vc.channel == ch0;
+                if (match) {
+                    vc.bendSemis = isMpe
+                        ? (inst.channelBendSemis[0] + (vc.channel == 0 ? 0.0f : inst.channelBendSemis[vc.channel]))
+                        : semis;
+                    if (vc.active || vc.sustained) {
                         updateVoiceFreq(v);
+                    }
+                }
+            }
+        } else if (cmd == 0xD0u) {
+            const float at01 = (float)d1 / 127.0f;
+            inst.channelAftertouch01[ch0] = at01;
+            if (inst.faustChanPressIdx >= 0) {
+                const float rawAt = inst.faustChanPressMin + at01 * (inst.faustChanPressMax - inst.faustChanPressMin);
+                for (int v = 0; v < nV; v++) {
+                    auto &vc = inst.voices[v];
+                    const bool match = !isMpe || ch0 == 0 || vc.channel == ch0;
+                    if (match && (vc.active || vc.sustained)) {
+                        vc.aftertouch01 = at01;
+                        (void)setParamVoiceRawLocked(inst, v, inst.faustChanPressIdx, rawAt);
+                    }
+                }
+            }
+        } else if (cmd == 0xA0u) {
+            const float pat01 = (float)d2 / 127.0f;
+            const int targetIdx = (inst.faustPolyPressIdx >= 0) ? inst.faustPolyPressIdx : inst.faustChanPressIdx;
+            if (targetIdx >= 0) {
+                const float minV = (inst.faustPolyPressIdx >= 0) ? inst.faustPolyPressMin : inst.faustChanPressMin;
+                const float maxV = (inst.faustPolyPressIdx >= 0) ? inst.faustPolyPressMax : inst.faustChanPressMax;
+                const float rawPat = minV + pat01 * (maxV - minV);
+                for (int v = 0; v < nV; v++) {
+                    auto &vc = inst.voices[v];
+                    if (vc.note == d1 && (!isMpe || vc.channel == ch0) && (vc.active || vc.sustained)) {
+                        vc.aftertouch01 = pat01;
+                        (void)setParamVoiceRawLocked(inst, v, targetIdx, rawPat);
                     }
                 }
             }
         } else if (cmd == 0xB0u && d1 == 64u) {
             const bool down = (d2 >= 64u);
-            inst.sustainDown = down;
+            if (isMpe && ch0 != 0) {
+                inst.channelSustainDown[ch0] = down;
+            } else {
+                inst.sustainDown = down;
+            }
             if (!down) {
                 for (int v = 0; v < nV; v++) {
-                    if (inst.voices[v].sustained) {
-                        inst.voices[v].sustained = false;
+                    auto &vc = inst.voices[v];
+                    if (vc.sustained && !isSustainedForVoice(vc)) {
+                        vc.sustained = false;
                         if (inst.faustGateIdx >= 0) {
                             (void)callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[v], inst.faustGateIdx, 0.0f);
                         }
@@ -1686,12 +2099,29 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
             }
         } else if (cmd == 0xB0u && (d1 == 120u || d1 == 123u)) {
             inst.sustainDown = false;
+            for (int ch = 0; ch < 16; ch++) inst.channelSustainDown[ch] = false;
             for (int v = 0; v < nV; v++) {
                 inst.voices[v].active = false;
                 inst.voices[v].sustained = false;
                 if (inst.faustGateIdx >= 0) {
                     (void)callFaustSetParam(inst.fnFaustSetParam, inst.faustParamF64, inst.faustVoiceOff[v], inst.faustGateIdx, 0.0f);
                 }
+            }
+        } else if (st == 0xF8u) {
+            if (inst.faustClockIdx >= 0) {
+                for (int v = 0; v < inst.allocatedVoices; v++) {
+                    (void)setParamVoiceRawLocked(inst, v, inst.faustClockIdx, inst.faustClockMax);
+                }
+                inst.faustClockPulsed = true;
+            }
+        } else if (st == 0xFAu || st == 0xFBu || st == 0xFCu) {
+            const bool running = (st != 0xFCu);
+            if (inst.faustTransportIdx >= 0) {
+                const float rawPlay = running ? inst.faustTransportMax : inst.faustTransportMin;
+                for (int v = 0; v < inst.allocatedVoices; v++) {
+                    (void)setParamVoiceRawLocked(inst, v, inst.faustTransportIdx, rawPlay);
+                }
+                inst.lastSentPlaying = running ? 1 : 0;
             }
         }
     }
@@ -1718,6 +2148,14 @@ bool UserDspWasm::process(float *L, float *R, uint32_t nframes)
             trapCount_.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
+    }
+
+    if (polyDirty_.exchange(false, std::memory_order_acquire)) {
+        syncPolyVoicesLocked(inst);
+    }
+
+    if (transportDirty_.exchange(false, std::memory_order_acquire)) {
+        applyTransportLocked(inst, false);
     }
 
     for (int i = 0; i < kNumParams; i++) {
@@ -1922,6 +2360,12 @@ bool UserDspWasm::process(float *L, float *R, uint32_t nframes)
             }
             blockUs = (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(
                                 std::chrono::steady_clock::now() - t0).count();
+            if (inst.faustClockPulsed && inst.faustClockIdx >= 0) {
+                for (int v = 0; v < inst.allocatedVoices; v++) {
+                    (void)setParamVoiceRawLocked(inst, v, inst.faustClockIdx, inst.faustClockMin);
+                }
+                inst.faustClockPulsed = false;
+            }
             if (blockUs > kMaxBlockBudgetUs) {
                 trapped_.store(true, std::memory_order_relaxed);
                 trapCount_.fetch_add(1, std::memory_order_relaxed);

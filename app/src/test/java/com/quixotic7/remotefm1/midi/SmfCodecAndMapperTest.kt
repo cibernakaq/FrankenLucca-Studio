@@ -280,42 +280,58 @@ class SmfCodecAndMapperTest {
         assertEquals(7, smartPlan.sources.size)
 
         val smartRes = MidiProjectMapper.mapToProject(smf, smartPlan)
-        // Every track T1..T4 must represent parts of the 7-track arrangement
-        assertTrue(smartRes.tracks.all { it.sourceIds.isNotEmpty() })
+        assertEquals(8, smartRes.tracks.size)
+        // With NTRK=8, 7 tracks map 1:1 to T1..T7 (T8 unused)
+        assertEquals(7, smartRes.tracks.count { it.sourceIds.isNotEmpty() })
         val allAssignedIds = smartRes.tracks.flatMap { it.sourceIds }.toSet()
         assertEquals(7, allAssignedIds.size)
+        assertEquals(MidiProjectMapper.ENG_BSMONO, smartRes.tracks[1].engineId)
+        assertEquals(MidiProjectMapper.ENG_VAPRO, smartRes.tracks[4].engineId)
+        assertTrue(smartRes.tracks[0].isDrum)
 
-        // T1 = Bass, T2 = Synth Lead, T3 = Folded Piano+Rhodes+Strings, T4 = Merged Drums+Percussion
-        assertEquals(MidiProjectMapper.ENG_BSMONO, smartRes.tracks[0].engineId)
-        assertEquals(MidiProjectMapper.ENG_VAPRO, smartRes.tracks[1].engineId)
-        assertEquals(3, smartRes.tracks[2].sourceIds.size)
-        assertTrue(smartRes.tracks[3].isDrum)
-        assertEquals(2, smartRes.tracks[3].sourceIds.size)
+        // CUSTOM_MULTI_MAP: merge Piano + Rhodes + Strings onto T3 (9->4 voice cap), Drums + Perc onto T8 (drum lanes), Bass -> T1, Lead -> T2
+        val mergeAllMap = mapOf(
+            smartPlan.sources[0].sourceId to MidiTrackTarget.T8, // Drums Ch10
+            smartPlan.sources[1].sourceId to MidiTrackTarget.T1, // Bass
+            smartPlan.sources[2].sourceId to MidiTrackTarget.T3, // Piano
+            smartPlan.sources[3].sourceId to MidiTrackTarget.T3, // Rhodes
+            smartPlan.sources[4].sourceId to MidiTrackTarget.T2, // Synth Lead
+            smartPlan.sources[5].sourceId to MidiTrackTarget.T3, // Strings
+            smartPlan.sources[6].sourceId to MidiTrackTarget.T8, // Perc Aux merged into T8
+        )
+        val mergedPlan = MidiProjectMapper.analyze(smf, strategy = MidiMappingStrategy.CUSTOM_MULTI_MAP, customAssignments = mergeAllMap)
+        val mergedRes = MidiProjectMapper.mapToProject(smf, mergedPlan)
 
-        // Step 0 on T4 must merge Kick (lane 0) AND Bell/Cowbell (lane 7) in 8-lane bitmask
-        val drumStep0 = smartRes.tracks[3].steps[0]
+        assertEquals(MidiProjectMapper.ENG_BSMONO, mergedRes.tracks[0].engineId)
+        assertEquals(MidiProjectMapper.ENG_VAPRO, mergedRes.tracks[1].engineId)
+        assertEquals(3, mergedRes.tracks[2].sourceIds.size)
+        assertTrue(mergedRes.tracks[7].isDrum)
+        assertEquals(2, mergedRes.tracks[7].sourceIds.size)
+
+        // Step 0 on T8 must merge Kick (lane 0) AND Bell/Cowbell (lane 7) in 8-lane bitmask
+        val drumStep0 = mergedRes.tracks[7].steps[0]
         assertTrue((drumStep0.drumHitMask and (1 shl 0)) != 0)
         assertTrue((drumStep0.drumHitMask and (1 shl 7)) != 0)
         assertTrue((drumStep0.drumAccMask and (1 shl 0)) != 0)
         assertTrue((drumStep0.drumAccMask and (1 shl 7)) != 0)
-        // Step 2 on T4 has Conga -> lane 5
-        assertTrue((smartRes.tracks[3].steps[2].drumHitMask and (1 shl 5)) != 0)
+        // Step 2 on T8 has Conga -> lane 5
+        assertTrue((mergedRes.tracks[7].steps[2].drumHitMask and (1 shl 5)) != 0)
 
         // T3 folded Piano(4) + Rhodes(2) + Strings(3) = 9 notes at tick 0 -> capped at <= 4 voices/step!
-        for (trk in smartRes.tracks) {
+        for (trk in mergedRes.tracks) {
             for (st in trk.steps) {
                 assertTrue("Polyphony ${st.notes.size} exceeded 4", st.notes.size <= 4)
             }
         }
-        val t3Step0 = smartRes.tracks[2].steps[0]
+        val t3Step0 = mergedRes.tracks[2].steps[0]
         assertEquals(4, t3Step0.notes.size)
         assertEquals(48, t3Step0.notes.first()) // lowest root preserved
         assertEquals(72, t3Step0.notes.last())  // highest top voice preserved
-        assertEquals(5, smartRes.tracks[2].droppedNotes) // 9 attacks - 4 kept = 5 dropped
-        assertEquals(5, smartRes.telemetry.droppedNotes)
-        assertEquals(2, smartRes.telemetry.mergedTrackCount) // T3 (3 sources) + T4 (2 drum sources)
+        assertEquals(5, mergedRes.tracks[2].droppedNotes) // 9 attacks - 4 kept = 5 dropped
+        assertEquals(5, mergedRes.telemetry.droppedNotes)
+        assertEquals(2, mergedRes.telemetry.mergedTrackCount) // T3 (3 sources) + T8 (2 drum sources)
 
-        // CUSTOM_MULTI_MAP: user merges Piano + Strings onto T2, skips Rhodes, keeps Bass on T1, Lead on T3, Drums on T4
+        // CUSTOM_MULTI_MAP subset: user merges Piano + Strings onto T2, skips Rhodes, keeps Bass on T1, Lead on T3, Drums on T4
         val customMap = mapOf(
             smartPlan.sources[0].sourceId to MidiTrackTarget.T4, // Drums Ch10
             smartPlan.sources[1].sourceId to MidiTrackTarget.T1, // Bass
@@ -470,12 +486,12 @@ class SmfCodecAndMapperTest {
         val mergePlan = MidiProjectMapper.analyze(smf, strategy = MidiMappingStrategy.MERGE_ROLES)
         val res = MidiProjectMapper.mapToProject(smf, mergePlan)
 
-        // MERGE_ROLES: Bass -> T1 (0), Chords -> T2 (1), Lead -> T3 (2), Drums -> T4 (3)
+        // MERGE_ROLES: Bass -> T1 (0), Chords -> T2 (1), Lead -> T3 (2), Drums -> T8 (7)
         assertEquals(listOf(36), res.tracks[0].steps[0].notes)
         assertEquals(listOf(60, 64, 67), res.tracks[1].steps[0].notes)
         assertEquals(3, res.tracks[2].steps[0].ratchet)
         assertTrue(res.tracks[2].steps[4].nudge > 0)
-        assertEquals(1 shl 0, res.tracks[3].steps[0].drumHitMask)
+        assertEquals(1 shl 0, res.tracks[7].steps[0].drumHitMask)
 
         // Export ratchet step -> re-parse -> verify 3 bursts emitted within step 0!
         val exported = MidiProjectMapper.exportPatternToSmf(res.tracks, bpm = 120.0, format = 1)
@@ -666,16 +682,16 @@ class SmfCodecAndMapperTest {
 
         val plan = MidiProjectMapper.analyze(smf16, strategy = MidiMappingStrategy.HYBRID_16CH)
         assertEquals(16, plan.sources.size)
-        assertEquals(12, plan.gmBusCount())
+        assertEquals(8, plan.gmBusCount())
         assertEquals(MidiTrackTarget.T1, plan.assignments["t1_ch0"])
         assertEquals(MidiTrackTarget.T2, plan.assignments["t2_ch1"])
         assertEquals(MidiTrackTarget.T3, plan.assignments["t3_ch2"])
-        assertEquals(MidiTrackTarget.T4, plan.assignments["t10_ch9"])
+        assertEquals(MidiTrackTarget.T8, plan.assignments["t10_ch9"])
 
         val res = MidiProjectMapper.mapToProject(smf16, plan)
-        assertEquals(12, res.gmBusSources.size)
-        assertEquals(12, res.telemetry.gmBusChannelCount)
+        assertEquals(8, res.gmBusSources.size)
+        assertEquals(8, res.telemetry.gmBusChannelCount)
         assertEquals(16, res.normalizedSmf.tracks.size)
-        assertEquals(listOf("T1", "T2", "T3", "T4", "GM", "Off"), MidiTrackTarget.entries.map { it.label })
+        assertEquals(listOf("T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "GM", "Off"), MidiTrackTarget.entries.map { it.label })
     }
 }

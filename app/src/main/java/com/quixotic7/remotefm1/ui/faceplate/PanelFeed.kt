@@ -284,6 +284,10 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                     dirty = true
                     v090Dirty = true
                 }
+                is WorkstationSysExReply.TrackConfigState -> if (reply.ok && reply.sub == 1) {
+                    dirty = true
+                    v090Dirty = true
+                }
                 is WorkstationSysExReply.V090State -> {
                     v090Updates++
                 }

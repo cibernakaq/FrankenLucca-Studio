@@ -21,7 +21,19 @@ object UserDspNative {
     const val VAL_F32 = 0x7D
     const val VAL_F64 = 0x7C
     const val SHARED_DSP_DIR_PATH = "/sdcard/Documents/felucca_unleashed/dsp"
+    const val CHANNEL_ALL = 0
+    const val CHANNEL_MPE = 17
+    const val CHANNEL_ACTIVE = 18
     private const val MAX_SIDECAR_JSON_BYTES = 512 * 1024
+
+    @Volatile
+    var onParamChanged: ((idx: Int, v01: Float) -> Unit)? = null
+
+    fun setParam(idx: Int, v01: Float) {
+        if (idx !in 0..7) return
+        val clamped = v01.coerceIn(0f, 1f)
+        onParamChanged?.invoke(idx, clamped)
+    }
 
     enum class WasmDspAbi(val id: Int, val badge: String) {
         FELUCCA(0, "FELUCCA ABI"),
@@ -84,6 +96,7 @@ object UserDspNative {
         val errors: List<String>,
         val abi: WasmDspAbi? = null,
         val hasMidi: Boolean = false,
+        val hasTransport: Boolean = false,
         val meta: WasmMeta = WasmMeta(),
     )
 
@@ -222,6 +235,11 @@ object UserDspNative {
                                 cc = parsed
                                 midiFlag[0] = true
                             }
+                            val mLow = midiStr.lowercase()
+                            if ("clock" in mLow || "start" in mLow || "stop" in mLow || "transport" in mLow ||
+                                "chanpress" in mLow || "keypress" in mLow || "polypress" in mLow) {
+                                midiFlag[0] = true
+                            }
                         }
                     }
                 }
@@ -230,6 +248,11 @@ object UserDspNative {
                 if (low == "freq" || low == "gain" || low == "gate") {
                     midiFlag[0] = true
                     return
+                }
+                if (low == "clock" || low == "chanpress" || low == "aftertouch" || low == "pressure" ||
+                    low == "bpm" || low == "tempo" || low == "clock_bpm" ||
+                    low == "transport" || low == "transport_play" || low == "playing") {
+                    midiFlag[0] = true
                 }
                 if (outParams.size < 8) {
                     outParams.add(
@@ -475,6 +498,7 @@ object UserDspNative {
         val flParamSig = funcSig("fl_dsp_set_param")
         val flProcSig = funcSig("fl_dsp_process")
         val flMidiSig = funcSig("fl_dsp_midi")
+        val flTransportSig = funcSig("fl_dsp_transport")
 
         // 2) HEAVY hvcc ABI
         val hvNewName = exports.keys.firstOrNull { nm ->
@@ -503,6 +527,7 @@ object UserDspNative {
 
         var detectedAbi: WasmDspAbi? = null
         var hasMidi = meta.hasMidi
+        var hasTransport = false
 
         if (hasAnyFelucca) {
             val required = mapOf(
@@ -533,6 +558,13 @@ object UserDspNative {
                 detectedAbi = WasmDspAbi.FELUCCA
                 if (flMidiSig == (listOf(VAL_I32, VAL_I32, VAL_I32) to emptyList<Int>())) {
                     hasMidi = true
+                }
+                if (flTransportSig != null) {
+                    if (flTransportSig == (listOf(VAL_F32, VAL_I32, VAL_F32) to emptyList<Int>())) {
+                        hasTransport = true
+                    } else {
+                        errors.add("Export 'fl_dsp_transport' signature mismatch")
+                    }
                 }
             }
         } else if (hvNewName != null || hvProcName != null) {
@@ -598,6 +630,7 @@ object UserDspNative {
             errors = errors,
             abi = detectedAbi,
             hasMidi = hasMidi,
+            hasTransport = hasTransport,
             meta = meta.copy(hasMidi = hasMidi),
         )
     }

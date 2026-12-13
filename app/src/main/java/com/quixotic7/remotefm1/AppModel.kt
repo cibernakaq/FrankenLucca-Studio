@@ -652,8 +652,11 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         midi.onCoreCartRunningChanged(isRemoteCart)
         midi.feed.resetWorkstationTelemetry()
         midi.syncFirmwareMidiPerfSettings()
-        if (selected == "frankenlucca" && dataPackInstaller.status().basePackInstalled) {
-            sendWorkstationSysEx(com.quixotic7.remotefm1.preset.PresetCatalog.buildFs1RescanSysEx())
+        if (selected == "frankenlucca") {
+            sendWorkstationSysEx(com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx.queryTrackConfig())
+            if (dataPackInstaller.status().basePackInstalled) {
+                sendWorkstationSysEx(com.quixotic7.remotefm1.preset.PresetCatalog.buildFs1RescanSysEx())
+            }
         }
         message = listOf(fallbackNote, note).filter { it.isNotEmpty() }.joinToString(" ")
         return true

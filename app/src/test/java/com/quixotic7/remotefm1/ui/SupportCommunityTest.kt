@@ -143,9 +143,21 @@ class SupportCommunityTest {
     }
 
     @Test
-    fun engineTableHas55ConsolidatedEnginesAcross7Families() {
-        assertEquals(55, FRANKENLUCCA_ENGINES.size)
+    fun engineTableHas58ConsolidatedEnginesAcross7Families() {
+        assertEquals(58, FRANKENLUCCA_ENGINES.size)
         assertEquals(7, FRANKENLUCCA_ENGINE_FAMILIES.size)
+
+        val tzfmLpg = frankenLuccaEngineById(71)
+        assertEquals("TZFM-LPG", tzfmLpg?.name)
+        assertEquals("FM, Phase & Chaos", tzfmLpg?.family)
+
+        val windBow = frankenLuccaEngineById(72)
+        assertEquals("WIND-BOW", windBow?.name)
+        assertEquals("Physical Modeling, Keys & Organs", windBow?.family)
+
+        val textura = frankenLuccaEngineById(73)
+        assertEquals("TEXTURA", textura?.name)
+        assertEquals("Bio-Acoustic, Organic & Percussion", textura?.family)
 
         val noisePro = frankenLuccaEngineById(64)
         assertEquals("NOISE PRO", noisePro?.name)

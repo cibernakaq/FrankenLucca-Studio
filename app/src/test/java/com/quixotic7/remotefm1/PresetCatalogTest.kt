@@ -97,25 +97,157 @@ class PresetCatalogTest {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
+    private fun writeTlvChunk(out: ByteArrayOutputStream, tag: String, payload: ByteArray) {
+        out.write(tag.toByteArray(Charsets.US_ASCII).copyOf(4))
+        val lenBytes = ByteArray(4)
+        ByteBuffer.wrap(lenBytes).order(ByteOrder.LITTLE_ENDIAN).putInt(0, payload.size)
+        out.write(lenBytes)
+        out.write(payload)
+    }
+
+    private fun makeSampleF12Bytes(
+        name: String = "META_PROJ",
+        ntrk: Int = 4,
+        primaryEngine: Int = 53,
+        withPattern: Boolean = true,
+        withFx: Boolean = true,
+    ): ByteArray {
+        val body = ByteArrayOutputStream()
+        // CORE chunk: gCount=2, sel=0, masks(4), pCount=16, ntrk, rsv(2), g[2]=4B, mch[ntrk], proj_name[12]
+        val core = ByteArrayOutputStream().apply {
+            val hdr = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+            hdr.putShort(0, 2) // gCount
+            hdr.putShort(2, 0) // sel
+            hdr.put(8, 16.toByte()) // pCount
+            hdr.put(9, ntrk.toByte())
+            write(hdr.array())
+            write(ByteArray(2 * 2)) // g[2]
+            write(ByteArray(ntrk)) // mch
+            val nm = ByteArray(12)
+            name.toByteArray(Charsets.US_ASCII).copyInto(nm, 0, 0, minOf(12, name.length))
+            write(nm)
+        }.toByteArray()
+        writeTlvChunk(body, "CORE", core)
+
+        // TRKS chunk containing 1 TRK0 with primaryEngine, pCount=2, FM6_PACKED=128, nstep=64, st_cnt
+        val trk0 = ByteArrayOutputStream().apply {
+            val fixed = ByteArray(10)
+            fixed[0] = 0
+            fixed[1] = primaryEngine.toByte()
+            fixed[8] = 2 // pCount = 2
+            write(fixed)
+            write(ByteArray(2 * 2)) // 2 params
+            write(ByteArray(128)) // FM6_PACKED
+            val stepHdr = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
+            stepHdr.putShort(0, 64)
+            stepHdr.putShort(2, if (withPattern) 3 else 0)
+            write(stepHdr.array())
+        }.toByteArray()
+        val trks = ByteArrayOutputStream().apply { writeTlvChunk(this, "TRK0", trk0) }.toByteArray()
+        writeTlvChunk(body, "TRKS", trks)
+
+        if (withFx) {
+            writeTlvChunk(body, "ENGX", byteArrayOf(1, 2, 3, 4))
+        }
+
+        val bodyBytes = body.toByteArray()
+        val totalLen = 16 + bodyBytes.size
+        val full = ByteArray(totalLen)
+        "F12T".toByteArray(Charsets.US_ASCII).copyInto(full, 0)
+        ByteBuffer.wrap(full).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(4, 1) // ver
+            putShort(6, ntrk.toShort())
+            putInt(8, totalLen)
+            putInt(12, 0)
+        }
+        bodyBytes.copyInto(full, 16)
+        val crc = PresetCatalog.computeHeaderCrc32(full, totalLen, 12)
+        ByteBuffer.wrap(full).order(ByteOrder.LITTLE_ENDIAN).putInt(12, crc.toInt())
+        return full
+    }
+
+    private fun makeSampleUlp3Bytes(
+        name: String = "Dual Stack Meta",
+        author: String = "FeluccaUser",
+        tags: String = "Layered",
+        cat2: Cat2 = Cat2.SPLIT,
+        nparts: Int = 2,
+        primaryEngine: Int = 61,
+        withPattern: Boolean = true,
+        withFx: Boolean = true,
+    ): ByteArray {
+        val body = ByteArrayOutputStream()
+        // META: 1+32 + 1+20 + 1+16 + 1 + 8 + 6 = 86B
+        val meta = ByteArray(86)
+        val nb = name.toByteArray(Charsets.US_ASCII)
+        val ab = author.toByteArray(Charsets.US_ASCII)
+        val tb = tags.toByteArray(Charsets.US_ASCII)
+        meta[0] = minOf(32, nb.size).toByte()
+        nb.copyInto(meta, 1, 0, minOf(32, nb.size))
+        meta[33] = minOf(20, ab.size).toByte()
+        ab.copyInto(meta, 34, 0, minOf(20, ab.size))
+        meta[54] = minOf(16, tb.size).toByte()
+        tb.copyInto(meta, 55, 0, minOf(16, tb.size))
+        meta[71] = cat2.id.toByte()
+        writeTlvChunk(body, "META", meta)
+
+        // PART
+        val part = ByteArray(24)
+        part[0] = 0 // ti
+        part[2] = 127
+        part[4] = 127
+        part[10] = primaryEngine.toByte()
+        writeTlvChunk(body, "PART", part)
+
+        if (withFx) {
+            writeTlvChunk(body, "FXGL", ByteArray(43))
+        }
+        if (withPattern) {
+            val arpp = ByteArray(1 + 1 + 16 + 11 + 2)
+            arpp[0] = 1 // cnt
+            ByteBuffer.wrap(arpp).order(ByteOrder.LITTLE_ENDIAN).putShort(1 + 1 + 16 + 11, 4) // scnt = 4
+            writeTlvChunk(body, "ARPP", arpp)
+        }
+
+        val payload = body.toByteArray()
+        val full = ByteArray(16 + payload.size)
+        "ULP3".toByteArray(Charsets.US_ASCII).copyInto(full, 0)
+        ByteBuffer.wrap(full).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(4, 1) // ver
+            put(6, nparts.toByte())
+            put(7, 0)
+            putInt(8, payload.size)
+            putInt(12, 0)
+        }
+        payload.copyInto(full, 16)
+        val crc = PresetCatalog.computeHeaderCrc32(full, full.size, 12)
+        ByteBuffer.wrap(full).order(ByteOrder.LITTLE_ENDIAN).putInt(12, crc.toInt())
+        return full
+    }
+
     @Test
-    fun loadsFactory55EnginesAndSurgeBase641PresetsWithRealUlb2Banks() {
+    fun loadsFactory58EnginesAndSurgeBase641PresetsWithRealUlb2Banks() {
         val catalog = PresetCatalog(favoritesStore = InMemoryFavoritesStore())
 
         val factoryCount = catalog.loadFactoryCatalogJson(packAssetFile("factory_catalog.json").readText(Charsets.UTF_8))
         val surgeCount = catalog.loadSurgeCatalogJson(packAssetFile("surge_catalog.json").readText(Charsets.UTF_8))
 
-        assertEquals(55, catalog.engines.value.size)
-        assertEquals(1971, factoryCount)
+        assertEquals(58, catalog.engines.value.size)
+        assertEquals(2055, factoryCount)
         assertEquals(641, surgeCount)
-        assertEquals(1971 + 641, catalog.presets.value.size)
+        assertEquals(2055 + 641, catalog.presets.value.size)
 
-        // All 7 Workstation families must be represented across the 55 engines
+        // All 7 Workstation families must be represented across the 58 engines
         val familiesPresent = catalog.engines.value.map { it.family }.toSet()
         assertEquals(WorkstationEngineFamily.entries.toSet(), familiesPresent)
 
-        // Verify newest additions (MOSAIC 68, ATTRACTOR 69, SPECTRA 70) and POLY-600 255 presets
+        // Verify newest additions (MOSAIC 68, ATTRACTOR 69, SPECTRA 70, Wave 5 71..73) and POLY-600 255 presets
         val engineIds = catalog.engines.value.map { it.id }.toSet()
         assertTrue(68 in engineIds && 69 in engineIds && 70 in engineIds)
+        assertTrue(71 in engineIds && 72 in engineIds && 73 in engineIds)
+        assertEquals(WorkstationEngineFamily.FM_PHASE_CHAOS, WorkstationEngineFamily.fromEngineId(71))
+        assertEquals(WorkstationEngineFamily.PHYSICAL_KEYS_ORGANS, WorkstationEngineFamily.fromEngineId(72))
+        assertEquals(WorkstationEngineFamily.BIO_ORGANIC_PERCUSSION, WorkstationEngineFamily.fromEngineId(73))
         assertEquals(255, catalog.filter(source = SourceFilter.FACTORY, engineId = 48).size)
 
         // Extract and verify real ULB2 bank records from felucca_unleashed-surge_data_pack.zip
@@ -195,7 +327,7 @@ class PresetCatalogTest {
         assertTrue((catCounts[Cat2.SEQ] ?: 0) > 20)
 
         val engCounts = catalog.countByEngine(source = SourceFilter.FACTORY)
-        assertEquals(55, engCounts.size)
+        assertEquals(58, engCounts.size)
         assertEquals(255, engCounts[48])
 
         // Favorites persistence & filtering
@@ -296,6 +428,24 @@ class PresetCatalogTest {
         assertEquals(0, res2.wavetablesStreamed)
         assertFalse(sent2.any { it[5] == 83.toByte() && it[6] == 2.toByte() && it[7] == 2.toByte() })
 
+        // Verify T5..T8 (trk = 6 -> T7) ED_TRACK / op 83 sub 1 / op 84 do NOT alias onto T1..T4 (0..3)
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x1B, 0x06, 0xF7.toByte()),
+            PresetCatalog.buildTrackSelectSysEx(6),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 83, 1, 6, (300 and 0x7F).toByte(), (300 ushr 7).toByte(), 0xF7.toByte()),
+            PresetCatalog.buildOp83LibLoadFrame(6, 300),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 84, 0, 6, 0xF7.toByte()),
+            PresetCatalog.buildOp84QueryFrame(6),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 84, 1, 6, 18, 110, 0, 0xF7.toByte()),
+            PresetCatalog.buildOp84SetFieldFrame(6, PresetCatalog.sx2SceneField(0, 2), 110),
+        )
+
         // 4. ED_CRV op 83 & op 84 SysEx builders and reply parsing
         val q84 = PresetCatalog.buildOp84QueryFrame(track = 2)
         assertArrayEquals(byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 84, 0, 2, 0xF7.toByte()), q84)
@@ -368,7 +518,7 @@ class PresetCatalogTest {
             assertTrue(firstSummary.syncedToRemoteFolder)
             assertTrue(firstSummary.coreRescanSent)
             assertEquals(1, remoteChangedCount)
-            assertEquals(1971 + 641, catalog.presets.value.size)
+            assertEquals(2055 + 641, catalog.presets.value.size)
             assertEquals(221, catalog.wavetableResolver.size)
             assertTrue(File(internalDir, "presets/SX_BASSES.u2p").isFile)
             assertTrue(File(internalDir, "wavetables/Sawtooth_Window.wt").isFile)
@@ -490,6 +640,147 @@ class PresetCatalogTest {
             assertEquals(1, virtRes.wavetableCount)
             assertEquals(1, catalog.filter(source = SourceFilter.SURGE_LOCAL, query = "VirtPad").size +
                 catalog.filter(source = SourceFilter.SURGE_LOCAL, query = "Virt Pad").size)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun f12AndUlp3MetaPresetsParseScanApplyAndOp87NlockRoundTrip() {
+        val tempRoot = Files.createTempDirectory("fl-meta-test").toFile()
+        try {
+            val catalog = PresetCatalog(favoritesStore = InMemoryFavoritesStore())
+            catalog.loadFactoryCatalogJson(packAssetFile("factory_catalog.json").readText(Charsets.UTF_8))
+            catalog.loadSurgeCatalogJson(packAssetFile("surge_catalog.json").readText(Charsets.UTF_8))
+
+            val f12Bytes = makeSampleF12Bytes(name = "LIVE_SET_01", ntrk = 4, primaryEngine = 53, withPattern = true, withFx = true)
+            val ulp3Bytes = makeSampleUlp3Bytes(name = "Vitalis Hybrid", author = "Leo", tags = "Ambient", nparts = 2, primaryEngine = 61, withPattern = true, withFx = true)
+
+            val presetsDir = File(tempRoot, "presets").apply { mkdirs() }
+            File(presetsDir, "LIVE_SET_01.f12").writeBytes(f12Bytes)
+            File(presetsDir, "Vitalis_Hybrid.u3p").writeBytes(ulp3Bytes)
+
+            val scanned = catalog.scanPresetDirectory(presetsDir, source = PresetSource.USER)
+            assertEquals(2, scanned)
+
+            val metaList = catalog.filter(source = SourceFilter.META_PRESETS)
+            assertEquals(2, metaList.size)
+
+            val f12Preset = metaList.first { it.filePath.endsWith(".f12") }
+            assertTrue(f12Preset.isMetaPreset)
+            assertEquals("LIVE_SET_01", f12Preset.name)
+            assertEquals(4, f12Preset.trackCount)
+            assertTrue(f12Preset.hasPattern)
+            assertTrue(f12Preset.hasFx)
+            assertEquals(53, f12Preset.engineId)
+
+            val ulp3Preset = metaList.first { it.filePath.endsWith(".u3p") }
+            assertTrue(ulp3Preset.isMetaPreset)
+            assertEquals("Vitalis Hybrid", ulp3Preset.name)
+            assertEquals("Leo", ulp3Preset.author)
+            assertEquals(2, ulp3Preset.trackCount)
+            assertTrue(ulp3Preset.hasPattern)
+            assertTrue(ulp3Preset.hasFx)
+            assertEquals(61, ulp3Preset.engineId)
+            assertEquals(Cat2.SPLIT, ulp3Preset.cat2)
+
+            // Corrupt CRC32 must be rejected cleanly
+            val badF12 = f12Bytes.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 0xFF).toByte() }
+            assertTrue(catalog.parsePresetContainerBytes("BAD.f12", badF12).isEmpty())
+
+            // Apply .f12 via op 87 ns=0 sub=1/2
+            val f12Frames = ArrayList<ByteArray>()
+            val f12Apply = catalog.applyPreset(f12Preset, track = 0, sendSysEx = { f12Frames.add(it); true })
+            assertTrue(f12Apply.ok)
+            assertEquals(ApplyMethod.STREAM_F12, f12Apply.method)
+            assertTrue(f12Frames.any { it[5] == 87.toByte() && it[6] == 0.toByte() && it[7] == 1.toByte() })
+            assertTrue(f12Frames.last()[5] == 87.toByte() && f12Frames.last()[6] == 0.toByte() && f12Frames.last()[7] == 2.toByte())
+
+            // Apply ULP3 via op 87 ns=0 sub=4 (fin=1 on last chunk)
+            val ulp3Frames = ArrayList<ByteArray>()
+            val ulp3Apply = catalog.applyPreset(ulp3Preset, track = 0, sendSysEx = { ulp3Frames.add(it); true })
+            assertTrue(ulp3Apply.ok)
+            assertEquals(ApplyMethod.STREAM_ULP3, ulp3Apply.method)
+            assertTrue(ulp3Frames.all { it[5] == 87.toByte() && it[6] == 0.toByte() && it[7] == 4.toByte() })
+            assertEquals(1.toByte(), ulp3Frames.last()[12]) // fin == 1
+
+            // Verify op 87 ns=1 (NOTE LOCK v2) frame builders + reply parsing
+            val setVarFrame = PresetCatalog.buildOp87NlockSetVarFrame(
+                trk = 1,
+                varIndex = 3,
+                active = true,
+                eMask = 0x05,
+                eValues = listOf(120, 0, -250, 0, 0, 0, 0, 0),
+                envMask = 0,
+                envValues = emptyList(),
+                cutOff = 18,
+                resOff = -10,
+                panOff = 24,
+                tuneSt = 7,
+                routeTrk = 2,
+                label = "VAR04",
+            )
+            assertEquals(87.toByte(), setVarFrame[5])
+            assertEquals(1.toByte(), setVarFrame[6]) // ns=1
+            assertEquals(1.toByte(), setVarFrame[7]) // sub=1
+
+            val varReply = ByteArray(51).apply {
+                this[0] = 0xF0.toByte(); this[1] = 0x7D; this[2] = 0x46; this[3] = 0x4C; this[4] = 0x63
+                this[5] = 87; this[6] = 0; this[7] = 1; this[8] = 3; this[9] = 1
+                this[10] = 0x05; this[11] = 0
+                val u0 = 120 + 8192
+                this[12] = (u0 and 0x7F).toByte(); this[13] = ((u0 ushr 7) and 0x7F).toByte()
+                for (k in 1 until 8) {
+                    this[12 + k * 2] = (8192 and 0x7F).toByte()
+                    this[13 + k * 2] = ((8192 ushr 7) and 0x7F).toByte()
+                }
+                this[33] = (18 + 64).toByte()
+                this[34] = (-10 + 64).toByte()
+                this[35] = (24 + 64).toByte()
+                this[36] = (7 + 24).toByte()
+                this[37] = 100; this[38] = 0
+                this[39] = 64
+                this[40] = 127
+                this[41] = 2 // routeTrk = T3
+                "VAR04".toByteArray(Charsets.US_ASCII).copyInto(this, 42)
+                this[50] = 0xF7.toByte()
+            }
+            val parsedVar = PresetCatalog.parseOp83Or84Reply(varReply) as PresetSysExReply.Op87NlockVarState
+            assertEquals(1, parsedVar.trk)
+            assertEquals(3, parsedVar.varIndex)
+            assertTrue(parsedVar.active)
+            assertEquals(0x05, parsedVar.eMask)
+            assertEquals(120, parsedVar.eValues[0])
+            assertEquals(18, parsedVar.cutOff)
+            assertEquals(-10, parsedVar.resOff)
+            assertEquals(24, parsedVar.panOff)
+            assertEquals(7, parsedVar.tuneSt)
+            assertEquals(2, parsedVar.routeTrk)
+            assertEquals("VAR04", parsedVar.label)
+
+            // Verify ED_TRACK_STEP query/set & reply parsing
+            val stepSet = PresetCatalog.buildTrackStepSetFrame(
+                trk = 2,
+                stepIndex = 19,
+                noteCount = 1,
+                notes = listOf(64),
+                time = 1,
+                flags = 3,
+                vel = 118,
+                chance = 75,
+                ratchet = 3,
+                nudge = -4,
+            )
+            val parsedStep = PresetCatalog.parseOp83Or84Reply(stepSet) as PresetSysExReply.StepStateReply
+            assertEquals(2, parsedStep.trk)
+            assertEquals(19, parsedStep.stepIndex)
+            assertEquals(64, parsedStep.notes[0])
+            assertEquals(1, parsedStep.time)
+            assertEquals(3, parsedStep.flags)
+            assertEquals(118, parsedStep.vel)
+            assertEquals(75, parsedStep.chance)
+            assertEquals(3, parsedStep.ratchet)
+            assertEquals(-4, parsedStep.nudge)
         } finally {
             tempRoot.deleteRecursively()
         }

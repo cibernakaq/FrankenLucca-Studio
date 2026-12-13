@@ -75,7 +75,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.quixotic7.remotefm1.data.DataFolder
 import com.quixotic7.remotefm1.data.Incoming
+import com.quixotic7.remotefm1.folder.RemoteFolderHost
 import com.quixotic7.remotefm1.preset.BundledDataPackInstaller
 import com.quixotic7.remotefm1.preset.CatalogEngine
 import com.quixotic7.remotefm1.preset.CatalogPreset
@@ -121,7 +123,8 @@ private val BROWSER_CAT2_ORDER: List<Cat2> = listOf(
 private val BROWSER_SOURCES: List<Pair<SourceFilter, String>> = listOf(
     SourceFilter.ALL to "ALL",
     SourceFilter.FAVORITES to "FAVORITES ★",
-    SourceFilter.FACTORY to "FACTORY (55)",
+    SourceFilter.META_PRESETS to "META (.F12)",
+    SourceFilter.FACTORY to "FACTORY (58)",
     SourceFilter.SURGE_BASE to "SURGE XT BASE",
     SourceFilter.SURGE_FULL to "SURGE XT FULL",
     SourceFilter.SURGE_LOCAL to "MOUNTED (.FXP)",
@@ -213,6 +216,8 @@ fun PresetBrowserOverlay(
     var selectedEngineId by remember { mutableStateOf<Int?>(null) }
     var packPanelOpen by remember { mutableStateOf(ui.presetBrowserPackExpanded) }
     var isApplying by remember { mutableStateOf(false) }
+    var isSavingMeta by remember { mutableStateOf(false) }
+    var saveMetaDialogOpen by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(ui.presetBrowserPackExpanded) {
@@ -341,7 +346,7 @@ fun PresetBrowserOverlay(
 
     fun auditionPreset(preset: CatalogPreset, rawBytesOverride: ByteArray? = null) {
         if (isApplying) return
-        val trk = ui.activePart.coerceIn(0, 3)
+        val trk = ui.activePart.coerceIn(0, 7)
         ui.activePresetId = preset.id
         ui.activePresetName = preset.name
         ui.selectedEngineId = preset.engineId
@@ -453,8 +458,10 @@ fun PresetBrowserOverlay(
                     val head = String(bytes, 0, minOf(bytes.size, 32), Charsets.US_ASCII)
                     val isContainer = lower.endsWith(".u2p") || lower.endsWith(".u1p") ||
                         lower.endsWith(".ulb") || lower.endsWith(".u2b") ||
+                        lower.endsWith(".f12") || lower.endsWith(".u3p") ||
                         head.startsWith("ULP2") || head.startsWith("ULB2") ||
-                        head.startsWith("ULP1") || head.startsWith("ULB1")
+                        head.startsWith("ULP1") || head.startsWith("ULB1") ||
+                        head.startsWith("F12T") || head.startsWith("ULP3")
 
                     val targetFile = File(presetsDir, if (File(presetsDir, safeName).exists() && !lower.startsWith("user_")) "user_$safeName" else safeName)
                     targetFile.writeBytes(bytes)
@@ -585,6 +592,7 @@ fun PresetBrowserOverlay(
                     onQueryChange = { query = it },
                     filteredCount = filtered.size,
                     activeTrack = ui.activePart,
+                    trackCount = ui.trackCount.coerceIn(1, 8),
                     onSelectTrack = { trk ->
                         ui.optimisticPartSelect(trk)
                         feed.sysexToFirmware(WorkstationSysEx.partSelect(trk))
@@ -601,12 +609,82 @@ fun PresetBrowserOverlay(
                         catalog.stepAdjacent(filtered, ui.activePresetId, 1)?.let { auditionPreset(it) }
                     },
                     onImportFxp = { importPresetLauncher.launch(arrayOf("*/*")) },
+                    onSaveMeta = { saveMetaDialogOpen = true },
+                    isSavingMeta = isSavingMeta,
                     onTogglePackPanel = {
                         packPanelOpen = !packPanelOpen
                         ui.presetBrowserPackExpanded = packPanelOpen
                     },
                     onDismiss = onDismiss,
                 )
+
+                if (saveMetaDialogOpen) {
+                    SaveMetaPresetDialog(
+                        defaultName = ui.activePresetName.ifBlank { "felucca_meta" },
+                        busy = isSavingMeta,
+                        accent = accent,
+                        cyan = cyan,
+                        onSave = { rawName, isUlp3 ->
+                            if (!isSavingMeta) {
+                                isSavingMeta = true
+                                scope.launch {
+                                    val saveRes = withContext(Dispatchers.IO) {
+                                        val bytesRes = PresetCatalog.exportMetaFromFirmware(feed = feed, isUlp3 = isUlp3)
+                                        bytesRes.mapCatching { bytes ->
+                                            val ext = if (isUlp3) "u3p" else "f12"
+                                            val clean = rawName.trim()
+                                                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                                .removeSuffix(".f12")
+                                                .removeSuffix(".u3p")
+                                                .ifBlank { "felucca_meta" }
+                                            val fileName = "$clean.$ext"
+                                            val presetsDir = File(installer.internalRoot, "presets").apply { mkdirs() }
+                                            File(presetsDir, fileName).writeBytes(bytes)
+
+                                            val folder = RemoteFolderHost.folder
+                                            if (folder != null) {
+                                                folder.mkdir("data")
+                                                folder.mkdir("data/felucca_unleashed")
+                                                folder.mkdir("data/felucca_unleashed/presets")
+                                                folder.write(
+                                                    "data/felucca_unleashed/presets/$fileName",
+                                                    -1L,
+                                                    java.nio.ByteBuffer.wrap(bytes),
+                                                    bytes.size,
+                                                )
+                                                RemoteFolderHost.noteChanged()
+                                            } else {
+                                                DataFolder.tree(ctx)?.let { tree ->
+                                                    tree.write("RemoteFM1/data/felucca_unleashed/presets/$fileName", bytes)
+                                                    RemoteFolderHost.noteChanged()
+                                                }
+                                            }
+                                            catalog.scanPresetDirectory(
+                                                presetsDir,
+                                                source = PresetSource.USER,
+                                                replaceExistingUser = true,
+                                            )
+                                            fileName to bytes.size
+                                        }
+                                    }
+                                    isSavingMeta = false
+                                    saveRes.onSuccess { (fileName, byteCount) ->
+                                        saveMetaDialogOpen = false
+                                        selectedSource = SourceFilter.META_PRESETS
+                                        val msg = "Saved $fileName ($byteCount B)"
+                                        statusBanner = msg
+                                        feed.toast.show(msg, ToastCenter.Tone.OK, 2.2)
+                                    }.onFailure { err ->
+                                        val msg = "Save failed: ${err.message ?: "firmware export error"}"
+                                        statusBanner = msg
+                                        feed.toast.show(msg, ToastCenter.Tone.NEUTRAL, 2.5)
+                                    }
+                                }
+                            }
+                        },
+                        onDismiss = { if (!isSavingMeta) saveMetaDialogOpen = false },
+                    )
+                }
 
                 // ---- Optional Surge XT Expansion & Mount Bar
                 if (packPanelOpen) {
@@ -815,6 +893,7 @@ private fun BrowserTopBar(
     onQueryChange: (String) -> Unit,
     filteredCount: Int,
     activeTrack: Int,
+    trackCount: Int = 8,
     onSelectTrack: (Int) -> Unit,
     packPanelOpen: Boolean,
     hasExpansionOrMount: Boolean,
@@ -824,6 +903,8 @@ private fun BrowserTopBar(
     onStepPrev: () -> Unit,
     onStepNext: () -> Unit,
     onImportFxp: () -> Unit,
+    onSaveMeta: () -> Unit,
+    isSavingMeta: Boolean,
     onTogglePackPanel: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -847,16 +928,17 @@ private fun BrowserTopBar(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            // Active Track target selector T1..T4
+            // Active Track target selector T1..T8
             Row(
                 Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .background(Palette.sheetSurface)
                     .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
+                    .horizontalScroll(rememberScrollState())
                     .padding(2.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                for (t in 0 until 4) {
+                for (t in 0 until trackCount.coerceIn(1, 8)) {
                     val active = activeTrack == t
                     Box(
                         Modifier
@@ -904,15 +986,10 @@ private fun BrowserTopBar(
             }
         }
 
-        // Search input + Prev/Next + Import + Surge Pack
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        // Search input + Prev/Next + Import + Save .F12 + Surge Pack
+        val searchBox: @Composable (Modifier) -> Unit = { boxMod ->
             Row(
-                Modifier
-                    .weight(1f)
+                boxMod
                     .height(36.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(Color(0xFF0C1016))
@@ -959,16 +1036,26 @@ private fun BrowserTopBar(
                     }
                 }
             }
-
+        }
+        val actionPills: @Composable () -> Unit = {
             ActionPillButton("◀ PREV", "preset-browser-prev", Palette.sheetRaised, Palette.sheetText, onClick = onStepPrev)
             ActionPillButton("NEXT ▶", "preset-browser-next", Palette.sheetRaised, Palette.sheetText, onClick = onStepNext)
             ActionPillButton(
-                if (compact) "IMPORT" else "Import .fxp / .u2p",
+                if (compact) "IMPORT" else "Import .fxp/.u2p/.f12",
                 "preset-import-fxp",
                 cyan.copy(alpha = 0.16f),
                 cyan,
                 border = cyan.copy(alpha = 0.55f),
                 onClick = onImportFxp,
+            )
+            ActionPillButton(
+                if (isSavingMeta) "SAVING…" else "SAVE .F12",
+                "preset-save-f12",
+                accent.copy(alpha = 0.18f),
+                accent,
+                border = accent.copy(alpha = 0.65f),
+                enabled = !isSavingMeta,
+                onClick = onSaveMeta,
             )
             ActionPillButton(
                 if (compact) "PACK" else "Surge Pack / Folder",
@@ -978,6 +1065,115 @@ private fun BrowserTopBar(
                 border = if (packPanelOpen) accent else if (hasExpansionOrMount) cyan.copy(alpha = 0.55f) else Palette.sheetBorder,
                 onClick = onTogglePackPanel,
             )
+        }
+
+        if (compact) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                searchBox(Modifier.fillMaxWidth())
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    actionPills()
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                searchBox(Modifier.weight(1f))
+                actionPills()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SaveMetaPresetDialog(
+    defaultName: String,
+    busy: Boolean,
+    accent: Color,
+    cyan: Color,
+    onSave: (name: String, isUlp3: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf(defaultName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "felucca_meta" }) }
+    var isUlp3 by remember { mutableStateOf(false) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .widthIn(min = 260.dp, max = 380.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Palette.sheetBackground)
+                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(16.dp))
+                .padding(16.dp)
+                .testTag("save-meta-dialog"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BasicText(
+                "SAVE META-PRESET (.F12 / ULP3)",
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(12.5f), color = Palette.sheetText),
+            )
+            BasicText(
+                "Exports live multi-track engines, routing, FX & patterns via ED_CRV op 87 ns=0 into SAF + preset catalog.",
+                style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11.5f), color = Palette.sheetMuted2),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF0C1016))
+                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    cursorBrush = SolidColor(cyan),
+                    textStyle = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(12f), color = Palette.sheetText),
+                    modifier = Modifier.fillMaxWidth().testTag("save-meta-name"),
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ActionPillButton(
+                    label = ".F12 PROJECT",
+                    tag = "save-meta-fmt-f12",
+                    bg = if (!isUlp3) accent else Palette.sheetRaised,
+                    fg = if (!isUlp3) Palette.sheetBackground else Palette.sheetText,
+                    border = if (!isUlp3) accent else Palette.sheetBorder,
+                    enabled = !busy,
+                    onClick = { isUlp3 = false },
+                )
+                ActionPillButton(
+                    label = ".U3P ULP3 META",
+                    tag = "save-meta-fmt-ulp3",
+                    bg = if (isUlp3) cyan else Palette.sheetRaised,
+                    fg = if (isUlp3) Palette.sheetBackground else Palette.sheetText,
+                    border = if (isUlp3) cyan else Palette.sheetBorder,
+                    enabled = !busy,
+                    onClick = { isUlp3 = true },
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                ActionPillButton("CANCEL", "save-meta-cancel", Palette.sheetRaised, Palette.sheetMuted2, enabled = !busy, onClick = onDismiss)
+                Spacer(Modifier.width(8.dp))
+                ActionPillButton(
+                    label = if (busy) "EXPORTING…" else "EXPORT & SAVE",
+                    tag = "save-meta-confirm",
+                    bg = accent,
+                    fg = Palette.sheetBackground,
+                    border = accent,
+                    enabled = !busy,
+                    onClick = { onSave(name, isUlp3) },
+                )
+            }
         }
     }
 }
@@ -1579,6 +1775,27 @@ private fun PatchRowCard(
                         bg = Palette.orange.copy(alpha = 0.15f),
                         fg = Palette.orange,
                     )
+                }
+                if (preset.isMetaPreset) {
+                    SmallMetaPill(
+                        text = "META ${preset.trackCount}T",
+                        bg = accent.copy(alpha = 0.20f),
+                        fg = accent,
+                    )
+                    if (preset.hasPattern) {
+                        SmallMetaPill(
+                            text = "PAT",
+                            bg = Palette.playGlyph.copy(alpha = 0.16f),
+                            fg = Palette.playGlyph,
+                        )
+                    }
+                    if (preset.hasFx) {
+                        SmallMetaPill(
+                            text = "FX",
+                            bg = cyan.copy(alpha = 0.14f),
+                            fg = cyan,
+                        )
+                    }
                 }
                 if (preset.source == PresetSource.SURGE_LOCAL || preset.source == PresetSource.USER) {
                     SmallMetaPill(

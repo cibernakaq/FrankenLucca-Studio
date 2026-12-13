@@ -22,6 +22,7 @@
 
 #include <pthread.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -237,6 +238,12 @@ struct rfme {
     std::atomic<int> namesUse{1};
     std::mutex coreLock;                    // guards `core` against an unload while another thread reads its names
     int32_t masterV = -1;
+    int tempoParamIdx = -1, partParamIdx = -1, activeTrack = 0;
+    float transportBpm = 120.0f, transportBeatPos = 0.0f;
+    bool transportPlaying = false, seenFwClock = false, seenFwTransport = false;
+    double transportPulsePhase = 0.0;
+    uint32_t lastFwClockMs = 0, lastFwTransportMs = 0;
+    int8_t panelKeyCh[FM1P_NKEY] = {};
     uint32_t lastPub = 0, lastWrites = 0, linkPubs = 0, pubSeq = 0;
     uint16_t lastViewW = FM1P_LCD_W, lastViewH = FM1P_LCD_H;
     std::atomic<bool> fb1Supported{false};
@@ -429,7 +436,12 @@ struct rfme {
     void toFirmware(const uint8_t *d, uint32_t n, bool alsoUserDsp = true)
     {
         if (alsoUserDsp && n > 0 && (d[0] & 0x80u) && d[0] != 0xF0u && d[0] != 0xF7u && userDsp.isLoaded()) {
-            userDsp.pushMidi(d[0], n > 1 ? d[1] : 0u, n > 2 ? d[2] : 0u);
+            uint8_t st0 = d[0];
+            if (n >= 3 && st0 == 0xB0u && d[1] >= 56u && d[1] <= 63u &&
+                userDsp.channelFilter() == rfm::UserDspWasm::kChannelActive) {
+                st0 = (uint8_t)(0xB0u | (activeTrack & 0x0Fu));
+            }
+            userDsp.pushMidi(st0, n > 1 ? d[1] : 0u, n > 2 ? d[2] : 0u);
         }
         midiToCore.fetch_add(1, std::memory_order_relaxed);
         toUsbPackets(d, n, [this](uint32_t p) {
@@ -546,6 +558,15 @@ struct rfme {
         if (mapWasOn && mapper->feed(d, n, masterV, act)) {   // (a mapped source is always consumed)
             midiMapped.fetch_add(1, std::memory_order_relaxed);
             mapAct(act);
+            if (userDsp.isLoaded()) {
+                if (n > 0 && (d[0] & 0x80u) && d[0] != 0xF0u && d[0] != 0xF7u) {
+                    userDsp.pushMidi(d[0], n > 1 ? d[1] : 0u, n > 2 ? d[2] : 0u);
+                }
+                if (act.kind == rfm::MidiMapper::Act::Turn && act.index >= 0 && act.index < 4 && act.value != 0) {
+                    const float cur = userDsp.param(act.index);
+                    userDsp.setParam(act.index, std::clamp(cur + (float)act.value / 64.0f, 0.0f, 1.0f));
+                }
+            }
             return;
         }
         bool keyNote = false;
@@ -618,8 +639,9 @@ struct rfme {
         case RFM_EV_KEY:
             if (e.index < FM1P_NKEY) {
                 const uint32_t bit = 1u << e.index;
+                const bool wasDown = (noteKeys & bit) != 0;
                 if (e.value) {
-                    if (!(noteKeys & bit))
+                    if (!wasDown)
                         keysPressed.fetch_add(1, std::memory_order_relaxed);
                     noteKeys |= bit;
                     noteVel[e.index] = e.vel;                // (TOUCH: the key's own; 0: kRemoteVel)
@@ -628,6 +650,21 @@ struct rfme {
                     h->key_lean[e.index] = 0;
                 }
                 pushKeys();                                  // (its velocity first; a key newly down also taps)
+                if (userDsp.isLoaded()) {
+                    const int note = std::clamp(kNoteBase + (int)e.index, 0, 127);
+                    if (e.value && !wasDown) {
+                        const int ch0 = (activeTrack >= 0 && activeTrack < 16) ? activeTrack : 0;
+                        panelKeyCh[e.index] = (int8_t)ch0;
+                        const uint8_t vel = e.vel ? (uint8_t)std::clamp<int>(e.vel, 1, 127) : (uint8_t)kRemoteVel;
+                        userDsp.pushMidi((uint8_t)(0x90u | ch0), (uint8_t)note, vel);
+                    } else if (!e.value && wasDown) {
+                        const int ch0 = (panelKeyCh[e.index] >= 0 && panelKeyCh[e.index] < 16)
+                            ? panelKeyCh[e.index]
+                            : ((activeTrack >= 0 && activeTrack < 16) ? activeTrack : 0);
+                        panelKeyCh[e.index] = -1;
+                        userDsp.pushMidi((uint8_t)(0x80u | ch0), (uint8_t)note, 0u);
+                    }
+                }
             }
             break;
         case RFM_EV_PRESS:                                   // (TOUCH) a held key's pressure, as rfm_panel_lean
@@ -635,6 +672,10 @@ struct rfme {
                 const int p = e.value < 0 ? 0 : e.value > 127 ? 127 : e.value;
                 h->key_lean[e.index] = (uint8_t)((p * 100 + 63) / 127);
                 lastLean.store((uint32_t)e.index << 8 | h->key_lean[e.index], std::memory_order_relaxed);
+                if (userDsp.isLoaded() && panelKeyCh[e.index] >= 0) {
+                    const int note = std::clamp(kNoteBase + (int)e.index, 0, 127);
+                    userDsp.pushMidi((uint8_t)(0xA0u | (panelKeyCh[e.index] & 0x0F)), (uint8_t)note, (uint8_t)p);
+                }
             }
             break;
         case RFM_EV_BUTTON:
@@ -668,8 +709,16 @@ struct rfme {
             break;
         case RemoteLink::kEvRelease:                         // the session ended: nothing is held any more
             noteKeys = labels = matrixButtons = 0;
-            for (int k = 0; k < FM1P_NKEY; k++)
+            for (int k = 0; k < FM1P_NKEY; k++) {
                 h->key_lean[k] = 0;
+                if (panelKeyCh[k] >= 0) {
+                    if (userDsp.isLoaded()) {
+                        const int note = std::clamp(kNoteBase + k, 0, 127);
+                        userDsp.pushMidi((uint8_t)(0x80u | (panelKeyCh[k] & 0x0F)), (uint8_t)note, 0u);
+                    }
+                    panelKeyCh[k] = -1;
+                }
+            }
             pushKeys();                                      // (the host's notes stay down)
             dev->buttons(0);
             break;
@@ -808,15 +857,53 @@ struct rfme {
         const bool keep = outOn == 2 || (producing && outOn == 1);
         for (uint32_t pkt; dev->midi_out_take(&pkt);) {    // (M4: for the AU's MIDI output; else counted, dropped)
             midiOut.fetch_add(1, std::memory_order_relaxed);
+            const uint8_t cin = (uint8_t)(pkt & 0x0Fu);
+            const uint8_t b0 = (uint8_t)((pkt >> 8) & 0xFFu);
+            if (cin == 0xFu) {
+                if (b0 == 0xF8u) {
+                    lastFwClockMs = ms;
+                    seenFwClock = true;
+                } else if (b0 == 0xFAu || b0 == 0xFBu || b0 == 0xFCu) {
+                    lastFwTransportMs = ms;
+                    seenFwTransport = true;
+                }
+            }
             if (userDsp.isLoaded()) {
-                const uint8_t cin = (uint8_t)(pkt & 0x0Fu);
-                const uint8_t b0 = (uint8_t)((pkt >> 8) & 0xFFu);
                 if ((cin >= 0x8u && cin <= 0xEu) || (cin == 0xFu && b0 >= 0xF8u)) {
                     userDsp.pushMidi(b0, (uint8_t)((pkt >> 16) & 0xFFu), (uint8_t)((pkt >> 24) & 0xFFu));
                 }
             }
             if (keep)
                 (void)midiOutQ.push(OutPacket{outAt + dev->render_frame(), pkt});   // (its frame in the ring)
+        }
+        if (booted && core) {
+            if (partParamIdx >= 0) {
+                int32_t pv = 0;
+                if (core->param_get((uint32_t)partParamIdx, &pv)) {
+                    const int tr = std::clamp((int)pv, 0, 15);
+                    activeTrack = tr;
+                    userDsp.setActiveChannel(tr + 1);
+                }
+            }
+            if (tempoParamIdx >= 0) {
+                int32_t tv = 120;
+                if (core->param_get((uint32_t)tempoParamIdx, &tv)) {
+                    transportBpm = std::clamp((float)tv, 20.0f, 300.0f);
+                }
+            }
+            const bool nowPlaying = (fm1p_led_class(dev->panel()->led_play_green) == FM1P_LC_LIT);
+            if (nowPlaying != transportPlaying) {
+                transportPlaying = nowPlaying;
+                if (!nowPlaying) {
+                    transportBeatPos = 0.0f;
+                    transportPulsePhase = 0.0;
+                }
+                const bool fwSent = seenFwTransport && ((uint32_t)(ms - lastFwTransportMs) <= 50u);
+                if (userDsp.isLoaded() && !fwSent) {
+                    userDsp.pushMidi(nowPlaying ? 0xFAu : 0xFCu, 0u, 0u);
+                }
+            }
+            userDsp.setTransportState(transportBpm, transportPlaying, transportBeatPos);
         }
         if (!halted.load(std::memory_order_relaxed) && dev->halted()) {
             haltCode.store((uint32_t)dev->core().halted(), std::memory_order_relaxed);
@@ -1062,7 +1149,21 @@ struct rfme {
         flushMidiIn();
         {
             const uint32_t idx = (uint32_t)(w & (kRingFrames - 1));
+            if (transportPlaying) {
+                const double beats = ((double)n / rate) * ((double)transportBpm / 60.0);
+                transportBeatPos += (float)beats;
+                transportPulsePhase += beats * 24.0;
+                const uint32_t curMs = devMs.load(std::memory_order_relaxed);
+                const bool fwClockActive = seenFwClock && ((uint32_t)(curMs - lastFwClockMs) <= 60u);
+                while (transportPulsePhase >= 1.0) {
+                    transportPulsePhase -= 1.0;
+                    if (userDsp.isLoaded() && !fwClockActive) {
+                        userDsp.pushMidi(0xF8u, 0u, 0u);
+                    }
+                }
+            }
             if (userDsp.isLoaded() && !userDsp.isBypassed()) {
+                userDsp.setTransportState(transportBpm, transportPlaying, transportBeatPos);
                 userDsp.setSampleRate((int)(rate + 0.5));
                 userDsp.process(bufL.get() + idx, bufR.get() + idx, n);
             }
@@ -1325,6 +1426,20 @@ struct rfme {
         vuPeakLR.store(0, std::memory_order_relaxed);
         halted.store(false);
         haltCode.store(0);
+        tempoParamIdx = core ? core->param_find("Tempo") : -1;
+        partParamIdx = core ? core->param_find("Part") : -1;
+        activeTrack = 0;
+        transportBpm = 120.0f;
+        transportBeatPos = 0.0f;
+        transportPlaying = false;
+        seenFwClock = false;
+        seenFwTransport = false;
+        transportPulsePhase = 0.0;
+        lastFwClockMs = 0;
+        lastFwTransportMs = 0;
+        std::memset(panelKeyCh, -1, sizeof panelKeyCh);
+        userDsp.setActiveChannel(1);
+        userDsp.setTransportState(120.0f, false, 0.0f);
         dev->set_between([this](uint32_t ms, bool frame) { between(ms, frame); });
         booted = true;
         if (link)

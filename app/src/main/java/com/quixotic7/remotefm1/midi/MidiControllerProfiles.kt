@@ -93,14 +93,14 @@ sealed class Action {
             byteArrayOf((0xB0 or ((channel - 1) and 0x0F)).toByte(), (56 + macroIndex).toByte(), value.coerceIn(0, 127).toByte())
     }
 
-    /** Multi-track mixer volume for Track T1..T4 (`trackIndex` 0..3 -> Felucca CC 80..83). */
+    /** Multi-track mixer volume for Track T1..T8 (`trackIndex` 0..7 -> Felucca CC 80..87). */
     data class TrackVolume(
         val trackIndex: Int,
         val value: Int,
         val channel: Int,
     ) : Action() {
         fun toMidiBytes(): ByteArray =
-            byteArrayOf((0xB0 or ((channel - 1) and 0x0F)).toByte(), (80 + trackIndex.coerceIn(0, 3)).toByte(), value.coerceIn(0, 127).toByte())
+            byteArrayOf((0xB0 or ((channel - 1) and 0x0F)).toByte(), (80 + trackIndex.coerceIn(0, 7)).toByte(), value.coerceIn(0, 127).toByte())
     }
 
     /** Workstation Master Output Volume fader (`0..127`). */
@@ -462,7 +462,7 @@ object MidiControllerRegistry {
         followActiveTrackCh1: Boolean = true,
     ): Int {
         if (!followActiveTrackCh1) return channel1Based
-        return if (channel1Based == 1) activeTrack.coerceIn(0, 3) + 1 else channel1Based
+        return if (channel1Based == 1) activeTrack.coerceIn(0, 7) + 1 else channel1Based
     }
 
     /**
@@ -775,7 +775,7 @@ object MidiControllerRegistry {
                     return listOf(Action.TrackVolume(trackIndex = cc - 80, value = value, channel = effectiveCh))
                 }
                 if (cc == 7) {
-                    val trk = if (rawCh in 1..4) effectiveCh - 1 else activeTrack.coerceIn(0, 3)
+                    val trk = if (rawCh in 1..8) effectiveCh - 1 else activeTrack.coerceIn(0, 7)
                     return listOf(Action.TrackVolume(trackIndex = trk, value = value, channel = effectiveCh))
                 }
             }

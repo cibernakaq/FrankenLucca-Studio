@@ -13,12 +13,13 @@ import com.quixotic7.remotefm1.ui.theme.Theme
 import kotlin.math.hypot
 import kotlin.math.min
 
-/** Workstation bottom surface mode: Compact Test (default), Dual-Row 8-Octave, 4×4 RGB Pads, or 16-Step Skiff. */
+/** Workstation bottom surface mode: Compact Test (default), Dual-Row 8-Octave, 4×4 RGB Pads, 16-Step Skiff, or XYZ 3D Pad. */
 enum class HostKeybedMode(val raw: String, val label: String) {
     COMPACT_TEST("compact", "Compact Test"),
     DUAL_ROW_8OCT("dual8", "2-Row 8-Oct"),
     PERF_PADS_4X4("pads4x4", "4×4 RGB Pads"),
-    STEP_STRIP_16("skiff16", "16-Step Skiff");
+    STEP_STRIP_16("skiff16", "16-Step Skiff"),
+    XYZ_3D("xyz3d", "XYZ 3D Pad");
 
     val isKeyboard: Boolean
         get() = this == COMPACT_TEST || this == DUAL_ROW_8OCT

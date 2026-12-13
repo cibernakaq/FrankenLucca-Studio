@@ -89,8 +89,8 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun subop3PartSelectT1ToT4() {
-        for (part in 0..3) {
+    fun subop3PartSelectT1ToT8() {
+        for (part in 0..7) {
             val frame = WorkstationSysEx.partSelect(part)
             assertValidSysexFrame(frame, 3)
             assertArrayEquals(
@@ -98,7 +98,7 @@ class WorkstationSysExTest {
                 frame,
             )
         }
-        assertEquals(3, WorkstationSysEx.partSelect(99)[7].toInt())
+        assertEquals(7, WorkstationSysEx.partSelect(99)[7].toInt())
         assertEquals(0, WorkstationSysEx.partSelect(-2)[7].toInt())
     }
 
@@ -142,13 +142,37 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun frankenLucca55ConsolidatedEnginesIn7FamiliesCompleteAndUnique() {
+    fun subop7PresetStepInEngine() {
+        val prev = WorkstationSysEx.presetStepInEngine(-1)
+        assertValidSysexFrame(prev, WorkstationSysEx.SUBOP_PRESET_STEP_IN_ENGINE)
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x70, 0x07, 63, 0xF7.toByte()),
+            prev,
+        )
+
+        val next = WorkstationSysEx.presetStepInEngine(1)
+        assertValidSysexFrame(next, WorkstationSysEx.SUBOP_PRESET_STEP_IN_ENGINE)
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x70, 0x07, 65, 0xF7.toByte()),
+            next,
+        )
+
+        val zero = WorkstationSysEx.presetStepInEngine(0)
+        assertValidSysexFrame(zero, WorkstationSysEx.SUBOP_PRESET_STEP_IN_ENGINE)
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 0x70, 0x07, 64, 0xF7.toByte()),
+            zero,
+        )
+    }
+
+    @Test
+    fun frankenLucca58ConsolidatedEnginesIn7FamiliesCompleteAndUnique() {
         assertEquals(7, FRANKENLUCCA_ENGINE_FAMILIES.size)
-        assertEquals(55, FRANKENLUCCA_ENGINES.size)
+        assertEquals(58, FRANKENLUCCA_ENGINES.size)
         val ids = FRANKENLUCCA_ENGINES.map { it.id }.toSet()
-        assertEquals(55, ids.size)
+        assertEquals(58, ids.size)
         val retiredIds = setOf(1, 2, 5, 6, 8, 9, 11, 14, 20, 24, 25, 28, 30, 33, 43, 49)
-        val expected = ((0..70).toSet() - retiredIds)
+        val expected = ((0..73).toSet() - retiredIds)
         assertEquals(expected, ids)
         assertNull(frankenLuccaEngineById(1))
         assertEquals("ANALOG", frankenLuccaEngineById(0)?.name)
@@ -170,6 +194,12 @@ class WorkstationSysExTest {
         assertEquals("Physical Modeling, Keys & Organs", frankenLuccaEngineById(66)?.family)
         assertEquals("NEURAL", frankenLuccaEngineById(67)?.name)
         assertEquals("Modular, AI & User WASM", frankenLuccaEngineById(67)?.family)
+        assertEquals("TZFM-LPG", frankenLuccaEngineById(71)?.name)
+        assertEquals("FM, Phase & Chaos", frankenLuccaEngineById(71)?.family)
+        assertEquals("WIND-BOW", frankenLuccaEngineById(72)?.name)
+        assertEquals("Physical Modeling, Keys & Organs", frankenLuccaEngineById(72)?.family)
+        assertEquals("TEXTURA", frankenLuccaEngineById(73)?.name)
+        assertEquals("Bio-Acoustic, Organic & Percussion", frankenLuccaEngineById(73)?.family)
 
         // Stepping from first flagship engine (SURGE=53) advances to VITALIS=61, wrapping cleanly at USER DSP=63
         assertEquals(61, stepFrankenLuccaEngineId(53, 1))
@@ -270,7 +300,7 @@ class WorkstationSysExTest {
         assertArrayEquals(
             byteArrayOf(
                 0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63,
-                106, 4, 3,
+                106, 4, 7,
                 127, 1, 0, 0, 127, 0, 127, 127, 2,
                 0xF7.toByte(),
             ),
@@ -287,9 +317,9 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun buildConfigMatchesHostV300VersionMetadata() {
-        assertEquals(33, BuildConfig.VERSION_CODE)
-        assertEquals("3.0.0", BuildConfig.VERSION_NAME)
+    fun buildConfigMatchesHostV320VersionMetadata() {
+        assertEquals(34, BuildConfig.VERSION_CODE)
+        assertEquals("3.2.0", BuildConfig.VERSION_NAME)
     }
 
     @Test
@@ -393,5 +423,120 @@ class WorkstationSysExTest {
         assertEquals(1, wt[6].toInt())
         assertEquals(92, wt[7].toInt())
         assertEquals(64, wt[8].toInt())
+    }
+
+    @Test
+    fun dynamic8TrackConfigOp87Ns4Op85ExtendedAndOp125RolesT5ToT8() {
+        val qCfg = WorkstationSysEx.queryTrackConfig()
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 87, 4, 0, 0xF7.toByte()),
+            qCfg,
+        )
+
+        val toggleT5 = WorkstationSysEx.setTrackEnabled(track = 4, mode = WorkstationSysEx.TRACK_MODE_TOGGLE)
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 87, 4, 1, 4, 2, 0xF7.toByte()),
+            toggleT5,
+        )
+
+        // op 87 ns=4 sub=0 query reply: [offLo7, offHi1, onLo7, onHi1] ntrk=8, off=0xF0 (T5..T8 OFF), on=0x0F (T1..T4 ON)
+        val ui = FaceplateUi()
+        val cfgReply = byteArrayOf(
+            0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 87, 4, 0,
+            0, // rc=0
+            8, // ntrk=8
+            (0xF0 and 0x7F).toByte(), 1, // offLo7, offHi1=1 -> 0xF0
+            (0x0F and 0x7F).toByte(), 0, // onLo7, onHi1=0 -> 0x0F
+            0xF7.toByte(),
+        )
+        val parsedCfg = parseWorkstationSysExReply(cfgReply) as WorkstationSysExReply.TrackConfigState
+        assertEquals(8, parsedCfg.trackCount)
+        assertEquals(0xF0, parsedCfg.partsOffMask)
+        assertEquals(0x0F, parsedCfg.partsOnMask)
+        ui.applyWorkstationReply(parsedCfg)
+        assertEquals(8, ui.trackCount)
+        assertTrue(ui.trackConfigSynced)
+        assertTrue(ui.isTrackDisabled(4))
+
+        // op 87 ns=4 sub=1 toggle T5 ON reply: [offLo7, offHi1, onLo7, onHi1] off=0xE0 (T6..T8 OFF), on=0x1F (T1..T5 ON)
+        val togReply = byteArrayOf(
+            0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 87, 4, 1,
+            0, 8,
+            (0xE0 and 0x7F).toByte(), 1, // offLo7, offHi1=1 -> 0xE0
+            (0x1F and 0x7F).toByte(), 0, // onLo7, onHi1=0 -> 0x1F
+            0xF7.toByte(),
+        )
+        val parsedTog = parseWorkstationSysExReply(togReply) as WorkstationSysExReply.TrackConfigState
+        assertEquals(0xE0, parsedTog.partsOffMask)
+        assertEquals(0x1F, parsedTog.partsOnMask)
+        ui.applyWorkstationReply(parsedTog)
+        assertEquals(0xE0, ui.partsOffMask)
+        assertEquals(false, ui.isTrackDisabled(4))
+        assertTrue(ui.isTrackDisabled(5))
+
+        // op 87 ns=4 sub=1 enable T8 reply: verifies bit-7 flip (offHi1=0, onHi1=1 -> off=0x70, on=0x8F)
+        val t8OnReply = byteArrayOf(
+            0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 87, 4, 1,
+            0, 8,
+            (0x70 and 0x7F).toByte(), 0, // offLo7, offHi1=0 -> 0x70
+            (0x8F and 0x7F).toByte(), 1, // onLo7, onHi1=1 -> 0x8F
+            0xF7.toByte(),
+        )
+        val parsedT8 = parseWorkstationSysExReply(t8OnReply) as WorkstationSysExReply.TrackConfigState
+        assertEquals(0x70, parsedT8.partsOffMask)
+        assertEquals(0x8F, parsedT8.partsOnMask)
+        ui.applyWorkstationReply(parsedT8)
+        assertEquals(false, ui.isTrackDisabled(7))
+
+        // op 85 sub=4 25-byte extended reply carries trackCount=8 & full 8-bit off mask + activeTrack=5
+        val ext85 = byteArrayOf(
+            0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 85, 4, 0,
+            100, 125, 0, 1, 0, 0, 1,
+            (0xE0 and 0x0F).toByte(), 5,
+            0, 0, 0, 127,
+            8, (0xE0 and 0x7F).toByte(), 1,
+            0xF7.toByte(),
+        )
+        val parsed85 = parseWorkstationSysExReply(ext85) as WorkstationSysExReply.DawCtrlState
+        assertTrue(parsed85.hasExtendedTrackInfo)
+        assertEquals(8, parsed85.trackCount)
+        assertEquals(0xE0, parsed85.partsOffMask)
+        assertEquals(5, parsed85.activeTrack)
+        ui.applyWorkstationReply(parsed85)
+        assertEquals(5, ui.activePart)
+
+        // op 125 sub=0 32-byte 8-track import ack + op 125 sub=3 GM modes 6..9 (T5..T8) preserving 5 (MUTE)
+        val ack125 = byteArrayOf(
+            0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 125, 0, 0, 8,
+            120, 0, 64, 0, 1, 0,
+            10, 12, 14, 16, 18, 20, 22, 24,
+            1, 2, 3, 4, 1, 2, 3, 4,
+            0xF7.toByte(),
+        )
+        val parsed125 = parseWorkstationSysExReply(ack125) as WorkstationSysExReply.MidiFileImportAck
+        assertEquals(8, parsed125.notesPerTrack.size)
+        assertEquals(24, parsed125.notesPerTrack[7])
+        assertEquals(8, parsed125.rolesPerTrack.size)
+
+        val gmReply = ByteArray(82)
+        gmReply[0] = 0xF0.toByte(); gmReply[1] = 0x7D; gmReply[2] = 0x46; gmReply[3] = 0x4C; gmReply[4] = 0x63
+        gmReply[5] = WorkstationSysEx.CMD_MIDI_FILE
+        gmReply[6] = WorkstationSysEx.SUBOP_MIDI_GM_CONFIG.toByte()
+        gmReply[7] = 0; gmReply[8] = 1; gmReply[9] = 100; gmReply[10] = 8
+        for (c in 0 until 16) {
+            gmReply[17 + c] = when (c) {
+                0 -> 6 // T5
+                1 -> 7 // T6
+                2 -> 8 // T7
+                3 -> 9 // T8
+                4 -> 5 // MUTE preserved
+                else -> 0
+            }.toByte()
+            gmReply[49 + c] = 100
+            gmReply[65 + c] = 64
+        }
+        gmReply[81] = 0xF7.toByte()
+        val parsedGm = parseWorkstationSysExReply(gmReply) as WorkstationSysExReply.MidiFileGmConfigAck
+        assertEquals(listOf(6, 7, 8, 9, 5), parsedGm.channelModes.take(5))
     }
 }

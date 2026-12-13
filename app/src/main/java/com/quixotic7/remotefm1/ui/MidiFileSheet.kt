@@ -37,6 +37,7 @@ import com.quixotic7.remotefm1.midi.MidiFileBridge
 import com.quixotic7.remotefm1.midi.MidiImportPlan
 import com.quixotic7.remotefm1.midi.MidiImportResult
 import com.quixotic7.remotefm1.midi.MidiMappingStrategy
+import com.quixotic7.remotefm1.midi.MidiProjectMapper
 import com.quixotic7.remotefm1.midi.MidiQuantizeMode
 import com.quixotic7.remotefm1.midi.MidiRole
 import com.quixotic7.remotefm1.midi.MidiSourceChannelInfo
@@ -236,7 +237,7 @@ private fun LoadedMidiImportPlanner(
 ) {
     val summary = plan.fileSummary
     val sources = plan.sources
-    val isComplex = sources.size > 4 || summary.exceedsSinglePattern
+    val isComplex = sources.size > MidiProjectMapper.NTRK || summary.exceedsSinglePattern
     var showCustomize by remember(bridge.loadedFileName) { mutableStateOf(isComplex) }
     val expanded = isComplex || showCustomize
 
@@ -266,9 +267,9 @@ private fun LoadedMidiImportPlanner(
             BadgePill(
                 text = when {
                     sources.size <= 1 -> "1 Track"
-                    sources.size <= 4 -> "${sources.size} Tracks"
-                    bridge.strategy == MidiMappingStrategy.HYBRID_16CH -> "${sources.size} Tracks (4+GM)"
-                    else -> "${sources.size} Tracks (7+ Fold)"
+                    sources.size <= MidiProjectMapper.NTRK -> "${sources.size} Tracks"
+                    bridge.strategy == MidiMappingStrategy.HYBRID_16CH -> "${sources.size} Tracks (8+GM)"
+                    else -> "${sources.size} Tracks (9+ Fold)"
                 },
                 bg = Palette.sheetRaised,
                 fg = Palette.sheetAccent,
@@ -287,8 +288,8 @@ private fun LoadedMidiImportPlanner(
         }
     }
 
-    // Quick 1-Tap Card for <= 4 tracks when not expanded
-    if (sources.size <= 4 && !expanded) {
+    // Quick 1-Tap Card for <= 8 tracks when not expanded
+    if (sources.size <= MidiProjectMapper.NTRK && !expanded) {
         Column(
             Modifier
                 .padding(top = 10.dp)
@@ -303,13 +304,7 @@ private fun LoadedMidiImportPlanner(
             if (sources.size == 1) {
                 Text("Target track", style = ui(12, 500, Palette.sheetMuted))
                 ChipPicker(
-                    options = listOf(
-                        WorkstationSysEx.MIDI_TARGET_ACTIVE to "Auto",
-                        0 to "T1",
-                        1 to "T2",
-                        2 to "T3",
-                        3 to "T4",
-                    ),
+                    options = listOf(WorkstationSysEx.MIDI_TARGET_ACTIVE to "Auto") + (0 until 8).map { it to "T${it + 1}" },
                     selected = bridge.targetTrack,
                     tag = "midi-single-target",
                 ) { bridge.updateTargetTrack(it) }
@@ -409,9 +404,9 @@ private fun LoadedMidiImportPlanner(
 
         // Per-source Track & Role Planner
         val mapTitle = if (bridge.strategy == MidiMappingStrategy.HYBRID_16CH || plan.gmBusCount() > 0) {
-            "Track & Role Mapping (${sources.size} → T1–T4 + GM)"
+            "Track & Role Mapping (${sources.size} → T1–T8 + GM)"
         } else {
-            "Track & Role Mapping (${sources.size} → T1–T4)"
+            "Track & Role Mapping (${sources.size} → T1–T8)"
         }
         SheetSectionTitle(mapTitle, top = 16)
         SheetList {

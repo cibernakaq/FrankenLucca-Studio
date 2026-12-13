@@ -197,7 +197,7 @@ class MidiFileBridge {
     }
 
     fun updateTargetTrack(trackIndexOrActive: Int) {
-        targetTrack = if (trackIndexOrActive in 0..3) trackIndexOrActive else WorkstationSysEx.MIDI_TARGET_ACTIVE
+        targetTrack = if (trackIndexOrActive in 0..7) trackIndexOrActive else WorkstationSysEx.MIDI_TARGET_ACTIVE
         recomputePlan()
     }
 

@@ -380,7 +380,7 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
                 }
                 is LaunchkeyEncoderAction.SendMacro -> {
                     val out = byteArrayOf(
-                        (0xB0 or (activeTrack.coerceIn(0, 3) and 0x0F)).toByte(),
+                        (0xB0 or (activeTrack.coerceIn(0, 7) and 0x0F)).toByte(),
                         (56 + encAct.macroIndex).toByte(),
                         encAct.value.coerceIn(0, 127).toByte(),
                     )
@@ -389,7 +389,7 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
                     if (isLaunchkey) launchkeyDaw.showTempParam(encAct.oledLabel, encAct.oledValue)
                 }
                 is LaunchkeyEncoderAction.SelectTrack -> mainHandler.post {
-                    val trk = encAct.track.coerceIn(0, 3)
+                    val trk = encAct.track.coerceIn(0, 7)
                     activeTrack = trk
                     encoderBridge.syncTrack(trk)
                     feed.sysexToFirmware(WorkstationSysEx.partSelect(trk))
@@ -469,7 +469,7 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         val actions = MidiControllerRegistry.translateMidiEvent(
             profile = effectiveProfile,
             msg = msg,
-            activeTrack = activeTrack.coerceIn(0, 3),
+            activeTrack = activeTrack.coerceIn(0, 7),
             followActiveTrackCh1 = true,
             encoderMode = EncoderMode.ABSOLUTE,
             state = state,
@@ -739,7 +739,7 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
                         val patActions = padBanks.onPadPolyAftertouch(
                             padIndex = padIdx,
                             pressure = action.pressure,
-                            activeTrack = activeTrack.coerceIn(0, 3),
+                            activeTrack = activeTrack.coerceIn(0, 7),
                         )
                         dispatchPadActions(patActions, syncMacros = false)
                     } else {
@@ -792,8 +792,8 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         if (engine.status().optInt("booted", 0) == 0) return
         val m = settings
         engine.sysexIn(WorkstationSysEx.setGlobalRoute(if (m.mpeEnabled) 6 else 0))
-        engine.sysexIn(WorkstationSysEx.setMpeConfig(trk = activeTrack.coerceIn(0, 3), bendSemi = m.pitchBendSemitones))
-        val chCount = if (m.mpeEnabled) 16 else 4
+        engine.sysexIn(WorkstationSysEx.setMpeConfig(trk = activeTrack.coerceIn(0, 7), bendSemi = m.pitchBendSemitones))
+        val chCount = if (m.mpeEnabled) 16 else 8
         for (ch in 0 until chCount) {
             for (pkt in WorkstationSysEx.pitchBendRangeRpnFrames(ch, m.pitchBendSemitones)) {
                 engine.midiIn(pkt, 0, pkt.size, toFirmware = true)
@@ -917,13 +917,13 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
                         val cur = ui?.macroValues?.getOrElse(idx) { 64 } ?: 64
                         (cur + deltaSteps).coerceIn(0, 127)
                     }
-                    val trk = activeTrack.coerceIn(0, 3)
+                    val trk = activeTrack.coerceIn(0, 7)
                     feed.midiToFirmware(byteArrayOf((0xB0 or trk).toByte(), (56 + idx).toByte(), nextVal.toByte()))
                     ui?.setMacroValue(idx, nextVal)
                     onMacroCc?.invoke(idx, nextVal)
                     ui?.onExtendedMidiTarget?.invoke(target, nextVal, true)
                 }
-                target.id.startsWith("T") && target.id.length == 2 && target.extIndex in 0..3 -> {
+                target.id.startsWith("T") && target.id.length == 2 && target.extIndex in 0..7 -> {
                     val trk = target.extIndex
                     val down = if (msg.kind == MidiMessage.Kind.NOTE) msg.on else rawVal >= 64
                     if (down) {

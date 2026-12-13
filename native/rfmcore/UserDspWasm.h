@@ -36,6 +36,7 @@ public:
 
     static constexpr int kChannelAll = 0;
     static constexpr int kChannelMpe = 17;
+    static constexpr int kChannelActive = 18;
 
     struct ParamMeta {
         char name[32] = {};
@@ -77,10 +78,13 @@ public:
     bool pushMidi(uint8_t status, uint8_t d1, uint8_t d2);
     void setChannelFilter(int ch);
     int channelFilter() const { return channelFilter_.load(std::memory_order_relaxed); }
+    void setActiveChannel(int ch1);
+    int activeChannel() const { return activeChannel_.load(std::memory_order_relaxed); }
     void setPolyVoices(int voices);
     int polyVoices() const { return polyVoices_.load(std::memory_order_relaxed); }
     void setDryWet(float mix01);
     float dryWet() const { return dryWet_.load(std::memory_order_relaxed); }
+    void setTransportState(float bpm, bool playing, float beatPos);
 
     int abi() const { return abi_.load(std::memory_order_relaxed); }
     bool isTrapped() const { return trapped_.load(std::memory_order_relaxed); }
@@ -103,6 +107,8 @@ private:
         uint64_t age = 0;
         float baseFreqHz = 440.0f;
         float bendSemis = 0.0f;
+        float slide01 = 0.5f;
+        float aftertouch01 = 0.0f;
     };
 
     struct Instance {
@@ -117,6 +123,7 @@ private:
         M3Function *fnSetParam = nullptr;
         M3Function *fnProcess = nullptr;
         M3Function *fnMidi = nullptr;
+        M3Function *fnTransport = nullptr;
 
         // ABI_HVCC_HEAVY
         M3Function *fnHvNew = nullptr;
@@ -144,6 +151,14 @@ private:
         uint32_t hvPolyTouchInHash = 0;
         uint32_t hvPgmInHash = 0;
         uint32_t hvMidiInHash = 0;
+        uint32_t hvClockHash = 0;
+        uint32_t hvStartHash = 0;
+        uint32_t hvStopHash = 0;
+        uint32_t hvContinueHash = 0;
+        uint32_t hvClockBpmHash = 0;
+        uint32_t hvTransportPlayHash = 0;
+        float lastSentBpm = -1.0f;
+        int lastSentPlaying = -1;
 
         // ABI_FAUST_WASM
         M3Function *fnFaustClassInit = nullptr;
@@ -154,22 +169,47 @@ private:
         M3Function *fnFaustGetNumOut = nullptr;
         M3Function *fnFaustGetSize = nullptr;
         bool faustParamF64 = false;
+        bool faustPolyCapable = false;
         int faustNumInputs = 0;
         int faustNumOutputs = 2;
         uint32_t faustDspSize = 4096;
         uint32_t faustVoiceOff[kMaxPolyVoices] = {};
+        int allocatedVoices = 1;
         int effectiveVoices = 1;
         int faustFreqIdx = -1;
         int faustGainIdx = -1;
         int faustGateIdx = -1;
+        int faustChanPressIdx = -1;
+        int faustPolyPressIdx = -1;
+        int faustClockIdx = -1;
+        int faustBpmIdx = -1;
+        int faustTransportIdx = -1;
         float faustFreqMin = 20.0f;
         float faustFreqMax = 20000.0f;
         float faustGainMin = 0.0f;
         float faustGainMax = 1.0f;
+        float faustChanPressMin = 0.0f;
+        float faustChanPressMax = 1.0f;
+        float faustPolyPressMin = 0.0f;
+        float faustPolyPressMax = 1.0f;
+        float faustClockMin = 0.0f;
+        float faustClockMax = 1.0f;
+        float faustBpmMin = 20.0f;
+        float faustBpmMax = 300.0f;
+        float faustTransportMin = 0.0f;
+        float faustTransportMax = 1.0f;
+        bool faustClockPulsed = false;
         FaustVoice voices[kMaxPolyVoices] = {};
         uint64_t voiceAge = 0;
         bool sustainDown = false;
+        bool channelSustainDown[16] = {};
         float channelBendSemis[16] = {};
+        float channelBendRangeSemis[16] = {};
+        bool rpnBendRangeSet[16] = {};
+        uint8_t rpnMsb[16] = {};
+        uint8_t rpnLsb[16] = {};
+        float channelAftertouch01[16] = {};
+        float channelCc01[16][128] = {};
 
         // Linear memory scratch offsets
         std::vector<uint8_t> wasmBytes;
@@ -193,6 +233,10 @@ private:
     bool instantiate(std::vector<uint8_t> &&bytes, const char *label, const char *metaJson, char *err, uint32_t errCap);
     bool applyInitAndParamsLocked(Instance &inst, int sr);
     bool setParamLocked(Instance &inst, int idx, float v01);
+    bool setParamVoiceLocked(Instance &inst, int voiceIdx, int idx, float v01);
+    bool setParamVoiceRawLocked(Instance &inst, int voiceIdx, int faustIdx, float rawVal);
+    void syncPolyVoicesLocked(Instance &inst);
+    void applyTransportLocked(Instance &inst, bool force);
     void dispatchMidiLocked(Instance &inst, const MidiEvent &ev);
     bool popMidi(MidiEvent &ev);
     void clearMidiQueue();
@@ -206,8 +250,14 @@ private:
     std::atomic<int> sr_{48000};
     std::atomic<bool> srDirty_{false};
     std::atomic<int> channelFilter_{kChannelAll};
+    std::atomic<int> activeChannel_{1};
     std::atomic<int> polyVoices_{kMaxPolyVoices};
+    std::atomic<bool> polyDirty_{false};
     std::atomic<float> dryWet_{1.0f};
+    std::atomic<float> transportBpm_{120.0f};
+    std::atomic<bool> transportPlaying_{false};
+    std::atomic<float> transportBeatPos_{0.0f};
+    std::atomic<bool> transportDirty_{false};
     std::atomic<float> params_[kNumParams];
     std::atomic<bool> paramDirty_[kNumParams];
     std::atomic<bool> trapped_{false};

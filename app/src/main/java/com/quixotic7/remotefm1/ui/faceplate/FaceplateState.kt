@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import com.quixotic7.remotefm1.dsp.UserDspNative
 import com.quixotic7.remotefm1.preset.PresetSysExReply
 import kotlin.math.PI
 import kotlin.math.abs
@@ -409,6 +410,18 @@ sealed class WorkstationSysExReply {
         val activeTrack: Int,
         val skiffStepMask16: Int,
         val playStep16: Int,
+        val trackCount: Int = 4,
+        val hasExtendedTrackInfo: Boolean = false,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 87 ns=4` (`0x57 0x04`): Dynamic track count (`NTRK`) & per-track enable/disable masks. */
+    data class TrackConfigState(
+        val sub: Int,
+        val ok: Boolean,
+        val trackCount: Int,
+        val partsOffMask: Int,
+        val partsOnMask: Int,
+        val trackOff: Boolean = false,
     ) : WorkstationSysExReply()
 
     /** `ED_CRV op 118 subop 0` (`0x76 0x00`): full v0.90 workstation state snapshot. */
@@ -488,12 +501,16 @@ sealed class WorkstationSysExReply {
         val nnBias: Int,
     ) : WorkstationSysExReply()
 
-    /** `ED_CRV op 123` (`0x7B`): SCENE MATRIX 4x4 state/ack. */
+    /** `ED_CRV op 123` (`0x7B`): SCENE MATRIX state/ack (4 or 8 tracks × 4 scenes). */
     data class SceneMatrixState(
         val act: Int,
         val trkOrScene: Int,
         val colOrVal: Int,
         val patSlot: Int,
+        val playingCols: List<Int> = emptyList(),
+        val queuedCols: List<Int> = emptyList(),
+        val patternSlots: List<Int> = emptyList(),
+        val trackCount: Int = 0,
     ) : WorkstationSysExReply()
 
     /** `ED_CRV op 124` (`0x7C`): `#63 USER DSP` Faust/Plugdata `.wasm` state/ack. */
@@ -677,10 +694,10 @@ data class MbNeuralUiState(
     val nnBias: Int = 50,      // 0..100
 )
 
-/** Live 4-Track Mixing Console & Dual-Filter Topology state (`MIXER BUS` 7th Sound Lab tab). */
+/** Live 8-Track Mixing Console & Dual-Filter Topology state (`MIXER BUS` 7th Sound Lab tab). */
 data class TrackMixerUiState(
-    val levels: List<Int> = listOf(100, 100, 100, 100),
-    val pans: List<Int> = listOf(64, 64, 64, 64),
+    val levels: List<Int> = List(8) { 100 },
+    val pans: List<Int> = List(8) { 64 },
     val muteMask: Int = 0,
     val soloMask: Int = 0,
     val filterTopology: Int = 0, // 0=SER, 1=PAR, 2=SPLIT
@@ -739,12 +756,12 @@ data class GmBusUiState(
     val channelVols: List<Int> = List(16) { 100 },
 )
 
-/** Live 4x4 Scene Matrix state (`ED_CRV op 123`). */
+/** Live 8x4 Scene Matrix state (`ED_CRV op 123`). */
 data class SceneMatrixUiState(
     val activeScene: Int = -1,
-    val activeClips: List<Int> = listOf(0, -1, -1, -1), // active column 0..3 per track T1..T4, -1 = stopped
+    val activeClips: List<Int> = List(8) { idx -> if (idx == 0) 0 else -1 }, // active column 0..3 per track T1..T8, -1 = stopped
     val quant: Int = 2, // 0=FREE, 1=1/4, 2=1BAR, 3=4BAR
-    val patternSlots: List<Int> = List(16) { it }, // 4x4 grid pat_slot 0..127
+    val patternSlots: List<Int> = List(32) { it }, // 8x4 grid pat_slot 0..127 (trk * 4 + col)
 )
 
 /** Live `#63 USER DSP` `.wasm` state (`ED_CRV op 124`). */
@@ -757,7 +774,8 @@ data class UserDspUiState(
     val error: String = "",
     val abiTag: String = "",
     val hasMidi: Boolean = false,
-    val channelMode: Int = 0, // 0=ALL, 1..16=CH, 17=MPE
+    val channelMode: Int = 0, // 0=ALL, 1..16=CH, 17=MPE, 18=ACTIVE
+    val pinnedChannel: Int = 1, // 1..16 pinned channel when CH mode is selected
     val polyVoices: Int = 1,  // 1, 2, 4
     val dryWet: Int = 127,    // 0..127
     val paramNames: List<String> = listOf(
@@ -769,7 +787,26 @@ data class UserDspUiState(
     val maxUs: Int = 0,
     val midiRx: Int = 0,
     val trapped: Boolean = false,
-)
+) {
+    companion object {
+        const val CHANNEL_ALL = 0
+        const val CHANNEL_MPE = 17
+        const val CHANNEL_ACTIVE = 18
+
+        fun resolveEffectiveMidiChannel0(channelMode: Int, activePart: Int): Int = when {
+            channelMode in 1..16 -> (channelMode - 1).coerceIn(0, 15)
+            else -> activePart.coerceIn(0, 15)
+        }
+
+        fun formatChannelLabel(channelMode: Int, activePart: Int): String = when {
+            channelMode == CHANNEL_ALL -> "ALL"
+            channelMode == CHANNEL_MPE -> "MPE"
+            channelMode == CHANNEL_ACTIVE -> "ACTIVE (T${activePart.coerceIn(0, 7) + 1} · Ch ${(activePart.coerceIn(0, 7) % 16) + 1})"
+            channelMode in 1..16 -> "CH $channelMode"
+            else -> "ALL"
+        }
+    }
+}
 
 /** Live `#56 VA PRO` Tri-VCO extended state (`ED_CRV op 106 sub 4/5`). */
 data class VaproTriVcoUiState(
@@ -858,6 +895,12 @@ object WorkstationSysEx {
     const val CMD_VAPRO: Byte = 0x6A // (op 106)
     /** ED_CRV op 86 (`0x56`): persistent Favorites query/set/toggle across all NENGINES + external hashes. */
     const val CMD_FAV_SYNC: Byte = 0x56
+    /** ED_CRV op 87 (`0x57`): multiplexer (ns=4 track config & per-track enable/disable). */
+    const val CMD_META_NLOCK: Byte = 0x57
+    const val OP87_NS_TRACK_CFG = 4
+    const val TRACK_MODE_ON = 0
+    const val TRACK_MODE_OFF = 1
+    const val TRACK_MODE_TOGGLE = 2
     const val SUBOP_FAV_INTERNAL = 0
     const val SUBOP_FAV_EXTERNAL_HASH = 1
 
@@ -898,6 +941,17 @@ object WorkstationSysEx {
     const val MIDI_GM_MODE_T3 = 3
     const val MIDI_GM_MODE_T4 = 4
     const val MIDI_GM_MODE_MUTE = 5
+    const val MIDI_GM_MODE_T5 = 6
+    const val MIDI_GM_MODE_T6 = 7
+    const val MIDI_GM_MODE_T7 = 8
+    const val MIDI_GM_MODE_T8 = 9
+
+    /** Maps track index `0..7` to firmware GM channel mode (`1..4` for `T1..T4`, `6..9` for `T5..T8`, preserving `MUTE = 5`). */
+    fun gmModeForTrack(trackIndex: Int): Int = when (trackIndex) {
+        in 0..3 -> trackIndex + 1
+        in 4..7 -> trackIndex + 2
+        else -> MIDI_GM_MODE_BUS
+    }
 
     const val SUBOP_VAPRO_TRIVCO_SET = 4
     const val SUBOP_VAPRO_TRIVCO_GET = 5
@@ -909,6 +963,7 @@ object WorkstationSysEx {
     const val SUBOP_ARP_LATCH = 4
     const val SUBOP_MUTATE_UNDO = 5
     const val SUBOP_TAP_TEMPO = 6
+    const val SUBOP_PRESET_STEP_IN_ENGINE = 7
 
     const val SUBOP_SMAT_READ_RANGE = 0
     const val SUBOP_SMAT_WRITE_SLOT = 1
@@ -999,13 +1054,13 @@ object WorkstationSysEx {
     fun enginePrev(): ByteArray = engineStep(-1)
     fun engineNext(): ByteArray = engineStep(1)
 
-    /** Subop 2: Set active track engine by FrankenLucca engine ID (0..67). */
+    /** Subop 2: Set active track engine by FrankenLucca engine ID (0..73). */
     fun engineSet(engineId: Int): ByteArray =
         frame(SUBOP_ENGINE_SET, engineId.coerceIn(0, 127))
 
-    /** Subop 3: Select active track part T1..T4 ([part] in 0..3). */
+    /** Subop 3: Select active track part T1..T8 ([part] in 0..7). */
     fun partSelect(part: Int): ByteArray =
-        frame(SUBOP_PART_SELECT, part.coerceIn(0, 3))
+        frame(SUBOP_PART_SELECT, part.coerceIn(0, 7))
 
     /** Subop 4: Arp Latch (`null` = toggle [2], `false` = off [0], `true` = on [1]). */
     fun arpLatch(on: Boolean? = null): ByteArray =
@@ -1017,6 +1072,12 @@ object WorkstationSysEx {
 
     /** Subop 6: Tap Tempo pulse. */
     fun tapTempo(): ByteArray = frame(SUBOP_TAP_TEMPO, 1)
+
+    /** Subop 7: Step preset prev (-1) or next (+1) strictly inside the active track's current engine. */
+    fun presetStepInEngine(dir: Int): ByteArray {
+        val step = if (dir < 0) -1 else if (dir > 0) 1 else 0
+        return frame(SUBOP_PRESET_STEP_IN_ENGINE, step + 64)
+    }
 
     /** Op 113 (`0x71`): Request live Workstation telemetry (`arm = true` -> mode 0 arm+snapshot, `false` -> mode 1 one-shot). */
     fun requestTelem(arm: Boolean = true): ByteArray =
@@ -1042,17 +1103,28 @@ object WorkstationSysEx {
     fun compareDiscard(): ByteArray =
         cmdFrame(CMD_COMPARE, COMPARE_MODE_DISCARD)
 
-    /** Op 115 (`0x73`, subop 0): Read Mod Matrix slots `[start .. start + count - 1]` for track [trk] (`0..3`). */
+    /** Op 87 (`0x57`, ns=4, sub=0): Query dynamic firmware track count (`NTRK`) & per-track enable bitmasks. */
+    fun queryTrackConfig(): ByteArray =
+        cmdFrame(CMD_META_NLOCK, OP87_NS_TRACK_CFG, 0)
+
+    /**
+     * Op 87 (`0x57`, ns=4, sub=1): Enable (`0`), disable (`1`), or toggle (`2`) track [track] (`0..7`),
+     * enforcing firmware `MIN 1 PART ON`.
+     */
+    fun setTrackEnabled(track: Int, mode: Int = TRACK_MODE_TOGGLE): ByteArray =
+        cmdFrame(CMD_META_NLOCK, OP87_NS_TRACK_CFG, 1, track.coerceIn(0, 7), mode.coerceIn(0, 2))
+
+    /** Op 115 (`0x73`, subop 0): Read Mod Matrix slots `[start .. start + count - 1]` for track [trk] (`0..7`). */
     fun smatReadRange(trk: Int, start: Int = 0, count: Int = 20): ByteArray =
         cmdFrame(
             CMD_SMAT,
             SUBOP_SMAT_READ_RANGE,
-            trk.coerceIn(0, 3),
+            trk.coerceIn(0, 7),
             start.coerceIn(0, SMAT_SLOT_COUNT - 1),
             count.coerceIn(1, SMAT_SLOT_COUNT),
         )
 
-    /** Op 115 (`0x73`, subop 1): Write one Mod Matrix slot on track [trk] (`0..3`). */
+    /** Op 115 (`0x73`, subop 1): Write one Mod Matrix slot on track [trk] (`0..7`). */
     fun smatWriteSlot(
         trk: Int,
         slot: Int,
@@ -1069,7 +1141,7 @@ object WorkstationSysEx {
         return cmdFrame(
             CMD_SMAT,
             SUBOP_SMAT_WRITE_SLOT,
-            trk.coerceIn(0, 3),
+            trk.coerceIn(0, 7),
             slot.coerceIn(0, SMAT_SLOT_COUNT - 1),
             src.coerceIn(0, 127),
             dst.coerceIn(0, 127),
@@ -1081,13 +1153,13 @@ object WorkstationSysEx {
         )
     }
 
-    /** Op 115 (`0x73`, subop 1): Write [slot] on track [trk] (`0..3`). */
+    /** Op 115 (`0x73`, subop 1): Write [slot] on track [trk] (`0..7`). */
     fun smatWriteSlot(trk: Int, slot: ModMatrixSlot): ByteArray =
         smatWriteSlot(trk, slot.slotIndex, slot.src, slot.dst, slot.curve, slot.pol, slot.amt, slot.bypass)
 
-    /** Op 115 (`0x73`, subop 2): Clear all 40 Mod Matrix slots on track [trk] (`0..3`). */
+    /** Op 115 (`0x73`, subop 2): Clear all 40 Mod Matrix slots on track [trk] (`0..7`). */
     fun smatClearTrack(trk: Int): ByteArray =
-        cmdFrame(CMD_SMAT, SUBOP_SMAT_CLEAR_TRK, trk.coerceIn(0, 3))
+        cmdFrame(CMD_SMAT, SUBOP_SMAT_CLEAR_TRK, trk.coerceIn(0, 7))
 
     /** Op 116 (`0x74`, subop 0): Reset active UI page parameters to defaults. */
     fun resetPage(): ByteArray = cmdFrame(CMD_RESET, SUBOP_RESET_PAGE)
@@ -1098,8 +1170,8 @@ object WorkstationSysEx {
     /** Op 116 (`0x74`, subop 2): Reset active track to init defaults. */
     fun resetTrack(): ByteArray = cmdFrame(CMD_RESET, SUBOP_RESET_TRACK)
 
-    /** Op 116 (`0x74`, subop 2): Reset specified track [trk] (`0..3`) to init defaults. */
-    fun resetTrack(trk: Int): ByteArray = cmdFrame(CMD_RESET, SUBOP_RESET_TRACK, trk.coerceIn(0, 3))
+    /** Op 116 (`0x74`, subop 2): Reset specified track [trk] (`0..7`) to init defaults. */
+    fun resetTrack(trk: Int): ByteArray = cmdFrame(CMD_RESET, SUBOP_RESET_TRACK, trk.coerceIn(0, 7))
 
     /** Op 117 (`0x75`): Instant FX Pad trigger/toggle/query (`[action, pad, fxId]`). */
     fun fxPad(action: Int, pad: Int, fxId: Int): ByteArray =
@@ -1121,9 +1193,9 @@ object WorkstationSysEx {
     fun globalSend(which: Int, val7: Int): ByteArray =
         cmdFrame(CMD_DAW_CTRL, SUBOP_DAW_GLOBAL_SEND, which.coerceIn(0, 127), val7.coerceIn(0, 127))
 
-    /** Op 85 (`0x55`, sub=2): Set/toggle track mute (`trk` 0..3; `mode` 0=unmute, 1=mute, 2=toggle). */
+    /** Op 85 (`0x55`, sub=2): Set/toggle track mute (`trk` 0..7; `mode` 0=unmute, 1=mute, 2=toggle). */
     fun partMute(trk: Int, mode: Int = 2): ByteArray =
-        cmdFrame(CMD_DAW_CTRL, SUBOP_DAW_PART_MUTE, trk.coerceIn(0, 3), mode.coerceIn(0, 2))
+        cmdFrame(CMD_DAW_CTRL, SUBOP_DAW_PART_MUTE, trk.coerceIn(0, 7), mode.coerceIn(0, 2))
 
     /** Op 85 (`0x55`, sub=3): Step workstation parameter page (`dir` -1 prev / +1 next, biased by +64). */
     fun pageStep(dir: Int): ByteArray {
@@ -1193,7 +1265,7 @@ object WorkstationSysEx {
 
     /** Op 119 (`0x77`): Query Vitalis Dual-Warp & Cubic Smooth for [trk]. */
     fun vitalisDualGet(trk: Int): ByteArray =
-        cmdFrame(CMD_VITALIS_DUAL, 0, trk.coerceIn(0, 3), 0, 0, 0, 0)
+        cmdFrame(CMD_VITALIS_DUAL, 0, trk.coerceIn(0, 7), 0, 0, 0, 0)
 
     /** Op 119 (`0x77`): Set Vitalis Dual-Warp & Cubic Smooth (`[119, 1, trk, warpBMode, warpBAmt, smoothCubic, chainOrder]`). */
     fun vitalisDualSet(
@@ -1205,7 +1277,7 @@ object WorkstationSysEx {
     ): ByteArray = cmdFrame(
         CMD_VITALIS_DUAL,
         1,
-        trk.coerceIn(0, 3),
+        trk.coerceIn(0, 7),
         warpBMode.coerceIn(0, 15),
         warpBAmt.coerceIn(0, 100),
         if (smoothCubic) 1 else 0,
@@ -1214,14 +1286,14 @@ object WorkstationSysEx {
 
     /** Op 120 (`0x78`): Query LFO Chaos / Path 2D (`[120, 0, trk, lfoIdx, 0, 0, 0]`). */
     fun lfoChaosGet(trk: Int, lfoIdx: Int): ByteArray =
-        cmdFrame(CMD_LFO_CHAOS, 0, trk.coerceIn(0, 3), lfoIdx.coerceIn(0, 1), 0, 0, 0)
+        cmdFrame(CMD_LFO_CHAOS, 0, trk.coerceIn(0, 7), lfoIdx.coerceIn(0, 1), 0, 0, 0)
 
     /** Op 120 (`0x78`, act=1): Set Path 2D node (`[120, 1, trk, lfoIdx, idx(0..15), x(0..100), y(0..100)]`). */
     fun lfoChaosSetNode(trk: Int, lfoIdx: Int, idx: Int, x: Int, y: Int): ByteArray =
         cmdFrame(
             CMD_LFO_CHAOS,
             1,
-            trk.coerceIn(0, 3),
+            trk.coerceIn(0, 7),
             lfoIdx.coerceIn(0, 1),
             idx.coerceIn(0, 15),
             x.coerceIn(0, 100),
@@ -1230,22 +1302,22 @@ object WorkstationSysEx {
 
     /** Op 120 (`0x78`, act=2): Select LFO Chaos / Path preset (`[120, 2, trk, lfoIdx, presetId, 0, 0]`). */
     fun lfoChaosSetPreset(trk: Int, lfoIdx: Int, presetId: Int): ByteArray =
-        cmdFrame(CMD_LFO_CHAOS, 2, trk.coerceIn(0, 3), lfoIdx.coerceIn(0, 1), presetId.coerceIn(0, 15), 0, 0)
+        cmdFrame(CMD_LFO_CHAOS, 2, trk.coerceIn(0, 7), lfoIdx.coerceIn(0, 1), presetId.coerceIn(0, 15), 0, 0)
 
     /** Op 120 (`0x78`, act=3): Set LFO Chaos rate (`[120, 3, trk, lfoIdx, 0, rate(0..100), 0]`). */
     fun lfoChaosSetRate(trk: Int, lfoIdx: Int, rate: Int): ByteArray =
-        cmdFrame(CMD_LFO_CHAOS, 3, trk.coerceIn(0, 3), lfoIdx.coerceIn(0, 1), 0, rate.coerceIn(0, 100), 0)
+        cmdFrame(CMD_LFO_CHAOS, 3, trk.coerceIn(0, 7), lfoIdx.coerceIn(0, 1), 0, rate.coerceIn(0, 100), 0)
 
     /** Op 121 (`0x79`, act=0): Query DRAW FLT 16-Band EQ (`[121, 0, trk, 0, 50, 50]`). */
     fun drawFltGet(trk: Int): ByteArray =
-        cmdFrame(CMD_DRAW_FLT, 0, trk.coerceIn(0, 3), 0, 50, 50)
+        cmdFrame(CMD_DRAW_FLT, 0, trk.coerceIn(0, 7), 0, 50, 50)
 
     /** Op 121 (`0x79`, act=1): Set single DRAW FLT band (`[121, 1, trk, band(0..15), gainP50(0..100), q(0..100)]`). */
     fun drawFltSetBand(trk: Int, band: Int, gainP50: Int, q: Int): ByteArray =
         cmdFrame(
             CMD_DRAW_FLT,
             1,
-            trk.coerceIn(0, 3),
+            trk.coerceIn(0, 7),
             band.coerceIn(0, 15),
             gainP50.coerceIn(0, 100),
             q.coerceIn(0, 100),
@@ -1256,7 +1328,7 @@ object WorkstationSysEx {
         val clamped = IntArray(16) { i -> (if (i < gainsP50.size) gainsP50[i] else 50).coerceIn(0, 100) }
         val args = IntArray(5 + 16)
         args[0] = 2
-        args[1] = trk.coerceIn(0, 3)
+        args[1] = trk.coerceIn(0, 7)
         args[2] = if (on) 1 else 0
         args[3] = clamped[0]
         args[4] = q.coerceIn(0, 100)
@@ -1266,11 +1338,11 @@ object WorkstationSysEx {
 
     /** Op 121 (`0x79`, act=3): Toggle DRAW FLT on/off (`[121, 3, trk, on(0/1), 50, q]`). */
     fun drawFltToggleOn(trk: Int, on: Boolean, q: Int = 50): ByteArray =
-        cmdFrame(CMD_DRAW_FLT, 3, trk.coerceIn(0, 3), if (on) 1 else 0, 50, q.coerceIn(0, 100))
+        cmdFrame(CMD_DRAW_FLT, 3, trk.coerceIn(0, 7), if (on) 1 else 0, 50, q.coerceIn(0, 100))
 
     /** Op 122 (`0x7A`, act=0): Query MB-SPLT + CONVL + NN-TUBE/NN-TAPE state (`[122, 0, trk, ...]`). */
     fun mbNeuralGet(trk: Int): ByteArray =
-        cmdFrame(CMD_MB_NEURAL, 0, trk.coerceIn(0, 3), 0, 0, 0, 0, 0, 0, 0, 0)
+        cmdFrame(CMD_MB_NEURAL, 0, trk.coerceIn(0, 7), 0, 0, 0, 0, 0, 0, 0, 0)
 
     /** Op 122 (`0x7A`, act=1): Set MB-SPLT + CONVL + NN-TUBE/NN-TAPE (`[122, 1, trk, spltMode, spltFreq, loByp, convlIr, convlDamp, nnModel, nnDrive, nnBias]`). */
     fun mbNeuralSet(
@@ -1286,7 +1358,7 @@ object WorkstationSysEx {
     ): ByteArray = cmdFrame(
         CMD_MB_NEURAL,
         1,
-        trk.coerceIn(0, 3),
+        trk.coerceIn(0, 7),
         spltMode.coerceIn(0, 2),
         spltFreq.coerceIn(0, 127),
         if (loByp) 1 else 0,
@@ -1297,47 +1369,47 @@ object WorkstationSysEx {
         nnBias.coerceIn(0, 100),
     )
 
-    /** Op 123 (`0x7B`, act=0): Query 4x4 Scene Matrix (`[123, 0, 0, 0, 0]`). */
+    /** Op 123 (`0x7B`, act=0): Query Scene Matrix (`[123, 0, 0, 0, 0]`). */
     fun sceneMatrixGet(): ByteArray = cmdFrame(CMD_SCENE_MATRIX, 0, 0, 0, 0)
 
     /** Op 123 (`0x7B`, act=1): Launch scene row (`[123, 1, scene(0..3), 0, 0]`). */
     fun sceneLaunch(scene: Int): ByteArray = cmdFrame(CMD_SCENE_MATRIX, 1, scene.coerceIn(0, 3), 0, 0)
 
-    /** Op 123 (`0x7B`, act=2): Launch clip cell (`[123, 2, trk(0..3), col(0..3), 0]`). */
+    /** Op 123 (`0x7B`, act=2): Launch clip cell (`[123, 2, trk(0..7), col(0..3), 0]`). */
     fun clipLaunch(trk: Int, col: Int): ByteArray =
-        cmdFrame(CMD_SCENE_MATRIX, 2, trk.coerceIn(0, 3), col.coerceIn(0, 3), 0)
+        cmdFrame(CMD_SCENE_MATRIX, 2, trk.coerceIn(0, 7), col.coerceIn(0, 3), 0)
 
     /** Op 123 (`0x7B`, act=3): Set launch quantize (`[123, 3, 0, quant(0..3), 0]`). */
     fun sceneSetQuant(quant: Int): ByteArray =
         cmdFrame(CMD_SCENE_MATRIX, 3, 0, quant.coerceIn(0, 3), 0)
 
-    /** Op 123 (`0x7B`, act=4): Stop track in Scene Matrix (`[123, 4, trk(0..3), 0, 0]`). */
+    /** Op 123 (`0x7B`, act=4): Stop track in Scene Matrix (`[123, 4, trk(0..7), 0, 0]`). */
     fun sceneStopTrack(trk: Int): ByteArray =
-        cmdFrame(CMD_SCENE_MATRIX, 4, trk.coerceIn(0, 3), 0, 0)
+        cmdFrame(CMD_SCENE_MATRIX, 4, trk.coerceIn(0, 7), 0, 0)
 
-    /** Op 123 (`0x7B`, act=5): Assign pattern slot to Scene Matrix cell (`[123, 5, trk, col, patSlot]`). */
+    /** Op 123 (`0x7B`, act=5): Assign pattern slot to Scene Matrix cell (`[123, 5, trk(0..7), col, patSlot]`). */
     fun clipAssignPattern(trk: Int, col: Int, patSlot: Int): ByteArray =
-        cmdFrame(CMD_SCENE_MATRIX, 5, trk.coerceIn(0, 3), col.coerceIn(0, 3), patSlot.coerceIn(0, 127))
+        cmdFrame(CMD_SCENE_MATRIX, 5, trk.coerceIn(0, 7), col.coerceIn(0, 3), patSlot.coerceIn(0, 127))
 
     /** Op 124 (`0x7C`, act=0): Query `#63 USER DSP` state (`[124, 0, trk, 0, 0, 0]`). */
     fun userDspGet(trk: Int): ByteArray =
-        cmdFrame(CMD_USER_DSP, 0, trk.coerceIn(0, 3), 0, 0, 0)
+        cmdFrame(CMD_USER_DSP, 0, trk.coerceIn(0, 7), 0, 0, 0)
 
     /** Op 124 (`0x7C`, act=1): Set User DSP parameter (`[124, 1, trk, paramIdx(0..7), val(0..127), mode(0/1)]`). */
     fun userDspSetParam(trk: Int, paramIdx: Int, val0127: Int, mode: Int): ByteArray =
-        cmdFrame(CMD_USER_DSP, 1, trk.coerceIn(0, 3), paramIdx.coerceIn(0, 7), val0127.coerceIn(0, 127), mode.coerceIn(0, 1))
+        cmdFrame(CMD_USER_DSP, 1, trk.coerceIn(0, 7), paramIdx.coerceIn(0, 7), val0127.coerceIn(0, 127), mode.coerceIn(0, 1))
 
     /** Op 124 (`0x7C`, act=2): Set User DSP bypass (`[124, 2, trk, 0, bypass(0/1), mode(0/1)]`). */
     fun userDspSetBypass(trk: Int, bypass: Boolean, mode: Int): ByteArray =
-        cmdFrame(CMD_USER_DSP, 2, trk.coerceIn(0, 3), 0, if (bypass) 1 else 0, mode.coerceIn(0, 1))
+        cmdFrame(CMD_USER_DSP, 2, trk.coerceIn(0, 7), 0, if (bypass) 1 else 0, mode.coerceIn(0, 1))
 
     /** Op 124 (`0x7C`, act=3): Set User DSP `.wasm` module hash (`[124, 3, trk, 0, hash7, mode(0/1)]`). */
     fun userDspSetHash(trk: Int, hash7: Int, mode: Int): ByteArray =
-        cmdFrame(CMD_USER_DSP, 3, trk.coerceIn(0, 3), 0, hash7 and 0x7F, mode.coerceIn(0, 1))
+        cmdFrame(CMD_USER_DSP, 3, trk.coerceIn(0, 7), 0, hash7 and 0x7F, mode.coerceIn(0, 1))
 
     /** Op 106 (`0x6A`, sub=5): Query `#56 VA PRO` Tri-VCO state (`[106, 5, trk]`). */
     fun vaproTriVcoGet(trk: Int): ByteArray =
-        cmdFrame(CMD_VAPRO, SUBOP_VAPRO_TRIVCO_GET, trk.coerceIn(0, 3))
+        cmdFrame(CMD_VAPRO, SUBOP_VAPRO_TRIVCO_GET, trk.coerceIn(0, 7))
 
     /**
      * Op 106 (`0x6A`, sub=4): Set `#56 VA PRO` Tri-VCO parameters
@@ -1357,7 +1429,7 @@ object WorkstationSysEx {
     ): ByteArray = cmdFrame(
         CMD_VAPRO,
         SUBOP_VAPRO_TRIVCO_SET,
-        trk.coerceIn(0, 3),
+        trk.coerceIn(0, 7),
         vco2Shape.coerceIn(0, 127),
         if (vco2Link) 1 else 0,
         vco3Shape.coerceIn(0, 127),
@@ -1457,7 +1529,7 @@ object WorkstationSysEx {
         targetTrack: Int = MIDI_TARGET_ACTIVE,
         clearUnused: Boolean = true,
     ): ByteArray {
-        val safeTarget = if (targetTrack in 0..3) targetTrack else MIDI_TARGET_ACTIVE
+        val safeTarget = if (targetTrack in 0..7) targetTrack else MIDI_TARGET_ACTIVE
         return cmdFrame(
             CMD_MIDI_FILE,
             SUBOP_MIDI_IMPORT_APPLY,
@@ -1580,7 +1652,7 @@ object WorkstationSysEx {
         masterVol.coerceIn(0, 127),
     )
 
-    /** Op 125 (`0x7D`, sub=3, act=2): Configure per-channel mode (`0=BUS, 1..4=T1..T4, 5=MUTE`), GM program, volume, pan (`-64..63`). */
+    /** Op 125 (`0x7D`, sub=3, act=2): Configure per-channel mode (`0=BUS, 1..4=T1..T4, 5=MUTE, 6..9=T5..T8`), GM program, volume, pan (`-64..63`). */
     fun midiGmSetChannel(
         ch: Int,
         mode: Int,
@@ -1592,7 +1664,7 @@ object WorkstationSysEx {
         SUBOP_MIDI_GM_CONFIG,
         MIDI_GM_ACT_SET_CH,
         ch.coerceIn(0, 15),
-        mode.coerceIn(0, 5),
+        mode.coerceIn(0, 9),
         prog.coerceIn(0, 127),
         vol.coerceIn(0, 127),
         pan.coerceIn(-64, 63) + 64,
@@ -1646,7 +1718,7 @@ object WorkstationSysEx {
         val ascii = relPath.take(64).map { ch -> ch.code and 0x7F }
         val args = IntArray(3 + ascii.size)
         args[0] = SUBOP_VOCODER_LOAD_FILE
-        args[1] = trk.coerceIn(0, 3)
+        args[1] = trk.coerceIn(0, 7)
         args[2] = fmt.coerceIn(VOC_FMT_WAV, VOC_FMT_OGG)
         for (i in ascii.indices) args[3 + i] = ascii[i]
         return cmdFrame(CMD_VOCODER, *args)
@@ -1654,7 +1726,7 @@ object WorkstationSysEx {
 
     /** Op 126 (`0x7E`, sub=2): Notify firmware of Oboe live Vocoder Mic-In toggle (`[126, 2, trk, on(0/1)]`). */
     fun vocoderMicToggle(trk: Int, active: Boolean): ByteArray =
-        cmdFrame(CMD_VOCODER, SUBOP_VOCODER_MIC_TOGGLE, trk.coerceIn(0, 3), if (active) 1 else 0)
+        cmdFrame(CMD_VOCODER, SUBOP_VOCODER_MIC_TOGGLE, trk.coerceIn(0, 7), if (active) 1 else 0)
 
     /** Global SysEx (`ED_SET = 3`, scope 1, id 14 = `G_ROUTE`): `0 = CH1-4`, `6 = ROUTE_MPE`. */
     fun setGlobalRoute(routeVal: Int): ByteArray {
@@ -1678,10 +1750,10 @@ object WorkstationSysEx {
         cmdFrame(
             0x33,
             1,
-            trk.coerceIn(0, 3),
+            trk.coerceIn(0, 7),
             baseCh.coerceIn(0, 15),
             bendSemi.coerceIn(1, 96),
-            trk.coerceIn(0, 3),
+            trk.coerceIn(0, 7),
             if (cc74Filt) 1 else 0,
         )
 
@@ -1716,7 +1788,7 @@ object WorkstationSysEx {
     ): ByteArray {
         val args = IntArray(18)
         args[0] = 2
-        args[1] = trk.coerceIn(0, 3)
+        args[1] = trk.coerceIn(0, 7)
         args[2] = styleId.coerceIn(0, 127)
         args[3] = nnModel.coerceIn(0, 4)
         args[4] = nnDrive.coerceIn(0, 100)
@@ -1741,7 +1813,7 @@ object WorkstationSysEx {
         ddsModalGain: Int = 84,
     ): ByteArray {
         val args = IntArray(2 + 32)
-        args[0] = track.coerceIn(0, 3)
+        args[0] = track.coerceIn(0, 7)
         args[1] = ddsModalGain.coerceIn(0, 127)
         for (i in 0 until 32) {
             val v = if (i < wt32.size && wt32[i].isFinite()) wt32[i].coerceIn(-1f, 1f) else 0f
@@ -1754,7 +1826,7 @@ object WorkstationSysEx {
      * Logical Op 128 (`0x52` 7-bit safe `ED_CRV` op): Set oscillator visualizer mode (`0=WAVE`, `1=3D-WT`, `2=SPEC`, `3=XY`).
      */
     fun setOscViewMode(track: Int, mode: Int): ByteArray =
-        cmdFrame(CMD_OSC_VIEW_MODE, track.coerceIn(0, 3), mode.coerceIn(0, 3))
+        cmdFrame(CMD_OSC_VIEW_MODE, track.coerceIn(0, 7), mode.coerceIn(0, 3))
 
     /** Standard editor track mix frame (`ED_TRACK_MIX = 0x1C`): set per-track level (`0..127`) & mute (`0/1`). */
     fun trackMixSet(track: Int, level: Int, mute: Boolean): ByteArray {
@@ -1765,7 +1837,7 @@ object WorkstationSysEx {
             HDR_F,
             HDR_L,
             0x1C, // ED_TRACK_MIX
-            track.coerceIn(0, 3).toByte(),
+            track.coerceIn(0, 7).toByte(),
             (v14 and 0x7F).toByte(),
             ((v14 ushr 7) and 0x7F).toByte(),
             if (mute) 1 else 0,
@@ -1827,7 +1899,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
     return when (msg[5]) {
         WorkstationSysEx.CMD_TELEM -> {
             if (msg.size < WorkstationSysEx.TELEM_REPLY_BYTES) return null
-            val trk = (msg[6].toInt() and 0x7F).coerceIn(0, 3)
+            val trk = (msg[6].toInt() and 0x7F).coerceIn(0, 7)
             val engId = msg[7].toInt() and 0x7F
             val arpLatch = (msg[8].toInt() and 0x7F) != 0
             val cmpState = msg[9].toInt() and 0x7F
@@ -1858,7 +1930,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
         }
         WorkstationSysEx.CMD_COMPARE -> {
             if (msg.size < WorkstationSysEx.COMPARE_REPLY_BYTES) return null
-            val trk = (msg[6].toInt() and 0x7F).coerceIn(0, 3)
+            val trk = (msg[6].toInt() and 0x7F).coerceIn(0, 7)
             val hasA = (msg[7].toInt() and 0x7F) != 0
             val showingA = (msg[8].toInt() and 0x7F) != 0
             val ok = (msg[9].toInt() and 0x7F) == 0
@@ -1872,7 +1944,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
         WorkstationSysEx.CMD_P -> {
             if (msg.size < WorkstationSysEx.CONTROL_REPLY_BYTES) return null
             val sub = msg[6].toInt() and 0x7F
-            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
             val engId = msg[8].toInt() and 0x7F
             val ok = (msg[9].toInt() and 0x7F) == 0
             val arpLatch = (msg[10].toInt() and 0x7F) != 0
@@ -1897,7 +1969,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     val trk = msg[7].toInt() and 0x7F
                     val start = msg[8].toInt() and 0x7F
                     val actualCount = msg[9].toInt() and 0x7F
-                    if (trk !in 0..3 || start >= WorkstationSysEx.SMAT_SLOT_COUNT) return null
+                    if (trk !in 0..7 || start >= WorkstationSysEx.SMAT_SLOT_COUNT) return null
                     if (actualCount > WorkstationSysEx.SMAT_SLOT_COUNT || start + actualCount > WorkstationSysEx.SMAT_SLOT_COUNT) return null
                     if (msg.size < 11 + actualCount * 7) return null
                     val slots = ArrayList<ModMatrixSlot>(actualCount)
@@ -1929,7 +2001,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     if (msg.size < 18) return null
                     val trk = msg[7].toInt() and 0x7F
                     val slotIdx = msg[8].toInt() and 0x7F
-                    if (trk !in 0..3 || slotIdx !in 0 until WorkstationSysEx.SMAT_SLOT_COUNT) return null
+                    if (trk !in 0..7 || slotIdx !in 0 until WorkstationSysEx.SMAT_SLOT_COUNT) return null
                     val src = msg[9].toInt() and 0x7F
                     val dst = msg[10].toInt() and 0x7F
                     val curve = (msg[11].toInt() and 0x7F).coerceIn(0, SMAT_CURVES.lastIndex)
@@ -1956,7 +2028,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 WorkstationSysEx.SUBOP_SMAT_CLEAR_TRK -> {
                     if (msg.size < 10) return null
                     val trk = msg[7].toInt() and 0x7F
-                    if (trk !in 0..3) return null
+                    if (trk !in 0..7) return null
                     val ok = (msg[8].toInt() and 0x7F) == 0
                     WorkstationSysExReply.ModMatrixCleared(trk = trk, ok = ok)
                 }
@@ -1966,7 +2038,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
         WorkstationSysEx.CMD_RESET -> {
             if (msg.size < 10) return null
             val subop = msg[6].toInt() and 0x7F
-            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
             val ok = (msg[8].toInt() and 0x7F) == 0
             WorkstationSysExReply.ResetAck(subop = subop, trk = trk, ok = ok)
         }
@@ -1988,8 +2060,16 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
             val recording = (msg[12].toInt() and 0x7F) != 0
             val clickOn = (msg[13].toInt() and 0x7F) != 0
             val songLoop = (msg[14].toInt() and 0x7F) != 0
-            val partsOffMask = msg[15].toInt() and 0x0F
-            val activeTrack = (msg[16].toInt() and 0x7F).coerceIn(0, 3)
+            val hasExt = msg.size >= 25
+            val trackCount = if (hasExt) (msg[21].toInt() and 0x7F).coerceIn(1, 8) else 4
+            val partsOffMask = if (hasExt) {
+                val offLo7 = msg[22].toInt() and 0x7F
+                val offHi1 = msg[23].toInt() and 0x01
+                (offLo7 or (offHi1 shl 7)) and 0xFF
+            } else {
+                msg[15].toInt() and 0x7F
+            }
+            val activeTrack = (msg[16].toInt() and 0x7F).coerceIn(0, 7)
             val stepLo7 = msg[17].toInt() and 0x7F
             val stepMid7 = msg[18].toInt() and 0x7F
             val stepHi2 = msg[19].toInt() and 0x03
@@ -2009,13 +2089,38 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 activeTrack = activeTrack,
                 skiffStepMask16 = skiffStepMask16,
                 playStep16 = playStep16,
+                trackCount = trackCount,
+                hasExtendedTrackInfo = hasExt,
+            )
+        }
+        WorkstationSysEx.CMD_META_NLOCK -> {
+            if (msg.size < 15) return null
+            val ns = msg[6].toInt() and 0x7F
+            if (ns != WorkstationSysEx.OP87_NS_TRACK_CFG) return null
+            val sub = msg[7].toInt() and 0x7F
+            if (sub != 0 && sub != 1) return null
+            val rc = msg[8].toInt() and 0x7F
+            val ntrk = (msg[9].toInt() and 0x7F).let { if (it in 1..8) it else 4 }
+            val offLo7 = msg[10].toInt() and 0x7F
+            val offHi1 = msg[11].toInt() and 0x01
+            val onLo7 = msg[12].toInt() and 0x7F
+            val onHi1 = msg[13].toInt() and 0x01
+            val partsOffMask = (offLo7 or (offHi1 shl 7)) and 0xFF
+            val partsOnMask = (onLo7 or (onHi1 shl 7)) and 0xFF
+            WorkstationSysExReply.TrackConfigState(
+                sub = sub,
+                ok = rc == 0,
+                trackCount = ntrk,
+                partsOffMask = partsOffMask,
+                partsOnMask = partsOnMask,
+                trackOff = false,
             )
         }
         WorkstationSysEx.CMD_V090 -> {
             when (msg[6].toInt() and 0x7F) {
                 WorkstationSysEx.SUBOP_V090_STATE -> {
                     if (msg.size < WorkstationSysEx.V090_STATE_REPLY_BYTES) return null
-                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
                     val engId = msg[8].toInt() and 0x7F
                     val voiceAlloc = (msg[9].toInt() and 0x7F).coerceIn(0, 1)
                     val takeover = (msg[10].toInt() and 0x7F).coerceIn(0, 1)
@@ -2055,7 +2160,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 }
                 WorkstationSysEx.SUBOP_V090_MANUAL -> {
                     if (msg.size < WorkstationSysEx.V090_MANUAL_REPLY_BYTES) return null
-                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
                     val ok = (msg[8].toInt() and 0x7F) == 0
                     WorkstationSysExReply.V090ManualAck(trk = trk, ok = ok)
                 }
@@ -2090,7 +2195,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
             if (msg.size < 13) return null
             WorkstationSysExReply.VitalisDualState(
                 act = msg[6].toInt() and 0x7F,
-                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
                 warpBMode = (msg[8].toInt() and 0x7F).coerceIn(0, 15),
                 warpBAmt = (msg[9].toInt() and 0x7F).coerceIn(0, 100),
                 smoothCubic = (msg[10].toInt() and 0x7F) != 0,
@@ -2101,7 +2206,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
             if (msg.size < 13) return null
             WorkstationSysExReply.LfoChaosState(
                 act = msg[6].toInt() and 0x7F,
-                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
                 lfoIdx = (msg[8].toInt() and 0x7F).coerceIn(0, 1),
                 idx = (msg[9].toInt() and 0x7F).coerceIn(0, 15),
                 x = (msg[10].toInt() and 0x7F).coerceIn(0, 100),
@@ -2111,7 +2216,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
         WorkstationSysEx.CMD_DRAW_FLT -> {
             if (msg.size < 12) return null
             val act = msg[6].toInt() and 0x7F
-            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
             val bandOrOn = msg[8].toInt() and 0x7F
             val gainP50 = (msg[9].toInt() and 0x7F).coerceIn(0, 100)
             val q = (msg[10].toInt() and 0x7F).coerceIn(0, 100)
@@ -2127,7 +2232,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
             val act = msg[6].toInt() and 0x7F
             if (act == 2) {
                 WorkstationSysExReply.NeuralTimbreState(
-                    trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                    trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
                     styleId = msg[8].toInt() and 0x7F,
                     nnModel = (msg[9].toInt() and 0x7F).coerceIn(0, 4),
                     nnDrive = (msg[10].toInt() and 0x7F).coerceIn(0, 100),
@@ -2138,7 +2243,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 if (msg.size < 17) return null
                 WorkstationSysExReply.MbNeuralState(
                     act = act,
-                    trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                    trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
                     spltMode = (msg[8].toInt() and 0x7F).coerceIn(0, 2),
                     spltFreq = (msg[9].toInt() and 0x7F).coerceIn(0, 127),
                     loByp = (msg[10].toInt() and 0x7F) != 0,
@@ -2153,7 +2258,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
         WorkstationSysEx.CMD_VOCODER -> {
             if (msg.size < 10) return null
             val act = msg[6].toInt() and 0x7F
-            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3)
+            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
             val arg = msg[8].toInt() and 0x7F
             when (act) {
                 WorkstationSysEx.SUBOP_VOCODER_LOAD_FILE -> WorkstationSysExReply.VocoderDeckState(
@@ -2185,8 +2290,43 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
         }
         WorkstationSysEx.CMD_SCENE_MATRIX -> {
             if (msg.size < 11) return null
+            val act = msg[6].toInt() and 0x7F
+            if (act == 0) {
+                val activeSceneRaw = msg[7].toInt() and 0x7F
+                val activeScene = if (activeSceneRaw == 127) -1 else activeSceneRaw.coerceIn(0, 3)
+                val quant = (msg[8].toInt() and 0x7F).coerceIn(0, 3)
+                val payloadAfterQuant = msg.lastIndex - 9
+                val ntrk = when {
+                    payloadAfterQuant >= 48 -> 8
+                    payloadAfterQuant >= 24 -> 4
+                    else -> 0
+                }
+                if (ntrk > 0) {
+                    val playingCols = List(ntrk) { t ->
+                        val v = msg[9 + t].toInt() and 0x7F
+                        if (v == 127) -1 else v.coerceIn(0, 3)
+                    }
+                    val queuedCols = List(ntrk) { t ->
+                        val v = msg[9 + ntrk + t].toInt() and 0x7F
+                        if (v == 127) -1 else v.coerceIn(0, 3)
+                    }
+                    val patternSlots = List(ntrk * 4) { idx ->
+                        msg[9 + ntrk * 2 + idx].toInt() and 0x7F
+                    }
+                    return WorkstationSysExReply.SceneMatrixState(
+                        act = 0,
+                        trkOrScene = activeScene,
+                        colOrVal = quant,
+                        patSlot = 0,
+                        playingCols = playingCols,
+                        queuedCols = queuedCols,
+                        patternSlots = patternSlots,
+                        trackCount = ntrk,
+                    )
+                }
+            }
             WorkstationSysExReply.SceneMatrixState(
-                act = msg[6].toInt() and 0x7F,
+                act = act,
                 trkOrScene = msg[7].toInt() and 0x7F,
                 colOrVal = msg[8].toInt() and 0x7F,
                 patSlot = msg[9].toInt() and 0x7F,
@@ -2196,7 +2336,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
             if (msg.size < 12) return null
             WorkstationSysExReply.UserDspState(
                 act = msg[6].toInt() and 0x7F,
-                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
                 paramIdx = (msg[8].toInt() and 0x7F).coerceIn(0, 7),
                 value = msg[9].toInt() and 0x7F,
                 mode = (msg[10].toInt() and 0x7F).coerceIn(0, 1),
@@ -2210,7 +2350,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
             if (msg.size < 18) return null
             WorkstationSysExReply.VaproTriVcoState(
                 sub = sub,
-                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 3),
+                trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
                 state = VaproTriVcoUiState(
                     vco2Shape = (msg[8].toInt() and 0x7F).coerceIn(0, 127),
                     vco2Link = (msg[9].toInt() and 0x7F) != 0,
@@ -2234,15 +2374,15 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     val maxSteps = (msg[11].toInt() and 0x7F) or ((msg[12].toInt() and 0x7F) shl 7)
                     val chainSections = msg[13].toInt() and 0x7F
                     val truncated = (msg[14].toInt() and 1) != 0
-                    val notesPerTrack = if (msg.size >= 20) {
-                        List(4) { idx -> msg[15 + idx].toInt() and 0x7F }
-                    } else {
-                        emptyList()
+                    val notesPerTrack = when {
+                        msg.size >= 32 -> List(8) { idx -> msg[15 + idx].toInt() and 0x7F }
+                        msg.size >= 20 -> List(4) { idx -> msg[15 + idx].toInt() and 0x7F }
+                        else -> emptyList()
                     }
-                    val rolesPerTrack = if (msg.size >= 24) {
-                        List(4) { idx -> msg[19 + idx].toInt() and 0x7F }
-                    } else {
-                        emptyList()
+                    val rolesPerTrack = when {
+                        msg.size >= 32 -> List(8) { idx -> msg[23 + idx].toInt() and 0x7F }
+                        msg.size >= 24 -> List(4) { idx -> msg[19 + idx].toInt() and 0x7F }
+                        else -> emptyList()
                     }
                     WorkstationSysExReply.MidiFileImportAck(
                         ok = rc == 0,
@@ -2344,7 +2484,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     val soloMask = (msg[14].toInt() and 0x7F) or
                         ((msg[15].toInt() and 0x7F) shl 7) or
                         ((msg[16].toInt() and 0x03) shl 14)
-                    val modes = List(16) { ch -> (msg[17 + ch].toInt() and 0x7F).coerceIn(0, 5) }
+                    val modes = List(16) { ch -> (msg[17 + ch].toInt() and 0x7F).coerceIn(0, 9) }
                     val progs = List(16) { ch -> msg[33 + ch].toInt() and 0x7F }
                     val vols = List(16) { ch -> (msg[49 + ch].toInt() and 0x7F).coerceIn(0, 127) }
                     val pans = List(16) { ch -> ((msg[65 + ch].toInt() and 0x7F) - 64).coerceIn(-64, 63) }
@@ -2472,7 +2612,7 @@ data class FrankenLuccaEngine(val id: Int, val name: String, val family: String)
 
 data class FrankenLuccaFamily(val title: String, val engines: List<FrankenLuccaEngine>)
 
-/** All 55 consolidated FrankenLucca Unleashed engines grouped in 7 Flagship-First families (`engines.c` ENGINE_ORDER). */
+/** All 58 consolidated FrankenLucca Unleashed engines grouped in 7 Flagship-First families (`engines.c` ENGINE_ORDER). */
 val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
     FrankenLuccaFamily(
         "Flagship Hybrid & Wavetable",
@@ -2493,7 +2633,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
     FrankenLuccaFamily(
         "Virtual Analog & Classics",
         listOf(
-            FrankenLuccaEngine(32, "REV-5", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(32, "P5", "Virtual Analog & Classics"),
             FrankenLuccaEngine(48, "POLY-600", "Virtual Analog & Classics"),
             FrankenLuccaEngine(26, "J-106", "Virtual Analog & Classics"),
             FrankenLuccaEngine(18, "CS-POLY", "Virtual Analog & Classics"),
@@ -2516,6 +2656,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(12, "FM6", "FM, Phase & Chaos"),
             FrankenLuccaEngine(31, "TONE", "FM, Phase & Chaos"),
             FrankenLuccaEngine(27, "CZ", "FM, Phase & Chaos"),
+            FrankenLuccaEngine(71, "TZFM-LPG", "FM, Phase & Chaos"),
             FrankenLuccaEngine(69, "ATTRACTOR", "FM, Phase & Chaos"),
         ),
     ),
@@ -2525,6 +2666,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(58, "FRODHES", "Physical Modeling, Keys & Organs"),
             FrankenLuccaEngine(7, "TONEWHEEL", "Physical Modeling, Keys & Organs"),
             FrankenLuccaEngine(51, "PHYS 2", "Physical Modeling, Keys & Organs"),
+            FrankenLuccaEngine(72, "WIND-BOW", "Physical Modeling, Keys & Organs"),
             FrankenLuccaEngine(37, "RINGS", "Physical Modeling, Keys & Organs"),
             FrankenLuccaEngine(36, "ELEM", "Physical Modeling, Keys & Organs"),
             FrankenLuccaEngine(38, "BRAIDS", "Physical Modeling, Keys & Organs"),
@@ -2550,6 +2692,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
         "Bio-Acoustic, Organic & Percussion",
         listOf(
             FrankenLuccaEngine(62, "FAUNA", "Bio-Acoustic, Organic & Percussion"),
+            FrankenLuccaEngine(73, "TEXTURA", "Bio-Acoustic, Organic & Percussion"),
             FrankenLuccaEngine(64, "NOISE PRO", "Bio-Acoustic, Organic & Percussion"),
             FrankenLuccaEngine(34, "DRUM-X", "Bio-Acoustic, Organic & Percussion"),
             FrankenLuccaEngine(40, "HEX", "Bio-Acoustic, Organic & Percussion"),
@@ -2578,7 +2721,7 @@ fun resolveFrankenLuccaEngineAlias(id: Int): Int = when (id) {
     11 -> 64  // NOISE -> NOISE PRO
     14 -> 4   // ADPCM -> SAMPLE
     20 -> 56  // SUPER -> VA PRO
-    24 -> 32  // PROPHET -> REV-5
+    24 -> 32  // PROPHET -> P5
     25 -> 35  // PL:LIT -> PLAITS
     28 -> 59  // ACID -> BS-MONO
     30 -> 50  // STRETCH -> GRNSM
@@ -2619,16 +2762,19 @@ val LocalFaceplateUi = staticCompositionLocalOf<FaceplateUi?> { null }
 object WorkstationMidiTargets {
     val ROW2_KNOBS = listOf("K5", "K6", "K7", "K8")
     val MACRO_KNOBS = listOf("M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8")
-    val PART_BUTTONS = listOf("T1", "T2", "T3", "T4")
+    val USER_DSP_PARAMS = (1..8).map { "UDSP$it" }
+    val PART_BUTTONS = (1..8).map { "T$it" }
     val ACTION_BUTTONS = listOf(
         "PANIC", "PRST", "ENG-", "ENG+", "RST", "CMP", "MOD",
         "HOLD", "TAP", "MUTATE", "UNDO", "SCN", "LAB", "BANK",
         "PAGE-", "PAGE+", "PRST-", "PRST+",
     )
     val PADS = (1..16).map { "PAD$it" }
-    val ALL_EXTENDED: Set<String> = (ROW2_KNOBS + MACRO_KNOBS + PART_BUTTONS + ACTION_BUTTONS + PADS).toSet()
+    val ALL_EXTENDED: Set<String> = (ROW2_KNOBS + MACRO_KNOBS + USER_DSP_PARAMS + PART_BUTTONS + ACTION_BUTTONS + PADS).toSet()
 
     fun padTargetId(padIndex0: Int): String = "PAD${padIndex0.coerceIn(0, 15) + 1}"
+
+    fun userDspTargetId(paramIndex0: Int): String = "UDSP${paramIndex0.coerceIn(0, 7) + 1}"
 
     fun normalizeTargetId(raw: String?): String {
         val clean = raw?.trim()?.uppercase().orEmpty()
@@ -2707,13 +2853,20 @@ class FaceplateUi {
     var dawRecording by mutableStateOf(false)
     var dawClickOn by mutableStateOf(false)
     var dawSongLoop by mutableStateOf(false)
-    var dawPartsOffMask by mutableIntStateOf(0)
+    var trackCount by mutableIntStateOf(8)
+    var trackConfigSynced by mutableStateOf(false)
+    var dawPartsOffMask by mutableIntStateOf(0xF0)
+    var partsOffMask: Int
+        get() = dawPartsOffMask
+        set(value) { dawPartsOffMask = value and 0xFF }
     var dawSkiffStepMask16 by mutableIntStateOf(0)
     var dawPlayStep16 by mutableIntStateOf(127)
     var dawFxLatchedMask by mutableIntStateOf(0)
     var selectedPart: Int
         get() = activePart
-        set(value) { activePart = value.coerceIn(0, 3) }
+        set(value) { activePart = value.coerceIn(0, (trackCount - 1).coerceIn(0, 7)) }
+
+    fun isTrackDisabled(track: Int): Boolean = ((dawPartsOffMask ushr track.coerceIn(0, 7)) and 1) != 0
     var selectedEngineId: Int?
         get() = liveEngineId
         set(value) { liveEngineId = value }
@@ -2786,7 +2939,7 @@ class FaceplateUi {
     fun openModSlot(slotIdx: Int, feed: PanelFeed? = null) {
         val clamped = slotIdx.coerceIn(0, WorkstationSysEx.SMAT_SLOT_COUNT - 1)
         focusedModSlot = clamped
-        val trk = activePart.coerceIn(0, 3)
+        val trk = activePart.coerceIn(0, 7)
         feed?.sysexToFirmware(WorkstationSysEx.smatReadRange(trk = trk, start = 0, count = 20))
         feed?.sysexToFirmware(WorkstationSysEx.smatReadRange(trk = trk, start = 20, count = 20))
         modGridOpen = true
@@ -2834,7 +2987,7 @@ class FaceplateUi {
 
     /** Atomically updates both [selectedPart] and [activePart] immediately upon user part tap. */
     fun optimisticPartSelect(part: Int) {
-        val clamped = part.coerceIn(0, 3)
+        val clamped = part.coerceIn(0, (trackCount - 1).coerceIn(0, 7))
         androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
             activePart = clamped
             selectedPart = clamped
@@ -2845,7 +2998,7 @@ class FaceplateUi {
     fun applyWorkstationReply(reply: WorkstationSysExReply) {
         when (reply) {
             is WorkstationSysExReply.Telemetry -> {
-                activePart = reply.trk.coerceIn(0, 3)
+                activePart = reply.trk.coerceIn(0, 7)
                 liveEngineId = reply.engineId
                 arpLatchActive = reply.arpLatch
                 compareHasA = reply.compareHasA
@@ -2856,19 +3009,19 @@ class FaceplateUi {
                 }
             }
             is WorkstationSysExReply.Compare -> {
-                activePart = reply.trk.coerceIn(0, 3)
+                activePart = reply.trk.coerceIn(0, 7)
                 compareHasA = reply.hasA
                 compareShowingA = reply.showingA
             }
             is WorkstationSysExReply.Control -> {
                 if (reply.ok) {
-                    activePart = reply.trk.coerceIn(0, 3)
+                    activePart = reply.trk.coerceIn(0, 7)
                     liveEngineId = reply.engineId
                     arpLatchActive = reply.arpLatch
                 }
             }
             is WorkstationSysExReply.ModMatrixRange -> {
-                activePart = reply.trk.coerceIn(0, 3)
+                activePart = reply.trk.coerceIn(0, 7)
                 for (slot in reply.slots) {
                     if (slot.slotIndex in 0 until modSlots.size) {
                         modSlots[slot.slotIndex] = slot
@@ -2877,13 +3030,13 @@ class FaceplateUi {
             }
             is WorkstationSysExReply.ModMatrixSlotUpdated -> {
                 if (reply.ok && reply.slot.slotIndex in 0 until modSlots.size) {
-                    activePart = reply.trk.coerceIn(0, 3)
+                    activePart = reply.trk.coerceIn(0, 7)
                     modSlots[reply.slot.slotIndex] = reply.slot
                 }
             }
             is WorkstationSysExReply.ModMatrixCleared -> {
                 if (reply.ok) {
-                    activePart = reply.trk.coerceIn(0, 3)
+                    activePart = reply.trk.coerceIn(0, 7)
                     for (i in 0 until modSlots.size) {
                         modSlots[i] = ModMatrixSlot(slotIndex = i)
                     }
@@ -2891,7 +3044,7 @@ class FaceplateUi {
             }
             is WorkstationSysExReply.ResetAck -> {
                 if (reply.ok) {
-                    activePart = reply.trk.coerceIn(0, 3)
+                    activePart = reply.trk.coerceIn(0, 7)
                 }
             }
             is WorkstationSysExReply.FxPadAck -> {
@@ -2912,13 +3065,27 @@ class FaceplateUi {
                 dawRecording = reply.recording
                 dawClickOn = reply.clickOn
                 dawSongLoop = reply.songLoop
-                dawPartsOffMask = reply.partsOffMask and 0x0F
-                activePart = reply.activeTrack.coerceIn(0, 3)
+                if (reply.hasExtendedTrackInfo) {
+                    trackCount = reply.trackCount.coerceIn(1, 8)
+                    trackConfigSynced = true
+                } else if (!trackConfigSynced) {
+                    trackCount = 4
+                }
+                dawPartsOffMask = reply.partsOffMask and 0xFF
+                activePart = reply.activeTrack.coerceIn(0, (trackCount - 1).coerceIn(0, 7))
                 dawSkiffStepMask16 = reply.skiffStepMask16 and 0xFFFF
                 dawPlayStep16 = if (reply.playStep16 in 0..15) reply.playStep16 else 127
             }
+            is WorkstationSysExReply.TrackConfigState -> {
+                if (reply.ok) {
+                    trackCount = reply.trackCount.coerceIn(1, 8)
+                    trackConfigSynced = true
+                    dawPartsOffMask = reply.partsOffMask and 0xFF
+                    activePart = activePart.coerceIn(0, (trackCount - 1).coerceIn(0, 7))
+                }
+            }
             is WorkstationSysExReply.V090State -> {
-                activePart = reply.state.trk.coerceIn(0, 3)
+                activePart = reply.state.trk.coerceIn(0, 7)
                 liveEngineId = reply.state.engineId
                 v090State = reply.state.copy(
                     quickRecallMask = v090State.quickRecallMask,
@@ -2928,7 +3095,7 @@ class FaceplateUi {
             }
             is WorkstationSysExReply.V090ManualAck -> {
                 if (reply.ok) {
-                    activePart = reply.trk.coerceIn(0, 3)
+                    activePart = reply.trk.coerceIn(0, 7)
                 }
             }
             is WorkstationSysExReply.V090QuickRecallAck -> {
@@ -2996,27 +3163,53 @@ class FaceplateUi {
                 )
             }
             is WorkstationSysExReply.SceneMatrixState -> {
+                val baseClips = if (v100SceneMatrix.activeClips.size >= 8) {
+                    v100SceneMatrix.activeClips
+                } else {
+                    List(8) { idx -> v100SceneMatrix.activeClips.getOrElse(idx) { -1 } }
+                }
+                val baseSlots = if (v100SceneMatrix.patternSlots.size >= 32) {
+                    v100SceneMatrix.patternSlots
+                } else {
+                    List(32) { idx -> v100SceneMatrix.patternSlots.getOrElse(idx) { idx } }
+                }
                 v100SceneMatrix = when (reply.act) {
+                    0 -> {
+                        val n = reply.trackCount.coerceIn(0, 8)
+                        val nextClips = List(8) { t ->
+                            if (t < n) reply.playingCols.getOrElse(t) { -1 } else baseClips[t]
+                        }
+                        val nextSlots = List(32) { idx ->
+                            val t = idx / 4
+                            if (t < n) reply.patternSlots.getOrElse(idx) { baseSlots[idx] } else baseSlots[idx]
+                        }
+                        v100SceneMatrix.copy(
+                            activeScene = reply.trkOrScene,
+                            quant = reply.colOrVal.coerceIn(0, 3),
+                            activeClips = nextClips,
+                            patternSlots = nextSlots,
+                        )
+                    }
                     1 -> {
                         val sc = reply.trkOrScene.coerceIn(0, 3)
-                        v100SceneMatrix.copy(activeScene = sc, activeClips = List(4) { sc })
+                        v100SceneMatrix.copy(activeScene = sc, activeClips = List(8) { sc })
                     }
                     2 -> {
-                        val trk = reply.trkOrScene.coerceIn(0, 3)
+                        val trk = reply.trkOrScene.coerceIn(0, 7)
                         val col = reply.colOrVal.coerceIn(0, 3)
-                        val next = v100SceneMatrix.activeClips.toMutableList().apply { set(trk, col) }
+                        val next = baseClips.toMutableList().apply { set(trk, col) }
                         v100SceneMatrix.copy(activeClips = next, activeScene = -1)
                     }
                     3 -> v100SceneMatrix.copy(quant = reply.colOrVal.coerceIn(0, 3))
                     4 -> {
-                        val trk = reply.trkOrScene.coerceIn(0, 3)
-                        val next = v100SceneMatrix.activeClips.toMutableList().apply { set(trk, -1) }
+                        val trk = reply.trkOrScene.coerceIn(0, 7)
+                        val next = baseClips.toMutableList().apply { set(trk, -1) }
                         v100SceneMatrix.copy(activeClips = next)
                     }
                     5 -> {
-                        val trk = reply.trkOrScene.coerceIn(0, 3)
+                        val trk = reply.trkOrScene.coerceIn(0, 7)
                         val col = reply.colOrVal.coerceIn(0, 3)
-                        val next = v100SceneMatrix.patternSlots.toMutableList().apply { set(trk * 4 + col, reply.patSlot) }
+                        val next = baseSlots.toMutableList().apply { set(trk * 4 + col, reply.patSlot) }
                         v100SceneMatrix.copy(patternSlots = next)
                     }
                     else -> v100SceneMatrix
@@ -3091,7 +3284,7 @@ class FaceplateUi {
                     old.copy(type = reply.sceneBOscTypes.getOrElse(idx) { old.type }.coerceIn(0, 11))
                 }
                 surge2State = surge2State.copy(
-                    trk = reply.track.coerceIn(0, 3),
+                    trk = reply.track.coerceIn(0, 7),
                     sx2Active = reply.sx2Active,
                     sceneMode = reply.sceneMode.coerceIn(0, 3),
                     splitKey = reply.splitKey.coerceIn(0, 127),
@@ -3113,7 +3306,7 @@ class FaceplateUi {
             is PresetSysExReply.Op84SetFieldAck -> {
                 if (!reply.ok) return
                 var next = surge2State.copy(
-                    trk = reply.track.coerceIn(0, 3),
+                    trk = reply.track.coerceIn(0, 7),
                     sx2Active = reply.sx2Active,
                     synced = true,
                 )
@@ -3163,7 +3356,7 @@ class FaceplateUi {
             }
             is PresetSysExReply.Op83LibLoadAck -> {
                 if (reply.ok) {
-                    activePart = reply.track.coerceIn(0, 3)
+                    activePart = reply.track.coerceIn(0, 7)
                     liveEngineId = reply.engineId
                 }
             }
@@ -3199,7 +3392,9 @@ class FaceplateUi {
         dawRecording = false
         dawClickOn = false
         dawSongLoop = false
-        dawPartsOffMask = 0
+        trackCount = 8
+        trackConfigSynced = false
+        dawPartsOffMask = 0xF0
         dawSkiffStepMask16 = 0
         dawPlayStep16 = 127
         dawFxLatchedMask = 0
@@ -3334,16 +3529,47 @@ class FaceplateUi {
                 value.coerceIn(0, 127)
             }
             setMacroValue(macroIdx, next)
-            feed.midiToFirmware(byteArrayOf(0xB0.toByte(), spec.cc.toByte(), next.toByte()))
+            val ch = if (v100UserDsp.loadedName.isNotEmpty() && v100UserDsp.channelMode in 1..16) {
+                (v100UserDsp.channelMode - 1).coerceIn(0, 15)
+            } else {
+                0
+            }
+            feed.midiToFirmware(byteArrayOf((0xB0 or ch).toByte(), spec.cc.toByte(), next.toByte()))
             return true
         }
 
-        // Performance Pads PAD1..PAD16 (GM drum/clip notes 36..51 on activePart)
+        // User DSP parameters UDSP1..UDSP8
+        val udspIdx = if (id.startsWith("UDSP") && id.length == 5 && id[4] in '1'..'8') {
+            id[4] - '1'
+        } else {
+            -1
+        }
+        if (udspIdx in 0..7) {
+            val curList = v100UserDsp.params
+            val curVal = curList.getOrElse(udspIdx) { 64 }
+            val next = if (isEncoder) {
+                (curVal + value * 2).coerceIn(0, 127)
+            } else {
+                value.coerceIn(0, 127)
+            }
+            val nextParams = curList.toMutableList().apply { set(udspIdx, next) }
+            v100UserDsp = v100UserDsp.copy(params = nextParams)
+            UserDspNative.setParam(udspIdx, next / 127f)
+            feed.userDspSetParam(udspIdx, next / 127f)
+            feed.sysexToFirmware(WorkstationSysEx.userDspSetParam(activePart, udspIdx, next, v100UserDsp.mode))
+            return true
+        }
+
+        // Performance Pads PAD1..PAD16 (GM drum/clip notes 36..51 on selected routing / activePart)
         if (id.startsWith("PAD")) {
             val padNum = id.removePrefix("PAD").toIntOrNull()
             if (padNum != null && padNum in 1..16) {
                 val note = 36 + (padNum - 1)
-                val ch = activePart.coerceIn(0, 3)
+                val ch = if (v100UserDsp.loadedName.isNotEmpty()) {
+                    UserDspUiState.resolveEffectiveMidiChannel0(v100UserDsp.channelMode, activePart)
+                } else {
+                    activePart.coerceIn(0, 7)
+                }
                 if (down) {
                     val vel = value.coerceIn(1, 127)
                     feed.midiToFirmware(byteArrayOf((0x90 or ch).toByte(), note.toByte(), vel.toByte()))
@@ -3354,13 +3580,15 @@ class FaceplateUi {
             }
         }
 
-        // Part buttons T1..T4
-        if (id.length == 2 && id[0] == 'T' && id[1] in '1'..'4') {
+        // Part buttons T1..T8
+        if (id.length == 2 && id[0] == 'T' && id[1] in '1'..'8') {
             if (down) {
                 val part = id[1] - '1'
-                optimisticPartSelect(part)
-                feed.sysexToFirmware(WorkstationSysEx.partSelect(part))
-                feed.requestTelemRefresh(immediate = true)
+                if (part < trackCount) {
+                    optimisticPartSelect(part)
+                    feed.sysexToFirmware(WorkstationSysEx.partSelect(part))
+                    feed.requestTelemRefresh(immediate = true)
+                }
             }
             return true
         }
@@ -3459,11 +3687,17 @@ class FaceplateUi {
                 true
             }
             "PRST-" -> {
-                if (down) feed.turn(PanelKnob.PRESETS, -1)
+                if (down) {
+                    feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
+                    feed.requestTelemRefresh(immediate = true)
+                }
                 true
             }
             "PRST+" -> {
-                if (down) feed.turn(PanelKnob.PRESETS, 1)
+                if (down) {
+                    feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
+                    feed.requestTelemRefresh(immediate = true)
+                }
                 true
             }
             else -> false

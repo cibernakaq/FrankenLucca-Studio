@@ -21,6 +21,17 @@
 namespace {
 
 constexpr uint32_t kScratch = 2048;     // frames handed over at a time (a bigger callback: in pieces)
+constexpr uint32_t kTapCapacity = 32768; // lock-free SPSC mono analysis ringbuffer capacity (frames)
+constexpr uint32_t kTapMask = kTapCapacity - 1;
+
+struct TapRing {
+    float samples[kTapCapacity]{};
+    std::atomic<uint64_t> writePos{0};
+    std::atomic<uint64_t> readPos{0};
+    std::atomic<int32_t> sampleRate{48000};
+};
+
+TapRing gTapRing;
 
 class Input final : public oboe::AudioStreamDataCallback {
 public:
@@ -40,6 +51,10 @@ public:
         const float *in = static_cast<const float *>(data);
         const int ch = s->getChannelCount();
         const double rate = (double)s->getSampleRate();
+        const int32_t rateInt = (int32_t)rate;
+        if (rateInt > 0 && gTapRing.sampleRate.load(std::memory_order_relaxed) != rateInt) {
+            gTapRing.sampleRate.store(rateInt, std::memory_order_release);
+        }
         const float g = gain_.load(std::memory_order_relaxed);
         float peak = 0;
         for (int32_t done = 0; done < numFrames;) {
@@ -55,7 +70,22 @@ public:
                 if (a > peak)
                     peak = a;
             }
-            rfme_ain_push_f32(e_, L_.data(), R_.data(), k, rate);
+            if (e_)
+                rfme_ain_push_f32(e_, L_.data(), R_.data(), k, rate);
+
+            // Lock-free SPSC push of downmixed mono samples for Audio-to-MIDI (zero alloc, zero mutex).
+            const uint64_t w = gTapRing.writePos.load(std::memory_order_relaxed);
+            const uint64_t r = gTapRing.readPos.load(std::memory_order_acquire);
+            const uint64_t used = (w >= r) ? (w - r) : 0;
+            const uint64_t freeFrames = (used < kTapCapacity) ? (kTapCapacity - used) : 0;
+            const uint32_t toWrite = (k < freeFrames) ? k : (uint32_t)freeFrames;
+            for (uint32_t i = 0; i < toWrite; i++) {
+                const float mono = (ch > 1) ? 0.5f * (L_[i] + R_[i]) : L_[i];
+                gTapRing.samples[(w + i) & kTapMask] = mono;
+            }
+            if (toWrite > 0)
+                gTapRing.writePos.store(w + toWrite, std::memory_order_release);
+
             done += (int32_t)k;
         }
         frames_.fetch_add((uint64_t)numFrames, std::memory_order_relaxed);
@@ -164,6 +194,8 @@ rfmi_t *rfmi_open_ex(rfme_t *e, int32_t device_id, int32_t input_preset, float g
     oboe::AudioStream *s = st->s.get();
     st->device = s->getDeviceId();
     st->rate = s->getSampleRate();
+    if (st->rate > 0)
+        gTapRing.sampleRate.store(st->rate, std::memory_order_release);
     st->channels = s->getChannelCount();
     st->burst = s->getFramesPerBurst();
     st->sharing = (int32_t)s->getSharingMode();
@@ -237,6 +269,44 @@ void rfmi_set_gain(rfmi_t *s, float gain)
 float rfmi_peak(rfmi_t *s)
 {
     return (s && s->cb) ? s->cb->peak_.load(std::memory_order_relaxed) : 0.0f;
+}
+
+uint32_t rfmi_tap_available(void)
+{
+    const uint64_t w = gTapRing.writePos.load(std::memory_order_acquire);
+    const uint64_t r = gTapRing.readPos.load(std::memory_order_acquire);
+    if (w <= r)
+        return 0;
+    const uint64_t avail = w - r;
+    return (avail > kTapCapacity) ? kTapCapacity : (uint32_t)avail;
+}
+
+uint32_t rfmi_tap_read(float *dst, uint32_t max_frames)
+{
+    if (!dst || max_frames == 0)
+        return 0;
+    const uint64_t w = gTapRing.writePos.load(std::memory_order_acquire);
+    const uint64_t r = gTapRing.readPos.load(std::memory_order_relaxed);
+    if (w <= r)
+        return 0;
+    const uint64_t avail = w - r;
+    const uint32_t toRead = (max_frames < avail) ? max_frames : (uint32_t)avail;
+    for (uint32_t i = 0; i < toRead; i++) {
+        dst[i] = gTapRing.samples[(r + i) & kTapMask];
+    }
+    gTapRing.readPos.store(r + toRead, std::memory_order_release);
+    return toRead;
+}
+
+int32_t rfmi_tap_sample_rate(void)
+{
+    return gTapRing.sampleRate.load(std::memory_order_acquire);
+}
+
+void rfmi_tap_clear(void)
+{
+    const uint64_t w = gTapRing.writePos.load(std::memory_order_acquire);
+    gTapRing.readPos.store(w, std::memory_order_release);
 }
 
 } // extern "C"

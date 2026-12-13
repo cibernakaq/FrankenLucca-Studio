@@ -39,33 +39,41 @@ class MidiFileBridgeTest {
     fun bridgeLoads1And7TrackPlansAndPreparesCorrectPayload() {
         val bridge = MidiFileBridge()
 
-        // 1-track SMF with explicit target T3
+        // 1-track SMF with explicit target T6
         val oneBytes = buildSampleSmfBytes(1)
         val onePlan = bridge.loadBytes("solo_lead.mid", oneBytes).getOrThrow()
         assertEquals(1, onePlan.sources.size)
-        bridge.updateTargetTrack(2)
+        bridge.updateTargetTrack(5)
         val onePrep = bridge.preparePayloadForFirmware()!!
         assertEquals(WorkstationSysEx.MIDI_STRAT_AUTO, onePrep.strat)
-        assertEquals(2, onePrep.targetTrack)
+        assertEquals(5, onePrep.targetTrack)
         assertArrayEquals(oneBytes, onePrep.bytes)
 
-        // 7-track SMF defaults to HYBRID_16CH (4 Synth + GM Bus) preserving all 7 tracks
+        // 7-track SMF fits 1:1 on NTRK=8 via AUTO_SMART without GM spillover
         val sevenBytes = buildSampleSmfBytes(7)
-        val sevenPlan = bridge.loadBytes("full_band.mid", sevenBytes).getOrThrow()
+        val sevenPlan = bridge.loadBytes("septet_band.mid", sevenBytes).getOrThrow()
         assertEquals(7, sevenPlan.sources.size)
-        assertEquals(MidiMappingStrategy.HYBRID_16CH, sevenPlan.strategy)
-        assertEquals(3, sevenPlan.gmBusCount())
+        assertEquals(MidiMappingStrategy.AUTO_SMART, sevenPlan.strategy)
+        assertEquals(0, sevenPlan.gmBusCount())
+        assertEquals(MidiTrackTarget.T7, sevenPlan.assignments.values.last())
+
+        // 10-track SMF defaults to HYBRID_16CH (8 Synth + 2 GM Bus) preserving all 10 tracks
+        val tenBytes = buildSampleSmfBytes(10)
+        val tenPlan = bridge.loadBytes("full_band.mid", tenBytes).getOrThrow()
+        assertEquals(10, tenPlan.sources.size)
+        assertEquals(MidiMappingStrategy.HYBRID_16CH, tenPlan.strategy)
+        assertEquals(2, tenPlan.gmBusCount())
         val hybridPrep = bridge.preparePayloadForFirmware()!!
         assertEquals(WorkstationSysEx.MIDI_STRAT_HYBRID_16CH, hybridPrep.strat)
         val parsedHybrid = SmfFile.parse(hybridPrep.bytes)
-        assertEquals(7, parsedHybrid.tracks.count { it.notes.isNotEmpty() })
+        assertEquals(10, parsedHybrid.tracks.count { it.notes.isNotEmpty() })
 
-        // Switching explicitly to AUTO_SMART folds 7 tracks to <= 4 tracks and sends EXACT4
+        // Switching explicitly to AUTO_SMART folds 10 tracks to <= 8 tracks and sends EXACT4/8
         bridge.updateStrategy(MidiMappingStrategy.AUTO_SMART)
-        val sevenPrep = bridge.preparePayloadForFirmware()!!
-        assertEquals(WorkstationSysEx.MIDI_STRAT_EXACT4, sevenPrep.strat)
-        val parsedSeven = SmfFile.parse(sevenPrep.bytes)
-        assertTrue(parsedSeven.tracks.count { it.notes.isNotEmpty() } <= 4)
+        val tenFoldPrep = bridge.preparePayloadForFirmware()!!
+        assertEquals(WorkstationSysEx.MIDI_STRAT_EXACT4, tenFoldPrep.strat)
+        val parsedFold = SmfFile.parse(tenFoldPrep.bytes)
+        assertTrue(parsedFold.tracks.count { it.notes.isNotEmpty() } <= MidiProjectMapper.NTRK)
 
         // Toggling assignGmEngines updates plan & prepared payload
         bridge.updateAssignGmEngines(false)

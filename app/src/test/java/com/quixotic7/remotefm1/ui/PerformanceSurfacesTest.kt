@@ -35,23 +35,26 @@ class PerformanceSurfacesTest {
     }
 
     @Test
-    fun hostKeybedModeAllFourModesPersistenceRoundtrip() {
-        assertEquals(4, HostKeybedMode.entries.size)
+    fun hostKeybedModeAllFiveModesPersistenceRoundtrip() {
+        assertEquals(5, HostKeybedMode.entries.size)
         assertEquals(HostKeybedMode.COMPACT_TEST, HostKeybedMode.DEFAULT)
         assertEquals("compact", HostKeybedMode.COMPACT_TEST.raw)
         assertEquals("dual8", HostKeybedMode.DUAL_ROW_8OCT.raw)
         assertEquals("pads4x4", HostKeybedMode.PERF_PADS_4X4.raw)
         assertEquals("skiff16", HostKeybedMode.STEP_STRIP_16.raw)
-        assertEquals(4, HostKeybedMode.entries.map { it.raw }.toSet().size)
-        assertEquals(4, HostKeybedMode.entries.map { it.label }.toSet().size)
+        assertEquals("xyz3d", HostKeybedMode.XYZ_3D.raw)
+        assertEquals(5, HostKeybedMode.entries.map { it.raw }.toSet().size)
+        assertEquals(5, HostKeybedMode.entries.map { it.label }.toSet().size)
 
         assertTrue(HostKeybedMode.COMPACT_TEST.isKeyboard)
         assertTrue(HostKeybedMode.DUAL_ROW_8OCT.isKeyboard)
         assertFalse(HostKeybedMode.PERF_PADS_4X4.isKeyboard)
         assertFalse(HostKeybedMode.STEP_STRIP_16.isKeyboard)
+        assertFalse(HostKeybedMode.XYZ_3D.isKeyboard)
 
         assertEquals(HostKeybedMode.PERF_PADS_4X4, HostKeybedMode.of(" PADS4X4 "))
         assertEquals(HostKeybedMode.STEP_STRIP_16, HostKeybedMode.of("skiff16"))
+        assertEquals(HostKeybedMode.XYZ_3D, HostKeybedMode.of(" XYZ3D "))
         assertEquals(HostKeybedMode.COMPACT_TEST, HostKeybedMode.of("unknown"))
         assertEquals(HostKeybedMode.COMPACT_TEST, HostKeybedMode.of(null))
 

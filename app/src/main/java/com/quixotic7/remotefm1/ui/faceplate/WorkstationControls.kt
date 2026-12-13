@@ -48,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -231,7 +232,7 @@ fun triggerResetTrack(
     sendSysEx: (ByteArray) -> Boolean = { feed.sysexToFirmware(it) },
     refreshTelem: () -> Unit = { feed.requestTelemRefresh(immediate = true) },
 ): ByteArray {
-    val trk = ui.activePart.coerceIn(0, 3)
+    val trk = ui.activePart.coerceIn(0, 7)
     val frame = WorkstationSysEx.resetTrack(trk)
     sendSysEx(frame)
     refreshTelem()
@@ -625,7 +626,7 @@ private fun WorkstationResetDialog(
     onDismiss: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val trkNum = ui.activePart.coerceIn(0, 3) + 1
+    val trkNum = ui.activePart.coerceIn(0, 7) + 1
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
@@ -1207,10 +1208,12 @@ fun WorkstationOledFlankRails(
                 }
                 Row(pillMod, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     RailStepperPill("PR−", "rail-preset-minus", "Previous preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PRST-", feed = feed) {
-                        feed.turn(PanelKnob.PRESETS, -1)
+                        feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
+                        feed.requestTelemRefresh(immediate = true)
                     }
                     RailStepperPill("PR+", "rail-preset-plus", "Next preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PRST+", feed = feed) {
-                        feed.turn(PanelKnob.PRESETS, 1)
+                        feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
+                        feed.requestTelemRefresh(immediate = true)
                     }
                 }
                 RailTogglePill(
@@ -1239,10 +1242,12 @@ fun WorkstationOledFlankRails(
                     feed.turn(PanelKnob.SELECT, 1)
                 }
                 RailStepperPill("PRST −", "rail-preset-minus", "Previous preset", theme, fontSize, pillMod, learnTargetId = "PRST-", feed = feed) {
-                    feed.turn(PanelKnob.PRESETS, -1)
+                    feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
+                    feed.requestTelemRefresh(immediate = true)
                 }
                 RailStepperPill("PRST +", "rail-preset-plus", "Next preset", theme, fontSize, pillMod, learnTargetId = "PRST+", feed = feed) {
-                    feed.turn(PanelKnob.PRESETS, 1)
+                    feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
+                    feed.requestTelemRefresh(immediate = true)
                 }
                 RailTogglePill(
                     label = "STEP-1",
@@ -2296,7 +2301,8 @@ fun WorkstationEngineSwitcher(
     }
 }
 
-/** Direct Part Select strip (`T1`, `T2`, `T3`, `T4`) emitting `WorkstationSysEx.partSelect(0..3)`. */
+/** Direct Part Select strip (`T1..T4` or banked `T1..T4 | T5..T8` when `NTRK > 4`) emitting `WorkstationSysEx.partSelect` and long-press `op 87 ns=4` enable toggle. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WorkstationPartStrip(
     rects: List<PRect>,
@@ -2305,43 +2311,90 @@ fun WorkstationPartStrip(
     feed: PanelFeed,
     ui: FaceplateUi,
 ) {
+    if (rects.isEmpty()) return
     val haptic = LocalHapticFeedback.current
-    for (part in 0 until 4) {
-        val raw = rects.getOrNull(part) ?: continue
-        val r = m.rect(raw)
-        val active = ui.selectedPart == part
-        val radius = min(10f * m.s, r.h * 0.24f)
-        val font = max(8.5f, min(12f * m.s, r.h * 0.32f))
+    val trkCount = ui.trackCount.coerceIn(1, 8)
+    if (trkCount <= 4) {
+        for (part in 0 until trkCount) {
+            val raw = rects.getOrNull(part) ?: continue
+            val r = m.rect(raw)
+            val radius = min(10f * m.s, r.h * 0.24f)
+            val font = max(8.5f, min(12f * m.s, r.h * 0.32f))
+            WorkstationPartPill(
+                part = part,
+                modifier = Modifier.place(r),
+                radius = radius,
+                fontSize = font,
+                dropPx = 3f * m.s,
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                onHaptic = { haptic.performHapticFeedback(it) },
+            )
+        }
+        return
+    }
+
+    var bank by remember { mutableIntStateOf(if (ui.selectedPart >= 4) 1 else 0) }
+    LaunchedEffect(ui.selectedPart) {
+        val targetBank = if (ui.selectedPart in 4..7) 1 else if (ui.selectedPart in 0..3) 0 else bank
+        if (targetBank != bank) bank = targetBank
+    }
+
+    val minX = rects.minOf { it.x }
+    val minY = rects.minOf { it.y }
+    val maxX = rects.maxOf { it.x + it.w }
+    val maxY = rects.maxOf { it.y + it.h }
+    val unionRect = m.rect(PRect(minX, minY, maxX - minX, maxY - minY))
+    val gapDp = max(2f, 2.8f * m.s).dp
+    val radius = min(10f * m.s, unionRect.h * 0.24f)
+    val font = max(8f, min(11.5f * m.s, unionRect.h * 0.30f))
+
+    Row(
+        Modifier
+            .place(unionRect)
+            .testTag("part-strip-banked"),
+        horizontalArrangement = Arrangement.spacedBy(gapDp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (slot in 0 until 4) {
+            val part = bank * 4 + slot
+            if (part < trkCount) {
+                WorkstationPartPill(
+                    part = part,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    radius = radius,
+                    fontSize = font,
+                    dropPx = 3f * m.s,
+                    theme = theme,
+                    feed = feed,
+                    ui = ui,
+                    onHaptic = { haptic.performHapticFeedback(it) },
+                )
+            } else {
+                Spacer(Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+        val bankFont = max(6.5f, min(8.8f * m.s, unionRect.h * 0.21f))
+        val interaction = remember { MutableInteractionSource() }
         Box(
             Modifier
-                .place(r)
-                .testTag("part-t${part + 1}")
-                .semantics { contentDescription = "Select part T${part + 1}"; role = Role.Tab }
-                .pointerInput(part, feed, ui) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        if (feed.learnActive) {
-                            feed.learn.pick("T${part + 1}")
-                            return@awaitEachGesture
-                        }
-                        ui.optimisticPartSelect(part)
-                        feed.sysexToFirmware(WorkstationSysEx.partSelect(part))
-                        feed.requestTelemRefresh(immediate = true)
-                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        while (true) {
-                            val ev = awaitPointerEvent(PointerEventPass.Main)
-                            val c = ev.changes.firstOrNull { it.id == down.id }
-                            if (c == null || !c.pressed) break
-                            c.consume()
-                        }
-                    }
+                .weight(0.76f)
+                .fillMaxHeight()
+                .testTag("part-bank-toggle")
+                .semantics {
+                    contentDescription = if (bank == 0) "Switch track bank to T5 to T8" else "Switch track bank to T1 to T4"
+                    role = Role.Button
+                }
+                .clickable(interactionSource = interaction, indication = null) {
+                    bank = if (bank == 0) 1 else 0
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 },
             contentAlignment = Alignment.Center,
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 capFace(
-                    face = if (active) theme.hi.color else theme.key.color,
+                    face = lerp(theme.key.color, theme.lo.color, 0.22f),
                     hi = theme.hi.color,
                     lo = theme.lo.color,
                     radius = radius * density,
@@ -2349,21 +2402,154 @@ fun WorkstationPartStrip(
                     dy = 0f,
                 )
             }
-            BasicText(
-                "T${part + 1}",
-                Modifier.padding(horizontal = 2.dp),
-                style = TextStyle(
-                    fontFamily = RfmFonts.hardware,
-                    fontSize = dsp(font),
-                    letterSpacing = dsp(font * 0.05f),
-                    color = if (active) theme.led.color else theme.keyText.color,
-                    textAlign = TextAlign.Center,
-                ),
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(font)),
-            )
-            LearnOutline("T${part + 1}", radius, theme, feed.learn)
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 2.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.SpaceEvenly,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val b0Color = if (bank == 0) theme.led.color else theme.keyText.color.copy(alpha = 0.42f)
+                val b1Color = if (bank == 1) theme.led.color else theme.keyText.color.copy(alpha = 0.42f)
+                BasicText(
+                    "1-4",
+                    style = TextStyle(
+                        fontFamily = RfmFonts.hardware,
+                        fontSize = dsp(bankFont),
+                        fontWeight = if (bank == 0) FontWeight.Bold else FontWeight.Medium,
+                        color = b0Color,
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                )
+                BasicText(
+                    "5-8",
+                    style = TextStyle(
+                        fontFamily = RfmFonts.hardware,
+                        fontSize = dsp(bankFont),
+                        fontWeight = if (bank == 1) FontWeight.Bold else FontWeight.Medium,
+                        color = b1Color,
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                )
+            }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WorkstationPartPill(
+    part: Int,
+    modifier: Modifier,
+    radius: Float,
+    fontSize: Float,
+    dropPx: Float,
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    onHaptic: (HapticFeedbackType) -> Unit,
+) {
+    val active = ui.selectedPart == part
+    val disabled = ui.isTrackDisabled(part)
+    val interaction = remember { MutableInteractionSource() }
+    val faceColor = when {
+        active && disabled -> lerp(theme.hi.color, theme.key.color, 0.45f)
+        active -> theme.hi.color
+        disabled -> theme.key.color.copy(alpha = 0.56f)
+        else -> theme.key.color
+    }
+    val labelColor = when {
+        active && disabled -> theme.led.color.copy(alpha = 0.65f)
+        active -> theme.led.color
+        disabled -> theme.keyText.color.copy(alpha = 0.44f)
+        else -> theme.keyText.color
+    }
+    Box(
+        modifier
+            .testTag("part-t${part + 1}")
+            .semantics {
+                contentDescription = if (disabled) "Select part T${part + 1} (disabled)" else "Select part T${part + 1}"
+                role = Role.Tab
+                selected = active
+            }
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = {
+                    if (feed.learnActive) {
+                        feed.learn.pick("T${part + 1}")
+                        return@combinedClickable
+                    }
+                    ui.optimisticPartSelect(part)
+                    feed.sysexToFirmware(WorkstationSysEx.partSelect(part))
+                    feed.requestTelemRefresh(immediate = true)
+                    onHaptic(HapticFeedbackType.SegmentTick)
+                },
+                onLongClick = {
+                    if (feed.learnActive) return@combinedClickable
+                    val n = ui.trackCount.coerceIn(1, 8)
+                    val fullMask = (1 shl n) - 1
+                    val activeMaskBefore = fullMask and ui.partsOffMask.inv()
+                    val turningOff = (ui.partsOffMask and (1 shl part)) == 0
+                    val isLastActive = turningOff && activeMaskBefore == (1 shl part)
+                    if (!isLastActive) {
+                        ui.partsOffMask = ui.partsOffMask xor (1 shl part)
+                    }
+                    feed.sysexToFirmware(WorkstationSysEx.setTrackEnabled(part, WorkstationSysEx.TRACK_MODE_TOGGLE))
+                    feed.requestTelemRefresh(immediate = true)
+                    onHaptic(HapticFeedbackType.LongPress)
+                    feed.toast.show(
+                        when {
+                            isLastActive -> "At least 1 track must stay ON"
+                            turningOff -> "T${part + 1} OFF (0% DSP)"
+                            else -> "T${part + 1} ON"
+                        },
+                        ToastCenter.Tone.NEUTRAL,
+                        1.4,
+                    )
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            capFace(
+                face = faceColor,
+                hi = theme.hi.color,
+                lo = theme.lo.color,
+                radius = radius * density,
+                drop = dropPx * density,
+                dy = 0f,
+            )
+            val dotRadius = max(1.6f, min(2.4f, size.minDimension * 0.08f))
+            val dotCenter = Offset(size.width - dotRadius * 2.3f, dotRadius * 2.3f)
+            if (disabled) {
+                drawCircle(
+                    color = Color(0xFF9C5E4E).copy(alpha = 0.72f),
+                    radius = dotRadius,
+                    center = dotCenter,
+                )
+            } else if (ui.trackCount > 4) {
+                drawCircle(
+                    color = Color(0xFF42D68A).copy(alpha = if (active) 0.95f else 0.65f),
+                    radius = dotRadius,
+                    center = dotCenter,
+                )
+            }
+        }
+        BasicText(
+            "T${part + 1}",
+            Modifier.padding(horizontal = 2.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(fontSize),
+                letterSpacing = dsp(fontSize * 0.05f),
+                color = labelColor,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(fontSize)),
+        )
+        LearnOutline("T${part + 1}", radius, theme, feed.learn)
     }
 }
 

@@ -63,13 +63,14 @@ class LaunchkeyEncoderBridge(
     var selectedCat2Index: Int = 0
     val cat2Order: List<Cat2?> = listOf(null) + Cat2.entries.filter { it != Cat2.NONE }
     var activeTrack: Int = 0
+    var trackCount: Int = 8
 
     fun currentCat2(): Cat2? = cat2Order.getOrElse(selectedCat2Index) { null }
 
     fun currentCat2Label(): String = currentCat2()?.label ?: "ALL"
 
     fun syncTrack(track: Int) {
-        activeTrack = track.coerceIn(0, 3)
+        activeTrack = track.coerceIn(0, 7)
     }
 
     fun syncMacro(macroIndex: Int, value: Int) {
@@ -115,7 +116,8 @@ class LaunchkeyEncoderBridge(
             browseAccumulators[slot] = 0
             return when (knobIndex) {
                 4 -> {
-                    activeTrack = ((activeTrack + step) % 4 + 4) % 4
+                    val tc = trackCount.coerceIn(1, 8)
+                    activeTrack = ((activeTrack + step) % tc + tc) % tc
                     listOf(LaunchkeyEncoderAction.SelectTrack(activeTrack))
                 }
                 5 -> {
@@ -182,7 +184,7 @@ class LaunchkeyEncoderBridge(
                 if (index !in 0..7) return null
                 if ((shiftHeld || bank == LaunchkeyEncoderBank.BROWSE) && index in 4..7) {
                     when (index) {
-                        4 -> LaunchkeyEncoderAction.ShowOledTemp("TRACK", "T${activeTrack.coerceIn(0, 3) + 1}")
+                        4 -> LaunchkeyEncoderAction.ShowOledTemp("TRACK", "T${activeTrack.coerceIn(0, 7) + 1}")
                         5 -> LaunchkeyEncoderAction.ShowOledTemp("CATEGORY", categoryLabel.ifBlank { currentCat2Label() })
                         6 -> LaunchkeyEncoderAction.ShowOledTemp("ENGINE", engineLabel.ifBlank { "ALL" })
                         7 -> LaunchkeyEncoderAction.ShowOledTemp("PRESET", presetLabel.ifBlank { "BROWSE" })
@@ -224,7 +226,8 @@ class LaunchkeyEncoderBridge(
                     browserOpen -> listOf(LaunchkeyEncoderAction.StepPreset(dir))
                     shiftHeld -> listOf(LaunchkeyEncoderAction.StepEngine(dir))
                     else -> {
-                        activeTrack = ((activeTrack + dir) % 4 + 4) % 4
+                        val tc = trackCount.coerceIn(1, 8)
+                        activeTrack = ((activeTrack + dir) % tc + tc) % tc
                         listOf(LaunchkeyEncoderAction.SelectTrack(activeTrack))
                     }
                 }
@@ -258,7 +261,7 @@ class LaunchkeyEncoderBridge(
 
     /** Formats a human-friendly 2-line OLED preview pair for a [CatalogPreset]. */
     fun formatBrowseOled(preset: CatalogPreset): Pair<String, String> {
-        val line1 = LaunchkeyProfile.sanitizeOledAscii("T${activeTrack.coerceIn(0, 3) + 1} #${preset.engineId} ${preset.engineName}")
+        val line1 = LaunchkeyProfile.sanitizeOledAscii("T${activeTrack.coerceIn(0, 7) + 1} #${preset.engineId} ${preset.engineName}")
         val line2 = LaunchkeyProfile.sanitizeOledAscii(preset.name)
         return line1 to line2
     }

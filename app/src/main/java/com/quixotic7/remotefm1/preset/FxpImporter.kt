@@ -260,7 +260,7 @@ data class SurgeWavetableEntry(
      * SysEx frames matching `editor_crv.c` (`ed_crv_v250_op83`) byte-for-byte.
      */
     fun toEdCrvOp83Transfer(track: Int = 0, targetSlot: Int = scene * 3 + osc): EdCrvOp83Transfer {
-        val safeTrk = track.coerceIn(0, 3)
+        val safeTrk = track.coerceIn(0, 7)
         val safeScene = scene.coerceIn(0, 1)
         val safeOsc = osc.coerceIn(0, 2)
         val streamBuf = ByteArray(28 + vawtBytes.size)
@@ -415,7 +415,7 @@ data class ImportedSurgePatch(
     fun ulp2SysExFrames(track: Int = 0, importToLib: Boolean = false): List<ByteArray> =
         FxpImporter.buildOp83StreamFrames(
             kind = if (importToLib) FxpImporter.OP83_KIND_ULP2_IMPORT_MEM else FxpImporter.OP83_KIND_ULP2_APPLY,
-            arg0 = track.coerceIn(0, 3),
+            arg0 = track.coerceIn(0, 7),
             payload = ulp2Bytes,
             label = meta.name,
         )
@@ -2228,7 +2228,7 @@ class FxpImporter(
                 WorkstationSysEx.CMD_C,
                 OP_ED_CRV_PRESET_STREAM.toByte(),
                 OP83_SUB_BIND_HASH.toByte(),
-                (track and 3).toByte(),
+                (track and 7).toByte(),
                 (scene and 1).toByte(),
                 (osc and 3).toByte(),
                 (h and 0x7FL).toByte(),

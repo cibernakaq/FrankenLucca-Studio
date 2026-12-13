@@ -12,9 +12,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,7 +78,9 @@ import com.quixotic7.remotefm1.ui.theme.Rgb
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.color
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -556,13 +561,13 @@ object Pads4x4Spec {
         edCrvFrame(
             SYSEX_OP_WAYPOINTS,
             if (save) WP_ACT_SAVE_FAV else WP_ACT_RECALL_FAV,
-            trk.coerceIn(0, 3),
+            trk.coerceIn(0, 7),
             slot.coerceIn(0, 7),
         )
 
     /** Encodes `ED_CRV op 108` Waypoints corner jump (`act=1`) or corner capture (`act=2`). */
     fun waypointsCornerSysEx(trk: Int, corner: Int, capture: Boolean = false): ByteArray {
-        val t = trk.coerceIn(0, 3)
+        val t = trk.coerceIn(0, 7)
         val c = corner.coerceIn(0, 3)
         return if (capture) {
             edCrvFrame(SYSEX_OP_WAYPOINTS, WP_ACT_CAPTURE, t, c)
@@ -578,7 +583,7 @@ object Pads4x4Spec {
         edCrvFrame(
             SYSEX_OP_WAYPOINTS,
             WP_ACT_SET_ORBIT,
-            trk.coerceIn(0, 3),
+            trk.coerceIn(0, 7),
             if (orbitOn) 1 else 0,
             rate.coerceIn(0, 127),
             amt.coerceIn(0, 100),
@@ -805,7 +810,7 @@ fun WorkstationBottomSurface(
                 h = h,
                 stepNumbers = ui.stepNumbers,
                 mode = mode,
-                activePart = ui.activePart.coerceIn(0, 3),
+                activePart = ui.activePart.coerceIn(0, 7),
                 visibleNaturalsPerRow = visibleNaturalsPerRow,
                 onZoomChange = onZoomChange,
                 keybedTheme = keybedTheme,
@@ -834,6 +839,7 @@ fun WorkstationBottomSurface(
                 modifier = modifier,
             )
         }
+        else -> Unit
     }
 }
 
@@ -998,7 +1004,7 @@ fun Pads4x4View(
                 if (action.save) saveArmed = false
             }
             is Pads4x4Spec.PadAction.WaypointsFav -> {
-                val trk = ui.activePart.coerceIn(0, 3)
+                val trk = ui.activePart.coerceIn(0, 7)
                 feed.sysexToFirmware(Pads4x4Spec.waypointsFavSysEx(trk, action.slot, action.save))
                 feed.midiToFirmware(Pads4x4Spec.sceneCcBytes(action.slot, if (action.save) 127 else 64, trk))
                 flashPadTick[padIdx] = System.currentTimeMillis()
@@ -1007,7 +1013,7 @@ fun Pads4x4View(
                 if (action.save) saveArmed = false
             }
             is Pads4x4Spec.PadAction.WaypointsCorner -> {
-                val trk = ui.activePart.coerceIn(0, 3)
+                val trk = ui.activePart.coerceIn(0, 7)
                 feed.sysexToFirmware(Pads4x4Spec.waypointsCornerSysEx(trk, action.corner, action.capture))
                 flashPadTick[padIdx] = System.currentTimeMillis()
                 val cornerName = listOf("A", "B", "C", "D")[action.corner.coerceIn(0, 3)]
@@ -1019,7 +1025,7 @@ fun Pads4x4View(
                 if (action.capture) saveArmed = false
             }
             is Pads4x4Spec.PadAction.WaypointsOrbit -> {
-                val trk = ui.activePart.coerceIn(0, 3)
+                val trk = ui.activePart.coerceIn(0, 7)
                 feed.sysexToFirmware(Pads4x4Spec.waypointsOrbitSysEx(trk, action.orbitOn, action.shape))
                 flashPadTick[padIdx] = System.currentTimeMillis()
             }
@@ -1348,7 +1354,7 @@ private fun PadsHeaderBar(
             }
             Pads4x4SubMode.ARP_SNAPS, Pads4x4SubMode.WAYPOINTS -> {
                 SurfaceBadgePill(
-                    text = "T${activePart.coerceIn(0, 3) + 1}",
+                    text = "T${activePart.coerceIn(0, 7) + 1}",
                     theme = theme,
                     fontSize = f,
                     tag = "pads-track-badge",
@@ -1502,6 +1508,7 @@ private fun DrawScope.drawRgbPad(
 
 // ---------------------------------------------------------------- Compose UI: 16-Step Skiff
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StepStrip16View(
     theme: Theme,
@@ -1515,8 +1522,10 @@ fun StepStrip16View(
     var page by remember { mutableIntStateOf(0) }
     var triggerMode by remember { mutableStateOf(SkiffTriggerMode.STEP) }
     var lastSelectedStep by remember { mutableIntStateOf(-1) }
+    var pLockStepIndex by remember { mutableStateOf<Int?>(null) }
     val pointerSteps = remember { HashMap<PointerId, Int>() }
     val pressedSteps = remember { mutableStateMapOf<Int, Int>() }
+    val scope = rememberCoroutineScope()
 
     val g = remember(w, h) { StepStrip16Geometry(PSize(w, h)) }
     val kp = remember(keybedTheme, theme) { keybedTheme.paletteFor(theme) }
@@ -1524,6 +1533,7 @@ fun StepStrip16View(
     val haptic = LocalHapticFeedback.current
     val curGeo by rememberUpdatedState(g)
     val curMode by rememberUpdatedState(triggerMode)
+    val curPage by rememberUpdatedState(page)
 
     fun triggerStepDown(step: Int, vel: Int, mode: SkiffTriggerMode) {
         val hwKey = StepStripSpec.hwKeyIndexForStep(step)
@@ -1535,7 +1545,7 @@ fun StepStrip16View(
                 if (feed.host != null) {
                     feed.key(hwKey, true, vel)
                 } else {
-                    feed.midiToFirmware(MidiNoteUtil.noteOnBytes(midi, vel, ui.activePart.coerceIn(0, 3)))
+                    feed.midiToFirmware(MidiNoteUtil.noteOnBytes(midi, vel, ui.activePart.coerceIn(0, 7)))
                 }
             }
             SkiffTriggerMode.TOUCH -> {
@@ -1549,7 +1559,7 @@ fun StepStrip16View(
                 }
             }
             SkiffTriggerMode.MIDI -> {
-                feed.midiToFirmware(MidiNoteUtil.noteOnBytes(midi, vel, ui.activePart.coerceIn(0, 3)))
+                feed.midiToFirmware(MidiNoteUtil.noteOnBytes(midi, vel, ui.activePart.coerceIn(0, 7)))
             }
         }
     }
@@ -1563,7 +1573,7 @@ fun StepStrip16View(
                 if (feed.host != null) {
                     feed.key(hwKey, false)
                 } else {
-                    feed.midiToFirmware(MidiNoteUtil.noteOffBytes(midi, ui.activePart.coerceIn(0, 3)))
+                    feed.midiToFirmware(MidiNoteUtil.noteOffBytes(midi, ui.activePart.coerceIn(0, 7)))
                 }
             }
             SkiffTriggerMode.TOUCH -> {
@@ -1577,7 +1587,7 @@ fun StepStrip16View(
                 }
             }
             SkiffTriggerMode.MIDI -> {
-                feed.midiToFirmware(MidiNoteUtil.noteOffBytes(midi, ui.activePart.coerceIn(0, 3)))
+                feed.midiToFirmware(MidiNoteUtil.noteOffBytes(midi, ui.activePart.coerceIn(0, 7)))
             }
         }
     }
@@ -1641,51 +1651,133 @@ fun StepStrip16View(
             },
         )
 
-        // Touch surface over the 16 step pads
-        Box(
-            Modifier
-                .place(g.stripRect)
-                .testTag("skiff-strip")
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val gg = curGeo
-                            val md = curMode
-                            for (c in ev.changes) {
-                                val px = c.position.x / density + gg.stripRect.x
-                                val py = c.position.y / density + gg.stripRect.y
-                                val id = c.id
-                                if (c.pressed && !c.previousPressed) {
-                                    if (feed.learnActive) continue
-                                    val cell = gg.stepNear(px, py) ?: continue
-                                    val vel = if (feed.expressiveVelocity) gg.velocityFor(cell, py) else 104
-                                    pointerSteps[id] = cell.stepIndex
-                                    triggerStepDown(cell.stepIndex, vel, md)
-                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                    c.consume()
-                                } else if (c.pressed) {
-                                    val cell = gg.stepNear(px, py) ?: continue
-                                    val old = pointerSteps[id]
-                                    if (old != null && old != cell.stepIndex) {
+        // Touch surface over the 16 step pads (combinedClickable in STEP mode; expressive pointerInput in TOUCH/MIDI)
+        if (triggerMode == SkiffTriggerMode.STEP) {
+            Box(
+                Modifier
+                    .place(g.stripRect)
+                    .testTag("skiff-strip"),
+            ) {
+                for (cell in g.steps) {
+                    val localRect = PRect(
+                        x = cell.rect.x - g.stripRect.x,
+                        y = cell.rect.y - g.stripRect.y,
+                        w = cell.rect.w,
+                        h = cell.rect.h,
+                    )
+                    val absStep = StepStripSpec.displayStepNumber(cell.stepIndex, page) - 1
+                    Box(
+                        Modifier
+                            .place(localRect)
+                            .combinedClickable(
+                                interactionSource = remember(cell.stepIndex) { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    if (!feed.learnActive) {
+                                        triggerStepDown(cell.stepIndex, 104, SkiffTriggerMode.STEP)
+                                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        scope.launch {
+                                            delay(30L)
+                                            triggerStepUp(cell.stepIndex, SkiffTriggerMode.STEP)
+                                        }
+                                    }
+                                },
+                                onLongClick = {
+                                    if (!feed.learnActive) {
+                                        lastSelectedStep = cell.stepIndex
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        pLockStepIndex = absStep
+                                    }
+                                },
+                            )
+                            .testTag("skiff-step-${cell.stepIndex + 1}")
+                            .semantics {
+                                contentDescription = "Step ${absStep + 1}, tap to toggle or long-press for P-Lock"
+                                role = Role.Button
+                            },
+                    )
+                }
+            }
+        } else {
+            Box(
+                Modifier
+                    .place(g.stripRect)
+                    .testTag("skiff-strip")
+                    .pointerInput(Unit) {
+                        var longPressJob: Job? = null
+                        awaitPointerEventScope {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val gg = curGeo
+                                val md = curMode
+                                val pg = curPage
+                                for (c in ev.changes) {
+                                    val px = c.position.x / density + gg.stripRect.x
+                                    val py = c.position.y / density + gg.stripRect.y
+                                    val id = c.id
+                                    if (c.pressed && !c.previousPressed) {
+                                        if (feed.learnActive) continue
+                                        val cell = gg.stepNear(px, py) ?: continue
                                         val vel = if (feed.expressiveVelocity) gg.velocityFor(cell, py) else 104
                                         pointerSteps[id] = cell.stepIndex
-                                        triggerStepUp(old, md)
                                         triggerStepDown(cell.stepIndex, vel, md)
                                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        longPressJob?.cancel()
+                                        val targetCell = cell
+                                        longPressJob = scope.launch {
+                                            delay(viewConfiguration.longPressTimeoutMillis)
+                                            if (pointerSteps[id] == targetCell.stepIndex) {
+                                                pointerSteps.remove(id)
+                                                triggerStepUp(targetCell.stepIndex, md)
+                                                lastSelectedStep = targetCell.stepIndex
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                pLockStepIndex = StepStripSpec.displayStepNumber(targetCell.stepIndex, pg) - 1
+                                            }
+                                        }
+                                        c.consume()
+                                    } else if (c.pressed) {
+                                        val cell = gg.stepNear(px, py) ?: continue
+                                        val old = pointerSteps[id]
+                                        if (old != null && old != cell.stepIndex) {
+                                            longPressJob?.cancel()
+                                            longPressJob = null
+                                            val vel = if (feed.expressiveVelocity) gg.velocityFor(cell, py) else 104
+                                            pointerSteps[id] = cell.stepIndex
+                                            triggerStepUp(old, md)
+                                            triggerStepDown(cell.stepIndex, vel, md)
+                                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        }
+                                        c.consume()
+                                    } else if (!c.pressed && c.previousPressed) {
+                                        longPressJob?.cancel()
+                                        longPressJob = null
+                                        pointerSteps.remove(id)?.let { step ->
+                                            triggerStepUp(step, md)
+                                        }
+                                        c.consume()
                                     }
-                                    c.consume()
-                                } else if (!c.pressed && c.previousPressed) {
-                                    pointerSteps.remove(id)?.let { step ->
-                                        triggerStepUp(step, md)
-                                    }
-                                    c.consume()
                                 }
                             }
                         }
-                    }
+                    },
+            )
+        }
+
+        val activePLockStep = pLockStepIndex
+        if (activePLockStep != null) {
+            StepPLockOverlay(
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                initialStepIndex = activePLockStep,
+                onStepIndexChanged = { nextIdx ->
+                    page = (nextIdx / StepStripSpec.STEP_COUNT).coerceIn(0, StepStripSpec.PAGE_COUNT - 1)
+                    lastSelectedStep = nextIdx % StepStripSpec.STEP_COUNT
+                    pLockStepIndex = nextIdx
                 },
-        )
+                onDismiss = { pLockStepIndex = null },
+            )
+        }
     }
 }
 

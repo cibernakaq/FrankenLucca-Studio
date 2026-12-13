@@ -183,7 +183,7 @@ class ModMatrixTest {
             amt = -250,
             bypass = true,
         )
-        assertEquals(3, clampedReq[7].toInt())
+        assertEquals(7, clampedReq[7].toInt())
         assertEquals(39, clampedReq[8].toInt())
         assertEquals(4, clampedReq[11].toInt())
         assertEquals(0, clampedReq[12].toInt())
@@ -232,7 +232,7 @@ class ModMatrixTest {
 
         // Malformed guards
         assertNull(parseWorkstationSysExReply(frame0.copyOf(frame0.size - 1)))
-        assertNull(parseWorkstationSysExReply(frame0.copyOf().also { it[7] = 4 })) // trk=4 invalid
+        assertNull(parseWorkstationSysExReply(frame0.copyOf().also { it[7] = 8 })) // trk=8 invalid
         assertNull(parseWorkstationSysExReply(frame0.copyOf().also { it[8] = 40 })) // start=40 invalid
         assertNull(parseWorkstationSysExReply(frame0.copyOf().also { it[8] = 25 })) // 25+20 > 40 invalid
         assertNull(parseWorkstationSysExReply(frame0.copyOf().also { it[10] = 0x80.toByte() })) // non-7-bit
@@ -241,12 +241,12 @@ class ModMatrixTest {
         val badWrite = buildOp115WriteSlotReply(0, ModMatrixSlot(0), 0)
         assertNull(parseWorkstationSysExReply(badWrite.copyOf(17)))
         assertNull(parseWorkstationSysExReply(badWrite.copyOf().also { it[8] = 40 }))
-        assertNull(parseWorkstationSysExReply(badWrite.copyOf().also { it[7] = 5 }))
+        assertNull(parseWorkstationSysExReply(badWrite.copyOf().also { it[7] = 8 }))
 
         val badClear = buildOp115ClearReply(0, 0)
         assertNull(parseWorkstationSysExReply(badClear.copyOf(9)))
         assertNull(parseWorkstationSysExReply(badClear.copyOf().also { it[6] = 3 })) // unknown subop
-        assertNull(parseWorkstationSysExReply(badClear.copyOf().also { it[7] = 4 })) // invalid trk
+        assertNull(parseWorkstationSysExReply(badClear.copyOf().also { it[7] = 8 })) // invalid trk
     }
 
     @Test

@@ -61,6 +61,9 @@ target_sources(rfmcore PRIVATE ${R}/RFMFileApi.cpp ${R}/android/rfm_folder_jni.c
 # (ain1, RemoteFM1IOS c47ac4f) the audio input: an Oboe input stream into the engine's input ring
 target_sources(rfmcore PRIVATE ${R}/RFMOboeInput.cpp)
 
+# (T3-A) Audio-to-MIDI pYIN monophonic tracker + separate JNI bridge
+target_sources(rfmcore PRIVATE ${R}/AudioToMidiPyin.cpp ${R}/rfm_audio_midi_jni.cpp)
+
 # (Wave 2B) User DSP .wasm sandbox (UserDspWasm.cpp, wasm3) + ARM64 NEON neural preamp (RtNeuralInsert.cpp) + JNI
 target_sources(rfmcore PRIVATE ${R}/UserDspWasm.cpp ${R}/RtNeuralInsert.cpp ${R}/rfm_v100_jni.cpp)
 

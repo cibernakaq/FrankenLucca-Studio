@@ -455,7 +455,7 @@ fun DualKeybedView(
     modifier: Modifier = Modifier,
     ui: FaceplateUi? = LocalFaceplateUi.current,
 ) {
-    val ch = activePart.coerceIn(0, 3)
+    val ch = activePart.coerceIn(0, 7)
     var compactOctShift by remember { mutableIntStateOf(0) }
     var holdEnabled by remember { mutableStateOf(false) }
     var panOffset by remember(mode, visibleNaturalsPerRow) { mutableFloatStateOf(-1f) }
