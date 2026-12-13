@@ -183,7 +183,8 @@ private fun MainSheet(a: AppUi) {
             SheetSectionTitle("Performance & Routing", top = 16)
             SheetList {
                 val catalogCount = a.model.presetCatalog.presets.collectAsState().value.size
-                SheetRow("Preset & Surge Browser", value = "$catalogCount presets · 70 engines · .fxp", tag = "row-preset-browser") {
+                val engineCount = a.model.presetCatalog.engines.collectAsState().value.size.takeIf { it > 0 } ?: 69
+                SheetRow("Preset & Surge Browser", value = "$catalogCount presets · $engineCount engines · .fxp", tag = "row-preset-browser") {
                     a.ui.presetBrowserPackExpanded = false
                     a.ui.presetBrowserOpen = true
                     a.closeSheet()

@@ -327,6 +327,10 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     /** Runs the Core C 3-tier 32-voice DSP stress benchmark (0=Quick, 1=Detailed, 2=Maximum) and returns JSON. */
     fun runStressBenchmark(tier: Int): String = nativeStressBenchRun(handle, tier.coerceIn(0, 2))
 
+    /** Lock-free RAVE-AI latent vector injection into native core (`fl_rave_inject_latent`). */
+    fun injectRaveLatent(track: Int, latent: FloatArray): Boolean =
+        nativeRaveInjectLatent(handle, track.coerceIn(0, 7), latent)
+
     override fun close() {
         if (handle != 0L) {
             nativeDestroy(handle)
@@ -460,6 +464,7 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeUserDspStatus(h: Long): String
         @JvmStatic private external fun nativeNeuralSet(h: Long, model: Int, drive01: Float, bias01: Float)
         @JvmStatic private external fun nativeStressBenchRun(h: Long, tier: Int): String
+        @JvmStatic private external fun nativeRaveInjectLatent(h: Long, track: Int, latent: FloatArray): Boolean
     }
 }
 

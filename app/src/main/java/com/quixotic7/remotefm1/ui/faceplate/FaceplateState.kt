@@ -895,9 +895,15 @@ object WorkstationSysEx {
     const val CMD_VAPRO: Byte = 0x6A // (op 106)
     /** ED_CRV op 86 (`0x56`): persistent Favorites query/set/toggle across all NENGINES + external hashes. */
     const val CMD_FAV_SYNC: Byte = 0x56
-    /** ED_CRV op 87 (`0x57`): multiplexer (ns=4 track config & per-track enable/disable). */
+    /** ED_CRV op 87 (`0x57`): multiplexer (ns=2 GEN LAB, ns=4 track config & per-track enable/disable). */
     const val CMD_META_NLOCK: Byte = 0x57
+    const val OP87_NS_GEN_LAB = 2
     const val OP87_NS_TRACK_CFG = 4
+    const val ED_SET: Byte = 0x03
+    const val SCOPE_TRACK = 0
+    const val P_E0 = 106
+    const val P_E1 = 107
+    const val P_E2 = 108
     const val TRACK_MODE_ON = 0
     const val TRACK_MODE_OFF = 1
     const val TRACK_MODE_TOGGLE = 2
@@ -905,6 +911,7 @@ object WorkstationSysEx {
     const val SUBOP_FAV_EXTERNAL_HASH = 1
 
     const val NEURAL_ENGINE_ID = 67
+    const val RAVE_ENGINE_ID = 84
     const val SUBOP_VOCODER_QUERY = 0
     const val SUBOP_VOCODER_LOAD_FILE = 1
     const val SUBOP_VOCODER_MIC_TOGGLE = 2
@@ -1881,6 +1888,92 @@ object WorkstationSysEx {
         )
     }
 
+    /** `ED_SET` (`0x03`) per-track parameter write (`scope=0`, 14-bit signed offset `+8192`). */
+    fun trackParamSet(paramId: Int, value: Int): ByteArray {
+        val v14 = value.coerceIn(-8192, 8191) + 8192
+        return byteArrayOf(
+            SYSEX_START,
+            ID_NON_COMMERCIAL,
+            HDR_F,
+            HDR_L,
+            ED_SET,
+            SCOPE_TRACK.toByte(),
+            (paramId and 0x7F).toByte(),
+            (v14 and 0x7F).toByte(),
+            ((v14 ushr 7) and 0x7F).toByte(),
+            SYSEX_END,
+        )
+    }
+
+    /** `ED_CRV op 87 ns=2 sub=2`: Select GEN LAB mode (`0..17`) and optional params `[p1, p2, p3, seed]`, building preview. */
+    fun genLabSetMode(
+        trk: Int,
+        mode: Int,
+        p1: Int? = null,
+        p2: Int? = null,
+        p3: Int? = null,
+        seed: Int? = null,
+    ): ByteArray {
+        val t = trk.coerceIn(0, 7)
+        val m = mode.coerceIn(0, 17)
+        return if (p1 != null && p2 != null && p3 != null && seed != null) {
+            cmdFrame(
+                CMD_META_NLOCK,
+                OP87_NS_GEN_LAB,
+                2,
+                t,
+                m,
+                p1.coerceIn(0, 127),
+                p2.coerceIn(0, 127),
+                p3.coerceIn(0, 127),
+                seed.coerceIn(1, 127),
+            )
+        } else {
+            cmdFrame(CMD_META_NLOCK, OP87_NS_GEN_LAB, 2, t, m)
+        }
+    }
+
+    /** `ED_CRV op 87 ns=2 sub=3`: Print GEN LAB preview pattern into track [trk] step sequencer. */
+    fun genLabPrintToStep(trk: Int): ByteArray =
+        cmdFrame(CMD_META_NLOCK, OP87_NS_GEN_LAB, 3, trk.coerceIn(0, 7))
+
+    /** `ED_CRV op 87 ns=2 sub=4 act=0`: Toggle 16x16 Life 2D cell `(x, y)` (`0..15`) and refresh preview. */
+    fun genLabLife2dToggle(trk: Int, x: Int, y: Int): ByteArray =
+        cmdFrame(CMD_META_NLOCK, OP87_NS_GEN_LAB, 4, trk.coerceIn(0, 7), 0, x.coerceIn(0, 15), y.coerceIn(0, 15))
+
+    /** `ED_CRV op 87 ns=2 sub=4 act=1`: Advance Life 2D by 1 generation and refresh preview. */
+    fun genLabLife2dStepGen(trk: Int): ByteArray =
+        cmdFrame(CMD_META_NLOCK, OP87_NS_GEN_LAB, 4, trk.coerceIn(0, 7), 1)
+
+    /** `ED_CRV op 87 ns=2 sub=4 act=2`: Reset custom Life 2D grid back to preset seed. */
+    fun genLabLife2dReset(trk: Int): ByteArray =
+        cmdFrame(CMD_META_NLOCK, OP87_NS_GEN_LAB, 4, trk.coerceIn(0, 7), 2)
+
+    /** `ED_CRV op 87 ns=2 sub=5 act=0`: Evolve GENETIC population +1 generation. */
+    fun genLabGeneticEvolve(trk: Int): ByteArray =
+        cmdFrame(CMD_META_NLOCK, OP87_NS_GEN_LAB, 5, trk.coerceIn(0, 7), 0)
+
+    /** `ED_CRV op 87 ns=2 sub=5 act=1`: Toggle GENETIC step lock (`0..15`). */
+    fun genLabGeneticToggleLock(trk: Int, step: Int): ByteArray =
+        cmdFrame(CMD_META_NLOCK, OP87_NS_GEN_LAB, 5, trk.coerceIn(0, 7), 1, step.coerceIn(0, 15))
+
+    /** `ED_CRV op 87 ns=2 sub=5 act=2`: Set GENETIC individual [index] (`0..7`) rating (`0..100`). */
+    fun genLabGeneticSetRating(trk: Int, index: Int, rating: Int): ByteArray =
+        cmdFrame(CMD_META_NLOCK, OP87_NS_GEN_LAB, 5, trk.coerceIn(0, 7), 2, index.coerceIn(0, 7), rating.coerceIn(0, 100))
+
+    /** `ED_CRV op 87 ns=2 sub=6`: Steer BOIDS (`modeSel=0`) or TONNETZ (`modeSel=1`) via XYZ coordinates. */
+    fun genLabXyzSteer(trk: Int, modeSel: Int, x7: Int, y7: Int, z7: Int): ByteArray =
+        cmdFrame(
+            CMD_META_NLOCK,
+            OP87_NS_GEN_LAB,
+            6,
+            trk.coerceIn(0, 7),
+            modeSel.coerceIn(0, 1),
+            x7.coerceIn(0, 127),
+            y7.coerceIn(0, 127),
+            z7.coerceIn(0, 127),
+        )
+
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
 
@@ -2607,12 +2700,12 @@ object VitalisWavetableMath {
         buildHarmChunkFrames(slot, frame, IntArray(mags64.size) { mags64[it] })
 }
 
-/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..70, skipping retired DIGITAL=1). */
+/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..84, skipping retired DIGITAL=1). */
 data class FrankenLuccaEngine(val id: Int, val name: String, val family: String)
 
 data class FrankenLuccaFamily(val title: String, val engines: List<FrankenLuccaEngine>)
 
-/** All 58 consolidated FrankenLucca Unleashed engines grouped in 7 Flagship-First families (`engines.c` ENGINE_ORDER). */
+/** All 69 consolidated FrankenLucca Unleashed engines grouped in 8 Flagship-First families (`engines.c` ENGINE_ORDER). */
 val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
     FrankenLuccaFamily(
         "Flagship Hybrid & Wavetable",
@@ -2656,22 +2749,25 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(12, "FM6", "FM, Phase & Chaos"),
             FrankenLuccaEngine(31, "TONE", "FM, Phase & Chaos"),
             FrankenLuccaEngine(27, "CZ", "FM, Phase & Chaos"),
+            FrankenLuccaEngine(77, "CHEBYSHEV", "FM, Phase & Chaos"),
             FrankenLuccaEngine(71, "TZFM-LPG", "FM, Phase & Chaos"),
             FrankenLuccaEngine(69, "ATTRACTOR", "FM, Phase & Chaos"),
         ),
     ),
     FrankenLuccaFamily(
-        "Physical Modeling, Keys & Organs",
+        "Physical Modeling, Winds & Keys",
         listOf(
-            FrankenLuccaEngine(58, "FRODHES", "Physical Modeling, Keys & Organs"),
-            FrankenLuccaEngine(7, "TONEWHEEL", "Physical Modeling, Keys & Organs"),
-            FrankenLuccaEngine(51, "PHYS 2", "Physical Modeling, Keys & Organs"),
-            FrankenLuccaEngine(72, "WIND-BOW", "Physical Modeling, Keys & Organs"),
-            FrankenLuccaEngine(37, "RINGS", "Physical Modeling, Keys & Organs"),
-            FrankenLuccaEngine(36, "ELEM", "Physical Modeling, Keys & Organs"),
-            FrankenLuccaEngine(38, "BRAIDS", "Physical Modeling, Keys & Organs"),
-            FrankenLuccaEngine(66, "SCANNED", "Physical Modeling, Keys & Organs"),
-            FrankenLuccaEngine(65, "PULSAR", "Physical Modeling, Keys & Organs"),
+            FrankenLuccaEngine(58, "FRODHES", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(7, "TONEWHEEL", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(51, "PHYS 2", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(72, "WIND-BOW", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(74, "BRASS-LIP", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(82, "PLATE-2D", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(37, "RINGS", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(36, "ELEM", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(38, "BRAIDS", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(66, "SCANNED", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(65, "PULSAR", "Physical Modeling, Winds & Keys"),
         ),
     ),
     FrankenLuccaFamily(
@@ -2684,6 +2780,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(60, "GRIMM", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(52, "VOX PRO", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(54, "VOX SING", "Granular, Sampler & Vocoder"),
+            FrankenLuccaEngine(79, "LPC-BEND", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(19, "DRONE", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(47, "HYBRID", "Granular, Sampler & Vocoder"),
         ),
@@ -2704,7 +2801,19 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
         listOf(
             FrankenLuccaEngine(35, "PLAITS", "Modular, AI & User WASM"),
             FrankenLuccaEngine(67, "NEURAL", "Modular, AI & User WASM"),
+            FrankenLuccaEngine(84, "RAVE-AI", "Modular, AI & User WASM"),
             FrankenLuccaEngine(63, "USER DSP", "Modular, AI & User WASM"),
+        ),
+    ),
+    FrankenLuccaFamily(
+        "Spectral & Experimental",
+        listOf(
+            FrankenLuccaEngine(75, "SUBHARM", "Spectral & Experimental"),
+            FrankenLuccaEngine(76, "GENDYN", "Spectral & Experimental"),
+            FrankenLuccaEngine(78, "GLISSON", "Spectral & Experimental"),
+            FrankenLuccaEngine(80, "BYTEBEAT", "Spectral & Experimental"),
+            FrankenLuccaEngine(81, "PHASE-VOC", "Spectral & Experimental"),
+            FrankenLuccaEngine(83, "WAVELET", "Spectral & Experimental"),
         ),
     ),
 )
@@ -2879,6 +2988,10 @@ class FaceplateUi {
     var modGridOpen by mutableStateOf(false)
     var soundLabOpen by mutableStateOf(false)
     var soundLabStartTab by mutableIntStateOf(0)
+    var genLabOpen by mutableStateOf(false)
+    var genLabModeIdx by mutableIntStateOf(7) // default TONNTZ (7)
+    var genLabSeed by mutableIntStateOf(1)
+    var raveLatentSyncSeq by mutableIntStateOf(0)
     var knobStepLock by mutableStateOf(false)
     var vocoderDeck by mutableStateOf(VocoderDeckUiState())
     var pendingMicPermRequest by mutableStateOf(false)
@@ -3445,7 +3558,7 @@ class FaceplateUi {
     fun verifyEngineRosterCount(nengines: Int) {
         if (nengines <= 0) return
         firmwareEngineCount = nengines
-        val knownMaxId = FRANKENLUCCA_ENGINES.maxOfOrNull { it.id } ?: 70
+        val knownMaxId = FRANKENLUCCA_ENGINES.maxOfOrNull { it.id } ?: 84
         val expectedNengines = knownMaxId + 1
         engineRosterMismatch = nengines != expectedNengines
         dynamicEngines.clear()

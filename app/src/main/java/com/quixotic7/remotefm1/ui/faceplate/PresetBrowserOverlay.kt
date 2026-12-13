@@ -124,7 +124,7 @@ private val BROWSER_SOURCES: List<Pair<SourceFilter, String>> = listOf(
     SourceFilter.ALL to "ALL",
     SourceFilter.FAVORITES to "FAVORITES ★",
     SourceFilter.META_PRESETS to "META (.F12)",
-    SourceFilter.FACTORY to "FACTORY (58)",
+    SourceFilter.FACTORY to "FACTORY (69)",
     SourceFilter.SURGE_BASE to "SURGE XT BASE",
     SourceFilter.SURGE_FULL to "SURGE XT FULL",
     SourceFilter.SURGE_LOCAL to "MOUNTED (.FXP)",

@@ -200,7 +200,7 @@ class WorkstationTrackChannelTest {
             byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_RESET, 2, 7, 0xF7.toByte()),
             WorkstationSysEx.resetTrack(7),
         )
-        assertEquals(58, FRANKENLUCCA_ENGINES.size)
+        assertEquals(69, FRANKENLUCCA_ENGINES.size)
         assertEquals(2, FaceplateUi.Page.entries.size)
         assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("screen"))
         assertEquals(FaceplateUi.Page.CONTROLS, FaceplateUi.Page.of("ctrl"))

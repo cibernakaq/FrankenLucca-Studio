@@ -114,11 +114,11 @@ class Xyz3dSurfaceTest {
     }
 
     @Test
-    fun allSixTargetsAndWaypointsThrottleAndHoldOnActiveTrackChannel() {
+    fun allNineTargetsAndWaypointsThrottleAndHoldOnActiveTrackChannel() {
         val midi = mutableListOf<ByteArray>()
         val sysex = mutableListOf<ByteArray>()
         val ctrl = Xyz3dControllerState()
-        assertEquals(6, Xyz3dTarget.entries.size)
+        assertEquals(9, Xyz3dTarget.entries.size)
 
         // 1. VECTOR on track T3 (channel index 2): CC 85, 86, 87
         ctrl.selectTarget(Xyz3dTarget.VECTOR)
@@ -204,6 +204,49 @@ class Xyz3dSurfaceTest {
         midi.clear()
         ctrl.releaseTouch(activePart = 1, nowMs = 460L, sendMidi = { midi.add(it) }, sendSysEx = { sysex.add(it); true })
         assertTrue("Hold prevents MPE/AT release reset", midi.isEmpty())
+
+        // 7. TONNETZ on track T3 (channel index 2): ED_CRV op 87 ns=2 sub=6 mode_sel=1
+        sysex.clear()
+        midi.clear()
+        ctrl.selectTarget(Xyz3dTarget.TONNETZ)
+        ctrl.applyPoint(0.5f, 0.5f, 0.75f, activePart = 2, nowMs = 500L, sendMidi = { midi.add(it) }, sendSysEx = { sysex.add(it); true })
+        assertEquals(1, sysex.size)
+        assertArrayEquals(
+            byteArrayOf(
+                0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63,
+                87, 2, 6, 2, 1, 5, 2, 2,
+                0xF7.toByte(),
+            ),
+            sysex[0],
+        )
+
+        // 8. BOIDS on track T2 (channel index 1): ED_CRV op 87 ns=2 sub=6 mode_sel=0
+        sysex.clear()
+        ctrl.selectTarget(Xyz3dTarget.BOIDS)
+        ctrl.applyPoint(1.0f, 0.0f, 0.5f, activePart = 1, nowMs = 550L, sendMidi = { midi.add(it) }, sendSysEx = { sysex.add(it); true })
+        assertEquals(1, sysex.size)
+        assertArrayEquals(
+            byteArrayOf(
+                0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63,
+                87, 2, 6, 1, 0, 127, 0, 64,
+                0xF7.toByte(),
+            ),
+            sysex[0],
+        )
+
+        // 9. PLATE_2D on track T1 (channel index 0): CC 85-87 + ED_SET P_E0..P_E2
+        sysex.clear()
+        midi.clear()
+        ctrl.selectTarget(Xyz3dTarget.PLATE_2D)
+        ctrl.applyPoint(0.75f, 0.25f, 0.50f, activePart = 0, nowMs = 600L, sendMidi = { midi.add(it) }, sendSysEx = { sysex.add(it); true })
+        assertEquals(3, midi.size)
+        assertArrayEquals(byteArrayOf(0xB0.toByte(), 85, 95), midi[0])
+        assertArrayEquals(byteArrayOf(0xB0.toByte(), 86, 32), midi[1])
+        assertArrayEquals(byteArrayOf(0xB0.toByte(), 87, 64), midi[2])
+        assertEquals(3, sysex.size)
+        assertEquals(WorkstationSysEx.P_E0.toByte(), sysex[0][6])
+        assertEquals(WorkstationSysEx.P_E1.toByte(), sysex[1][6])
+        assertEquals(WorkstationSysEx.P_E2.toByte(), sysex[2][6])
     }
 
     @Test

@@ -64,6 +64,9 @@ target_sources(rfmcore PRIVATE ${R}/RFMOboeInput.cpp)
 # (T3-A) Audio-to-MIDI pYIN monophonic tracker + separate JNI bridge
 target_sources(rfmcore PRIVATE ${R}/AudioToMidiPyin.cpp ${R}/rfm_audio_midi_jni.cpp)
 
+# (T5-B) Symbolic Groove & Scale-Aware Masked Inpainter (Sound Lab > AI SEQ) + dedicated JNI bridge
+target_sources(rfmcore PRIVATE ${R}/SymbolicGrooveEngine.cpp ${R}/rfm_ai_seq_jni.cpp)
+
 # (Wave 2B) User DSP .wasm sandbox (UserDspWasm.cpp, wasm3) + ARM64 NEON neural preamp (RtNeuralInsert.cpp) + JNI
 target_sources(rfmcore PRIVATE ${R}/UserDspWasm.cpp ${R}/RtNeuralInsert.cpp ${R}/rfm_v100_jni.cpp)
 

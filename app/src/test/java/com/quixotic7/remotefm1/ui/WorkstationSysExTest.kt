@@ -166,13 +166,13 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun frankenLucca58ConsolidatedEnginesIn7FamiliesCompleteAndUnique() {
-        assertEquals(7, FRANKENLUCCA_ENGINE_FAMILIES.size)
-        assertEquals(58, FRANKENLUCCA_ENGINES.size)
+    fun frankenLucca69ConsolidatedEnginesIn8FamiliesCompleteAndUnique() {
+        assertEquals(8, FRANKENLUCCA_ENGINE_FAMILIES.size)
+        assertEquals(69, FRANKENLUCCA_ENGINES.size)
         val ids = FRANKENLUCCA_ENGINES.map { it.id }.toSet()
-        assertEquals(58, ids.size)
+        assertEquals(69, ids.size)
         val retiredIds = setOf(1, 2, 5, 6, 8, 9, 11, 14, 20, 24, 25, 28, 30, 33, 43, 49)
-        val expected = ((0..73).toSet() - retiredIds)
+        val expected = ((0..84).toSet() - retiredIds)
         assertEquals(expected, ids)
         assertNull(frankenLuccaEngineById(1))
         assertEquals("ANALOG", frankenLuccaEngineById(0)?.name)
@@ -189,22 +189,30 @@ class WorkstationSysExTest {
         assertEquals("NOISE PRO", frankenLuccaEngineById(64)?.name)
         assertEquals("Bio-Acoustic, Organic & Percussion", frankenLuccaEngineById(64)?.family)
         assertEquals("PULSAR", frankenLuccaEngineById(65)?.name)
-        assertEquals("Physical Modeling, Keys & Organs", frankenLuccaEngineById(65)?.family)
+        assertEquals("Physical Modeling, Winds & Keys", frankenLuccaEngineById(65)?.family)
         assertEquals("SCANNED", frankenLuccaEngineById(66)?.name)
-        assertEquals("Physical Modeling, Keys & Organs", frankenLuccaEngineById(66)?.family)
+        assertEquals("Physical Modeling, Winds & Keys", frankenLuccaEngineById(66)?.family)
         assertEquals("NEURAL", frankenLuccaEngineById(67)?.name)
         assertEquals("Modular, AI & User WASM", frankenLuccaEngineById(67)?.family)
         assertEquals("TZFM-LPG", frankenLuccaEngineById(71)?.name)
         assertEquals("FM, Phase & Chaos", frankenLuccaEngineById(71)?.family)
         assertEquals("WIND-BOW", frankenLuccaEngineById(72)?.name)
-        assertEquals("Physical Modeling, Keys & Organs", frankenLuccaEngineById(72)?.family)
+        assertEquals("Physical Modeling, Winds & Keys", frankenLuccaEngineById(72)?.family)
         assertEquals("TEXTURA", frankenLuccaEngineById(73)?.name)
         assertEquals("Bio-Acoustic, Organic & Percussion", frankenLuccaEngineById(73)?.family)
+        assertEquals("BRASS-LIP", frankenLuccaEngineById(74)?.name)
+        assertEquals("Physical Modeling, Winds & Keys", frankenLuccaEngineById(74)?.family)
+        assertEquals("PLATE-2D", frankenLuccaEngineById(82)?.name)
+        assertEquals("Physical Modeling, Winds & Keys", frankenLuccaEngineById(82)?.family)
+        assertEquals("RAVE-AI", frankenLuccaEngineById(84)?.name)
+        assertEquals("Modular, AI & User WASM", frankenLuccaEngineById(84)?.family)
+        assertEquals("WAVELET", frankenLuccaEngineById(83)?.name)
+        assertEquals("Spectral & Experimental", frankenLuccaEngineById(83)?.family)
 
-        // Stepping from first flagship engine (SURGE=53) advances to VITALIS=61, wrapping cleanly at USER DSP=63
+        // Stepping from first flagship engine (SURGE=53) advances to VITALIS=61, wrapping cleanly at WAVELET=83
         assertEquals(61, stepFrankenLuccaEngineId(53, 1))
-        assertEquals(63, stepFrankenLuccaEngineId(53, -1))
-        assertEquals(53, stepFrankenLuccaEngineId(63, 1))
+        assertEquals(83, stepFrankenLuccaEngineId(53, -1))
+        assertEquals(53, stepFrankenLuccaEngineId(83, 1))
         // Retired aliases step smoothly from consolidated parent
         assertEquals(32, com.quixotic7.remotefm1.ui.faceplate.resolveFrankenLuccaEngineAlias(24))
         assertEquals(48, stepFrankenLuccaEngineId(24, 1))
@@ -317,9 +325,9 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun buildConfigMatchesHostV320VersionMetadata() {
-        assertEquals(34, BuildConfig.VERSION_CODE)
-        assertEquals("3.2.0", BuildConfig.VERSION_NAME)
+    fun buildConfigMatchesHostV400VersionMetadata() {
+        assertEquals(35, BuildConfig.VERSION_CODE)
+        assertEquals("4.0.0", BuildConfig.VERSION_NAME)
     }
 
     @Test

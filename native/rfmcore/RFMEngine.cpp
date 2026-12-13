@@ -2244,4 +2244,11 @@ int rfme_stress_bench_run(rfme_t *e, int tier, char *json_out, int max_len)
     return ok;
 }
 
+int rfme_rave_inject_latent(rfme_t *e, int track, const float *latent, int dim)
+{
+    if (!e || !e->booted || !e->core)
+        return 0;
+    return e->core->rave_inject_latent(track, latent, dim) ? 1 : 0;
+}
+
 } // extern "C"

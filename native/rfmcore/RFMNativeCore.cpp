@@ -87,6 +87,7 @@ public:
         stressBenchFn_ = reinterpret_cast<int32_t (*)(int32_t, char *, int32_t)>(s->symbol("rfm1_stress_bench_run"));
         if (!stressBenchFn_)
             stressBenchFn_ = reinterpret_cast<int32_t (*)(int32_t, char *, int32_t)>(s->symbol("fl_stress_bench_run"));
+        raveInjectLatentFn_ = reinterpret_cast<int32_t (*)(uint32_t, const float *, uint32_t)>(s->symbol("fl_rave_inject_latent"));
         d_.id = str(c_->id);
         d_.name = str(c_->name);
         d_.version = str(c_->version);
@@ -336,6 +337,11 @@ public:
     {
         return stressBenchFn_ && json_out && max_len > 0 && stressBenchFn_((int32_t)tier, json_out, (int32_t)max_len) != 0;
     }
+    bool rave_inject_latent(int track, const float *latent, int dim) override
+    {
+        return raveInjectLatentFn_ && track >= 0 && dim >= 0 &&
+               raveInjectLatentFn_(static_cast<uint32_t>(track), latent, static_cast<uint32_t>(dim)) == 0;
+    }
 
 private:
     struct FsSlot {
@@ -520,6 +526,7 @@ private:
     int32_t (*mcBigPinnedFn_)(void) = nullptr;
     int32_t (*mcAdpfFn_)(void) = nullptr;
     int32_t (*stressBenchFn_)(int32_t, char *, int32_t) = nullptr;
+    int32_t (*raveInjectLatentFn_)(uint32_t, const float *, uint32_t) = nullptr;
     bool hasFb1_ = false;
     uint16_t fbMaxW_ = 0, fbMaxH_ = 0;
     AudioIn *audioIn_ = nullptr;
@@ -593,6 +600,10 @@ public:
     bool stress_bench_run(int tier, char *json_out, int max_len) override
     {
         return in_->stress_bench_run(tier, json_out, max_len);
+    }
+    bool rave_inject_latent(int track, const float *latent, int dim) override
+    {
+        return in_->rave_inject_latent(track, latent, dim);
     }
 
 private:

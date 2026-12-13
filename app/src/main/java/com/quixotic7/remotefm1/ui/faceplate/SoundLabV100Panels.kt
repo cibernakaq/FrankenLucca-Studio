@@ -92,6 +92,9 @@ import com.quixotic7.remotefm1.ai.AiTimbreLatentProfile
 import com.quixotic7.remotefm1.ai.HexagonAiCompanion
 import com.quixotic7.remotefm1.ai.HexagonQnnRunner
 import com.quixotic7.remotefm1.ai.NeuralWtRequest
+import com.quixotic7.remotefm1.ai.RaveArchetype
+import com.quixotic7.remotefm1.ai.RaveControlParams
+import com.quixotic7.remotefm1.ai.RaveNeuralBridge
 import com.quixotic7.remotefm1.dsp.UserDspNative
 import com.quixotic7.remotefm1.preset.PresetCatalog
 import kotlinx.coroutines.Dispatchers
@@ -2060,6 +2063,287 @@ fun UserDspAndAiPanel(
             aiCaps = aiCaps,
             tagPrefix = "dspai-hex",
         )
+
+        RaveNeuralLatentCard(
+            ui = ui,
+            feed = feed,
+            resolveUriDisplayName = ::resolveUriDisplayName,
+        )
+    }
+}
+
+/** `#84 RAVE-AI NEURAL LATENT` LiteRT `.tflite` encoder + SAF model picker card inside Sound Lab › `DSP/AI`. */
+@Composable
+fun RaveNeuralLatentCard(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+    resolveUriDisplayName: (Uri, String) -> String,
+) {
+    val ctx = LocalContext.current.applicationContext
+    val haptic = LocalHapticFeedback.current
+    val trk = ui.activePart.coerceIn(0, 7)
+    val cyan = Color(0xFF3EE8C8)
+    val violet = Color(0xFFA855F7)
+
+    val bridge = remember { RaveNeuralBridge() }
+    var raveAccelTag by remember { mutableStateOf(bridge.activeAcceleratorTag) }
+    var raveModelLabel by remember { mutableStateOf(bridge.loadedModelLabel) }
+    var raveIsCustom by remember { mutableStateOf(false) }
+    var raveArchetype by remember { mutableStateOf(RaveArchetype.VIOLIN) }
+    var raveTimbre by remember { mutableIntStateOf(50) }
+    var raveBrightness by remember { mutableIntStateOf(55) }
+    var raveMorph by remember { mutableIntStateOf(35) }
+    var raveWarmth by remember { mutableIntStateOf(50) }
+    var raveJitter by remember { mutableIntStateOf(15) }
+    var raveLatent by remember { mutableStateOf(FloatArray(RaveNeuralBridge.LATENT_DIM)) }
+    var raveInfUs by remember { mutableLongStateOf(0L) }
+    var raveInjected by remember { mutableStateOf(false) }
+    var raveError by remember { mutableStateOf("") }
+
+    fun runInferenceAndInject(selectEngine: Boolean = false) {
+        val params = RaveControlParams(
+            archetype = raveArchetype,
+            timbre = raveTimbre / 100f,
+            brightness = raveBrightness / 100f,
+            morph = raveMorph / 100f,
+            warmth = raveWarmth / 100f,
+            jitter = raveJitter / 100f,
+            harmonicTilt = raveBrightness / 100f,
+            formantShift = raveTimbre / 100f,
+            seed = ui.raveLatentSyncSeq + 1,
+        )
+        if (selectEngine) {
+            ui.selectedEngineId = WorkstationSysEx.RAVE_ENGINE_ID
+            feed.sysexToFirmware(WorkstationSysEx.engineSet(WorkstationSysEx.RAVE_ENGINE_ID))
+        }
+        val res = bridge.inferAndInject(params, trk, feed)
+        raveLatent = res.latent16
+        raveInfUs = res.inferenceUs
+        raveAccelTag = res.acceleratorTag
+        raveModelLabel = res.modelLabel
+        raveInjected = res.injectedToCore
+        ui.raveLatentSyncSeq++
+        if (selectEngine) {
+            feed.toast.show(
+                "${res.acceleratorTag} → #84 RAVE-AI (${raveArchetype.label})",
+                ToastCenter.Tone.OK,
+                1.8,
+            )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.Default) {
+            bridge.initialize(ctx)
+        }
+        raveAccelTag = bridge.activeAcceleratorTag
+        raveModelLabel = bridge.loadedModelLabel
+        raveIsCustom = bridge.isCustomModelLoaded
+        val initRes = bridge.inferLatent(RaveControlParams(archetype = raveArchetype))
+        raveLatent = initRes.latent16
+        raveInfUs = initRes.inferenceUs
+    }
+
+    DisposableEffect(bridge) {
+        onDispose { bridge.close() }
+    }
+
+    val tflitePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val fileName = resolveUriDisplayName(uri, "custom_rave.tflite")
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("Cannot read selected .tflite")
+            if (!bridge.loadCustomModelBytes(ctx, bytes, fileName)) {
+                error(bridge.lastError ?: "Invalid .tflite file")
+            }
+            raveError = ""
+            raveAccelTag = bridge.activeAcceleratorTag
+            raveModelLabel = bridge.loadedModelLabel
+            raveIsCustom = bridge.isCustomModelLoaded
+            runInferenceAndInject(selectEngine = false)
+            feed.toast.show("RAVE .tflite loaded: $fileName (${bridge.activeAcceleratorTag})", ToastCenter.Tone.OK, 2.0)
+        }.onFailure { ex ->
+            val msg = ex.message ?: "TFLite import failed"
+            raveError = msg
+            feed.toast.show("TFLite error: $msg", ToastCenter.Tone.NEUTRAL, 2.2)
+        }
+    }
+
+    V100Card {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            V100SectionHeader("#84 RAVE-AI NEURAL LATENT", violet)
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(violet.copy(alpha = 0.18f))
+                    .border(1.dp, violet.copy(alpha = 0.55f), RoundedCornerShape(50))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .testTag("rave-accel-badge"),
+            ) {
+                BasicText(
+                    if (raveInfUs > 0L) "$raveAccelTag · ${raveInfUs}us" else raveAccelTag,
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = violet),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(violet)
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        tflitePickerLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                    .testTag("rave-import-tflite"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    "IMPORT .TFLITE MODEL",
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Color.White),
+                    maxLines = 1,
+                )
+            }
+            if (raveIsCustom) {
+                V100MiniBtn("BUILT-IN", "rave-reset-tflite") {
+                    bridge.resetToBuiltInModel(ctx)
+                    raveAccelTag = bridge.activeAcceleratorTag
+                    raveModelLabel = bridge.loadedModelLabel
+                    raveIsCustom = false
+                    raveError = ""
+                    runInferenceAndInject(selectEngine = false)
+                }
+            }
+        }
+
+        BasicText(
+            "Model: $raveModelLabel · Track T${trk + 1} · ${if (raveInjected) "LIVE LATENT LOCKED" else "READY"}",
+            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = Palette.sheetMuted2),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        if (raveError.isNotEmpty()) {
+            BasicText(
+                raveError,
+                style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(10.5f), color = Palette.recGlyph),
+                maxLines = 2,
+            )
+        }
+
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (arch in RaveArchetype.entries) {
+                val active = raveArchetype == arch
+                Box(
+                    Modifier
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (active) violet else Palette.sheetRaised)
+                        .border(1.dp, if (active) violet else Palette.sheetBorder, RoundedCornerShape(8.dp))
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            raveArchetype = arch
+                            runInferenceAndInject(selectEngine = false)
+                        }
+                        .padding(horizontal = 10.dp)
+                        .testTag("rave-archetype-${arch.id}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        arch.label,
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = dsp(9.5f),
+                            color = if (active) Color.White else Palette.sheetText,
+                        ),
+                    )
+                }
+            }
+        }
+
+        V100SliderRow("Timbre", raveTimbre, 0f..100f, "$raveTimbre%", violet, "rave-timbre") { v ->
+            raveTimbre = v
+            runInferenceAndInject(selectEngine = false)
+        }
+        V100SliderRow("Brightness", raveBrightness, 0f..100f, "$raveBrightness%", violet, "rave-brightness") { v ->
+            raveBrightness = v
+            runInferenceAndInject(selectEngine = false)
+        }
+        V100SliderRow("Morph", raveMorph, 0f..100f, "$raveMorph%", cyan, "rave-morph") { v ->
+            raveMorph = v
+            runInferenceAndInject(selectEngine = false)
+        }
+        V100SliderRow("Warmth", raveWarmth, 0f..100f, "$raveWarmth%", cyan, "rave-warmth") { v ->
+            raveWarmth = v
+            runInferenceAndInject(selectEngine = false)
+        }
+        V100SliderRow("Jitter", raveJitter, 0f..100f, "$raveJitter%", Palette.orange, "rave-jitter") { v ->
+            raveJitter = v
+            runInferenceAndInject(selectEngine = false)
+        }
+
+        // 16-D Latent vector meter
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF0B0E14))
+                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            for (i in 0 until RaveNeuralBridge.LATENT_DIM) {
+                val v = raveLatent.getOrElse(i) { 0f }
+                val frac = (abs(v) / 3.0f).coerceIn(0.08f, 1.0f)
+                val barCol = if (v >= 0f) violet else cyan
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(frac)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(barCol.copy(alpha = if (i < 8) 0.92f else 0.55f))
+                )
+            }
+        }
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(violet.copy(alpha = 0.18f))
+                .border(1.dp, violet.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    runInferenceAndInject(selectEngine = true)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                .testTag("rave-inject-btn"),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                "SELECT #84 RAVE-AI & INJECT LATENT",
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Color.White),
+                maxLines = 1,
+            )
+        }
     }
 }
 

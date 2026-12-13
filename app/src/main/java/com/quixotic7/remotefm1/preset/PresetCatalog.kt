@@ -27,15 +27,16 @@ import java.util.zip.CRC32
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Seven Flagship-First Workstation Engine Families grouping all 55 consolidated FrankenLucca Unleashed engines. */
+/** Eight Flagship-First Workstation Engine Families grouping all 69 consolidated FrankenLucca Unleashed engines. */
 enum class WorkstationEngineFamily(val label: String) {
     WAVETABLE_HYBRID_ENSEMBLE("Flagship Hybrid & Wavetable"),
     VIRTUAL_ANALOG_CLASSICS("Virtual Analog & Classics"),
     FM_PHASE_CHAOS("FM, Phase & Chaos"),
-    PHYSICAL_KEYS_ORGANS("Physical Modeling, Keys & Organs"),
+    PHYSICAL_KEYS_ORGANS("Physical Modeling, Winds & Keys"),
     GRANULAR_SAMPLER_VOCODER("Granular, Sampler & Vocoder"),
     BIO_ORGANIC_PERCUSSION("Bio-Acoustic, Organic & Percussion"),
-    MODULAR_AI_WASM("Modular, AI & User WASM");
+    MODULAR_AI_WASM("Modular, AI & User WASM"),
+    SPECTRAL_EXPERIMENTAL("Spectral & Experimental");
 
     companion object {
         fun resolveEngineAlias(engineId: Int): Int = resolveFrankenLuccaEngineAlias(engineId)
@@ -47,9 +48,10 @@ enum class WorkstationEngineFamily(val label: String) {
                 s.contains("virtual analog") || s.contains("classics") || s.contains("polysynth") -> VIRTUAL_ANALOG_CLASSICS
                 s.contains("fm,") || s.contains("phase") || s.contains("chaos") -> FM_PHASE_CHAOS
                 s.contains("bio-acoustic") || s.contains("organic") || s.contains("percussion") || s.contains("drum") -> BIO_ORGANIC_PERCUSSION
-                s.contains("physical") || s.contains("keys") || s.contains("organs") -> PHYSICAL_KEYS_ORGANS
+                s.contains("physical") || s.contains("winds") || s.contains("keys") || s.contains("organs") -> PHYSICAL_KEYS_ORGANS
                 s.contains("granular") || s.contains("sampler") || s.contains("vocoder") -> GRANULAR_SAMPLER_VOCODER
                 s.contains("modular") || s.contains("wasm") || s.contains("ai") -> MODULAR_AI_WASM
+                s.contains("spectral") || s.contains("experimental") || s.contains("microsound") -> SPECTRAL_EXPERIMENTAL
                 else -> fromEngineId(engineId)
             }
         }
@@ -57,11 +59,12 @@ enum class WorkstationEngineFamily(val label: String) {
         fun fromEngineId(engineId: Int): WorkstationEngineFamily = when (resolveEngineAlias(engineId)) {
             53, 61, 29, 55, 57, 70, 17, 22, 15, 21, 68 -> WAVETABLE_HYBRID_ENSEMBLE
             32, 48, 26, 18, 56, 41, 42, 59, 44, 45, 0, 16, 23, 3 -> VIRTUAL_ANALOG_CLASSICS
-            46, 12, 1, 31, 27, 71, 69 -> FM_PHASE_CHAOS
-            58, 7, 51, 72, 37, 36, 38, 66, 65 -> PHYSICAL_KEYS_ORGANS
-            50, 39, 4, 13, 60, 52, 54, 19, 47 -> GRANULAR_SAMPLER_VOCODER
+            46, 12, 1, 31, 27, 77, 71, 69 -> FM_PHASE_CHAOS
+            58, 7, 51, 72, 74, 82, 37, 36, 38, 66, 65 -> PHYSICAL_KEYS_ORGANS
+            50, 39, 4, 13, 60, 52, 54, 79, 19, 47 -> GRANULAR_SAMPLER_VOCODER
             62, 73, 64, 34, 40, 10 -> BIO_ORGANIC_PERCUSSION
-            35, 67, 63 -> MODULAR_AI_WASM
+            35, 67, 84, 63 -> MODULAR_AI_WASM
+            75, 76, 78, 80, 81, 83 -> SPECTRAL_EXPERIMENTAL
             else -> WAVETABLE_HYBRID_ENSEMBLE
         }
     }

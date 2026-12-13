@@ -88,6 +88,7 @@ interface PanelEngine {
     fun userDspPushMidi(status: Int, d1: Int, d2: Int) {}
     fun userDspStatusJson(): JSONObject? = null
     fun neuralSet(model: Int, drive01: Float, bias01: Float) {}
+    fun injectRaveLatent(track: Int, latent: FloatArray): Boolean = false
 }
 
 /** the app's engine as the faceplate sees it */
@@ -129,6 +130,7 @@ class EnginePanel(
     override fun userDspPushMidi(status: Int, d1: Int, d2: Int) = e.userDspPushMidi(status, d1, d2)
     override fun userDspStatusJson(): JSONObject? = e.userDspStatusJson()
     override fun neuralSet(model: Int, drive01: Float, bias01: Float) = e.neuralSet(model, drive01, bias01)
+    override fun injectRaveLatent(track: Int, latent: FloatArray): Boolean = e.injectRaveLatent(track, latent)
 }
 
 /**
@@ -661,6 +663,7 @@ class PanelFeed(
     fun userDspStatusJson(): JSONObject? = host?.userDspStatusJson()
     fun userDspStatus(): JSONObject? = userDspStatusJson()
     fun neuralSet(model: Int, drive01: Float, bias01: Float) { host?.neuralSet(model, drive01, bias01) }
+    fun injectRaveLatent(track: Int, latent: FloatArray): Boolean = host?.injectRaveLatent(track, latent) ?: false
 
     /** one whole SysEx frame (F0 .. F7) straight to the firmware's MIDI in */
     fun sysexToFirmware(bytes: ByteArray): Boolean {

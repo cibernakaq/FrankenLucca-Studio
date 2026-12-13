@@ -1131,6 +1131,7 @@ fun Pads4x4View(
             ledStyle = ui.padLedStyle,
             activePart = ui.activePart,
             saveArmed = saveArmed,
+            genLabOpen = ui.genLabOpen,
             onSelectSubMode = { next ->
                 if (next != subMode) {
                     releaseAllPads()
@@ -1173,6 +1174,7 @@ fun Pads4x4View(
                 ui.padLedStyle = ui.padLedStyle.next()
             },
             onToggleSaveArm = { saveArmed = !saveArmed },
+            onToggleGenLab = { ui.genLabOpen = !ui.genLabOpen },
         )
 
         // Multi-touch pad grid
@@ -1215,6 +1217,24 @@ fun Pads4x4View(
                     }
                 },
         )
+
+        if (ui.genLabOpen) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.80f))
+                    .padding(6.dp)
+                    .testTag("pads-genlab-overlay"),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                GenLabInteractiveCard(
+                    ui = ui,
+                    feed = feed,
+                    theme = theme,
+                    onClose = { ui.genLabOpen = false },
+                )
+            }
+        }
     }
 }
 
@@ -1234,6 +1254,7 @@ private fun PadsHeaderBar(
     ledStyle: PadLedStyle,
     activePart: Int,
     saveArmed: Boolean,
+    genLabOpen: Boolean,
     onSelectSubMode: (Pads4x4SubMode) -> Unit,
     onCycleRoot: () -> Unit,
     onCycleScale: () -> Unit,
@@ -1245,6 +1266,7 @@ private fun PadsHeaderBar(
     onClearFx: () -> Unit,
     onCycleLedStyle: () -> Unit,
     onToggleSaveArm: () -> Unit,
+    onToggleGenLab: () -> Unit,
 ) {
     val hr = g.headerRect
     val f = KeybedGeometry.clamp(hr.h * 0.40f, 7f, 11f)
@@ -1379,6 +1401,13 @@ private fun PadsHeaderBar(
             active = ledStyle != PadLedStyle.FAMILY,
             tag = "pads-led-style",
         ) { onCycleLedStyle() }
+        SurfaceHeaderPill(
+            text = "GEN LAB",
+            theme = theme,
+            fontSize = f,
+            active = genLabOpen,
+            tag = "pads-gen-lab",
+        ) { onToggleGenLab() }
     }
 }
 
@@ -1643,12 +1672,14 @@ fun StepStrip16View(
             feed = feed,
             page = page,
             triggerMode = triggerMode,
+            genLabOpen = ui.genLabOpen,
             onPrevPage = { page = (page + StepStripSpec.PAGE_COUNT - 1) % StepStripSpec.PAGE_COUNT },
             onNextPage = { page = (page + 1) % StepStripSpec.PAGE_COUNT },
             onCycleTriggerMode = {
                 releaseAllSteps()
                 triggerMode = triggerMode.next()
             },
+            onToggleGenLab = { ui.genLabOpen = !ui.genLabOpen },
         )
 
         // Touch surface over the 16 step pads (combinedClickable in STEP mode; expressive pointerInput in TOUCH/MIDI)
@@ -1777,6 +1808,22 @@ fun StepStrip16View(
                 },
                 onDismiss = { pLockStepIndex = null },
             )
+        } else if (ui.genLabOpen) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.80f))
+                    .padding(6.dp)
+                    .testTag("skiff-genlab-overlay"),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                GenLabInteractiveCard(
+                    ui = ui,
+                    feed = feed,
+                    theme = theme,
+                    onClose = { ui.genLabOpen = false },
+                )
+            }
         }
     }
 }
@@ -1788,9 +1835,11 @@ private fun SkiffHeaderBar(
     feed: PanelFeed,
     page: Int,
     triggerMode: SkiffTriggerMode,
+    genLabOpen: Boolean,
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
     onCycleTriggerMode: () -> Unit,
+    onToggleGenLab: () -> Unit,
 ) {
     feed.lights.version
     val playing = LedLevel.lit(feed.lights.playGreen)
@@ -1850,6 +1899,13 @@ private fun SkiffHeaderBar(
             active = triggerMode != SkiffTriggerMode.STEP,
             tag = "skiff-trigger-mode",
         ) { onCycleTriggerMode() }
+        SurfaceHeaderPill(
+            text = "GEN LAB",
+            theme = theme,
+            fontSize = f,
+            active = genLabOpen,
+            tag = "skiff-gen-lab",
+        ) { onToggleGenLab() }
     }
 }
 

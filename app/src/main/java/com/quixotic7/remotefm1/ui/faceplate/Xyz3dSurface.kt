@@ -2,7 +2,7 @@
 // Copyright (C) 2026 RemoteFM1 contributors
 // Dedicated Workstation XYZ 3D Performance Surface:
 //   - Multi-touch luminous 2D XY+Z Vector/Chaos pad with crisp crosshair reticle & trail ripples
-//   - 6 selectable targets: VECTOR, GRIDS, WAYPNTS (op 108 >=12ms throttle), MOSAIC, CC 85-88 (+HOLD CC88), MPE/AT
+//   - 9 selectable targets: VECTOR, GRIDS, WAYPNTS (op 108 >=12ms throttle), MOSAIC, CC 85-88 (+HOLD CC88), MPE/AT, TONNETZ, BOIDS, PLATE-2D
 //   - Capacitive Z-axis calibration (AUTO pressure-or-area fallback, AREA, PRESSURE, PINCH 2-finger spread) + Hold latch
 package com.quixotic7.remotefm1.ui.faceplate
 
@@ -78,7 +78,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Six selectable performance targets for [Xyz3dPadView]. */
+/** Nine selectable performance targets for [Xyz3dPadView]. */
 enum class Xyz3dTarget(
     val raw: String,
     val pillLabel: String,
@@ -93,7 +93,10 @@ enum class Xyz3dTarget(
     WAYPNTS("waypnts", "WAYPNTS", "Waypoints Morph", "WP X", "WP Y", "DEPTH CC87", "#F59E0B"),
     MOSAIC("mosaic", "MOSAIC", "Mosaic Grain/Pitch", "GRAIN CC85", "PITCH CC86", "DENS CC87", "#A855F7"),
     CC_MATRIX("cc85_88", "CC 85-88", "CC 85-88 Matrix", "X CC85", "Y CC86", "Z CC87", "#2DD4BF"),
-    MPE_AT("mpe_at", "MPE / AT", "MPE / Aftertouch", "PITCH PB", "TIMB CC74", "AT 0xD0", "#EC4899");
+    MPE_AT("mpe_at", "MPE / AT", "MPE / Aftertouch", "PITCH PB", "TIMB CC74", "AT 0xD0", "#EC4899"),
+    TONNETZ("tonnetz", "TONNETZ", "Tonnetz Lattice", "ROOT PC", "RULE 0-5", "VOIC Z", "#F43F5E"),
+    BOIDS("boids", "BOIDS", "Boids 3D Flock", "ATTR X", "ATTR Y", "ATTR Z", "#06B6D4"),
+    PLATE_2D("plate_2d", "PLATE-2D", "Plate-2D Membrane", "STIFF P_E1", "DAMP P_E2", "MAT P_E0", "#EAB308");
 
     val accentRgb: Rgb get() = Rgb.hex(accentHex)!!
 
@@ -349,9 +352,11 @@ class Xyz3dControllerState(
     private var lastWaypointsSysExMs = Long.MIN_VALUE
     private var lastSentWpX7 = -1
     private var lastSentWpY7 = -1
+    private var lastSentWpZ7 = -1
     private var hasPendingWp = false
     private var pendingWpX7 = 64
     private var pendingWpY7 = 64
+    private var pendingWpZ7 = 0
 
     fun selectTarget(next: Xyz3dTarget) {
         if (target != next) {
@@ -482,6 +487,96 @@ class Xyz3dControllerState(
                     sendMidi(Xyz3dPadSpec.channelAftertouchBytes(z7, ch))
                 }
             }
+            Xyz3dTarget.TONNETZ -> {
+                val root = (cx * 11.99f).toInt().coerceIn(0, 11)
+                val rule = (cy * 5.99f).toInt().coerceIn(0, 5)
+                val voicing = (cz * 3.99f).toInt().coerceIn(0, 3)
+                if (root != lastSentWpX7 || rule != lastSentWpY7 || voicing != lastSentWpZ7) {
+                    val elapsed = if (lastWaypointsSysExMs == Long.MIN_VALUE) {
+                        Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS
+                    } else {
+                        nowMs - lastWaypointsSysExMs
+                    }
+                    if (elapsed >= Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS) {
+                        lastWaypointsSysExMs = nowMs
+                        lastSentWpX7 = root
+                        lastSentWpY7 = rule
+                        lastSentWpZ7 = voicing
+                        hasPendingWp = false
+                        sendSysEx(WorkstationSysEx.genLabXyzSteer(ch, modeSel = 1, x7 = root, y7 = rule, z7 = voicing))
+                    } else {
+                        pendingWpX7 = root
+                        pendingWpY7 = rule
+                        pendingWpZ7 = voicing
+                        hasPendingWp = true
+                    }
+                }
+            }
+            Xyz3dTarget.BOIDS -> {
+                if (x7 != lastSentWpX7 || y7 != lastSentWpY7 || z7 != lastSentWpZ7) {
+                    val elapsed = if (lastWaypointsSysExMs == Long.MIN_VALUE) {
+                        Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS
+                    } else {
+                        nowMs - lastWaypointsSysExMs
+                    }
+                    if (elapsed >= Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS) {
+                        lastWaypointsSysExMs = nowMs
+                        lastSentWpX7 = x7
+                        lastSentWpY7 = y7
+                        lastSentWpZ7 = z7
+                        hasPendingWp = false
+                        sendSysEx(WorkstationSysEx.genLabXyzSteer(ch, modeSel = 0, x7 = x7, y7 = y7, z7 = z7))
+                    } else {
+                        pendingWpX7 = x7
+                        pendingWpY7 = y7
+                        pendingWpZ7 = z7
+                        hasPendingWp = true
+                    }
+                }
+            }
+            Xyz3dTarget.PLATE_2D -> {
+                if (x7 != lastSentX7) {
+                    lastSentX7 = x7
+                    sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_X, x7, ch))
+                }
+                if (y7 != lastSentY7) {
+                    lastSentY7 = y7
+                    sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_Y, y7, ch))
+                }
+                if (z7 != lastSentZ7) {
+                    lastSentZ7 = z7
+                    sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_Z, z7, ch))
+                }
+                val mat = (cz * 7.99f).toInt().coerceIn(0, 7)
+                if (x7 != lastSentWpX7 || y7 != lastSentWpY7 || mat != lastSentWpZ7) {
+                    val elapsed = if (lastWaypointsSysExMs == Long.MIN_VALUE) {
+                        Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS
+                    } else {
+                        nowMs - lastWaypointsSysExMs
+                    }
+                    if (elapsed >= Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS) {
+                        lastWaypointsSysExMs = nowMs
+                        if (mat != lastSentWpZ7) {
+                            lastSentWpZ7 = mat
+                            sendSysEx(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E0, mat))
+                        }
+                        if (x7 != lastSentWpX7) {
+                            lastSentWpX7 = x7
+                            sendSysEx(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E1, x7))
+                        }
+                        if (y7 != lastSentWpY7) {
+                            lastSentWpY7 = y7
+                            sendSysEx(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E2, y7))
+                        }
+                        hasPendingWp = false
+                    } else {
+                        pendingWpX7 = x7
+                        pendingWpY7 = y7
+                        pendingWpZ7 = mat
+                        hasPendingWp = true
+                    }
+                }
+            }
         }
     }
 
@@ -494,7 +589,7 @@ class Xyz3dControllerState(
     ) {
         val ch = activePart.coerceIn(0, 7)
         isDragging = false
-        if (target == Xyz3dTarget.WAYPNTS && hasPendingWp) {
+        if (hasPendingWp && (target == Xyz3dTarget.WAYPNTS || target == Xyz3dTarget.TONNETZ || target == Xyz3dTarget.BOIDS || target == Xyz3dTarget.PLATE_2D)) {
             val elapsed = if (lastWaypointsSysExMs == Long.MIN_VALUE) {
                 Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS
             } else {
@@ -502,10 +597,41 @@ class Xyz3dControllerState(
             }
             if (elapsed >= Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS) {
                 lastWaypointsSysExMs = nowMs
-                lastSentWpX7 = pendingWpX7
-                lastSentWpY7 = pendingWpY7
                 hasPendingWp = false
-                sendSysEx(Xyz3dPadSpec.waypointsSetXySysEx(ch, pendingWpX7, pendingWpY7))
+                when (target) {
+                    Xyz3dTarget.WAYPNTS -> {
+                        lastSentWpX7 = pendingWpX7
+                        lastSentWpY7 = pendingWpY7
+                        sendSysEx(Xyz3dPadSpec.waypointsSetXySysEx(ch, pendingWpX7, pendingWpY7))
+                    }
+                    Xyz3dTarget.TONNETZ -> {
+                        lastSentWpX7 = pendingWpX7
+                        lastSentWpY7 = pendingWpY7
+                        lastSentWpZ7 = pendingWpZ7
+                        sendSysEx(WorkstationSysEx.genLabXyzSteer(ch, modeSel = 1, x7 = pendingWpX7, y7 = pendingWpY7, z7 = pendingWpZ7))
+                    }
+                    Xyz3dTarget.BOIDS -> {
+                        lastSentWpX7 = pendingWpX7
+                        lastSentWpY7 = pendingWpY7
+                        lastSentWpZ7 = pendingWpZ7
+                        sendSysEx(WorkstationSysEx.genLabXyzSteer(ch, modeSel = 0, x7 = pendingWpX7, y7 = pendingWpY7, z7 = pendingWpZ7))
+                    }
+                    Xyz3dTarget.PLATE_2D -> {
+                        if (pendingWpZ7 != lastSentWpZ7) {
+                            lastSentWpZ7 = pendingWpZ7
+                            sendSysEx(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E0, pendingWpZ7))
+                        }
+                        if (pendingWpX7 != lastSentWpX7) {
+                            lastSentWpX7 = pendingWpX7
+                            sendSysEx(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E1, pendingWpX7))
+                        }
+                        if (pendingWpY7 != lastSentWpY7) {
+                            lastSentWpY7 = pendingWpY7
+                            sendSysEx(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E2, pendingWpY7))
+                        }
+                    }
+                    else -> Unit
+                }
             }
         }
         if (!holdEnabled && target == Xyz3dTarget.MPE_AT) {
@@ -537,6 +663,7 @@ class Xyz3dControllerState(
         lastSentPitch14 = -1
         lastSentWpX7 = -1
         lastSentWpY7 = -1
+        lastSentWpZ7 = -1
         hasPendingWp = false
     }
 }

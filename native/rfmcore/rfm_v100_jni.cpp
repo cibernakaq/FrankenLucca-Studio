@@ -277,4 +277,19 @@ JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeStressBen
     return utf(env, "{\"unsupported\":true,\"error\":\"Core C stress benchmark symbol (rfm1_stress_bench_run) not available on active core.\"}");
 }
 
+JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeRaveInjectLatent(
+    JNIEnv *env, jclass, jlong p, jint track, jfloatArray latent)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e || !latent) return JNI_FALSE;
+    const jsize n = env->GetArrayLength(latent);
+    if (n <= 0) {
+        return rfme_rave_inject_latent(e, (int)track, nullptr, 0) ? JNI_TRUE : JNI_FALSE;
+    }
+    const jsize count = std::min<jsize>(n, 16);
+    std::vector<float> buf((size_t)count);
+    env->GetFloatArrayRegion(latent, 0, count, buf.data());
+    return rfme_rave_inject_latent(e, (int)track, buf.data(), (int)count) ? JNI_TRUE : JNI_FALSE;
+}
+
 } // extern "C"

@@ -345,6 +345,8 @@ int rfme_test_realtime(double period_s);
 int rfme_test_load_echo(rfme_t *e);
 // runs the native core's 3-tier DSP stress benchmark (0=Quick, 1=Detailed, 2=Maximum) into json_out; 1: ok
 int rfme_stress_bench_run(rfme_t *e, int tier, char *json_out, int max_len);
+// lock-free RAVE-AI latent vector injection into native core (no audio stop); 1: ok
+int rfme_rave_inject_latent(rfme_t *e, int track, const float *latent, int dim);
 
 #ifdef __cplusplus
 }

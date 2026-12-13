@@ -189,6 +189,7 @@ private enum class SoundLabSection(val label: String, val tag: String) {
     MIXER_BUS("MIXER", "soundlab-tab-mixer"),
     SURGE_XT("SURGE", "soundlab-tab-surge"),
     AUDIO_MIDI("AUDIO→MIDI", "soundlab-tab-audio-midi"),
+    AI_SEQ("AI SEQ", "soundlab-tab-aiseq"),
 }
 
 private enum class VitalisEditorMode(val label: String, val tag: String) {
@@ -496,6 +497,7 @@ fun SoundLabPanel(
             SoundLabSection.MIXER_BUS -> MixerBusPanel(ui = ui, feed = feed)
             SoundLabSection.SURGE_XT -> SurgeXtScenePanel(ui = ui, feed = feed)
             SoundLabSection.AUDIO_MIDI -> AudioToMidiPanel(ui = ui, feed = feed, accent = accent)
+            SoundLabSection.AI_SEQ -> SoundLabAiSeqPanel(ui = ui, feed = feed)
         }
     }
 }

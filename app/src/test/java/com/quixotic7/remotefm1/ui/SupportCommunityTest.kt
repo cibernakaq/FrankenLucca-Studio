@@ -143,9 +143,9 @@ class SupportCommunityTest {
     }
 
     @Test
-    fun engineTableHas58ConsolidatedEnginesAcross7Families() {
-        assertEquals(58, FRANKENLUCCA_ENGINES.size)
-        assertEquals(7, FRANKENLUCCA_ENGINE_FAMILIES.size)
+    fun engineTableHas69ConsolidatedEnginesAcross8Families() {
+        assertEquals(69, FRANKENLUCCA_ENGINES.size)
+        assertEquals(8, FRANKENLUCCA_ENGINE_FAMILIES.size)
 
         val tzfmLpg = frankenLuccaEngineById(71)
         assertEquals("TZFM-LPG", tzfmLpg?.name)
@@ -153,7 +153,7 @@ class SupportCommunityTest {
 
         val windBow = frankenLuccaEngineById(72)
         assertEquals("WIND-BOW", windBow?.name)
-        assertEquals("Physical Modeling, Keys & Organs", windBow?.family)
+        assertEquals("Physical Modeling, Winds & Keys", windBow?.family)
 
         val textura = frankenLuccaEngineById(73)
         assertEquals("TEXTURA", textura?.name)
@@ -169,15 +169,23 @@ class SupportCommunityTest {
 
         val pulsar = frankenLuccaEngineById(65)
         assertEquals("PULSAR", pulsar?.name)
-        assertEquals("Physical Modeling, Keys & Organs", pulsar?.family)
+        assertEquals("Physical Modeling, Winds & Keys", pulsar?.family)
 
         val scanned = frankenLuccaEngineById(66)
         assertEquals("SCANNED", scanned?.name)
-        assertEquals("Physical Modeling, Keys & Organs", scanned?.family)
+        assertEquals("Physical Modeling, Winds & Keys", scanned?.family)
 
         val neural = frankenLuccaEngineById(67)
         assertEquals("NEURAL", neural?.name)
         assertEquals("Modular, AI & User WASM", neural?.family)
+
+        val raveAi = frankenLuccaEngineById(84)
+        assertEquals("RAVE-AI", raveAi?.name)
+        assertEquals("Modular, AI & User WASM", raveAi?.family)
+
+        val wavelet = frankenLuccaEngineById(83)
+        assertEquals("WAVELET", wavelet?.name)
+        assertEquals("Spectral & Experimental", wavelet?.family)
     }
 
     @Test

@@ -256,6 +256,8 @@ public:
     virtual bool param_text(uint32_t /*i*/, int32_t /*v*/, char * /*buf*/, uint32_t /*n*/) { return false; }
     // Core C 3-tier DSP stress benchmark (rfm1_stress_bench_run / fl_stress_bench_run in native cores)
     virtual bool stress_bench_run(int /*tier*/, char * /*json_out*/, int /*max_len*/) { return false; }
+    // Lock-free RAVE-AI latent vector injection (fl_rave_inject_latent in native cores)
+    virtual bool rave_inject_latent(int /*track*/, const float * /*latent*/, int /*dim*/) { return false; }
 };
 
 // makes a backend (the control thread); nullptr with a message in *err when it can't

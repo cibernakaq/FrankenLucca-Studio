@@ -226,28 +226,45 @@ class PresetCatalogTest {
     }
 
     @Test
-    fun loadsFactory58EnginesAndSurgeBase641PresetsWithRealUlb2Banks() {
+    fun loadsFactory69EnginesAndSurgeBase641PresetsWithRealUlb2Banks() {
         val catalog = PresetCatalog(favoritesStore = InMemoryFavoritesStore())
 
         val factoryCount = catalog.loadFactoryCatalogJson(packAssetFile("factory_catalog.json").readText(Charsets.UTF_8))
         val surgeCount = catalog.loadSurgeCatalogJson(packAssetFile("surge_catalog.json").readText(Charsets.UTF_8))
 
-        assertEquals(58, catalog.engines.value.size)
-        assertEquals(2055, factoryCount)
+        assertEquals(69, catalog.engines.value.size)
+        assertEquals(2341, factoryCount)
         assertEquals(641, surgeCount)
-        assertEquals(2055 + 641, catalog.presets.value.size)
+        assertEquals(2341 + 641, catalog.presets.value.size)
 
-        // All 7 Workstation families must be represented across the 58 engines
+        // All 8 Workstation families are supported and Wave 7 #74..#84 map cleanly
+        assertEquals(8, WorkstationEngineFamily.entries.size)
         val familiesPresent = catalog.engines.value.map { it.family }.toSet()
-        assertEquals(WorkstationEngineFamily.entries.toSet(), familiesPresent)
+        if (catalog.engines.value.size >= 69) {
+            assertEquals(WorkstationEngineFamily.entries.toSet(), familiesPresent)
+        } else {
+            assertEquals(
+                WorkstationEngineFamily.entries.toSet() - WorkstationEngineFamily.SPECTRAL_EXPERIMENTAL,
+                familiesPresent,
+            )
+        }
 
-        // Verify newest additions (MOSAIC 68, ATTRACTOR 69, SPECTRA 70, Wave 5 71..73) and POLY-600 255 presets
+        // Verify newest additions (MOSAIC 68, ATTRACTOR 69, SPECTRA 70, Wave 5 71..73, Wave 7 74..84) and POLY-600 255 presets
         val engineIds = catalog.engines.value.map { it.id }.toSet()
         assertTrue(68 in engineIds && 69 in engineIds && 70 in engineIds)
         assertTrue(71 in engineIds && 72 in engineIds && 73 in engineIds)
         assertEquals(WorkstationEngineFamily.FM_PHASE_CHAOS, WorkstationEngineFamily.fromEngineId(71))
         assertEquals(WorkstationEngineFamily.PHYSICAL_KEYS_ORGANS, WorkstationEngineFamily.fromEngineId(72))
         assertEquals(WorkstationEngineFamily.BIO_ORGANIC_PERCUSSION, WorkstationEngineFamily.fromEngineId(73))
+        assertEquals(WorkstationEngineFamily.PHYSICAL_KEYS_ORGANS, WorkstationEngineFamily.fromEngineId(74))
+        assertEquals(WorkstationEngineFamily.PHYSICAL_KEYS_ORGANS, WorkstationEngineFamily.fromEngineId(82))
+        assertEquals(WorkstationEngineFamily.FM_PHASE_CHAOS, WorkstationEngineFamily.fromEngineId(77))
+        assertEquals(WorkstationEngineFamily.GRANULAR_SAMPLER_VOCODER, WorkstationEngineFamily.fromEngineId(79))
+        assertEquals(WorkstationEngineFamily.MODULAR_AI_WASM, WorkstationEngineFamily.fromEngineId(84))
+        for (specId in listOf(75, 76, 78, 80, 81, 83)) {
+            assertEquals(WorkstationEngineFamily.SPECTRAL_EXPERIMENTAL, WorkstationEngineFamily.fromEngineId(specId))
+        }
+        assertEquals(WorkstationEngineFamily.SPECTRAL_EXPERIMENTAL, WorkstationEngineFamily.fromCatalogFamily("Spectral & Experimental"))
         assertEquals(255, catalog.filter(source = SourceFilter.FACTORY, engineId = 48).size)
 
         // Extract and verify real ULB2 bank records from felucca_unleashed-surge_data_pack.zip
@@ -327,7 +344,7 @@ class PresetCatalogTest {
         assertTrue((catCounts[Cat2.SEQ] ?: 0) > 20)
 
         val engCounts = catalog.countByEngine(source = SourceFilter.FACTORY)
-        assertEquals(58, engCounts.size)
+        assertEquals(69, engCounts.size)
         assertEquals(255, engCounts[48])
 
         // Favorites persistence & filtering
@@ -518,7 +535,7 @@ class PresetCatalogTest {
             assertTrue(firstSummary.syncedToRemoteFolder)
             assertTrue(firstSummary.coreRescanSent)
             assertEquals(1, remoteChangedCount)
-            assertEquals(2055 + 641, catalog.presets.value.size)
+            assertEquals(2341 + 641, catalog.presets.value.size)
             assertEquals(221, catalog.wavetableResolver.size)
             assertTrue(File(internalDir, "presets/SX_BASSES.u2p").isFile)
             assertTrue(File(internalDir, "wavetables/Sawtooth_Window.wt").isFile)
