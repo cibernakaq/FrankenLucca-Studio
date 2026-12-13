@@ -317,14 +317,26 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.VaproTriVcoState,
                 is WorkstationSysExReply.MidiFileExportMeta,
                 is WorkstationSysExReply.MidiFileChunk,
-                is WorkstationSysExReply.MidiFileGmConfigAck -> {
+                is WorkstationSysExReply.MidiFileGmConfigAck,
+                is WorkstationSysExReply.PresetFxState,
+                is WorkstationSysExReply.VoxPro2State,
+                is WorkstationSysExReply.Hyper8V2State,
+                is WorkstationSysExReply.LinearMidiStatus,
+                is WorkstationSysExReply.LinearMidiTransportAck,
+                is WorkstationSysExReply.LinearMidiSeekAck,
+                is WorkstationSysExReply.LinearMidiLoopAck,
+                is WorkstationSysExReply.LinearMidiRouteAck,
+                is WorkstationSysExReply.LinearMidiTrackInfo,
+                is WorkstationSysExReply.LinearMidiUploadAck,
+                is WorkstationSysExReply.LinearMidiUnloadAck -> {
                     onMidiFileReply?.invoke(reply)
                 }
+                is WorkstationSysExReply.SmartMutateState,
+                is WorkstationSysExReply.ArpProState,
+                is WorkstationSysExReply.LinearMidiExtractAck,
                 is WorkstationSysExReply.MidiFileImportAck -> {
-                    if (reply.ok) {
-                        dirty = true
-                        v090Dirty = true
-                    }
+                    dirty = true
+                    v090Dirty = true
                     onMidiFileReply?.invoke(reply)
                 }
             }
@@ -682,6 +694,24 @@ class PanelFeed(
                         requestV090Refresh(immediate = true)
                     } else if (subop == WorkstationSysEx.SUBOP_V090_SET_CONFIG || subop == WorkstationSysEx.SUBOP_V090_VITALIS_AUDIO_WT) {
                         requestV090Refresh(immediate = true)
+                    }
+                }
+                WorkstationSysEx.CMD_SMART_MUTATE -> {
+                    val subop = bytes[6].toInt() and 0x7F
+                    if (subop in 2..5) {
+                        requestTelemRefresh(immediate = true)
+                        requestV090Refresh(immediate = true)
+                    }
+                }
+                WorkstationSysEx.CMD_ARP_PRO -> {
+                    val act = bytes[6].toInt() and 0x7F
+                    if (act == 2 || act == 3) {
+                        requestTelemRefresh(immediate = true)
+                    }
+                }
+                WorkstationSysEx.CMD_PRESET_FX -> {
+                    if ((bytes[6].toInt() and 0x7F) == 1) {
+                        requestTelemRefresh(immediate = true)
                     }
                 }
             }

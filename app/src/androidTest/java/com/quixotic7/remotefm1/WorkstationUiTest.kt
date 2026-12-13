@@ -204,7 +204,11 @@ class WorkstationFaceplateUiTest {
         tick()
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.arpLatch(null)) })
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.tapTempo()) })
-        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.mutate()) })
+        assertTrue(
+            e.sysexEvents.any {
+                it.contentEquals(WorkstationSysEx.smartMutateNow(ui.activePart)) || it.contentEquals(WorkstationSysEx.mutate())
+            }
+        )
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.undo()) })
     }
 
@@ -264,12 +268,59 @@ class WorkstationFaceplateUiTest {
             moveTo(Offset(centerX, height * 0.15f))
             up()
         }
-        tick()
+        tick(300)
         val modEvents = e.midiEvents.filter { (b, toFw) ->
             toFw && b.size >= 3 && (b[0].toInt() and 0xF0) == 0xB0 && (b[1].toInt() and 0xFF) == 1
         }
         assertTrue("Mod wheel emitted CC#1", modEvents.isNotEmpty())
         assertTrue("Mod wheel latched high", (modEvents.last().first[2].toInt() and 0x7F) > 64)
+    }
+
+    @Test
+    fun modWheelStaysLatchedOnReleaseAndResetsOnRstEnginePreset() {
+        val ui = FaceplateUi()
+        val (e2, _) = showPadWorkstation(ui)
+        e2.midiEvents.clear()
+        rule.onNodeWithTag("wheel-mod").performTouchInput {
+            down(center)
+            moveTo(Offset(centerX, height * 0.15f))
+            up()
+        }
+        tick(500)
+        assertTrue("Mod wheel visual state stayed up after finger lift (was ${ui.externalModNorm})", ui.externalModNorm > 0.6f)
+
+        // RST resets mod wheel to 0
+        rule.onNodeWithTag("quick-reset", useUnmergedTree = true).performClick()
+        tick(300)
+        assertEquals(0f, ui.externalModNorm, 0.001f)
+        val afterRstMod = e2.midiEvents.lastOrNull { (b, toFw) ->
+            toFw && b.size >= 3 && (b[0].toInt() and 0xF0) == 0xB0 && (b[1].toInt() and 0xFF) == 1
+        }
+        assertEquals(0, (afterRstMod?.first?.get(2)?.toInt() ?: -1) and 0x7F)
+
+        // Drag up again, then switch engine -> resets mod wheel to 0
+        rule.onNodeWithTag("wheel-mod").performTouchInput {
+            down(center)
+            moveTo(Offset(centerX, height * 0.15f))
+            up()
+        }
+        tick(300)
+        assertTrue(ui.externalModNorm > 0.6f)
+        rule.onNodeWithTag("engine-next", useUnmergedTree = true).performClick()
+        tick(300)
+        assertEquals(0f, ui.externalModNorm, 0.001f)
+
+        // Drag up again, then step preset -> resets mod wheel to 0
+        rule.onNodeWithTag("wheel-mod").performTouchInput {
+            down(center)
+            moveTo(Offset(centerX, height * 0.15f))
+            up()
+        }
+        tick(300)
+        assertTrue(ui.externalModNorm > 0.6f)
+        rule.onNodeWithTag("rail-preset-plus", useUnmergedTree = true).performClick()
+        tick(300)
+        assertEquals(0f, ui.externalModNorm, 0.001f)
     }
 
     @Test
@@ -593,8 +644,8 @@ class WorkstationAppUiTest {
         tick()
         assertEquals(DisplayScale.X1_50, DisplayScaleStore.current)
 
-        // Display tone presets (default Soft Studio -> Night Dim -> Soft Studio)
-        assertEquals(DisplayTonePreset.SOFT_STUDIO, DisplayToneStore.current.preset)
+        // Display tone presets (default Vivid Full -> Night Dim -> Soft Studio -> Vivid Full)
+        assertEquals(DisplayTonePreset.VIVID_FULL, DisplayToneStore.current.preset)
         rule.onNodeWithTag("display-tone-preset-${DisplayTonePreset.NIGHT_DIM.raw}")
             .performSemanticsAction(SemanticsActions.OnClick)
         tick()
@@ -606,6 +657,10 @@ class WorkstationAppUiTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         tick()
         assertEquals(DisplayTonePreset.SOFT_STUDIO, DisplayToneStore.current.preset)
+        rule.onNodeWithTag("display-tone-preset-${DisplayTonePreset.VIVID_FULL.raw}")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(DisplayTonePreset.VIVID_FULL, DisplayToneStore.current.preset)
 
         // Keybed mode: Compact Test vs 2-Row 8-Oct + horizontal zoom
         rule.onNodeWithTag("keybed-mode-0").assertExists()

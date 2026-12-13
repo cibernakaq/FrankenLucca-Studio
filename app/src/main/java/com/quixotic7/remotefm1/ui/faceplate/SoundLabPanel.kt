@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.quixotic7.remotefm1.preset.PresetCatalog
+import com.quixotic7.remotefm1.ui.faceplate.deck.StudioDeckScreen
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Theme
@@ -197,7 +198,7 @@ private enum class VitalisEditorMode(val label: String, val tag: String) {
     HARMONICS("Harmonics", "vitalis-mode-harm"),
 }
 
-/** Standalone modal wrapper for [SoundLabPanel] when opened directly from the Faceplate `LAB` pill without a host sheet. */
+/** Standalone modal wrapper for [StudioDeckScreen] when opened directly from the Faceplate `LAB` pill without a host sheet. */
 @Composable
 fun SoundLabOverlayDialog(
     theme: Theme,
@@ -214,72 +215,37 @@ fun SoundLabOverlayDialog(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.72f))
                 .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
-                .padding(12.dp)
+                .padding(10.dp)
                 .testTag("sound-lab-overlay"),
             contentAlignment = Alignment.Center,
         ) {
             Column(
                 Modifier
-                    .widthIn(max = 760.dp)
+                    .widthIn(max = 980.dp)
                     .fillMaxWidth()
-                    .heightIn(max = minOf(maxHeight, 780.dp))
+                    .heightIn(max = minOf(maxHeight, 840.dp))
                     .clip(RoundedCornerShape(18.dp))
                     .background(Palette.sheetBackground)
                     .border(1.dp, Palette.sheetBorder, RoundedCornerShape(18.dp))
                     .clickable(remember { MutableInteractionSource() }, null) {}
                     .padding(14.dp),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicText(
-                        "SOUND LAB · v1.0.0",
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(14f),
-                            letterSpacing = dsp(0.8f),
-                            color = Palette.sheetText,
-                        ),
-                    )
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Palette.sheetRaised)
-                            .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .testTag("sound-lab-close"),
-                    ) {
-                        BasicText(
-                            "DONE",
-                            style = TextStyle(
-                                fontFamily = RfmFonts.hardware,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = dsp(10.5f),
-                                color = Palette.sheetText,
-                            ),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    SoundLabPanel(feed = feed, ui = ui, accent = theme.led.color)
-                }
+                StudioDeckScreen(
+                    feed = feed,
+                    ui = ui,
+                    accent = theme.led.color,
+                    theme = theme,
+                    embeddedInSheet = false,
+                    onDismiss = onDismiss,
+                )
             }
         }
     }
 }
 
 /**
- * Shared Sound Lab panel used both inside `SheetPages` (`SheetPageId.SOUND_LAB`) and `SoundLabOverlayDialog`.
- * Provides `MANUAL` snapshot, `Q1..Q4` Quick Recall, `JN-80 / Voice` controls, and the `Vitalis` Wavetable Editor.
+ * Shared Studio Deck / Sound Lab panel used inside `SheetPages` (`SheetPageId.SOUND_LAB`).
+ * Provides the full 6-tab `STUDIO DECK · v4.1.0` workstation editor.
  */
 @Composable
 fun SoundLabPanel(
@@ -288,218 +254,14 @@ fun SoundLabPanel(
     accent: Color = Palette.sheetAccent,
     modifier: Modifier = Modifier,
 ) {
-    val ctx = LocalContext.current
-    val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
-    val haptic = LocalHapticFeedback.current
-    var section by remember {
-        mutableStateOf(SoundLabSection.entries.getOrElse(ui.soundLabStartTab) { SoundLabSection.VOICE_JN80 })
-    }
-    var qrSaveMode by remember { mutableStateOf(false) }
-
-    LaunchedEffect(ui.soundLabStartTab) {
-        section = SoundLabSection.entries.getOrElse(ui.soundLabStartTab) { SoundLabSection.VOICE_JN80 }
-    }
-
-    LaunchedEffect(feed, ui.activePart) {
-        val trk = ui.activePart.coerceIn(0, 7)
-        feed.sysexToFirmware(WorkstationSysEx.stateV090Query())
-        feed.sysexToFirmware(WorkstationSysEx.quickRecall(WorkstationSysEx.V090_QR_QUERY, 0))
-        feed.sysexToFirmware(WorkstationSysEx.vaproTriVcoGet(trk))
-        feed.sysexToFirmware(WorkstationSysEx.vitalisDualGet(trk))
-        feed.sysexToFirmware(WorkstationSysEx.drawFltGet(trk))
-        feed.sysexToFirmware(WorkstationSysEx.mbNeuralGet(trk))
-        feed.sysexToFirmware(WorkstationSysEx.sceneMatrixGet())
-        feed.sysexToFirmware(WorkstationSysEx.userDspGet(trk))
-        feed.sysexToFirmware(WorkstationSysEx.midiGmQuery())
-        feed.sysexToFirmware(PresetCatalog.buildOp84QueryFrame(trk))
-    }
-
-    val v090 = ui.v090State
-
-    Column(
-        modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // ---- MANUAL Snapshot & Quick Recall 1-4 Card
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Palette.sheetSurface)
-                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(16.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Palette.sheetAccent)
-                        .clickable(remember { MutableInteractionSource() }, null) {
-                            triggerManualSnapshot(feed)
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        }
-                        .padding(horizontal = 14.dp)
-                        .testTag("v090-manual")
-                        .semantics { contentDescription = "MANUAL snapshot"; role = Role.Button },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        "MANUAL",
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(12f),
-                            letterSpacing = dsp(0.7f),
-                            color = Palette.sheetBackground,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-                BasicText(
-                    "Sync live panel to T${ui.activePart + 1}",
-                    Modifier.weight(1f),
-                    style = TextStyle(
-                        fontFamily = RfmFonts.ui,
-                        fontSize = dsp(12f),
-                        color = Palette.sheetMuted2,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Box(
-                    Modifier
-                        .height(32.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (qrSaveMode) Palette.orange else Palette.sheetRaised)
-                        .border(
-                            1.dp,
-                            if (qrSaveMode) Palette.orange else Palette.sheetBorder,
-                            RoundedCornerShape(50),
-                        )
-                        .clickable(remember { MutableInteractionSource() }, null) {
-                            qrSaveMode = !qrSaveMode
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        }
-                        .padding(horizontal = 11.dp)
-                        .testTag("v090-qr-save-mode")
-                        .semantics {
-                            contentDescription = "Quick Recall Save mode"
-                            selected = qrSaveMode
-                            role = Role.Switch
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        if (qrSaveMode) "SAVE ON" else "SAVE",
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(10f),
-                            color = if (qrSaveMode) Palette.sheetBackground else Palette.sheetText,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (slot in 0 until 4) {
-                    val populated = (v090.quickRecallMask and (1 shl slot)) != 0
-                    QuickRecallSlotButton(
-                        slot = slot,
-                        populated = populated,
-                        saveMode = qrSaveMode,
-                        accent = accent,
-                        modifier = Modifier.weight(1f),
-                        onTap = {
-                            val act = if (qrSaveMode) WorkstationSysEx.V090_QR_SAVE else WorkstationSysEx.V090_QR_LOAD
-                            triggerQuickRecall(ui, feed, act, slot)
-                            if (qrSaveMode) qrSaveMode = false
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        },
-                        onLongPress = {
-                            triggerQuickRecall(ui, feed, WorkstationSysEx.V090_QR_SAVE, slot)
-                            qrSaveMode = false
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        },
-                    )
-                }
-            }
-            BasicText(
-                if (qrSaveMode) "Tap Q1–Q4 to store current sound in that slot."
-                else "Tap Q1–Q4 to recall · Long-press (or toggle SAVE) to store.",
-                style = TextStyle(
-                    fontFamily = RfmFonts.ui,
-                    fontSize = dsp(11f),
-                    color = Palette.sheetMuted,
-                ),
-            )
-        }
-
-        // ---- Section Switcher: Scrollable Workstation Sound Lab Tabs
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(38.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Palette.sheetSurface)
-                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(12.dp))
-                .horizontalScroll(rememberScrollState())
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            for (tab in SoundLabSection.entries) {
-                val active = section == tab
-                Box(
-                    Modifier
-                        .widthIn(min = 60.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (active) Palette.sheetAccent else Color.Transparent)
-                        .clickable(remember { MutableInteractionSource() }, null) { section = tab }
-                        .padding(horizontal = 10.dp)
-                        .testTag(tab.tag)
-                        .semantics { role = Role.Tab; selected = active },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        tab.label,
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(10f),
-                            letterSpacing = dsp(0.3f),
-                            color = if (active) Palette.sheetBackground else Palette.sheetMuted2,
-                            textAlign = TextAlign.Center,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-
-        when (section) {
-            SoundLabSection.VOICE_JN80 -> VoiceAndJunoPanel(ui = ui, feed = feed, prefs = prefs, state = v090)
-            SoundLabSection.VITALIS_WT -> VitalisWavetablePanel(ui = ui, feed = feed, state = v090)
-            SoundLabSection.SCENES -> SceneMatrixPanel(ui = ui, feed = feed)
-            SoundLabSection.MOD_EQ -> ChaosAndDrawFilterPanel(ui = ui, feed = feed)
-            SoundLabSection.MB_NEURAL -> MbSplitterNeuralPanel(ui = ui, feed = feed)
-            SoundLabSection.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)
-            SoundLabSection.MIXER_BUS -> MixerBusPanel(ui = ui, feed = feed)
-            SoundLabSection.SURGE_XT -> SurgeXtScenePanel(ui = ui, feed = feed)
-            SoundLabSection.AUDIO_MIDI -> AudioToMidiPanel(ui = ui, feed = feed, accent = accent)
-            SoundLabSection.AI_SEQ -> SoundLabAiSeqPanel(ui = ui, feed = feed)
-        }
-    }
+    StudioDeckScreen(
+        feed = feed,
+        ui = ui,
+        accent = accent,
+        embeddedInSheet = true,
+        onDismiss = null,
+        modifier = modifier,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -562,7 +324,7 @@ private fun QuickRecallSlotButton(
 }
 
 @Composable
-private fun VoiceAndJunoPanel(
+internal fun VoiceAndJunoPanel(
     ui: FaceplateUi,
     feed: PanelFeed,
     prefs: SharedPreferences,
@@ -752,7 +514,7 @@ private fun VoiceAndJunoPanel(
 }
 
 @Composable
-private fun VitalisWavetablePanel(
+internal fun VitalisWavetablePanel(
     ui: FaceplateUi,
     feed: PanelFeed,
     state: V090WorkstationState,

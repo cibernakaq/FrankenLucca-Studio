@@ -654,17 +654,26 @@ fun ChaosAndDrawFilterPanel(
     ui: FaceplateUi,
     feed: PanelFeed,
 ) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LfoChaosCard(ui = ui, feed = feed)
+        DrawFilterCard(ui = ui, feed = feed)
+    }
+}
+
+/** LFO Chaos (`LORENZ`/`ROSSLER`) & Interactive `PATH 2D` X/Y Canvas (`ED_CRV op 120`). */
+@Composable
+internal fun LfoChaosCard(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+) {
     val trk = ui.activePart.coerceIn(0, 7)
     val lfoIdx = ui.v100LfoIdx.coerceIn(0, 1)
     val lfoState = ui.v100LfoPaths[lfoIdx]
-    val drawState = ui.v100DrawFlt
     val cyan = Color(0xFF3EE8C8)
     val orange = Palette.orange
     var lastSendMs by remember { mutableLongStateOf(0L) }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // ---- LFO Chaos & PATH 2D Card
-        V100Card {
+    V100Card {
             V100SectionHeader("LFO CHAOS & PATH 2D", cyan)
             V100SegmentedRow(
                 title = "Target LFO",
@@ -801,9 +810,20 @@ fun ChaosAndDrawFilterPanel(
                 }
             }
         }
+}
 
-        // ---- 16-Band Drawable Filter (DRAW FLT) Card
-        V100Card {
+/** 16-Band Drawable Filter (`DRAW FLT`, `ED_CRV op 121`). */
+@Composable
+internal fun DrawFilterCard(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+) {
+    val trk = ui.activePart.coerceIn(0, 7)
+    val drawState = ui.v100DrawFlt
+    val cyan = Color(0xFF3EE8C8)
+    val orange = Palette.orange
+
+    V100Card {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 V100SectionHeader("DRAW FLT 16-BAND EQ", orange)
                 Switch(
@@ -933,7 +953,6 @@ fun ChaosAndDrawFilterPanel(
                 }
             }
         }
-    }
 }
 
 /** `MB-SPLT` Splitter + `CONVL` IR + `NN-TUBE`/`NN-TAPE` Neural Amp (`ED_CRV op 122`). */

@@ -170,8 +170,10 @@ fun PitchModWheelsContent(
     val extModNorm = ui?.externalModNorm
     LaunchedEffect(extModNorm, modDragging) {
         if (extModNorm != null && !modDragging) {
+            val clamped = extModNorm.coerceIn(0f, 1f)
+            lastSentMod = PitchModSpec.normalizedToMod7(clamped)
             modAnim.animateTo(
-                targetValue = extModNorm.coerceIn(0f, 1f),
+                targetValue = clamped,
                 animationSpec = tween(durationMillis = 60),
             )
         }
@@ -297,7 +299,7 @@ fun PitchModWheelsContent(
                 }
             }
 
-            // Modulation wheel (latched CC#1 0..127)
+            // Modulation wheel (latched CC#1 0..127 — physical mod wheels do not spring-return)
             val mod7 = PitchModSpec.normalizedToMod7(modAnim.value)
             Box(
                 Modifier
@@ -305,14 +307,17 @@ fun PitchModWheelsContent(
                     .fillMaxHeight()
                     .testTag("wheel-mod")
                     .semantics { contentDescription = "Modulation wheel" }
-                    .pointerInput(feed) {
+                    .pointerInput(feed, ui) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             down.consume()
                             modDragging = true
                             val capPad = min(size.height * 0.14f, max(8f, size.width * 0.42f))
+                            var latestNorm = modAnim.value
                             try {
                                 val initNorm = PitchModSpec.yToNormalized(down.position.y, size.height.toFloat(), capPad)
+                                latestNorm = initNorm
+                                ui?.externalModNorm = initNorm
                                 scope.launch { modAnim.snapTo(initNorm) }
                                 sendModIfChanged(PitchModSpec.normalizedToMod7(initNorm))
                                 while (true) {
@@ -321,6 +326,8 @@ fun PitchModWheelsContent(
                                     if (!c.pressed) break
                                     c.consume()
                                     val n = PitchModSpec.yToNormalized(c.position.y, size.height.toFloat(), capPad)
+                                    latestNorm = n
+                                    ui?.externalModNorm = n
                                     val next7 = PitchModSpec.normalizedToMod7(n)
                                     scope.launch { modAnim.snapTo(n) }
                                     if (next7 != lastSentMod && (next7 == 0 || next7 == 64 || next7 == 127)) {
@@ -329,6 +336,7 @@ fun PitchModWheelsContent(
                                     sendModIfChanged(next7)
                                 }
                             } finally {
+                                ui?.externalModNorm = latestNorm.coerceIn(0f, 1f)
                                 modDragging = false
                             }
                         }

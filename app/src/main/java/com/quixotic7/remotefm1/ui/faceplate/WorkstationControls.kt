@@ -199,12 +199,14 @@ fun triggerCompareLongPress(
 fun triggerCompareLongPress(feed: PanelFeed, ui: FaceplateUi): ByteArray =
     triggerCompareLongPress(ui, { feed.sysexToFirmware(it) }, { feed.requestTelemRefresh(immediate = true) })
 
-/** Tap `RST`: resets active UI page parameters (`ED_CRV op 116 subop 0`). */
+/** Tap `RST`: resets active UI page parameters (`ED_CRV op 116 subop 0`) and returns Mod Wheel to 0. */
 fun triggerResetPage(
     feed: PanelFeed,
     sendSysEx: (ByteArray) -> Boolean = { feed.sysexToFirmware(it) },
     refreshTelem: () -> Unit = { feed.requestTelemRefresh(immediate = true) },
+    ui: FaceplateUi? = feed.telemUi,
 ): ByteArray {
+    ui?.resetModWheel(feed)
     val frame = WorkstationSysEx.resetPage()
     sendSysEx(frame)
     refreshTelem()
@@ -212,12 +214,14 @@ fun triggerResetPage(
     return frame
 }
 
-/** Resets active parameter group (`ED_CRV op 116 subop 1`). */
+/** Resets active parameter group (`ED_CRV op 116 subop 1`) and returns Mod Wheel to 0. */
 fun triggerResetGroup(
     feed: PanelFeed,
     sendSysEx: (ByteArray) -> Boolean = { feed.sysexToFirmware(it) },
     refreshTelem: () -> Unit = { feed.requestTelemRefresh(immediate = true) },
+    ui: FaceplateUi? = feed.telemUi,
 ): ByteArray {
+    ui?.resetModWheel(feed)
     val frame = WorkstationSysEx.resetGroup()
     sendSysEx(frame)
     refreshTelem()
@@ -225,13 +229,14 @@ fun triggerResetGroup(
     return frame
 }
 
-/** Resets active track sound to init defaults (`ED_CRV op 116 subop 2`). */
+/** Resets active track sound to init defaults (`ED_CRV op 116 subop 2`) and returns Mod Wheel to 0. */
 fun triggerResetTrack(
     feed: PanelFeed,
     ui: FaceplateUi,
     sendSysEx: (ByteArray) -> Boolean = { feed.sysexToFirmware(it) },
     refreshTelem: () -> Unit = { feed.requestTelemRefresh(immediate = true) },
 ): ByteArray {
+    ui.resetModWheel(feed)
     val trk = ui.activePart.coerceIn(0, 7)
     val frame = WorkstationSysEx.resetTrack(trk)
     sendSysEx(frame)
@@ -1208,10 +1213,12 @@ fun WorkstationOledFlankRails(
                 }
                 Row(pillMod, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     RailStepperPill("PR−", "rail-preset-minus", "Previous preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PRST-", feed = feed) {
+                        ui.resetModWheel(feed)
                         feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
                         feed.requestTelemRefresh(immediate = true)
                     }
                     RailStepperPill("PR+", "rail-preset-plus", "Next preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PRST+", feed = feed) {
+                        ui.resetModWheel(feed)
                         feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
                         feed.requestTelemRefresh(immediate = true)
                     }
@@ -1242,10 +1249,12 @@ fun WorkstationOledFlankRails(
                     feed.turn(PanelKnob.SELECT, 1)
                 }
                 RailStepperPill("PRST −", "rail-preset-minus", "Previous preset", theme, fontSize, pillMod, learnTargetId = "PRST-", feed = feed) {
+                    ui.resetModWheel(feed)
                     feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
                     feed.requestTelemRefresh(immediate = true)
                 }
                 RailStepperPill("PRST +", "rail-preset-plus", "Next preset", theme, fontSize, pillMod, learnTargetId = "PRST+", feed = feed) {
+                    ui.resetModWheel(feed)
                     feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
                     feed.requestTelemRefresh(immediate = true)
                 }
@@ -2213,6 +2222,7 @@ fun WorkstationEngineSwitcher(
                     if (feed.learnActive) {
                         feed.learn.pick("ENG-")
                     } else {
+                        ui.resetModWheel(feed)
                         feed.sysexToFirmware(WorkstationSysEx.enginePrev())
                         ui.selectedEngineId = ui.stepSelectableEngineId(ui.selectedEngineId, -1)
                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -2275,6 +2285,7 @@ fun WorkstationEngineSwitcher(
                     if (feed.learnActive) {
                         feed.learn.pick("ENG+")
                     } else {
+                        ui.resetModWheel(feed)
                         feed.sysexToFirmware(WorkstationSysEx.engineNext())
                         ui.selectedEngineId = ui.stepSelectableEngineId(ui.selectedEngineId, 1)
                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -2563,6 +2574,7 @@ fun WorkstationPerformanceStrip(
     ui: FaceplateUi,
 ) {
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val learnIds = listOf("HOLD", "TAP", "MUTATE", "UNDO")
     val items = listOf(
         Triple("LATCH", "perf-latch", "Arpeggiator latch toggle"),
@@ -2582,45 +2594,62 @@ fun WorkstationPerformanceStrip(
             idx == 2 -> lerp(theme.key.color, Palette.sheetAccent, 0.14f)
             else -> theme.key.color
         }
-        Box(
-            Modifier
-                .place(r)
-                .testTag(tag)
-                .semantics { contentDescription = spoken; role = Role.Button }
-                .pointerInput(idx, feed, ui) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        if (feed.learnActive) {
-                            feed.learn.pick(learnIds[idx])
-                            return@awaitEachGesture
-                        }
-                        pressed = true
-                        var inside = true
-                        while (true) {
-                            val ev = awaitPointerEvent(PointerEventPass.Main)
-                            val c = ev.changes.firstOrNull { it.id == down.id }
-                            if (c == null || !c.pressed) break
-                            inside = c.position.x in 0f..this.size.width.toFloat() && c.position.y in 0f..this.size.height.toFloat()
-                            c.consume()
-                        }
-                        pressed = false
-                        if (inside) {
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            when (idx) {
-                                0 -> {
-                                    ui.arpLatchActive = !ui.arpLatchActive
-                                    feed.sysexToFirmware(WorkstationSysEx.arpLatch(null))
+        Box(Modifier.place(r)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .testTag(tag)
+                    .semantics { contentDescription = spoken; role = Role.Button }
+                    .pointerInput(idx, feed, ui) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = true)
+                            down.consume()
+                            if (feed.learnActive) {
+                                feed.learn.pick(learnIds[idx])
+                                return@awaitEachGesture
+                            }
+                            pressed = true
+                            var inside = true
+                            var longPressed = false
+                            val longJob: Job? = if (idx == 2) {
+                                scope.launch {
+                                    delay(420L)
+                                    if (pressed && inside) {
+                                        longPressed = true
+                                        pressed = false
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        ui.mutateConfigOpen = true
+                                        feed.sysexToFirmware(WorkstationSysEx.smartMutateGet(ui.activePart.coerceIn(0, 7)))
+                                    }
                                 }
-                                1 -> feed.sysexToFirmware(WorkstationSysEx.tapTempo())
-                                2 -> feed.sysexToFirmware(WorkstationSysEx.mutate())
-                                3 -> feed.sysexToFirmware(WorkstationSysEx.undo())
+                            } else {
+                                null
+                            }
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Main)
+                                val c = ev.changes.firstOrNull { it.id == down.id }
+                                if (c == null || !c.pressed) break
+                                inside = c.position.x in 0f..this.size.width.toFloat() && c.position.y in 0f..this.size.height.toFloat()
+                                c.consume()
+                            }
+                            longJob?.cancel()
+                            pressed = false
+                            if (inside && !longPressed) {
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                when (idx) {
+                                    0 -> {
+                                        ui.arpLatchActive = !ui.arpLatchActive
+                                        feed.sysexToFirmware(WorkstationSysEx.arpLatch(null))
+                                    }
+                                    1 -> feed.sysexToFirmware(WorkstationSysEx.tapTempo())
+                                    2 -> triggerSmartMutateNow(ui, feed)
+                                    3 -> feed.sysexToFirmware(WorkstationSysEx.undo())
+                                }
                             }
                         }
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
             Canvas(Modifier.fillMaxSize()) {
                 capFace(
                     face = faceColor,
@@ -2660,6 +2689,61 @@ fun WorkstationPerformanceStrip(
             }
             LearnOutline(learnIds[idx], radius, theme, feed.learn)
         }
+            if (idx == 2) {
+                val badgeSize = max(16f, min(20f, r.h * 0.48f))
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 2.dp, end = 2.dp)
+                        .size(badgeSize.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.34f))
+                        .border(1.dp, Palette.sheetAccent.copy(alpha = 0.72f), CircleShape)
+                        .pointerInput(feed, ui) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                while (true) {
+                                    val ev = awaitPointerEvent(PointerEventPass.Main)
+                                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    c.consume()
+                                    if (!c.pressed) {
+                                        if (!feed.learnActive) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                            ui.mutateConfigOpen = true
+                                            feed.sysexToFirmware(WorkstationSysEx.smartMutateGet(ui.activePart.coerceIn(0, 7)))
+                                        }
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                        .testTag("perf-mutate-cfg")
+                        .semantics { contentDescription = "Configure Smart Mutate"; role = Role.Button },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        "⚙",
+                        style = TextStyle(
+                            fontFamily = RfmFonts.ui,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = dsp(max(8.5f, badgeSize * 0.56f)),
+                            color = Palette.sheetAccent,
+                            textAlign = TextAlign.Center,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+    if (ui.mutateConfigOpen) {
+        MutateConfigPopover(
+            theme = theme,
+            feed = feed,
+            ui = ui,
+            onDismiss = { ui.mutateConfigOpen = false },
+        )
     }
 }
 
@@ -2765,6 +2849,7 @@ fun WorkstationEnginePickerOverlay(
                                                 RoundedCornerShape(8.dp),
                                             )
                                             .clickable(remember { MutableInteractionSource() }, null) {
+                                                ui.resetModWheel(feed)
                                                 feed.sysexToFirmware(WorkstationSysEx.engineSet(eng.id))
                                                 ui.selectedEngineId = eng.id
                                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)

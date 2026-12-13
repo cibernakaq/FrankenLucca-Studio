@@ -347,6 +347,7 @@ fun PresetBrowserOverlay(
     fun auditionPreset(preset: CatalogPreset, rawBytesOverride: ByteArray? = null) {
         if (isApplying) return
         val trk = ui.activePart.coerceIn(0, 7)
+        ui.resetModWheel(feed)
         ui.activePresetId = preset.id
         ui.activePresetName = preset.name
         ui.selectedEngineId = preset.engineId

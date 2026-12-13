@@ -626,7 +626,285 @@ sealed class WorkstationSysExReply {
         val nnBias: Int,
         val ok: Boolean,
     ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 88` (`0x58`): Global `PRESET FX` mode (`0=AUTHENTIC, 1=FULL, 2=DRY`). */
+    data class PresetFxState(
+        val sub: Int,
+        val ok: Boolean,
+        val mode: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 89` (`0x59`): `#52 VOX PRO v2` singing/choral configuration reply. */
+    data class VoxPro2State(
+        val sub: Int,
+        val ok: Boolean,
+        val state: VoxPro2UiState,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 90` (`0x5A`) & `op 75`: `#55 HYPER8 v2` dual filter / 5-group env / 3-LFO / per-op ext reply. */
+    data class Hyper8V2State(
+        val sub: Int,
+        val trk: Int,
+        val summary: Hyper8V2UiState? = null,
+        val arg0: Int = 0,
+        val arg1: Int = 0,
+        val arg2: Int = 0,
+        val arg3: Int = 0,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 91` (`0x5B`): Smart `MUTATE` bitmask / intensity / guardrails / A-B / undo reply. */
+    data class SmartMutateState(
+        val trk: Int,
+        val state: SmartMutateUiState,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 92 sub 0` (`0x5C 0x00`): Linear MIDI Track Player live transport & bar status. */
+    data class LinearMidiStatus(
+        val loaded: Boolean,
+        val state: Int, // 0=STOPPED, 1=PLAYING, 2=PAUSED
+        val format: Int,
+        val numSources: Int,
+        val loopEnabled: Boolean,
+        val tsNum: Int,
+        val tsDen: Int,
+        val ppqn: Int,
+        val curBar: Int,
+        val totalBars: Int,
+        val curBeat: Int,
+        val bpmX10: Int,
+        val loopStartBar: Int,
+        val loopEndBar: Int,
+        val curTick: Long,
+        val totalTicks: Long,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 92 sub 1` (`0x5C 0x01`): Linear MIDI transport ack. */
+    data class LinearMidiTransportAck(
+        val ok: Boolean,
+        val state: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 92 sub 2` (`0x5C 0x02`): Linear MIDI seek bar ack. */
+    data class LinearMidiSeekAck(
+        val ok: Boolean,
+        val curBar: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 92 sub 3` (`0x5C 0x03`): Linear MIDI Loop A-B ack. */
+    data class LinearMidiLoopAck(
+        val ok: Boolean,
+        val loopEnabled: Boolean,
+        val loopStartBar: Int,
+        val loopEndBar: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 92 sub 4` (`0x5C 0x04`): Linear MIDI source route ack. */
+    data class LinearMidiRouteAck(
+        val ok: Boolean,
+        val srcIdx: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 92 sub 5` (`0x5C 0x05`): Linear MIDI source track info & routing state. */
+    data class LinearMidiTrackInfo(
+        val ok: Boolean,
+        val source: LinearMidiSourceUiState,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 92 sub 6` (`0x5C 0x06`): Linear MIDI chunked upload begin/chunk/commit ack. */
+    data class LinearMidiUploadAck(
+        val act: Int, // 0=begin, 1=chunk, 2=commit
+        val ok: Boolean,
+        val seq: Int = 0,
+        val rxLen: Long = 0L,
+        val numSources: Int = 0,
+        val totalBars: Int = 0,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 92 sub 7` (`0x5C 0x07`): Linear MIDI `EXTRACT A-B -> STEP` ack. */
+    data class LinearMidiExtractAck(
+        val ok: Boolean,
+        val srcIdx: Int,
+        val dstTrk: Int,
+        val outSlen: Int,
+        val outNotes: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 92 sub 8` (`0x5C 0x08`): Linear MIDI unload ack. */
+    data class LinearMidiUnloadAck(
+        val ok: Boolean,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 70` (`0x46`): Arp Pro & `ARP -> STEP` capture/undo reply. */
+    data class ArpProState(
+        val trk: Int,
+        val ratchProb: Int,
+        val octProb: Int,
+        val mutate: Int,
+        val euclidK: Int,
+        val histCnt: Int,
+        val lastCap: Int,
+        val stepLen: Int,
+        val undoValid: Boolean,
+    ) : WorkstationSysExReply()
 }
+
+/** Live `#52 VOX PRO v2` expressive singing & SATB choral state (`ED_CRV op 89`). */
+data class VoxPro2UiState(
+    val trk: Int = 0,
+    val regMode: Int = 0,     // 0=AUTO, 1=CHEST, 2=MIXED, 3=HEAD, 4=FALSETTO, 5=FRY
+    val articType: Int = 0,   // 0=NONE, 1=M/N, 2=L, 3=S/SH, 4=P/T/K, 5=B/D/G, 6=H
+    val diphthongId: Int = 0, // 0=OFF, 1=AI, 2=EI, 3=OI, 4=AU, 5=OU, 6=IA, 7=UA
+    val melismaIn: Int = 0,   // 0=OFF, 1=SCOOP, 2=GRC+, 3=GRC-, 4=TURN
+    val melismaOut: Int = 0,  // 0=OFF, 1=FALL, 2=TVIB, 3=FLIP
+    val melismaAmt: Int = 64, // 0..127
+    val polyMode: Int = 0,    // 0=SOLO, 1=SATB, 2=SATB+OCT
+    val stagePan: Int = 64,   // 0..127
+    val vibDelay: Int = 32,   // 0..127
+    val vibRate: Int = 64,    // 0..127
+    val vibDepth: Int = 48,   // 0..127
+    val humanize: Int = 32,   // 0..127
+    val synced: Boolean = false,
+) {
+    fun withField(fieldId: Int, value: Int): VoxPro2UiState = when (fieldId) {
+        0 -> copy(regMode = value.coerceIn(0, 5))
+        1 -> copy(articType = value.coerceIn(0, 6))
+        2 -> copy(diphthongId = value.coerceIn(0, 7))
+        3 -> copy(melismaIn = value.coerceIn(0, 4))
+        4 -> copy(melismaOut = value.coerceIn(0, 3))
+        5 -> copy(melismaAmt = value.coerceIn(0, 127))
+        6 -> copy(polyMode = value.coerceIn(0, 2))
+        7 -> copy(stagePan = value.coerceIn(0, 127))
+        8 -> copy(vibDelay = value.coerceIn(0, 127))
+        9 -> copy(vibRate = value.coerceIn(0, 127))
+        10 -> copy(vibDepth = value.coerceIn(0, 127))
+        11 -> copy(humanize = value.coerceIn(0, 127))
+        else -> this
+    }
+}
+
+/** Per-operator state for `#55 HYPER8 v2` (`ED_CRV op 90 sub 4` + `op 75`). */
+data class Hyper8V2OpUiState(
+    val wave: Int = 0,       // 0..95
+    val mode: Int = 0,       // 0..6 (PM, FM, PW, SYNC, PD1, PD2, PD3)
+    val coarse: Int = 1,     // 0..31
+    val fine: Int = 0,       // 0..99
+    val level: Int = 100,    // 0..127
+    val kbdScale: Int = 0,   // -64..+63
+    val fbAmt: Int = 0,      // 0..127
+    val pan: Int = 64,       // 0..127
+    val delay: Int = 0,      // 0..127
+    val atk: Int = 0,        // 0..127
+    val hold: Int = 0,       // 0..127
+    val dec: Int = 40,       // 0..127
+    val sus: Int = 100,      // 0..127
+    val rel: Int = 30,       // 0..127
+)
+
+/** Assignable Group DAHDSR state for `#55 HYPER8 v2` (`ED_CRV op 90 sub 2`). */
+data class Hyper8V2GrpEnvUiState(
+    val delay: Int = 0,
+    val atk: Int = 8,
+    val hold: Int = 0,
+    val dec: Int = 48,
+    val sus: Int = 80,
+    val rel: Int = 40,
+    val amt: Int = 0,        // -64..+63
+    val dst: Int = 0,        // 0..6
+    val velSens: Int = 64,   // 0..127
+)
+
+/** Polyphonic per-voice LFO state for `#55 HYPER8 v2` (`ED_CRV op 90 sub 3`). */
+data class Hyper8V2LfoUiState(
+    val shape: Int = 0,      // 0..7 (SIN..STEP8)
+    val rate: Int = 48,      // 0..127
+    val depth: Int = 0,      // -64..+63
+    val dst: Int = 0,        // 0..7
+    val phaseMode: Int = 0,  // 0=FREE, 1=KEY_SYNC
+    val fadeIn: Int = 0,     // 0..127
+)
+
+/** Live `#55 HYPER8 v2` state (`ED_CRV op 90`). */
+data class Hyper8V2UiState(
+    val trk: Int = 0,
+    val selectedOp: Int = 0,
+    val selectedEnv: Int = 0, // 0..7 = Op 1..8, 8..12 = Grp 1..5
+    val selectedLfo: Int = 0, // 0..2
+    val customMatrix: Boolean = false,
+    val morphAlg0: Int = 0,
+    val morphAlg7: Int = 7,
+    val fltMode: Int = 1,     // 0..11 (H8F_*)
+    val fltCut: Int = 96,
+    val fltRes: Int = 24,
+    val fltEnv: Int = 32,
+    val flt2Mode: Int = 0,    // 0..4 (H8_FLT2_*)
+    val flt2Cut: Int = 96,
+    val flt2Res: Int = 20,
+    val flt2Drive: Int = 16,
+    val flt2Env: Int = 24,
+    val fltRoute: Int = 0,    // 0..3 (SERIES, PARALLEL, FLT1_ONLY, SPLIT)
+    val fltMix: Int = 64,     // 0..127
+    val ops: List<Hyper8V2OpUiState> = List(8) { idx ->
+        Hyper8V2OpUiState(level = if (idx == 0) 115 else 80)
+    },
+    val grpEnvs: List<Hyper8V2GrpEnvUiState> = List(5) { Hyper8V2GrpEnvUiState() },
+    val lfos: List<Hyper8V2LfoUiState> = List(3) { idx ->
+        Hyper8V2LfoUiState(shape = if (idx == 2) 7 else idx)
+    },
+    val lfo3Steps: List<Int> = listOf(48, 24, -12, 36, -32, 16, 56, -24),
+    val synced: Boolean = false,
+)
+
+/** Live Smart `MUTATE` configuration & history state (`ED_CRV op 91`). */
+data class SmartMutateUiState(
+    val groupMask: Int = 0x1F,
+    val intensityPct: Int = 35,
+    val guardFlags: Int = 1,
+    val undoCount: Int = 0,
+    val abActive: Boolean = false,
+    val origValid: Boolean = false,
+    val mutateCount: Int = 0,
+)
+
+/** Live Linear MIDI source routing entry (`ED_CRV op 92 sub 4/5`). */
+data class LinearMidiSourceUiState(
+    val srcIdx: Int,
+    val used: Boolean = false,
+    val dstMode: Int = 1,    // 0=TRK (T1..T8), 1=GM BUS, 2=OFF
+    val dstIdx: Int = 0,     // 0..7 (TRK) or 0..15 (GM)
+    val mute: Boolean = false,
+    val solo: Boolean = false,
+    val transpose: Int = 0,  // -24..+24
+    val chRemap: Int = 0,    // 0..15
+    val program: Int = 0,
+    val isDrum: Boolean = false,
+    val primaryCh: Int = 0,
+    val noteCount: Long = 0L,
+    val name: String = "Track ${srcIdx + 1}",
+)
+
+/** Live Linear MIDI Track Player state (`ED_CRV op 92`). */
+data class LinearMidiUiState(
+    val loaded: Boolean = false,
+    val fileName: String = "",
+    val state: Int = 0, // 0=STOPPED, 1=PLAYING, 2=PAUSED
+    val format: Int = 1,
+    val numSources: Int = 0,
+    val loopEnabled: Boolean = false,
+    val tsNum: Int = 4,
+    val tsDen: Int = 4,
+    val ppqn: Int = 480,
+    val curBar: Int = 0,
+    val totalBars: Int = 0,
+    val curBeat: Int = 0,
+    val bpmX10: Int = 1200,
+    val loopStartBar: Int = 0,
+    val loopEndBar: Int = 4,
+    val curTick: Long = 0L,
+    val totalTicks: Long = 0L,
+    val selectedSourceIdx: Int = 0,
+    val extractQuantDiv: Int = 2, // 0=1/4, 1=1/8, 2=1/16, 3=1/32
+    val sources: List<LinearMidiSourceUiState> = emptyList(),
+)
 
 /** Live Vocoder modulator deck state (SAF audio file path + Oboe Mic-In toggle). */
 data class VocoderDeckUiState(
@@ -893,6 +1171,20 @@ object WorkstationSysEx {
     const val CMD_OSC_VIEW_MODE: Byte = 0x52 // (op 82, 7-bit safe alias for logical op 128) Osc visualizer mode
     const val CMD_DAW_CTRL: Byte = 0x55 // (op 85) Workstation DAW controller master/sends/mute/page/skiff
     const val CMD_VAPRO: Byte = 0x6A // (op 106)
+    /** ED_CRV op 70 (`0x46`): Arp Pro & `ARP -> STEP` capture/undo. */
+    const val CMD_ARP_PRO: Byte = 70.toByte()
+    /** ED_CRV op 88 (`0x58`): Global `PRESET FX` mode (`0=AUTHENTIC, 1=FULL, 2=DRY`). */
+    const val CMD_PRESET_FX: Byte = 88.toByte()
+    /** ED_CRV op 89 (`0x59`): `#52 VOX PRO v2` singing/choral configuration. */
+    const val CMD_VOXPRO_V2: Byte = 89.toByte()
+    /** ED_CRV op 90 (`0x5A`): `#55 HYPER8 v2` dual filter, 5 group DAHDSRs, 3 LFOs & per-op ext. */
+    const val CMD_HYPER8_V2: Byte = 90.toByte()
+    /** ED_CRV op 75 (`0x4B`): `#55 HYPER8` classic operator / morph / custom matrix bridge. */
+    const val CMD_HYPER8_OP75: Byte = 75.toByte()
+    /** ED_CRV op 91 (`0x5B`): Smart `MUTATE` bitmask / intensity / guardrails / A-B / undo. */
+    const val CMD_SMART_MUTATE: Byte = 91.toByte()
+    /** ED_CRV op 92 (`0x5C`): Linear MIDI Track Player (`sub 0..8`). */
+    const val CMD_LINEAR_MIDI: Byte = 92.toByte()
     /** ED_CRV op 86 (`0x56`): persistent Favorites query/set/toggle across all NENGINES + external hashes. */
     const val CMD_FAV_SYNC: Byte = 0x56
     /** ED_CRV op 87 (`0x57`): multiplexer (ns=2 GEN LAB, ns=4 track config & per-track enable/disable). */
@@ -1974,6 +2266,331 @@ object WorkstationSysEx {
             z7.coerceIn(0, 127),
         )
 
+    // ---- Lote 4 Studio Deck & Smart Tools SysEx (`op 70`, `op 75`, `op 88..92`)
+
+    /** Op 88 (`0x58`, sub=0): Query global `PRESET FX` mode (`0=AUTHENTIC, 1=FULL, 2=DRY`). */
+    fun presetFxGet(): ByteArray = cmdFrame(CMD_PRESET_FX, 0)
+
+    /** Op 88 (`0x58`, sub=1): Set global `PRESET FX` mode (`0=AUTHENTIC, 1=FULL, 2=DRY`). */
+    fun presetFxSet(mode: Int): ByteArray = cmdFrame(CMD_PRESET_FX, 1, mode.coerceIn(0, 2))
+
+    /** Op 89 (`0x59`, sub=0): Query `#52 VOX PRO v2` state for track [trk] (`0..7`). */
+    fun voxproGet(trk: Int): ByteArray = cmdFrame(CMD_VOXPRO_V2, 0, trk.coerceIn(0, 7))
+
+    /** Op 89 (`0x59`, sub=1): Set single `#52 VOX PRO v2` field [fieldId] (`0..11`) to [value] (`0..127`). */
+    fun voxproSetField(trk: Int, fieldId: Int, value: Int): ByteArray =
+        cmdFrame(CMD_VOXPRO_V2, 1, trk.coerceIn(0, 7), fieldId.coerceIn(0, 11), value.coerceIn(0, 127))
+
+    /** Op 89 (`0x59`, sub=2): Sync `#52 VOX PRO v2` state from built-in vocal preset [presetIdx]. */
+    fun voxproSyncPreset(trk: Int, presetIdx: Int): ByteArray =
+        cmdFrame(CMD_VOXPRO_V2, 2, trk.coerceIn(0, 7), presetIdx.coerceIn(0, 127))
+
+    /** Op 90 (`0x5A`, sub=0): Query `#55 HYPER8 v2` dual filter & engine summary for [trk]. */
+    fun hyper8V2Get(trk: Int): ByteArray = cmdFrame(CMD_HYPER8_V2, 0, trk.coerceIn(0, 7))
+
+    /** Op 90 (`0x5A`, sub=1): Configure `#55 HYPER8 v2` Dual Voice Filter (`FLT1` + ZDF `FLT2` + routing). */
+    fun hyper8V2SetDualFlt(
+        trk: Int,
+        fltMode: Int,
+        fltCut: Int,
+        fltRes: Int,
+        fltEnv: Int,
+        flt2Mode: Int,
+        flt2Cut: Int,
+        flt2Res: Int,
+        flt2Drive: Int,
+        flt2Env: Int,
+        fltRoute: Int,
+        fltMix: Int,
+    ): ByteArray = cmdFrame(
+        CMD_HYPER8_V2,
+        1,
+        trk.coerceIn(0, 7),
+        fltMode.coerceIn(0, 11),
+        fltCut.coerceIn(0, 127),
+        fltRes.coerceIn(0, 127),
+        fltEnv.coerceIn(0, 127),
+        flt2Mode.coerceIn(0, 4),
+        flt2Cut.coerceIn(0, 127),
+        flt2Res.coerceIn(0, 127),
+        flt2Drive.coerceIn(0, 127),
+        flt2Env.coerceIn(0, 127),
+        fltRoute.coerceIn(0, 3),
+        fltMix.coerceIn(0, 127),
+    )
+
+    /** Op 90 (`0x5A`, sub=2): Configure one of 5 assignable `#55 HYPER8 v2` Group DAHDSRs (`grpIdx` 0..4). */
+    fun hyper8V2SetGrpEnv(
+        trk: Int,
+        grpIdx: Int,
+        delay: Int,
+        atk: Int,
+        hold: Int,
+        dec: Int,
+        sus: Int,
+        rel: Int,
+        amt: Int,
+        dst: Int,
+        velSens: Int,
+    ): ByteArray = cmdFrame(
+        CMD_HYPER8_V2,
+        2,
+        trk.coerceIn(0, 7),
+        grpIdx.coerceIn(0, 4),
+        delay.coerceIn(0, 127),
+        atk.coerceIn(0, 127),
+        hold.coerceIn(0, 127),
+        dec.coerceIn(0, 127),
+        sus.coerceIn(0, 127),
+        rel.coerceIn(0, 127),
+        amt.coerceIn(-64, 63) + 64,
+        dst.coerceIn(0, 6),
+        velSens.coerceIn(0, 127),
+    )
+
+    /** Op 90 (`0x5A`, sub=3): Configure `#55 HYPER8 v2` Polyphonic LFO (`lfoIdx` 0..2). */
+    fun hyper8V2SetLfo(
+        trk: Int,
+        lfoIdx: Int,
+        shape: Int,
+        rate: Int,
+        depth: Int,
+        dst: Int,
+        phaseMode: Int,
+        fadeIn: Int,
+    ): ByteArray = cmdFrame(
+        CMD_HYPER8_V2,
+        3,
+        trk.coerceIn(0, 7),
+        lfoIdx.coerceIn(0, 2),
+        shape.coerceIn(0, 7),
+        rate.coerceIn(0, 127),
+        depth.coerceIn(-64, 63) + 64,
+        dst.coerceIn(0, 7),
+        if (phaseMode != 0) 1 else 0,
+        fadeIn.coerceIn(0, 127),
+    )
+
+    /** Op 90 (`0x5A`, sub=3, idx=3): Set all 8 programmable Step-LFO levels (`-64..+63`) for `#55 HYPER8 v2`. */
+    fun hyper8V2SetLfo3Steps(trk: Int, steps8: List<Int>): ByteArray {
+        val args = IntArray(3 + 8)
+        args[0] = 3
+        args[1] = trk.coerceIn(0, 7)
+        args[2] = 3
+        for (i in 0 until 8) {
+            args[3 + i] = steps8.getOrElse(i) { 0 }.coerceIn(-64, 63) + 64
+        }
+        return cmdFrame(CMD_HYPER8_V2, *args)
+    }
+
+    /** Op 90 (`0x5A`, sub=4): Set `#55 HYPER8 v2` per-op extended parameters (`wave`, `kbdScale`, `fbAmt`, `pan`). */
+    fun hyper8V2SetOpExt(
+        trk: Int,
+        opIdx: Int,
+        wave: Int,
+        kbdScale: Int,
+        fbAmt: Int,
+        pan: Int,
+    ): ByteArray = cmdFrame(
+        CMD_HYPER8_V2,
+        4,
+        trk.coerceIn(0, 7),
+        opIdx.coerceIn(0, 7),
+        wave.coerceIn(0, 95),
+        kbdScale.coerceIn(-64, 63) + 64,
+        fbAmt.coerceIn(0, 127),
+        pan.coerceIn(0, 127),
+    )
+
+    /** Op 75 (`0x4B`, act=2): Set `#55 HYPER8` operator core params (`wave`, `mode`, `coarse`, `level`). */
+    fun hyper8SetOp(trk: Int, opIdx: Int, wave: Int, mode: Int, coarse: Int, level: Int): ByteArray =
+        cmdFrame(
+            CMD_HYPER8_OP75,
+            2,
+            trk.coerceIn(0, 7),
+            opIdx.coerceIn(0, 7),
+            wave.coerceIn(0, 95),
+            mode.coerceIn(0, 6),
+            coarse.coerceIn(0, 31),
+            level.coerceIn(0, 127),
+        )
+
+    /** Op 91 (`0x5B`, sub=0): Query Smart `MUTATE` configuration & history for [trk]. */
+    fun smartMutateGet(trk: Int): ByteArray = cmdFrame(CMD_SMART_MUTATE, 0, trk.coerceIn(0, 7))
+
+    /** Op 91 (`0x5B`, sub=1): Configure Smart `MUTATE` bitmask (`0..255`), intensity (`5..100%`), guardrails (`0..7`). */
+    fun smartMutateSet(trk: Int, groupMask: Int, intensityPct: Int, guardFlags: Int): ByteArray {
+        val m = groupMask and 0xFF
+        return cmdFrame(
+            CMD_SMART_MUTATE,
+            1,
+            trk.coerceIn(0, 7),
+            m and 0x7F,
+            (m ushr 7) and 0x01,
+            intensityPct.coerceIn(5, 100),
+            guardFlags and 0x07,
+        )
+    }
+
+    /** Op 91 (`0x5B`, sub=2): Execute Smart `MUTATE` immediately (using stored config or optional inline overrides). */
+    fun smartMutateNow(
+        trk: Int,
+        groupMask: Int? = null,
+        intensityPct: Int? = null,
+        guardFlags: Int? = null,
+    ): ByteArray {
+        val t = trk.coerceIn(0, 7)
+        return if (groupMask != null && intensityPct != null && guardFlags != null) {
+            val m = groupMask and 0xFF
+            cmdFrame(
+                CMD_SMART_MUTATE,
+                2,
+                t,
+                m and 0x7F,
+                (m ushr 7) and 0x01,
+                intensityPct.coerceIn(5, 100),
+                guardFlags and 0x07,
+            )
+        } else {
+            cmdFrame(CMD_SMART_MUTATE, 2, t)
+        }
+    }
+
+    /** Op 91 (`0x5B`, sub=3): Undo last Smart `MUTATE` on [trk]. */
+    fun smartMutateUndo(trk: Int): ByteArray = cmdFrame(CMD_SMART_MUTATE, 3, trk.coerceIn(0, 7))
+
+    /** Op 91 (`0x5B`, sub=4): Toggle Smart `MUTATE` A/B comparison on [trk]. */
+    fun smartMutateAbToggle(trk: Int): ByteArray = cmdFrame(CMD_SMART_MUTATE, 4, trk.coerceIn(0, 7))
+
+    /** Op 91 (`0x5B`, sub=5): Revert [trk] back to pre-mutation original sound. */
+    fun smartMutateRevert(trk: Int): ByteArray = cmdFrame(CMD_SMART_MUTATE, 5, trk.coerceIn(0, 7))
+
+    /** Op 92 (`0x5C`, sub=0): Query Linear MIDI Track Player transport & bar/tick status. */
+    fun lmidGetStatus(): ByteArray = cmdFrame(CMD_LINEAR_MIDI, 0)
+
+    /** Op 92 (`0x5C`, sub=1): Linear MIDI transport (`0=stop, 1=play, 2=pause`). */
+    fun lmidTransport(cmd: Int): ByteArray = cmdFrame(CMD_LINEAR_MIDI, 1, cmd.coerceIn(0, 2))
+
+    /** Op 92 (`0x5C`, sub=2): Seek Linear MIDI playback to 0-based [bar]. */
+    fun lmidSeekBar(bar: Int): ByteArray {
+        val b = bar.coerceIn(0, 0x3FFF)
+        return cmdFrame(CMD_LINEAR_MIDI, 2, b and 0x7F, (b ushr 7) and 0x7F)
+    }
+
+    /** Op 92 (`0x5C`, sub=3): Configure Linear MIDI Loop A-B markers (`enabled`, `startBar`, `endBar`). */
+    fun lmidSetLoop(enabled: Boolean, startBar: Int, endBar: Int): ByteArray {
+        val sb = startBar.coerceIn(0, 0x3FFF)
+        val eb = endBar.coerceIn(0, 0x3FFF)
+        return cmdFrame(
+            CMD_LINEAR_MIDI,
+            3,
+            if (enabled) 1 else 0,
+            sb and 0x7F,
+            (sb ushr 7) and 0x7F,
+            eb and 0x7F,
+            (eb ushr 7) and 0x7F,
+        )
+    }
+
+    /** Op 92 (`0x5C`, sub=4): Route Linear MIDI source [srcIdx] (`0..15`) to `T1..T8` (`0`), `GM BUS` (`1`), or `OFF` (`2`). */
+    fun lmidSetRoute(
+        srcIdx: Int,
+        dstMode: Int,
+        dstIdx: Int,
+        mute: Boolean,
+        solo: Boolean,
+        transpose: Int = 0,
+        chRemap: Int = 0,
+    ): ByteArray = cmdFrame(
+        CMD_LINEAR_MIDI,
+        4,
+        srcIdx.coerceIn(0, 15),
+        dstMode.coerceIn(0, 2),
+        dstIdx.coerceIn(0, 15),
+        if (mute) 1 else 0,
+        if (solo) 1 else 0,
+        transpose.coerceIn(-24, 24) + 24,
+        chRemap.coerceIn(0, 15),
+    )
+
+    /** Op 92 (`0x5C`, sub=5): Query Linear MIDI source info & routing for [srcIdx] (`0..15`). */
+    fun lmidGetTrackInfo(srcIdx: Int): ByteArray = cmdFrame(CMD_LINEAR_MIDI, 5, srcIdx.coerceIn(0, 15))
+
+    /** Op 92 (`0x5C`, sub=6, act=0): Begin chunked Linear MIDI upload of [totalBytes] raw `.mid` bytes. */
+    fun lmidUploadBegin(totalBytes: Int): ByteArray {
+        val sz = totalBytes.coerceIn(0, 0x0FFF_FFFF)
+        return cmdFrame(
+            CMD_LINEAR_MIDI,
+            6,
+            0,
+            sz and 0x7F,
+            (sz ushr 7) and 0x7F,
+            (sz ushr 14) and 0x7F,
+            (sz ushr 21) and 0x7F,
+        )
+    }
+
+    /** Op 92 (`0x5C`, sub=6, act=1): Upload one 7-bit packed Linear MIDI `.mid` chunk (`1..256` raw bytes). */
+    fun lmidUploadChunk(
+        seq: Int,
+        rawBytes: ByteArray,
+        rawOffset: Int = 0,
+        rawLength: Int = rawBytes.size - rawOffset,
+    ): ByteArray {
+        val safeSeq = seq.coerceIn(0, 0x3FFF)
+        val safeOff = rawOffset.coerceIn(0, rawBytes.size)
+        val safeLen = rawLength.coerceIn(0, minOf(256, rawBytes.size - safeOff))
+        val packed = pack7Bit(rawBytes, safeOff, safeLen)
+        val args = IntArray(6 + packed.size)
+        args[0] = 6
+        args[1] = 1
+        args[2] = safeSeq and 0x7F
+        args[3] = (safeSeq ushr 7) and 0x7F
+        args[4] = safeLen and 0x7F
+        args[5] = (safeLen ushr 7) and 0x7F
+        for (i in packed.indices) args[6 + i] = packed[i]
+        return cmdFrame(CMD_LINEAR_MIDI, *args)
+    }
+
+    /** Op 92 (`0x5C`, sub=6, act=2): Commit uploaded Linear MIDI `.mid` buffer and parse timeline/sources. */
+    fun lmidUploadCommit(): ByteArray = cmdFrame(CMD_LINEAR_MIDI, 6, 2)
+
+    /** Op 92 (`0x5C`, sub=7): Extract Linear MIDI bars `[startBar..endBar]` of [srcIdx] into step sequencer [dstTrk]. */
+    fun lmidExtractAbToStep(
+        srcIdx: Int,
+        startBar: Int,
+        endBar: Int,
+        dstTrk: Int,
+        quantDiv: Int = 2,
+    ): ByteArray {
+        val sb = startBar.coerceIn(0, 0x3FFF)
+        val eb = endBar.coerceIn(0, 0x3FFF)
+        return cmdFrame(
+            CMD_LINEAR_MIDI,
+            7,
+            srcIdx.coerceIn(0, 15),
+            sb and 0x7F,
+            (sb ushr 7) and 0x7F,
+            eb and 0x7F,
+            (eb ushr 7) and 0x7F,
+            dstTrk.coerceIn(0, 7),
+            quantDiv.coerceIn(0, 3),
+        )
+    }
+
+    /** Op 92 (`0x5C`, sub=8): Unload active Linear MIDI track & release heap buffers. */
+    fun lmidUnload(): ByteArray = cmdFrame(CMD_LINEAR_MIDI, 8)
+
+    /** Op 70 (`0x46`, act=0): Query Arp Pro & `ARP -> STEP` status for [trk]. */
+    fun arpProGet(trk: Int): ByteArray = cmdFrame(CMD_ARP_PRO, 0, trk.coerceIn(0, 7))
+
+    /** Op 70 (`0x46`, act=2): Capture Arp buffer into Step Sequencer with [reps] (`0=FILL, 1..8`) and [append]. */
+    fun arpCaptureToStep(trk: Int, reps: Int = 1, append: Boolean = false): ByteArray =
+        cmdFrame(CMD_ARP_PRO, 2, trk.coerceIn(0, 7), reps.coerceIn(0, 8), if (append) 1 else 0)
+
+    /** Op 70 (`0x46`, act=3): Undo last `ARP -> STEP` capture on [trk]. */
+    fun arpUndoCapture(trk: Int): ByteArray = cmdFrame(CMD_ARP_PRO, 3, trk.coerceIn(0, 7))
+
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
 
@@ -2598,6 +3215,291 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 else -> null
             }
         }
+        WorkstationSysEx.CMD_PRESET_FX -> {
+            if (msg.size < 10) return null
+            val sub = msg[6].toInt() and 0x7F
+            val ok = (msg[7].toInt() and 0x7F) == 0
+            val mode = (msg[8].toInt() and 0x7F).coerceIn(0, 2)
+            WorkstationSysExReply.PresetFxState(sub = sub, ok = ok, mode = mode)
+        }
+        WorkstationSysEx.CMD_VOXPRO_V2 -> {
+            if (msg.size < 22) return null
+            val sub = msg[6].toInt() and 0x7F
+            val ok = (msg[7].toInt() and 0x7F) == 0
+            val trk = (msg[8].toInt() and 0x7F).coerceIn(0, 7)
+            WorkstationSysExReply.VoxPro2State(
+                sub = sub,
+                ok = ok,
+                state = VoxPro2UiState(
+                    trk = trk,
+                    regMode = (msg[9].toInt() and 0x7F).coerceIn(0, 5),
+                    articType = (msg[10].toInt() and 0x7F).coerceIn(0, 6),
+                    diphthongId = (msg[11].toInt() and 0x7F).coerceIn(0, 7),
+                    melismaIn = (msg[12].toInt() and 0x7F).coerceIn(0, 4),
+                    melismaOut = (msg[13].toInt() and 0x7F).coerceIn(0, 3),
+                    melismaAmt = (msg[14].toInt() and 0x7F).coerceIn(0, 127),
+                    polyMode = (msg[15].toInt() and 0x7F).coerceIn(0, 2),
+                    stagePan = (msg[16].toInt() and 0x7F).coerceIn(0, 127),
+                    vibDelay = (msg[17].toInt() and 0x7F).coerceIn(0, 127),
+                    vibRate = (msg[18].toInt() and 0x7F).coerceIn(0, 127),
+                    vibDepth = (msg[19].toInt() and 0x7F).coerceIn(0, 127),
+                    humanize = (msg[20].toInt() and 0x7F).coerceIn(0, 127),
+                    synced = true,
+                ),
+            )
+        }
+        WorkstationSysEx.CMD_HYPER8_V2 -> {
+            val sub = msg[6].toInt() and 0x7F
+            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+            when (sub) {
+                0 -> {
+                    if (msg.size < 23) return null
+                    WorkstationSysExReply.Hyper8V2State(
+                        sub = sub,
+                        trk = trk,
+                        summary = Hyper8V2UiState(
+                            trk = trk,
+                            fltMode = (msg[11].toInt() and 0x7F).coerceIn(0, 11),
+                            fltCut = (msg[12].toInt() and 0x7F).coerceIn(0, 127),
+                            fltRes = (msg[13].toInt() and 0x7F).coerceIn(0, 127),
+                            fltEnv = (msg[14].toInt() and 0x7F).coerceIn(0, 127),
+                            flt2Mode = (msg[15].toInt() and 0x7F).coerceIn(0, 4),
+                            flt2Cut = (msg[16].toInt() and 0x7F).coerceIn(0, 127),
+                            flt2Res = (msg[17].toInt() and 0x7F).coerceIn(0, 127),
+                            flt2Drive = (msg[18].toInt() and 0x7F).coerceIn(0, 127),
+                            flt2Env = (msg[19].toInt() and 0x7F).coerceIn(0, 127),
+                            fltRoute = (msg[20].toInt() and 0x7F).coerceIn(0, 3),
+                            fltMix = (msg[21].toInt() and 0x7F).coerceIn(0, 127),
+                            synced = true,
+                        ),
+                    )
+                }
+                1 -> {
+                    if (msg.size < 13) return null
+                    WorkstationSysExReply.Hyper8V2State(
+                        sub = sub,
+                        trk = trk,
+                        arg0 = (msg[8].toInt() and 0x7F).coerceIn(0, 11),
+                        arg1 = (msg[9].toInt() and 0x7F).coerceIn(0, 4),
+                        arg2 = (msg[10].toInt() and 0x7F).coerceIn(0, 3),
+                        arg3 = (msg[11].toInt() and 0x7F).coerceIn(0, 127),
+                    )
+                }
+                2 -> {
+                    if (msg.size < 12) return null
+                    WorkstationSysExReply.Hyper8V2State(
+                        sub = sub,
+                        trk = trk,
+                        arg0 = (msg[8].toInt() and 0x7F).coerceIn(0, 4),
+                        arg1 = (msg[9].toInt() and 0x7F).coerceIn(0, 6),
+                        arg2 = ((msg[10].toInt() and 0x7F) - 64).coerceIn(-64, 63),
+                    )
+                }
+                3 -> {
+                    if (msg.size < 11) return null
+                    WorkstationSysExReply.Hyper8V2State(
+                        sub = sub,
+                        trk = trk,
+                        arg0 = msg[8].toInt() and 0x7F,
+                        arg1 = msg[9].toInt() and 0x7F,
+                    )
+                }
+                4 -> {
+                    if (msg.size < 13) return null
+                    WorkstationSysExReply.Hyper8V2State(
+                        sub = sub,
+                        trk = trk,
+                        arg0 = (msg[8].toInt() and 0x7F).coerceIn(0, 7),
+                        arg1 = (msg[9].toInt() and 0x7F).coerceIn(0, 95),
+                        arg2 = (msg[10].toInt() and 0x7F).coerceIn(0, 127),
+                        arg3 = (msg[11].toInt() and 0x7F).coerceIn(0, 127),
+                    )
+                }
+                else -> null
+            }
+        }
+        WorkstationSysEx.CMD_SMART_MUTATE -> {
+            if (msg.size < 16) return null
+            val trk = (msg[6].toInt() and 0x7F).coerceIn(0, 7)
+            val maskLo = msg[7].toInt() and 0x7F
+            val maskHi = msg[8].toInt() and 0x01
+            val mask = (maskLo or (maskHi shl 7)) and 0xFF
+            val inten = (msg[9].toInt() and 0x7F).coerceIn(5, 100)
+            val guard = msg[10].toInt() and 0x07
+            val undoCount = msg[11].toInt() and 0x7F
+            val abActive = (msg[12].toInt() and 0x7F) != 0
+            val origValid = (msg[13].toInt() and 0x7F) != 0
+            val mutateCount = msg[14].toInt() and 0x7F
+            WorkstationSysExReply.SmartMutateState(
+                trk = trk,
+                state = SmartMutateUiState(
+                    groupMask = mask,
+                    intensityPct = inten,
+                    guardFlags = guard,
+                    undoCount = undoCount,
+                    abActive = abActive,
+                    origValid = origValid,
+                    mutateCount = mutateCount,
+                ),
+            )
+        }
+        WorkstationSysEx.CMD_LINEAR_MIDI -> {
+            fun u14(idx: Int): Int =
+                (msg[idx].toInt() and 0x7F) or ((msg[idx + 1].toInt() and 0x7F) shl 7)
+            fun u28(idx: Int): Long =
+                (msg[idx].toInt() and 0x7F).toLong() or
+                    ((msg[idx + 1].toInt() and 0x7F).toLong() shl 7) or
+                    ((msg[idx + 2].toInt() and 0x7F).toLong() shl 14) or
+                    ((msg[idx + 3].toInt() and 0x7F).toLong() shl 21)
+
+            when (msg[6].toInt() and 0x7F) {
+                0 -> {
+                    if (msg.size < 36) return null
+                    WorkstationSysExReply.LinearMidiStatus(
+                        loaded = (msg[7].toInt() and 0x7F) != 0,
+                        state = (msg[8].toInt() and 0x7F).coerceIn(0, 2),
+                        format = msg[9].toInt() and 0x7F,
+                        numSources = (msg[10].toInt() and 0x7F).coerceIn(0, 16),
+                        loopEnabled = (msg[11].toInt() and 0x7F) != 0,
+                        tsNum = (msg[12].toInt() and 0x7F).coerceAtLeast(1),
+                        tsDen = (msg[13].toInt() and 0x7F).coerceAtLeast(1),
+                        ppqn = u14(14).coerceAtLeast(1),
+                        curBar = u14(16),
+                        totalBars = u14(18),
+                        curBeat = msg[20].toInt() and 0x7F,
+                        bpmX10 = u14(21),
+                        loopStartBar = u14(23),
+                        loopEndBar = u14(25),
+                        curTick = u28(27),
+                        totalTicks = u28(31),
+                    )
+                }
+                1 -> {
+                    if (msg.size < 10) return null
+                    WorkstationSysExReply.LinearMidiTransportAck(
+                        ok = (msg[7].toInt() and 0x7F) == 0,
+                        state = (msg[8].toInt() and 0x7F).coerceIn(0, 2),
+                    )
+                }
+                2 -> {
+                    if (msg.size < 11) return null
+                    WorkstationSysExReply.LinearMidiSeekAck(
+                        ok = (msg[7].toInt() and 0x7F) == 0,
+                        curBar = u14(8),
+                    )
+                }
+                3 -> {
+                    if (msg.size < 14) return null
+                    WorkstationSysExReply.LinearMidiLoopAck(
+                        ok = (msg[7].toInt() and 0x7F) == 0,
+                        loopEnabled = (msg[8].toInt() and 0x7F) != 0,
+                        loopStartBar = u14(9),
+                        loopEndBar = u14(11),
+                    )
+                }
+                4 -> {
+                    if (msg.size < 10) return null
+                    WorkstationSysExReply.LinearMidiRouteAck(
+                        ok = (msg[7].toInt() and 0x7F) == 0,
+                        srcIdx = (msg[8].toInt() and 0x7F).coerceIn(0, 15),
+                    )
+                }
+                5 -> {
+                    if (msg.size < 25) return null
+                    val ok = (msg[7].toInt() and 0x7F) == 0
+                    val si = (msg[8].toInt() and 0x7F).coerceIn(0, 15)
+                    val used = (msg[9].toInt() and 0x7F) != 0
+                    val dstMode = (msg[10].toInt() and 0x7F).coerceIn(0, 2)
+                    val dstIdx = (msg[11].toInt() and 0x7F).coerceIn(0, 15)
+                    val mute = (msg[12].toInt() and 0x7F) != 0
+                    val solo = (msg[13].toInt() and 0x7F) != 0
+                    val transpose = ((msg[14].toInt() and 0x7F) - 24).coerceIn(-24, 24)
+                    val chRemap = (msg[15].toInt() and 0x7F).coerceIn(0, 15)
+                    val program = msg[16].toInt() and 0x7F
+                    val isDrum = (msg[17].toInt() and 0x7F) != 0
+                    val primaryCh = (msg[18].toInt() and 0x7F).coerceIn(0, 15)
+                    val noteCount = u28(19)
+                    val nameSb = StringBuilder()
+                    for (i in 23 until msg.lastIndex) {
+                        val b = msg[i].toInt() and 0x7F
+                        if (b == 0) break
+                        if (b in 0x20..0x7E) nameSb.append(b.toChar())
+                    }
+                    val name = nameSb.toString().ifBlank { "Track ${si + 1}" }
+                    WorkstationSysExReply.LinearMidiTrackInfo(
+                        ok = ok,
+                        source = LinearMidiSourceUiState(
+                            srcIdx = si,
+                            used = used,
+                            dstMode = dstMode,
+                            dstIdx = dstIdx,
+                            mute = mute,
+                            solo = solo,
+                            transpose = transpose,
+                            chRemap = chRemap,
+                            program = program,
+                            isDrum = isDrum,
+                            primaryCh = primaryCh,
+                            noteCount = noteCount,
+                            name = name,
+                        ),
+                    )
+                }
+                6 -> {
+                    if (msg.size < 10) return null
+                    val act = msg[7].toInt() and 0x7F
+                    val ok = (msg[8].toInt() and 0x7F) == 0
+                    when (act) {
+                        0 -> WorkstationSysExReply.LinearMidiUploadAck(act = 0, ok = ok)
+                        1 -> {
+                            if (msg.size < 16) return null
+                            WorkstationSysExReply.LinearMidiUploadAck(
+                                act = 1,
+                                ok = ok,
+                                seq = u14(9),
+                                rxLen = u28(11),
+                            )
+                        }
+                        2 -> {
+                            if (msg.size < 13) return null
+                            WorkstationSysExReply.LinearMidiUploadAck(
+                                act = 2,
+                                ok = ok,
+                                numSources = (msg[9].toInt() and 0x7F).coerceIn(0, 16),
+                                totalBars = u14(10),
+                            )
+                        }
+                        else -> null
+                    }
+                }
+                7 -> {
+                    if (msg.size < 15) return null
+                    WorkstationSysExReply.LinearMidiExtractAck(
+                        ok = (msg[7].toInt() and 0x7F) == 0,
+                        srcIdx = (msg[8].toInt() and 0x7F).coerceIn(0, 15),
+                        dstTrk = (msg[9].toInt() and 0x7F).coerceIn(0, 7),
+                        outSlen = u14(10),
+                        outNotes = u14(12),
+                    )
+                }
+                8 -> WorkstationSysExReply.LinearMidiUnloadAck(ok = (msg[7].toInt() and 0x7F) == 0)
+                else -> null
+            }
+        }
+        WorkstationSysEx.CMD_ARP_PRO -> {
+            if (msg.size < 17) return null
+            WorkstationSysExReply.ArpProState(
+                trk = (msg[6].toInt() and 0x7F).coerceIn(0, 7),
+                ratchProb = (msg[7].toInt() and 0x7F).coerceIn(0, 100),
+                octProb = (msg[8].toInt() and 0x7F).coerceIn(0, 100),
+                mutate = (msg[9].toInt() and 0x7F).coerceIn(0, 100),
+                euclidK = (msg[10].toInt() and 0x7F).coerceIn(0, 16),
+                histCnt = msg[11].toInt() and 0x7F,
+                lastCap = msg[12].toInt() and 0x7F,
+                stepLen = (msg[13].toInt() and 0x7F) or ((msg[14].toInt() and 0x7F) shl 7),
+                undoValid = (msg[15].toInt() and 0x7F) != 0,
+            )
+        }
         else -> null
     }
 }
@@ -3012,6 +3914,16 @@ class FaceplateUi {
     var onOpenModSlot: ((Int) -> Unit)? = null
     var mixerState by mutableStateOf(TrackMixerUiState())
     var gmBusState by mutableStateOf(GmBusUiState())
+    var presetFxMode by mutableIntStateOf(0) // 0=AUTHENTIC, 1=FULL, 2=DRY
+    var voxpro2State by mutableStateOf(VoxPro2UiState())
+    var hyper8V2State by mutableStateOf(Hyper8V2UiState())
+    var smartMutate by mutableStateOf(SmartMutateUiState())
+    var mutateConfigOpen by mutableStateOf(false)
+    var linearMidi by mutableStateOf(LinearMidiUiState())
+    var arpStepLastCap by mutableIntStateOf(0)
+    var arpStepUndoValid by mutableStateOf(false)
+    var arpStepMaxLen by mutableIntStateOf(1024)
+    var arpStepCurrentLen by mutableIntStateOf(16)
     var vitalisEditSlot by mutableIntStateOf(0)
     var vitalisEditFrame by mutableIntStateOf(0)
     var vitalisAudioMode by mutableIntStateOf(0)
@@ -3379,6 +4291,145 @@ class FaceplateUi {
                     neuralLatentSyncSeq++
                 }
             }
+            is WorkstationSysExReply.PresetFxState -> {
+                if (reply.ok) {
+                    presetFxMode = reply.mode.coerceIn(0, 2)
+                }
+            }
+            is WorkstationSysExReply.VoxPro2State -> {
+                if (reply.ok) {
+                    voxpro2State = reply.state
+                }
+            }
+            is WorkstationSysExReply.Hyper8V2State -> {
+                when (reply.sub) {
+                    0 -> reply.summary?.let { sum ->
+                        hyper8V2State = hyper8V2State.copy(
+                            trk = sum.trk,
+                            fltMode = sum.fltMode,
+                            fltCut = sum.fltCut,
+                            fltRes = sum.fltRes,
+                            fltEnv = sum.fltEnv,
+                            flt2Mode = sum.flt2Mode,
+                            flt2Cut = sum.flt2Cut,
+                            flt2Res = sum.flt2Res,
+                            flt2Drive = sum.flt2Drive,
+                            flt2Env = sum.flt2Env,
+                            fltRoute = sum.fltRoute,
+                            fltMix = sum.fltMix,
+                            synced = true,
+                        )
+                    }
+                    1 -> hyper8V2State = hyper8V2State.copy(
+                        trk = reply.trk,
+                        fltMode = reply.arg0.coerceIn(0, 11),
+                        flt2Mode = reply.arg1.coerceIn(0, 4),
+                        fltRoute = reply.arg2.coerceIn(0, 3),
+                        fltMix = reply.arg3.coerceIn(0, 127),
+                        synced = true,
+                    )
+                    2 -> {
+                        val idx = reply.arg0.coerceIn(0, 4)
+                        val updated = hyper8V2State.grpEnvs.toMutableList()
+                        updated[idx] = updated[idx].copy(
+                            dst = reply.arg1.coerceIn(0, 6),
+                            amt = reply.arg2.coerceIn(-64, 63),
+                        )
+                        hyper8V2State = hyper8V2State.copy(trk = reply.trk, grpEnvs = updated, synced = true)
+                    }
+                    4 -> {
+                        val oi = reply.arg0.coerceIn(0, 7)
+                        val updated = hyper8V2State.ops.toMutableList()
+                        updated[oi] = updated[oi].copy(
+                            wave = reply.arg1.coerceIn(0, 95),
+                            fbAmt = reply.arg2.coerceIn(0, 127),
+                            pan = reply.arg3.coerceIn(0, 127),
+                        )
+                        hyper8V2State = hyper8V2State.copy(trk = reply.trk, ops = updated, synced = true)
+                    }
+                }
+            }
+            is WorkstationSysExReply.SmartMutateState -> {
+                smartMutate = reply.state
+            }
+            is WorkstationSysExReply.LinearMidiStatus -> {
+                linearMidi = linearMidi.copy(
+                    loaded = reply.loaded,
+                    state = reply.state,
+                    format = reply.format,
+                    numSources = reply.numSources,
+                    loopEnabled = reply.loopEnabled,
+                    tsNum = reply.tsNum,
+                    tsDen = reply.tsDen,
+                    ppqn = reply.ppqn,
+                    curBar = reply.curBar,
+                    totalBars = reply.totalBars,
+                    curBeat = reply.curBeat,
+                    bpmX10 = reply.bpmX10,
+                    loopStartBar = reply.loopStartBar,
+                    loopEndBar = reply.loopEndBar,
+                    curTick = reply.curTick,
+                    totalTicks = reply.totalTicks,
+                )
+            }
+            is WorkstationSysExReply.LinearMidiTransportAck -> {
+                if (reply.ok) linearMidi = linearMidi.copy(state = reply.state)
+            }
+            is WorkstationSysExReply.LinearMidiSeekAck -> {
+                if (reply.ok) linearMidi = linearMidi.copy(curBar = reply.curBar)
+            }
+            is WorkstationSysExReply.LinearMidiLoopAck -> {
+                if (reply.ok) {
+                    linearMidi = linearMidi.copy(
+                        loopEnabled = reply.loopEnabled,
+                        loopStartBar = reply.loopStartBar,
+                        loopEndBar = reply.loopEndBar,
+                    )
+                }
+            }
+            is WorkstationSysExReply.LinearMidiRouteAck -> Unit
+            is WorkstationSysExReply.LinearMidiTrackInfo -> {
+                if (reply.ok) {
+                    val list = linearMidi.sources.toMutableList()
+                    val idx = list.indexOfFirst { it.srcIdx == reply.source.srcIdx }
+                    if (idx >= 0) {
+                        list[idx] = reply.source
+                    } else {
+                        list.add(reply.source)
+                        list.sortBy { it.srcIdx }
+                    }
+                    linearMidi = linearMidi.copy(sources = list)
+                }
+            }
+            is WorkstationSysExReply.LinearMidiUploadAck -> {
+                if (reply.ok && reply.act == 2) {
+                    linearMidi = linearMidi.copy(
+                        loaded = true,
+                        numSources = reply.numSources,
+                        totalBars = reply.totalBars,
+                        curBar = 0,
+                        curBeat = 0,
+                        loopStartBar = 0,
+                        loopEndBar = reply.totalBars.coerceAtLeast(1),
+                    )
+                }
+            }
+            is WorkstationSysExReply.LinearMidiExtractAck -> {
+                if (reply.ok) {
+                    arpStepLastCap = reply.outNotes
+                    arpStepCurrentLen = reply.outSlen
+                }
+            }
+            is WorkstationSysExReply.LinearMidiUnloadAck -> {
+                if (reply.ok) {
+                    linearMidi = LinearMidiUiState()
+                }
+            }
+            is WorkstationSysExReply.ArpProState -> {
+                arpStepLastCap = reply.lastCap
+                arpStepUndoValid = reply.undoValid
+                arpStepCurrentLen = reply.stepLen
+            }
         }
     }
 
@@ -3496,6 +4547,15 @@ class FaceplateUi {
         v090State = V090WorkstationState()
         vaproTriVco = VaproTriVcoUiState()
         surge2State = Surge2InspectUiState()
+        presetFxMode = 0
+        voxpro2State = VoxPro2UiState()
+        hyper8V2State = Hyper8V2UiState()
+        smartMutate = SmartMutateUiState()
+        mutateConfigOpen = false
+        linearMidi = LinearMidiUiState()
+        arpStepLastCap = 0
+        arpStepUndoValid = false
+        arpStepCurrentLen = 16
         compareHasA = false
         compareShowingA = false
         telemArmed = false
@@ -3534,6 +4594,12 @@ class FaceplateUi {
     /** Updates smooth Mod wheel/ribbon visual state from an external 7-bit CC#1 message (`0..127`). */
     fun onExternalModWheel(v7: Int) {
         externalModNorm = (v7.coerceIn(0, 127) / 127f).coerceIn(0f, 1f)
+    }
+
+    /** Resets the Mod Wheel (UI + firmware CC#1) strictly on RST, engine change, or preset change. */
+    fun resetModWheel(feed: PanelFeed? = null, channel: Int = activePart.coerceIn(0, 7)) {
+        externalModNorm = 0f
+        feed?.midiToFirmware(PitchModSpec.modWheelBytes(0, channel.coerceIn(0, 15)))
     }
 
     /** Mirrors an incoming external MIDI note-on/off across the full 0..127 range onto the keybed highlight list. */
@@ -3726,6 +4792,7 @@ class FaceplateUi {
                 if (down) {
                     val next = stepSelectableEngineId(selectedEngineId, -1)
                     selectedEngineId = next
+                    resetModWheel(feed)
                     feed.sysexToFirmware(WorkstationSysEx.engineStep(-1))
                     feed.requestTelemRefresh(immediate = true)
                 }
@@ -3735,13 +4802,14 @@ class FaceplateUi {
                 if (down) {
                     val next = stepSelectableEngineId(selectedEngineId, 1)
                     selectedEngineId = next
+                    resetModWheel(feed)
                     feed.sysexToFirmware(WorkstationSysEx.engineStep(1))
                     feed.requestTelemRefresh(immediate = true)
                 }
                 true
             }
             "RST" -> {
-                if (down) triggerResetPage(feed)
+                if (down) triggerResetPage(feed, ui = this)
                 true
             }
             "CMP" -> {
@@ -3801,6 +4869,7 @@ class FaceplateUi {
             }
             "PRST-" -> {
                 if (down) {
+                    resetModWheel(feed)
                     feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
                     feed.requestTelemRefresh(immediate = true)
                 }
@@ -3808,6 +4877,7 @@ class FaceplateUi {
             }
             "PRST+" -> {
                 if (down) {
+                    resetModWheel(feed)
                     feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
                     feed.requestTelemRefresh(immediate = true)
                 }

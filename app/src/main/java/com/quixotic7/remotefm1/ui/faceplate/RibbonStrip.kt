@@ -552,6 +552,7 @@ fun WorkstationRibbonStrip(
                                 if (activeMode == RibbonMode.PITCH) {
                                     scope.launch { pitchAnim.snapTo(initX) }
                                 } else if (activeMode == RibbonMode.MOD) {
+                                    ui?.externalModNorm = initX
                                     scope.launch { modAnim.snapTo(initX) }
                                 }
                                 controller.applyDrag(initX, initY, channel = activeChannel) { feed?.midiToFirmware(it) }
@@ -565,6 +566,7 @@ fun WorkstationRibbonStrip(
                                     if (activeMode == RibbonMode.PITCH) {
                                         scope.launch { pitchAnim.snapTo(nx) }
                                     } else if (activeMode == RibbonMode.MOD) {
+                                        ui?.externalModNorm = nx
                                         scope.launch { modAnim.snapTo(nx) }
                                     }
                                     controller.applyDrag(nx, ny, channel = activeChannel) { feed?.midiToFirmware(it) }
