@@ -64,25 +64,40 @@ class LaunchkeyEncoderBridgeTest {
             LaunchkeyProfile.buildRelativeEncoderModeCc(false),
         )
 
-        // isDawPort = true forces REL2C on Launchkey MK4 encoders (ignoring 0 & 64)
+        // Conservative default preserves ABSOLUTE even when isDawPort = true unless MK4_DAW_AUTO is explicitly requested
+        assertEquals(
+            listOf(Action.KnobTurn(knobIndex = 0, value = 1, delta = 0, isRelative = false, channel = 16)),
+            translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, cc(21, 1, ch = 16), isDawPort = true),
+        )
+        // isDawPort = true + MK4_DAW_AUTO uses REL2C on Launchkey MK4 encoders (ignoring 0 & 64)
         assertEquals(
             listOf(Action.KnobTurn(knobIndex = 0, value = null, delta = 1, isRelative = true, channel = 16)),
-            translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, cc(21, 1, ch = 16), isDawPort = true),
+            translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, cc(21, 1, ch = 16), encoderMode = EncoderMode.MK4_DAW_AUTO, isDawPort = true),
         )
         assertEquals(
             listOf(Action.KnobTurn(knobIndex = 3, value = null, delta = -3, isRelative = true, channel = 16)),
-            translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, cc(24, 125, ch = 16), isDawPort = true),
+            translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, cc(24, 125, ch = 16), encoderMode = EncoderMode.MK4_DAW_AUTO, isDawPort = true),
         )
-        assertTrue(translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, cc(21, 0, ch = 16), isDawPort = true).isEmpty())
-        assertTrue(translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, cc(21, 64, ch = 16), isDawPort = true).isEmpty())
+        assertTrue(translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, cc(21, 0, ch = 16), encoderMode = EncoderMode.MK4_DAW_AUTO, isDawPort = true).isEmpty())
+        assertTrue(translateMidiEvent(MidiControllerProfile.NOVATION_LK_MK4, cc(21, 64, ch = 16), encoderMode = EncoderMode.MK4_DAW_AUTO, isDawPort = true).isEmpty())
 
-        // MK4_DAW_AUTO: Ch 16 -> REL2C; Ch 1 User Mode -> ABSOLUTE
+        // MK4_DAW_AUTO on DAW port -> REL2C; Ch 16 without DAW port & Ch 1 User Mode -> ABSOLUTE
+        assertEquals(
+            listOf(Action.KnobTurn(knobIndex = 7, value = 127, delta = 0, isRelative = false, channel = 16)),
+            translateMidiEvent(
+                MidiControllerProfile.NOVATION_LK_MK4,
+                cc(28, 127, ch = 16),
+                encoderMode = EncoderMode.MK4_DAW_AUTO,
+                isDawPort = false,
+            ),
+        )
         assertEquals(
             listOf(Action.KnobTurn(knobIndex = 7, value = null, delta = -1, isRelative = true, channel = 16)),
             translateMidiEvent(
                 MidiControllerProfile.NOVATION_LK_MK4,
                 cc(28, 127, ch = 16),
                 encoderMode = EncoderMode.MK4_DAW_AUTO,
+                isDawPort = true,
             ),
         )
         assertEquals(
@@ -244,8 +259,8 @@ class LaunchkeyEncoderBridgeTest {
         )
         assertTrue(bridge.handleNavForBrowserOrSurface(NavCommand.PAGE_UP, browserOpen = false, shiftHeld = false).isEmpty())
 
-        // Engine stepper wraps across all FRANKENLUCCA_ENGINES cleanly
-        assertTrue(FRANKENLUCCA_ENGINES.size >= 67)
+        // Engine stepper wraps across all 55 consolidated FRANKENLUCCA_ENGINES cleanly
+        assertEquals(55, FRANKENLUCCA_ENGINES.size)
         val nextEng = bridge.stepEngineId(FRANKENLUCCA_ENGINES.first().id, 1)
         assertEquals(FRANKENLUCCA_ENGINES[1].id, nextEng)
         val wrappedEng = bridge.stepEngineId(FRANKENLUCCA_ENGINES.last().id, 1)

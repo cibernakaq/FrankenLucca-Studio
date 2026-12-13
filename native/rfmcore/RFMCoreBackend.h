@@ -254,6 +254,8 @@ public:
     // (any thread: fm1core.h lets text() be called from any) v as the firmware writes it ("1/8", "120 ms");
     // false: no entry i
     virtual bool param_text(uint32_t /*i*/, int32_t /*v*/, char * /*buf*/, uint32_t /*n*/) { return false; }
+    // Core C 3-tier DSP stress benchmark (rfm1_stress_bench_run / fl_stress_bench_run in native cores)
+    virtual bool stress_bench_run(int /*tier*/, char * /*json_out*/, int /*max_len*/) { return false; }
 };
 
 // makes a backend (the control thread); nullptr with a message in *err when it can't

@@ -142,13 +142,13 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun frankenLucca67EnginesIn6FamiliesCompleteAndUnique() {
-        assertEquals(6, FRANKENLUCCA_ENGINE_FAMILIES.size)
-        assertEquals(67, FRANKENLUCCA_ENGINES.size)
+    fun frankenLucca55ConsolidatedEnginesIn7FamiliesCompleteAndUnique() {
+        assertEquals(7, FRANKENLUCCA_ENGINE_FAMILIES.size)
+        assertEquals(55, FRANKENLUCCA_ENGINES.size)
         val ids = FRANKENLUCCA_ENGINES.map { it.id }.toSet()
-        assertEquals(67, ids.size)
-        // Expected IDs: 0 and 2..67 (1 = retired DIGITAL)
-        val expected = (setOf(0) + (2..67).toSet())
+        assertEquals(55, ids.size)
+        val retiredIds = setOf(1, 2, 5, 6, 8, 9, 11, 14, 20, 24, 25, 28, 30, 33, 43, 49)
+        val expected = ((0..70).toSet() - retiredIds)
         assertEquals(expected, ids)
         assertNull(frankenLuccaEngineById(1))
         assertEquals("ANALOG", frankenLuccaEngineById(0)?.name)
@@ -159,22 +159,25 @@ class WorkstationSysExTest {
         assertEquals("GRIMM", frankenLuccaEngineById(60)?.name)
         assertEquals("VITALIS", frankenLuccaEngineById(61)?.name)
         assertEquals("FAUNA", frankenLuccaEngineById(62)?.name)
-        assertEquals("Mutable & Physical", frankenLuccaEngineById(62)?.family)
+        assertEquals("Bio-Acoustic, Organic & Percussion", frankenLuccaEngineById(62)?.family)
         assertEquals("USER DSP", frankenLuccaEngineById(63)?.name)
-        assertEquals("Sample, Granular & Vocal", frankenLuccaEngineById(63)?.family)
+        assertEquals("Modular, AI & User WASM", frankenLuccaEngineById(63)?.family)
         assertEquals("NOISE PRO", frankenLuccaEngineById(64)?.name)
-        assertEquals("Sample, Granular & Vocal", frankenLuccaEngineById(64)?.family)
+        assertEquals("Bio-Acoustic, Organic & Percussion", frankenLuccaEngineById(64)?.family)
         assertEquals("PULSAR", frankenLuccaEngineById(65)?.name)
-        assertEquals("Pulsar FOF", frankenLuccaEngineById(65)?.family)
+        assertEquals("Physical Modeling, Keys & Organs", frankenLuccaEngineById(65)?.family)
         assertEquals("SCANNED", frankenLuccaEngineById(66)?.name)
-        assertEquals("Scanned 2D", frankenLuccaEngineById(66)?.family)
+        assertEquals("Physical Modeling, Keys & Organs", frankenLuccaEngineById(66)?.family)
         assertEquals("NEURAL", frankenLuccaEngineById(67)?.name)
-        assertEquals("RTNeural", frankenLuccaEngineById(67)?.family)
+        assertEquals("Modular, AI & User WASM", frankenLuccaEngineById(67)?.family)
 
-        // Wrap-around stepping covers all 67 engines
-        assertEquals(56, stepFrankenLuccaEngineId(0, 1))
-        assertEquals(40, stepFrankenLuccaEngineId(0, -1))
-        assertEquals(0, stepFrankenLuccaEngineId(40, 1))
+        // Stepping from first flagship engine (SURGE=53) advances to VITALIS=61, wrapping cleanly at USER DSP=63
+        assertEquals(61, stepFrankenLuccaEngineId(53, 1))
+        assertEquals(63, stepFrankenLuccaEngineId(53, -1))
+        assertEquals(53, stepFrankenLuccaEngineId(63, 1))
+        // Retired aliases step smoothly from consolidated parent
+        assertEquals(32, com.quixotic7.remotefm1.ui.faceplate.resolveFrankenLuccaEngineAlias(24))
+        assertEquals(48, stepFrankenLuccaEngineId(24, 1))
     }
 
     @Test
@@ -284,9 +287,9 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun buildConfigMatchesHostV260VersionMetadata() {
-        assertEquals(32, BuildConfig.VERSION_CODE)
-        assertEquals("2.6.0", BuildConfig.VERSION_NAME)
+    fun buildConfigMatchesHostV300VersionMetadata() {
+        assertEquals(33, BuildConfig.VERSION_CODE)
+        assertEquals("3.0.0", BuildConfig.VERSION_NAME)
     }
 
     @Test

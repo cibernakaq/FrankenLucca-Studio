@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import com.quixotic7.remotefm1.preset.PresetSysExReply
@@ -71,7 +72,7 @@ enum class DisplayTonePreset(
     )
 
     companion object {
-        val DEFAULT: DisplayTonePreset = SOFT_STUDIO
+        val DEFAULT: DisplayTonePreset = VIVID_FULL
 
         fun of(raw: String?): DisplayTonePreset =
             entries.firstOrNull { it.raw.equals(raw?.trim(), ignoreCase = true) } ?: DEFAULT
@@ -855,6 +856,10 @@ object WorkstationSysEx {
     const val CMD_OSC_VIEW_MODE: Byte = 0x52 // (op 82, 7-bit safe alias for logical op 128) Osc visualizer mode
     const val CMD_DAW_CTRL: Byte = 0x55 // (op 85) Workstation DAW controller master/sends/mute/page/skiff
     const val CMD_VAPRO: Byte = 0x6A // (op 106)
+    /** ED_CRV op 86 (`0x56`): persistent Favorites query/set/toggle across all NENGINES + external hashes. */
+    const val CMD_FAV_SYNC: Byte = 0x56
+    const val SUBOP_FAV_INTERNAL = 0
+    const val SUBOP_FAV_EXTERNAL_HASH = 1
 
     const val NEURAL_ENGINE_ID = 67
     const val SUBOP_VOCODER_QUERY = 0
@@ -1768,6 +1773,42 @@ object WorkstationSysEx {
         )
     }
 
+    /** ED_CRV op 86 sub 0 (`0x63 0x56 0x00`): set/clear factory/user preset favorite `[86, 0, eng, pre, mode(1=on,2=off)]`. */
+    fun favoriteSet(engineId: Int, presetIndex: Int, on: Boolean): ByteArray =
+        cmdFrame(
+            CMD_FAV_SYNC,
+            SUBOP_FAV_INTERNAL,
+            engineId.coerceIn(0, 127),
+            presetIndex.coerceIn(0, 127),
+            if (on) 1 else 2,
+        )
+
+    /** Uppercase 32-bit FNV-1a hash matching firmware `fav_fnv1a_32()` / `ul_ext_fav_hash_of()`. */
+    fun favFnv1a32(name: String): Long {
+        var h = 0x811C9DC5L
+        val upper = name.trim().uppercase()
+        for (ch in upper) {
+            h = (h xor (ch.code.toLong() and 0xFFL)) and 0xFFFFFFFFL
+            h = (h * 0x01000193L) and 0xFFFFFFFFL
+        }
+        return if (h == 0L) 1L else h
+    }
+
+    /** ED_CRV op 86 sub 1 (`0x63 0x56 0x01`): set/clear external library preset favorite by uppercase FNV-1a hash. */
+    fun favoriteSetExternal(name: String, on: Boolean): ByteArray {
+        val h = favFnv1a32(name)
+        return cmdFrame(
+            CMD_FAV_SYNC,
+            SUBOP_FAV_EXTERNAL_HASH,
+            if (on) 1 else 2,
+            (h and 0x7FL).toInt(),
+            ((h ushr 7) and 0x7FL).toInt(),
+            ((h ushr 14) and 0x7FL).toInt(),
+            ((h ushr 21) and 0x7FL).toInt(),
+            ((h ushr 28) and 0x0FL).toInt(),
+        )
+    }
+
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
 
@@ -2426,119 +2467,133 @@ object VitalisWavetableMath {
         buildHarmChunkFrames(slot, frame, IntArray(mags64.size) { mags64[it] })
 }
 
-/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..67, skipping retired DIGITAL=1). */
+/** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..70, skipping retired DIGITAL=1). */
 data class FrankenLuccaEngine(val id: Int, val name: String, val family: String)
 
 data class FrankenLuccaFamily(val title: String, val engines: List<FrankenLuccaEngine>)
 
-/** All 67 selectable FrankenLucca Unleashed engines grouped in the 6 synthesis families (`engines.c` ENGINE_ORDER). */
+/** All 55 consolidated FrankenLucca Unleashed engines grouped in 7 Flagship-First families (`engines.c` ENGINE_ORDER). */
 val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
     FrankenLuccaFamily(
-        "Analog & Bass",
+        "Flagship Hybrid & Wavetable",
         listOf(
-            FrankenLuccaEngine(0, "ANALOG", "Analog & Bass"),
-            FrankenLuccaEngine(56, "VA PRO", "Analog & Bass"),
-            FrankenLuccaEngine(32, "P5 REV4", "Analog & Bass"),
-            FrankenLuccaEngine(48, "P600", "Analog & Bass"),
-            FrankenLuccaEngine(24, "PROPHET", "Analog & Bass"),
-            FrankenLuccaEngine(44, "RODEO", "Analog & Bass"),
-            FrankenLuccaEngine(45, "MARE", "Analog & Bass"),
-            FrankenLuccaEngine(26, "JUNO", "Analog & Bass"),
-            FrankenLuccaEngine(41, "SEM", "Analog & Bass"),
-            FrankenLuccaEngine(42, "HADES", "Analog & Bass"),
-            FrankenLuccaEngine(18, "CS80", "Analog & Bass"),
-            FrankenLuccaEngine(28, "ACID", "Analog & Bass"),
-            FrankenLuccaEngine(59, "BS-MONO", "Analog & Bass"),
-            FrankenLuccaEngine(20, "SUPER", "Analog & Bass"),
-            FrankenLuccaEngine(6, "TRIO", "Analog & Bass"),
+            FrankenLuccaEngine(53, "SURGE", "Flagship Hybrid & Wavetable"),
+            FrankenLuccaEngine(61, "VITALIS", "Flagship Hybrid & Wavetable"),
+            FrankenLuccaEngine(29, "WAVE", "Flagship Hybrid & Wavetable"),
+            FrankenLuccaEngine(55, "HYPER8", "Flagship Hybrid & Wavetable"),
+            FrankenLuccaEngine(57, "SEEDS", "Flagship Hybrid & Wavetable"),
+            FrankenLuccaEngine(70, "SPECTRA", "Flagship Hybrid & Wavetable"),
+            FrankenLuccaEngine(17, "WSEQ", "Flagship Hybrid & Wavetable"),
+            FrankenLuccaEngine(22, "VECTOR", "Flagship Hybrid & Wavetable"),
+            FrankenLuccaEngine(15, "VPS", "Flagship Hybrid & Wavetable"),
+            FrankenLuccaEngine(21, "TERRAIN", "Flagship Hybrid & Wavetable"),
+            FrankenLuccaEngine(68, "MOSAIC", "Flagship Hybrid & Wavetable"),
         ),
     ),
     FrankenLuccaFamily(
-        "FM, PD & Organ",
+        "Virtual Analog & Classics",
         listOf(
-            FrankenLuccaEngine(12, "FM6", "FM, PD & Organ"),
-            FrankenLuccaEngine(46, "FMX", "FM, PD & Organ"),
-            FrankenLuccaEngine(55, "HYPER8", "FM, PD & Organ"),
-            FrankenLuccaEngine(31, "TONE", "FM, PD & Organ"),
-            FrankenLuccaEngine(27, "CZ", "FM, PD & Organ"),
-            FrankenLuccaEngine(2, "PHASE", "FM, PD & Organ"),
-            FrankenLuccaEngine(7, "WHEEL", "FM, PD & Organ"),
+            FrankenLuccaEngine(32, "REV-5", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(48, "POLY-600", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(26, "J-106", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(18, "CS-POLY", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(56, "VA PRO", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(41, "SVF-ANALOG", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(42, "BASS-DRIVE", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(59, "BS-MONO", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(44, "RODEO", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(45, "MARE", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(0, "ANALOG", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(16, "STRINGS", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(23, "SID", "Virtual Analog & Classics"),
+            FrankenLuccaEngine(3, "LOFI", "Virtual Analog & Classics"),
         ),
     ),
     FrankenLuccaFamily(
-        "Wavetable, Hybrid & Ensemble",
+        "FM, Phase & Chaos",
         listOf(
-            FrankenLuccaEngine(29, "WAVE", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(49, "DWAVE", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(53, "SURGE", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(61, "VITALIS", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(47, "HYBRID", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(17, "WSEQ", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(22, "VECTOR", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(57, "SEEDS", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(15, "VPS", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(21, "TERRAIN", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(16, "STRINGS", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(43, "ENSEMB", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(33, "ADDTV", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(23, "SID", "Wavetable, Hybrid & Ensemble"),
-            FrankenLuccaEngine(3, "LOFI", "Wavetable, Hybrid & Ensemble"),
+            FrankenLuccaEngine(46, "FMX", "FM, Phase & Chaos"),
+            FrankenLuccaEngine(12, "FM6", "FM, Phase & Chaos"),
+            FrankenLuccaEngine(31, "TONE", "FM, Phase & Chaos"),
+            FrankenLuccaEngine(27, "CZ", "FM, Phase & Chaos"),
+            FrankenLuccaEngine(69, "ATTRACTOR", "FM, Phase & Chaos"),
         ),
     ),
     FrankenLuccaFamily(
-        "Mutable & Physical",
+        "Physical Modeling, Keys & Organs",
         listOf(
-            FrankenLuccaEngine(35, "PLAITS", "Mutable & Physical"),
-            FrankenLuccaEngine(38, "BRAIDS", "Mutable & Physical"),
-            FrankenLuccaEngine(36, "ELEM", "Mutable & Physical"),
-            FrankenLuccaEngine(37, "RINGS", "Mutable & Physical"),
-            FrankenLuccaEngine(39, "BEADS", "Mutable & Physical"),
-            FrankenLuccaEngine(25, "PL:LIT", "Mutable & Physical"),
-            FrankenLuccaEngine(9, "PHYS", "Mutable & Physical"),
-            FrankenLuccaEngine(51, "PHYS 2", "Mutable & Physical"),
-            FrankenLuccaEngine(58, "FRODHES", "Mutable & Physical"),
-            FrankenLuccaEngine(66, "SCANNED", "Scanned 2D"),
-            FrankenLuccaEngine(62, "FAUNA", "Mutable & Physical"),
+            FrankenLuccaEngine(58, "FRODHES", "Physical Modeling, Keys & Organs"),
+            FrankenLuccaEngine(7, "TONEWHEEL", "Physical Modeling, Keys & Organs"),
+            FrankenLuccaEngine(51, "PHYS 2", "Physical Modeling, Keys & Organs"),
+            FrankenLuccaEngine(37, "RINGS", "Physical Modeling, Keys & Organs"),
+            FrankenLuccaEngine(36, "ELEM", "Physical Modeling, Keys & Organs"),
+            FrankenLuccaEngine(38, "BRAIDS", "Physical Modeling, Keys & Organs"),
+            FrankenLuccaEngine(66, "SCANNED", "Physical Modeling, Keys & Organs"),
+            FrankenLuccaEngine(65, "PULSAR", "Physical Modeling, Keys & Organs"),
         ),
     ),
     FrankenLuccaFamily(
-        "Sample, Granular & Vocal",
+        "Granular, Sampler & Vocoder",
         listOf(
-            FrankenLuccaEngine(4, "SAMPLE", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(14, "ADPCM", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(13, "SLICE", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(8, "GRAIN", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(30, "STRETCH", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(50, "GRNSM", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(5, "VOICE", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(52, "VOX PRO", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(54, "VOX SING", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(65, "PULSAR", "Pulsar FOF"),
-            FrankenLuccaEngine(19, "DRONE", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(60, "GRIMM", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(11, "NOISE", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(64, "NOISE PRO", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(63, "USER DSP", "Sample, Granular & Vocal"),
-            FrankenLuccaEngine(67, "NEURAL", "RTNeural"),
+            FrankenLuccaEngine(50, "GRNSM", "Granular, Sampler & Vocoder"),
+            FrankenLuccaEngine(39, "BEADS", "Granular, Sampler & Vocoder"),
+            FrankenLuccaEngine(4, "SAMPLE", "Granular, Sampler & Vocoder"),
+            FrankenLuccaEngine(13, "SLICE", "Granular, Sampler & Vocoder"),
+            FrankenLuccaEngine(60, "GRIMM", "Granular, Sampler & Vocoder"),
+            FrankenLuccaEngine(52, "VOX PRO", "Granular, Sampler & Vocoder"),
+            FrankenLuccaEngine(54, "VOX SING", "Granular, Sampler & Vocoder"),
+            FrankenLuccaEngine(19, "DRONE", "Granular, Sampler & Vocoder"),
+            FrankenLuccaEngine(47, "HYBRID", "Granular, Sampler & Vocoder"),
         ),
     ),
     FrankenLuccaFamily(
-        "Drums & Percussion",
+        "Bio-Acoustic, Organic & Percussion",
         listOf(
-            FrankenLuccaEngine(10, "DRUM", "Drums & Percussion"),
-            FrankenLuccaEngine(34, "DRUM-X", "Drums & Percussion"),
-            FrankenLuccaEngine(40, "HEX", "Drums & Percussion"),
+            FrankenLuccaEngine(62, "FAUNA", "Bio-Acoustic, Organic & Percussion"),
+            FrankenLuccaEngine(64, "NOISE PRO", "Bio-Acoustic, Organic & Percussion"),
+            FrankenLuccaEngine(34, "DRUM-X", "Bio-Acoustic, Organic & Percussion"),
+            FrankenLuccaEngine(40, "HEX", "Bio-Acoustic, Organic & Percussion"),
+            FrankenLuccaEngine(10, "DRUM", "Bio-Acoustic, Organic & Percussion"),
+        ),
+    ),
+    FrankenLuccaFamily(
+        "Modular, AI & User WASM",
+        listOf(
+            FrankenLuccaEngine(35, "PLAITS", "Modular, AI & User WASM"),
+            FrankenLuccaEngine(67, "NEURAL", "Modular, AI & User WASM"),
+            FrankenLuccaEngine(63, "USER DSP", "Modular, AI & User WASM"),
         ),
     ),
 )
 
 val FRANKENLUCCA_ENGINES: List<FrankenLuccaEngine> = FRANKENLUCCA_ENGINE_FAMILIES.flatMap { it.engines }
 
+/** Maps the 15 retired legacy engine IDs to their consolidated parent engine ID (`core.h ul_engine_resolve_alias`). */
+fun resolveFrankenLuccaEngineAlias(id: Int): Int = when (id) {
+    2 -> 27   // PHASE -> CZ
+    5 -> 52   // VOICE -> VOX PRO
+    6 -> 56   // TRIO -> VA PRO
+    8 -> 50   // GRAIN -> GRNSM
+    9 -> 51   // PHYS -> PHYS 2
+    11 -> 64  // NOISE -> NOISE PRO
+    14 -> 4   // ADPCM -> SAMPLE
+    20 -> 56  // SUPER -> VA PRO
+    24 -> 32  // PROPHET -> REV-5
+    25 -> 35  // PL:LIT -> PLAITS
+    28 -> 59  // ACID -> BS-MONO
+    30 -> 50  // STRETCH -> GRNSM
+    33 -> 70  // ADDTV -> SPECTRA
+    43 -> 16  // ENSEMB -> STRINGS
+    49 -> 29  // DWAVE -> WAVE
+    else -> id
+}
+
 fun frankenLuccaEngineById(id: Int?): FrankenLuccaEngine? =
     if (id == null) null else FRANKENLUCCA_ENGINES.firstOrNull { it.id == id }
 
 fun stepFrankenLuccaEngineId(currentId: Int?, dir: Int): Int {
-    val idx = if (currentId == null) 0 else FRANKENLUCCA_ENGINES.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+    val resolved = currentId?.let { resolveFrankenLuccaEngineAlias(it) }
+    val idx = if (resolved == null) 0 else FRANKENLUCCA_ENGINES.indexOfFirst { it.id == resolved }.coerceAtLeast(0)
     val step = if (dir < 0) -1 else 1
     val next = (idx + step + FRANKENLUCCA_ENGINES.size) % FRANKENLUCCA_ENGINES.size
     return FRANKENLUCCA_ENGINES[next].id
@@ -2555,6 +2610,45 @@ enum class PadLedStyle(val raw: String, val label: String) {
     companion object {
         fun of(raw: String?): PadLedStyle =
             entries.firstOrNull { it.raw.equals(raw?.trim(), ignoreCase = true) } ?: RAINBOW
+    }
+}
+
+val LocalFaceplateUi = staticCompositionLocalOf<FaceplateUi?> { null }
+
+/** Registry and helpers for extended Workstation MIDI Learn / controller target IDs. */
+object WorkstationMidiTargets {
+    val ROW2_KNOBS = listOf("K5", "K6", "K7", "K8")
+    val MACRO_KNOBS = listOf("M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8")
+    val PART_BUTTONS = listOf("T1", "T2", "T3", "T4")
+    val ACTION_BUTTONS = listOf(
+        "PANIC", "PRST", "ENG-", "ENG+", "RST", "CMP", "MOD",
+        "HOLD", "TAP", "MUTATE", "UNDO", "SCN", "LAB", "BANK",
+        "PAGE-", "PAGE+", "PRST-", "PRST+",
+    )
+    val PADS = (1..16).map { "PAD$it" }
+    val ALL_EXTENDED: Set<String> = (ROW2_KNOBS + MACRO_KNOBS + PART_BUTTONS + ACTION_BUTTONS + PADS).toSet()
+
+    fun padTargetId(padIndex0: Int): String = "PAD${padIndex0.coerceIn(0, 15) + 1}"
+
+    fun normalizeTargetId(raw: String?): String {
+        val clean = raw?.trim()?.uppercase().orEmpty()
+            .replace("−", "-")
+            .replace("_", "")
+        return when (clean) {
+            "ENGPREV" -> "ENG-"
+            "ENGNEXT" -> "ENG+"
+            "PAGEPREV" -> "PAGE-"
+            "PAGENEXT" -> "PAGE+"
+            "PRSTPREV" -> "PRST-"
+            "PRSTNEXT" -> "PRST+"
+            else -> clean
+        }
+    }
+
+    fun isExtendedTarget(id: String?): Boolean {
+        val norm = normalizeTargetId(id)
+        if (norm in ALL_EXTENDED) return true
+        return norm.startsWith("KN") && norm.length == 3 && norm[2] in '5'..'8'
     }
 }
 
@@ -2598,6 +2692,15 @@ class FaceplateUi {
     var compareHasA by mutableStateOf(false)
     var compareShowingA by mutableStateOf(false)
     var telemArmed by mutableStateOf(false)
+    var externalPitchNorm by mutableFloatStateOf(0.5f)
+    var externalModNorm by mutableFloatStateOf(0f)
+    val externalMidiNotes = mutableStateListOf<Int>()
+    var followExternalMidiRange by mutableStateOf(true)
+    var onExtendedMidiTarget: ((com.quixotic7.remotefm1.midi.MidiTarget, Int, Boolean) -> Unit)? = null
+    var firmwareEngineCount by mutableStateOf<Int?>(null)
+    var engineRosterMismatch by mutableStateOf(false)
+    val dynamicEngines = mutableStateListOf<FrankenLuccaEngine>()
+    private val lastExtCcValues = HashMap<String, Int>()
     var dawMasterVol7 by mutableIntStateOf(127)
     var dawBpm by mutableIntStateOf(120)
     var dawPlaying by mutableStateOf(false)
@@ -2720,6 +2823,12 @@ class FaceplateUi {
     fun setMacroLatched(index: Int, latched: Boolean) {
         if (index in 0 until macroLatched.size) {
             macroLatched[index] = latched
+        }
+    }
+
+    fun stepRow2Turn(slot: Int, delta: Int) {
+        if (slot in 0 until row2Turns.size) {
+            row2Turns[slot] = row2Turns[slot] + delta
         }
     }
 
@@ -3049,6 +3158,9 @@ class FaceplateUi {
                 }
                 surge2State = next
             }
+            is PresetSysExReply.Op83LibSummary -> {
+                verifyEngineRosterCount(reply.engineCount)
+            }
             is PresetSysExReply.Op83LibLoadAck -> {
                 if (reply.ok) {
                     activePart = reply.track.coerceIn(0, 3)
@@ -3091,6 +3203,271 @@ class FaceplateUi {
         dawSkiffStepMask16 = 0
         dawPlayStep16 = 127
         dawFxLatchedMask = 0
+        firmwareEngineCount = null
+        engineRosterMismatch = false
+        dynamicEngines.clear()
+        clearExternalMidiNotes()
+        externalPitchNorm = 0.5f
+        externalModNorm = 0f
+        lastExtCcValues.clear()
+    }
+
+    /** Updates smooth wheel/ribbon visual state from an external 14-bit Pitch Bend message (`0..16383`). */
+    fun onExternalPitchBend(v14: Int) {
+        val clamped = v14.coerceIn(0, 0x3FFF)
+        val norm = if (clamped <= 0x2000) {
+            clamped.toFloat() / (0x2000 * 2f)
+        } else {
+            0.5f + (clamped - 0x2000).toFloat() / ((0x3FFF - 0x2000) * 2f)
+        }
+        externalPitchNorm = norm.coerceIn(0f, 1f)
+    }
+
+    /** Updates smooth Mod wheel/ribbon visual state from an external 7-bit CC#1 message (`0..127`). */
+    fun onExternalModWheel(v7: Int) {
+        externalModNorm = (v7.coerceIn(0, 127) / 127f).coerceIn(0f, 1f)
+    }
+
+    /** Mirrors an incoming external MIDI note-on/off across the full 0..127 range onto the keybed highlight list. */
+    fun onExternalMidiNote(note: Int, on: Boolean) {
+        val n = note.coerceIn(0, 127)
+        if (on) {
+            if (!externalMidiNotes.contains(n)) externalMidiNotes.add(n)
+        } else {
+            externalMidiNotes.removeAll { it == n }
+        }
+    }
+
+    /** Clears all externally held MIDI note highlights (e.g. on Panic or MIDI device disconnect). */
+    fun clearExternalMidiNotes() {
+        if (externalMidiNotes.isNotEmpty()) externalMidiNotes.clear()
+    }
+
+    /**
+     * Cross-checks firmware `NENGINES` reported by `ED_CRV op 83 sub 0` against [FRANKENLUCCA_ENGINES].
+     * Synthesizes placeholder entries when firmware exposes newer IDs so engines are never silently hidden.
+     */
+    fun verifyEngineRosterCount(nengines: Int) {
+        if (nengines <= 0) return
+        firmwareEngineCount = nengines
+        val knownMaxId = FRANKENLUCCA_ENGINES.maxOfOrNull { it.id } ?: 70
+        val expectedNengines = knownMaxId + 1
+        engineRosterMismatch = nengines != expectedNengines
+        dynamicEngines.clear()
+        if (nengines > expectedNengines) {
+            for (id in expectedNengines until nengines) {
+                dynamicEngines.add(FrankenLuccaEngine(id, "ENG #$id", "Firmware Extra"))
+            }
+        }
+    }
+
+    fun allSelectableEngines(): List<FrankenLuccaEngine> =
+        if (dynamicEngines.isEmpty()) FRANKENLUCCA_ENGINES else FRANKENLUCCA_ENGINES + dynamicEngines
+
+    fun stepSelectableEngineId(currentId: Int?, dir: Int): Int {
+        val all = allSelectableEngines()
+        if (all.isEmpty()) return 0
+        val resolved = currentId?.let { resolveFrankenLuccaEngineAlias(it) }
+        val idx = if (resolved == null) 0 else all.indexOfFirst { it.id == resolved }.coerceAtLeast(0)
+        val step = if (dir < 0) -1 else 1
+        return all[(idx + step + all.size) % all.size].id
+    }
+
+    /**
+     * Executes an extended Workstation [MidiTarget] action (`K5..K8`, `M1..M8`, `T1..T4`, `PANIC`, `PRST`,
+     * `ENG-/+`, `RST`, `CMP`, `MOD`, `HOLD`, `TAP`, `MUTATE`, `UNDO`, `SCN`, `LAB`, `BANK`, `PAGE-/+`,
+     * `PRST-/+`, `PAD1..PAD16`). Returns `true` when [targetId] matched a Workstation control.
+     */
+    fun dispatchExtendedMidiTarget(
+        targetId: String,
+        value: Int,
+        down: Boolean,
+        feed: PanelFeed,
+        isEncoder: Boolean = false,
+    ): Boolean {
+        val id = WorkstationMidiTargets.normalizeTargetId(targetId)
+        if (id.isEmpty()) return false
+
+        // Row 2 knobs K5..K8 (or KN5..KN8)
+        val row2Slot = when (id) {
+            "K5", "KN5" -> 0
+            "K6", "KN6" -> 1
+            "K7", "KN7" -> 2
+            "K8", "KN8" -> 3
+            else -> -1
+        }
+        if (row2Slot in 0..3) {
+            val delta = if (isEncoder) {
+                value.coerceIn(-63, 63)
+            } else {
+                val prev = lastExtCcValues[id]
+                lastExtCcValues[id] = value.coerceIn(0, 127)
+                if (prev == null) 0 else {
+                    val diff = value.coerceIn(0, 127) - prev
+                    when {
+                        diff > 1 -> (diff / 2).coerceAtLeast(1)
+                        diff < -1 -> (diff / 2).coerceAtMost(-1)
+                        diff != 0 -> diff
+                        else -> 0
+                    }
+                }
+            }
+            if (delta != 0) {
+                stepRow2Turn(row2Slot, delta)
+                feed.sysexToFirmware(WorkstationSysEx.knobRow2(row2Slot, delta))
+                feed.requestTelemRefresh()
+            }
+            return true
+        }
+
+        // Macros M1..M8 (CC 56..63)
+        val macroIdx = if (id.startsWith("M") && id.length == 2 && id[1] in '1'..'8') {
+            id[1] - '1'
+        } else {
+            -1
+        }
+        if (macroIdx in 0..7) {
+            val spec = WORKSTATION_MACROS[macroIdx]
+            val next = if (isEncoder) {
+                (macroValues[macroIdx] + value * 2).coerceIn(0, 127)
+            } else {
+                value.coerceIn(0, 127)
+            }
+            setMacroValue(macroIdx, next)
+            feed.midiToFirmware(byteArrayOf(0xB0.toByte(), spec.cc.toByte(), next.toByte()))
+            return true
+        }
+
+        // Performance Pads PAD1..PAD16 (GM drum/clip notes 36..51 on activePart)
+        if (id.startsWith("PAD")) {
+            val padNum = id.removePrefix("PAD").toIntOrNull()
+            if (padNum != null && padNum in 1..16) {
+                val note = 36 + (padNum - 1)
+                val ch = activePart.coerceIn(0, 3)
+                if (down) {
+                    val vel = value.coerceIn(1, 127)
+                    feed.midiToFirmware(byteArrayOf((0x90 or ch).toByte(), note.toByte(), vel.toByte()))
+                } else {
+                    feed.midiToFirmware(byteArrayOf((0x80 or ch).toByte(), note.toByte(), 0))
+                }
+                return true
+            }
+        }
+
+        // Part buttons T1..T4
+        if (id.length == 2 && id[0] == 'T' && id[1] in '1'..'4') {
+            if (down) {
+                val part = id[1] - '1'
+                optimisticPartSelect(part)
+                feed.sysexToFirmware(WorkstationSysEx.partSelect(part))
+                feed.requestTelemRefresh(immediate = true)
+            }
+            return true
+        }
+
+        // Instant push/toggle actions
+        return when (id) {
+            "PANIC" -> {
+                if (down) {
+                    triggerMidiPanic(feed)
+                    clearExternalMidiNotes()
+                }
+                true
+            }
+            "PRST" -> {
+                if (down) {
+                    presetBrowserPackExpanded = false
+                    presetBrowserOpen = !presetBrowserOpen
+                }
+                true
+            }
+            "ENG-" -> {
+                if (down) {
+                    val next = stepSelectableEngineId(selectedEngineId, -1)
+                    selectedEngineId = next
+                    feed.sysexToFirmware(WorkstationSysEx.engineStep(-1))
+                    feed.requestTelemRefresh(immediate = true)
+                }
+                true
+            }
+            "ENG+" -> {
+                if (down) {
+                    val next = stepSelectableEngineId(selectedEngineId, 1)
+                    selectedEngineId = next
+                    feed.sysexToFirmware(WorkstationSysEx.engineStep(1))
+                    feed.requestTelemRefresh(immediate = true)
+                }
+                true
+            }
+            "RST" -> {
+                if (down) triggerResetPage(feed)
+                true
+            }
+            "CMP" -> {
+                if (down) triggerCompareTap(feed, this)
+                true
+            }
+            "MOD" -> {
+                if (down) modGridOpen = !modGridOpen
+                true
+            }
+            "HOLD" -> {
+                if (down) {
+                    arpLatchActive = !arpLatchActive
+                    feed.sysexToFirmware(WorkstationSysEx.arpLatch(null))
+                }
+                true
+            }
+            "TAP" -> {
+                if (down) feed.sysexToFirmware(WorkstationSysEx.tapTempo())
+                true
+            }
+            "MUTATE" -> {
+                if (down) feed.sysexToFirmware(WorkstationSysEx.mutate())
+                true
+            }
+            "UNDO" -> {
+                if (down) feed.sysexToFirmware(WorkstationSysEx.undo())
+                true
+            }
+            "SCN" -> {
+                if (down) {
+                    soundLabStartTab = 2
+                    soundLabOpen = true
+                }
+                true
+            }
+            "LAB" -> {
+                if (down) {
+                    soundLabStartTab = 0
+                    soundLabOpen = true
+                }
+                true
+            }
+            "BANK" -> {
+                if (down) {
+                    knobBank = if (knobBank == KnobBank.PANEL) KnobBank.MACROS else KnobBank.PANEL
+                }
+                true
+            }
+            "PAGE-" -> {
+                if (down) feed.turn(PanelKnob.SELECT, -1)
+                true
+            }
+            "PAGE+" -> {
+                if (down) feed.turn(PanelKnob.SELECT, 1)
+                true
+            }
+            "PRST-" -> {
+                if (down) feed.turn(PanelKnob.PRESETS, -1)
+                true
+            }
+            "PRST+" -> {
+                if (down) feed.turn(PanelKnob.PRESETS, 1)
+                true
+            }
+            else -> false
+        }
     }
 
     /** the next or previous view (a sideways swipe: +1 / -1) */

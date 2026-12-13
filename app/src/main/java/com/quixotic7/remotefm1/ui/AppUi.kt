@@ -98,7 +98,7 @@ enum class SheetPageId(val raw: String) {
 }
 
 /** a page over everything (iOS's full-screen covers) */
-enum class Overlay { DIAGNOSTICS, BLUETOOTH, MANAGER, READER }
+enum class Overlay { DIAGNOSTICS, BLUETOOTH, STRESS_BENCHMARK, MANAGER, READER }
 
 class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
     private val prefs = ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE)
@@ -182,6 +182,7 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
         when (launch.page) {
             "diagnostics" -> overlay = Overlay.DIAGNOSTICS
             "bluetooth" -> overlay = Overlay.BLUETOOTH
+            "stress" -> overlay = Overlay.STRESS_BENCHMARK
             "settings" -> { page = SheetPageId.SETTINGS; ui.sheetOpen = true }
             "midifiles" -> { midiFileBack = null; page = SheetPageId.MIDI_FILES; ui.sheetOpen = true }
         }

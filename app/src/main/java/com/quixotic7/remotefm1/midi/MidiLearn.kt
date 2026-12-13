@@ -81,7 +81,7 @@ class MidiLearn(val store: MidiMapStore, host: LearnEngine?) {
             store.setMode(key, g)
             return store.map.get(key)?.let { Result.Bound(it, false) } ?: Result.None
         }
-        val isEnc = MidiTarget.named(sel)?.isEncoder == true
+        val isEnc = MidiTarget.named(sel)?.takesMode == true
         val mode = if (isEnc && m.kind == MidiMessage.Kind.CC) MidiMode.guess(listOf(m.value)) else null
         val mp = store.bind(key, sel, mode) ?: return Result.None
         curSrc = key

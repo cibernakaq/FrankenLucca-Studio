@@ -1,6 +1,6 @@
-# FrankenLucca Studio Workstation Manual (`2.6.0`)
+# FrankenLucca Studio Workstation Manual (`3.0.0`)
 
-**FrankenLucca Studio** (`2.6.0`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation embedding **FrankenLucca Unleashed (`v2.60`)** + **Universal Multi-Column Preset Browser (`ULP2`/`ULB2`, `21` categories, `.fxp`/`.wt` transcoder, embedded Surge Base + optional `3,563`-patch Full Expansion)** + **Novation Launchkey 49 MK4 Deep Bidirectional Bridge (64 Virtual Pads + 9 Faders + Relative Encoders + OLED)** + **Reimplemented Dual-Scene `#53 SURGE v2`** + **Google AI Edge `LiteRT 2.4.1` Qualcomm QNN Hexagon HTP** + **Multi-ABI Plugdata (`hvcc`) & Faust `.wasm` MIDI Host**.
+**FrankenLucca Studio** (`3.0.0`) transforms an Android 10+ (`arm64-v8a`) tablet or phone and any budget 3+ octave USB or Bluetooth MIDI controller into a dedicated, multi-timbral 4-part synthesizer workstation embedding **FrankenLucca Unleashed (`v3.00`)** + **55 Consolidated Flagship-First Engines (`7` families, `15` legacy aliases)** + **System-Native Android USB Headphones/Speakers Audio Routing** + **Conservative Class-Compliant MIDI & Universal MIDI Learn Across Studio Controls** + **Dedicated 3-Tier 32-Voice Stress Benchmark (`Quick`/`Detailed`/`Maximum`)** + **Universal Multi-Column Preset Browser (`1,971` factory + up to `3,563` Surge XT `.fxp`)** + **Google AI Edge `LiteRT 2.4.1` Qualcomm QNN Hexagon HTP** + **Multi-ABI Plugdata (`hvcc`) & Faust `.wasm` MIDI Host**.
 
 This manual covers every faceplate control (including enlarged **`SEL -/+`** / **`VAL -/+`**, relocated **`2×3` utility deck**, active **OLED Left/Right Side Rails**, `PARAM 8` active `SMAT 40` micro-badges, and fixed proportional **`Cxx% Ryy%`** `VuHealthPill`), **`STEP-1`** knob lock, **Pro Audio & MIDI settings (`Live Concert Mode`, `Velocity curve`, `MPE mode`, `Pitch bend` ±2..±48, `Exclusive/Shared` Oboe, `Buffer bursts`, and `Microphone` Vocoder input)**, **`VOC MIC` / `AUD FILE` (`WAV/MP3/FLAC/OGG`)** Vocoder input, **`Sound Lab`** (7 tabs incl. Hexagon NPU **`Neural-INR`** 32-node WT streaming, **Multi-ABI Plugdata/Faust `.wasm` + `12` procedural examples** in `DSP/AI`, & **`MIXER`** console), **`MIDI Files (.mid)` Studio**, performance surfaces, all **`70` selectable synthesis engines** (`71` total incl. `#1 DIGITAL` — including `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA`), Virtual Carts (`/data/vocoder/`, `/data/soundfonts/`, `/data/midi/`), and verified Android tablet hardware requirements. See also **[Tutorial 11 — Ordered Installation & Setup Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, **[Tutorial 12 — Vocoder Complete Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/12_vocoder_wav_mp3_mic_sidechain_guide.md)**, **[Tutorial 13 — Hexagon NPU AI & `Neural-INR`](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/13_hexagon_npu_neural_inr_ai_guide.md)**, **[Tutorial 14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA`](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/14_mosaic_attractor_spectra_engines_guide.md)**, **[Tutorial 15 — Plugdata (`hvcc`) & Faust `.wasm` MIDI Instruments](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/15_plugdata_hvcc_faust_wasm_guide.md)**, the **[Turbo `480×360` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, and **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)**.
 
@@ -10,7 +10,7 @@ This manual covers every faceplate control (including enlarged **`SEL -/+`** / *
 
 FrankenLucca Studio adapts automatically to four form factors (`PAD_LANDSCAPE`, `PAD_PORTRAIT`, `PHONE_LANDSCAPE`, `PHONE_PORTRAIT`) and provides two interactive faceplate views toggled via the **`WS | CTRL`** pill (or a sideways background swipe):
 
-- **`WS` (Workstation View):** The complete studio faceplate. Displays the centered `4:3` (`480×360`) LCD flanked by active **Left/Right OLED Side Rails** (`PAGE -/+`, `PRST -/+`, `STEP-1`, `VOC MIC`, `AUD FILE`, `FINE`, `HOLD`, `SNAP`), 4 dedicated navigation knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`), 8 under-LCD parameter/macro knobs, enlarged **`SEL -/+` / `VAL -/+`** steppers alongside the relocated **`2×3` utility deck (`MST %`, `CMP`, `MOD`, `RST`, `SCN`, `LAB`)**, `< ENG | ENGINE | ENG >` (`70` selectable engines), `T1..T4` track buttons, performance triggers (`LATCH`, `TAP`, `MUTATE`, `UNDO`), full console buttons, compact `OCT -/+`, left-side Pitch Bend & Modulation wheels, horizontal `RibbonStrip`, and the bottom performance bay with **`KEYS | 2ROW | PADS | SKIFF`** plus the **`HIDE KB` / `SHOW KB`** external-MIDI toggle beside `WS | CTRL`.
+- **`WS` (Workstation View):** The complete studio faceplate. Displays the centered `4:3` (`480×360`) LCD flanked by active **Left/Right OLED Side Rails** (`PAGE -/+`, `PRST -/+`, `STEP-1`, `VOC MIC`, `AUD FILE`, `FINE`, `HOLD`, `SNAP`), 4 dedicated navigation knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`), 8 under-LCD parameter/macro knobs, separated **`MST %` / `RST`** & **`2×3` utility deck**, `< ENG | ENGINE | ENG >` (`55` Flagship-First engines), `T1..T4` track buttons, slimmed transport + prominent **`PRST`** button, unified `OCT -/+`, left-side Pitch Bend & Modulation wheels (synced to external MIDI), horizontal `RibbonStrip`, and the bottom performance bay with **`KEYS | 2ROW | PADS | SKIFF`** plus **`HIDE KB` / `SHOW KB`** (keeping side utility rails visible when hiding touch keys).
 - **`CTRL` (Controls View):** A focused view with an enlarged `4:3` LCD, a swipeable 4-knob row (`MAIN` | `KN 1–4` | `MACROS`), and a swipeable bottom deck (`BUTTONS` | `KEYS`).
 
 On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill and the always-visible **`HIDE KB`** toggle sit directly above the **`KEYS | 2ROW | PADS | SKIFF`** surface switcher in the right-hand bay so you can switch layout density, hide on-screen keys/wheels when an external MIDI keyboard is active, or change performance surfaces without leaving your playing position.
@@ -19,7 +19,7 @@ On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill and the always-v
 | :---: | :---: | :---: |
 | ![Workstation view](images/tablet_ws_home.png) | ![4x4 RGB Pads Pro](images/tablet_pads_4x4.png) | ![Controls view](images/tablet_ctrl_view.png) |
 
-| Universal Multi-Column Preset Browser (`2,722`–`5,644`) | `#53 SURGE v2` Dual-Scene (`Sound Lab › SURGE`) | Sound Lab (`MANUAL`, `Q1–Q4`, `VITALIS`, `DSP/AI`) |
+| Universal Multi-Column Preset Browser (`1,971` + `3,563`) | `#53 SURGE v2` Dual-Scene (`Sound Lab › SURGE`) | Sound Lab (`MANUAL`, `Q1–Q4`, `VITALIS`, `DSP/AI`) |
 | :---: | :---: | :---: |
 | ![Preset Browser](images/tablet_preset_browser.png) | ![SURGE v2 Tab](images/tablet_surge_tab.png) | ![Sound Lab](images/tablet_sound_lab.png) |
 
@@ -36,7 +36,7 @@ On tablet landscape (`PAD_LANDSCAPE`), the **`WS | CTRL`** pill and the always-v
 
 ### `4:3` (`480×360`) Interactive LCD (`touch1`)
 - Renders the paired core's native `480×360` (`4:3`) RGB565 framebuffer with nearest-neighbor integer pixel snapping, clean unobstructed bezel edges (no protective film sticker overlay), and a `1.50×` default display scale (configurable across `1×`, `1.25×`, `1.50×`, `1.75×`, `2×` in **Settings › Display**).
-- **Display Tone Calibration (`Soft Studio` Default) & Hardware-Inspired Chassis Themes:** GPU-accelerated `ColorMatrix` calibration reduces eye fatigue out of the box (**`Soft Studio`**: `78%` saturation, `86%` brightness, `95%` contrast), with instant presets (**`Soft Studio`**, **`Night Dim`** `68%/74%`, **`Vivid 100%`** `100%/100%`, **`Warm Amber`** `75%/85%`) plus manual **Saturation** (`40..100%`) and **Brightness** (`50..100%`) sliders in **Settings › Display**. Choose from **14 built-in chassis themes** in **Settings › Theme** (`tokens.json`), led by the three hardware-inspired studio themes:
+- **Display Tone Calibration (`Vivid 100%` Default) & Hardware-Inspired Chassis Themes:** GPU-accelerated `ColorMatrix` calibration boots in crisp **`Vivid 100%`** (`100%` saturation/brightness/contrast), with instant presets (**`Vivid 100%`**, **`Soft Studio`**, **`Night Dim`**, **`Warm Amber`**) plus manual **Saturation** and **Brightness** sliders in **Settings › Display**. Choose from **14 built-in chassis themes** in **Settings › Theme**:
   - **`Stellar Freak`** *(new default)*: Matte charcoal faceplate (`#17191D`) with signal orange pointers (`#FF7028`) and cyan LEDs (`#2CE6FF`), paired with firmware palette **`FREAK`**.
   - **`Leviathan Teal`**: Deep titanium-slate chassis (`#1A262B`) with luminous turquoise (`#24E8D8`) and amber (`#FFB636`) LEDs, paired with firmware palette **`LEVIA`**.
   - **`Titanium MK2`**: Medium satin gray chassis (`#828A96`) with deep slate wells (`#181C22`) and amber/silver accents (`#FF7224` / `#FFA82B`), paired with firmware palette **`TITAN`**.
@@ -86,7 +86,7 @@ Directly below the `4:3` display sit 8 simultaneous rotary knobs controlled by t
 - **Two-Finger Precision Modifier:** Touch a second finger anywhere on screen while turning a knob to temporarily engage **`FINE`** (from `1×`) or **`SFINE`** (from `FINE`/`SFINE`).
 
 ### Engine Switcher, Track Routing (`T1..T4`), Performance & Console Strips
-- **`< ENG | ENGINE | ENG >` (`WorkstationEngineSwitcher`):** Step backward or forward across all **67 selectable synthesis engines**, or tap the center engine pill to open the 6-family **67-Engine Modal Picker**.
+- **`< ENG | ENGINE | ENG >` (`WorkstationEngineSwitcher`):** Step backward or forward across all **55 consolidated Flagship-First engines** (`NENGINES = 71` binary project compatibility), or tap the center engine pill to open the 7-family **55-Engine Modal Picker**.
 - **`T1`, `T2`, `T3`, `T4` (`WorkstationPartStrip`):** Selects the active track immediately (`WorkstationSysEx.partSelect` + `FaceplateUi.optimisticPartSelect`). When **Ch1 Active-Track Follower (`ROUTE_FOLW`)** is active, selecting `T1..T4` automatically routes incoming Channel 1 controller MIDI and on-screen playing surfaces to that track.
 - **Performance Strip:**
   - **`LATCH`:** Toggles Arpeggiator Hold/Latch (with live LED indicator synced to firmware state).
@@ -102,7 +102,7 @@ Directly below the `4:3` display sit 8 simultaneous rotary knobs controlled by t
 
 ### Slimmed Pitch/Mod Wheels & Adaptive `RibbonStrip`
 - **Pitch Bend & Modulation Wheels (`PitchModWheels`):** Compact, ribbed touch wheels in the bottom-left bay. **`PB`** is spring-return 14-bit Pitch Bend (`-8192..+8191`, exact center `0x2000` with center-crossing haptic); **`MOD`** is a latched Modulation Wheel (`CC 1`, `0..127`). The Pitch/Mod wheels remain active and unobstructed on the left across all 4 bottom surfaces (`KEYS`, `2ROW`, `PADS`, `SKIFF`).
-- **External MIDI `HIDE KB` / `SHOW KB` Toggle & Reclaimed Expanded Surface:** Beside **`WS | CTRL`**, the **`HIDE KB`** pill is always shown on screen and activates only when a connected, functional USB/BLE MIDI controller is recognized (`ControllerInput.hasFunctionalMidiInput`). Activating **`HIDE KB`** hides the on-screen touch keys and Pitch/Mod wheels, expands the upper `4:3` LCD screen, `8` rotary knobs, and console buttons into the reclaimed area, keeps the **`RibbonStrip` visible and taller** (`76–86 dp` on tablets, full width across the bottom), and automatically restores the on-screen keyboard and Pitch/Mod wheels if the external MIDI keyboard disconnects or closes.
+- **External MIDI `HIDE KB` / `SHOW KB` Toggle & Preserved Utility Side Rails:** Beside **`WS | CTRL`**, **`HIDE KB`** hides the on-screen touch keys and Pitch/Mod wheels while keeping **Left & Right OLED utility rails** accessible (`PAGE -/+`, `PRST -/+`, `VOC MIC`, `AUD FILE`, `HOLD`, `SNAP`) and expanding the `RibbonStrip` full-width. External MIDI Pitch Bend, Mod Wheel, Notes, and Octave shifts mirror cleanly onto the UI wheels and unified **`OCT -/+`** strip.
 - **Horizontal `RibbonStrip` (`WorkstationRibbonStrip`) & `Always show touch strip`:** Sits above `KEYS` and `2ROW` keybeds for expressive sliding (`PITCH`, `MOD`, `XYZ`, `SPICE / DICE`). When **`PADS`** (`4×4 RGB Pads`) or **`SKIFF`** (`16-Step Skiff`) is selected, the ribbon strip hides automatically by default so the pad/step grid expands vertically into the freed space; enable **Settings › Keys › `Always show touch strip`** to keep the ribbon visible above `PADS` and `SKIFF`. Tap the left mode pill to cycle four modes:
   1. **`PITCH`:** Spring-back bipolar 14-bit Pitch Bend (`-8192..+8191`, center deadzone `CTR 0`).
   2. **`MOD`:** Sticky Modulation ribbon (`CC 1`, `0..127`).
@@ -226,17 +226,8 @@ FrankenLucca Studio automatically detects your connected hardware (or lets you p
 
 > **Soft Pickup & Relative Encoders:** `ControllerTranslationState` supports soft-pickup (`PickupPending` prevents parameter jumps when switching banks or patches with absolute pots) and relative detent formats (`REL64`, `REL2C`, `RELSIGN`). Direct `CC 56..63` (Macros 1–8), `CC 80..83` (Track Volumes), and `CC 90` (`0..7` Arp Snapshots) also work across profiles.
 
-### Novation Launchkey 49 MK4 Deep Bidirectional Bridge (`LaunchkeyPadBanks` + `LaunchkeyEncoderBridge`)
-When a **Novation Launchkey MK4** (`25/37/49/61` or `Mini MK4`) is connected over USB, FrankenLucca Studio automatically opens the controller's dedicated **DAW port** (`9F 0C 7F` + Feature Controls `0xB6 0x73 / 0x47 / 0x45`, strictly separate from the standalone MIDI port so keys, pitch bend, and mod wheel remain untouched):
-
-- **9 Faders (`CC 5..13`) & 9 Illuminated Fader Buttons (`CC 37..45`):** Leftmost Slider 1 (`CC 5`) drives **Master Volume** (`op 85 sub 0`); Sliders 2–5 control `T1..T4` Volumes; Sliders 6–9 control **Reverb**, **Delay**, **Scene A/B Mix**, and **Tempo (`40..240 BPM`)**. Fader Buttons `1..4` select `T1..T4`, `5..8` mute `PARTS 2`, and button `9` toggles **Compare A/B** with Canal 16 (`0xBF`) LED feedback.
-- **64 Virtual RGB Pads (4 Banks via `Pad ˄ / ˅` — `LaunchkeyPadBanks`):**
-  1. `PAD 1/4: FX +AT`: Hold Punch-In FX (`ED_CRV op 117`) with continuous **Polyphonic Aftertouch (`0xA0`)** depth modulation (`action == 4`).
-  2. `PAD 2/4: DRUMS`: Channel 10 Finger Drumming (`36..51`) + Poly-AT & instrument-coded RGB colors.
-  3. `PAD 3/4: SKIFF / SCENES`: 16-Step Skiff (moving playhead LED) toggling via **`Function`** into **4×4 Scene Matrix**.
-  4. `PAD 4/4: VAULT`: `Q1..Q4` Quick Recall (`Shift+Pad` saves), `M1..M4` Macro Latch, & 1-octave Scale Vault w/ Poly-AT (`SM_SRC_POLY_AT`).
-- **3 Relative Encoder Banks (`PARAM 8` ↔ `MACROS 1–8` ↔ `BROWSE`), Touch-to-Peek & Hardware Browsing:** Toggle via `Shift + Page ˄/˅`; use `Shift + Enc 5..8` or `< Track >` / `Page ˄/˅` to step Track, `Cat2`, all `70` Engines, and Catalog Presets (overlay open or closed). Capacitive Touch (`Ch 15 0xBE`) previews live `op 113` labels/values on the **OLED (`0x20`/`0x21`)** without modifying sound, while **Diagnostics › Launchkey Live Trace** logs live events + offers 1-tap `Re-Send DAW Init`.
-- **Settings Toggle (`MIDI & audio`):** Use **`Launchkey MK4 LEDs & OLED`** (`MidiSettings.launchkeyDawSync` in `MidiSheet`) to enable or disable hardware LED/OLED feedback at any time.
+- **Conservative Class-Compliant Controller Support & Universal MIDI Learn:** Connects USB/BLE MIDI controllers (including **Novation Launchkey MK4**, `Launchpad X`, `Arturia`, `Akai`, `M-Audio`, `Nektar`, and `Generic CC`) in clean, zero-conflict Class-Compliant mode, while **Universal MIDI Learn** lets you bind any standard Studio UI control directly.
+- **Audio Output, Buffer & Firmware Configuration:** USB headphones and external USB speaker audio routing live cleanly under **Settings › Audio Output** using Android system audio routing + automatic Oboe stream rebuild; all firmware toggles live together under **`Firmware Configuration`**; **`Audio Buffer (Latency vs Stability)`** displays live millisecond latency estimates alongside **`Reset Studio Settings`**.
 
 ### MIDI Learn Mode (`Knobs from MIDI › Learn`)
 1. Open **MIDI & audio › Knobs from MIDI › Learn**. The sheet closes and outlines all 22 learnable faceplate controls (7 encoders, `MASTER`, 14 buttons).
@@ -260,18 +251,19 @@ Open **Controls › MIDI Files (.mid)** or **MIDI & audio › MIDI Files (.mid)*
 
 ---
 
-## 6. Complete 70 Selectable Synthesis Engines (`71` Total Incl. `#1 DIGITAL`)
+## 6. Consolidated 55 Flagship-First Engines Across 7 Families (`NENGINES = 71` Project Compatibility)
 
-Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) or **Preset Browser (`quick-preset-browser`)** to choose any of the **70 selectable FrankenLucca Unleashed engines** across 6 families (**`2,081` built-in factory presets + `641` embedded Surge Factory / up to `3,563` Expansion `.fxp` patches**):
+Tap `< ENG` / `ENG >` or open the center engine modal (`WorkstationEnginePickerOverlay`) or **Preset Browser (`PRST`)** to choose any of the **55 consolidated Flagship-First FrankenLucca Unleashed engines** across **7 families** (**`1,971` built-in factory catalog presets + `641` embedded Surge Factory / up to `3,563` Expansion `.fxp` patches**):
 
 | Family | Count | Selectable Engines (Name & Firmware ID) |
 | :--- | :---: | :--- |
-| **Analog & Bass** | 15 | `ANALOG` (0), **`VA PRO`** (56 · Tri-VCO / 36 presets), `P5 REV4` (32), `P600` (48), `PROPHET` (24), `RODEO` (44), `MARE` (45), `JUNO` (26), `SEM` (41), `HADES` (42), `CS80` (18), `ACID` (28), **`BS-MONO`** (59), `SUPER` (20), `TRIO` (6) |
-| **FM, PD & Organ** | 7 | `FM6` (12), `FMX` (46), `HYPER8` (55), `TONE` (31), `CZ` (27), `PHASE` (2), `WHEEL` (7) |
-| **Wavetable, Hybrid & Ensemble** | 18 | `WAVE` (29), `DWAVE` (49), **`SURGE`** (53 · `v2` Dual-Scene `.fxp`/`.wt`), **`VITALIS`** (61), `HYBRID` (47), `WSEQ` (17), `VECTOR` (22), `SEEDS` (57), `VPS` (15), `TERRAIN` (21), `ATTRACTOR` (69), `SPECTRA` (70), `STRINGS` (16), `ENSEMB` (43), `ADDTV` (33), `SID` (23), `LOFI` (3) |
-| **Mutable & Physical** | 11 | `PLAITS` (35), `BRAIDS` (38), `ELEM` (36), `RINGS` (37), `BEADS` (39), `PL:LIT` (25), `PHYS` (9), **`PHYS 2`** (51 · incl. Helmholtz `OCARNA` / 32 presets), **`FRODHES`** (58), `SCANNED` (66), **`FAUNA`** (62 · 16 species / 32 presets) |
-| **Sample, Granular, Vocal, Neural & Noise** | 17 | **`SAMPLE`** (4 · `SAMPLE PRO` 64 presets / `.sf2` + `.sfz`), `ADPCM` (14), `SLICE` (13), `GRAIN` (8), `STRETCH` (30), `GRNSM` (50), `MOSAIC` (68), `VOICE` (5), `VOX PRO` (52 · 11 tracts), `VOX SING` (54 · 12v + EN/ES `text/*.txt`), `PULSAR` (65), **`DRONE`** (19 · 8v polyphonic), **`GRIMM`** (60), `NOISE` (11), **`USER DSP`** (63 · Plugdata/Faust `.wasm`), `NEURAL` (67), **`NOISE PRO`** (64 · 8 algos / 24 presets) |
-| **Drums & Percussion** | 3 | `DRUM` (10), `DRUM-X` (34), `HEX` (40) |
+| **Flagship Hybrid & Wavetable** | 11 | **`SURGE`** (53 · `v2` Dual-Scene), **`VITALIS`** (61 · 256-pt IFFT + Surge `.wt`), **`WAVE`** (29 · unified w/ `.wt`), `HYBRID` (47), `WSEQ` (17), `VECTOR` (22), `SEEDS` (57), `VPS` (15), `TERRAIN` (21), `STRINGS` (16), `ENSEMB` (43) |
+| **Virtual Analog & Classics** | 14 | **`VA PRO`** (56 · Tri-VCO / 36 presets), **`REV-5`** (32), **`POLY-600`** (48 · 16v), `RODEO` (44), `MARE` (45), **`J-106`** (26), `SEM` (41), `HADES` (42), **`CS-POLY`** (18), **`BS-MONO`** (59), **`BASS-DRIVE`** (28), **`SVF-ANALOG`** (0), `HYPER-SAW` (20), `TRIO` (6) |
+| **FM, Phase & Chaos** | 5 | `HYPER8` (55 · 48 diverse presets), `FM6` (12), `FMX` (46), `TONE` (31), `CZ` (27) *(+ `PHASE` alias)* |
+| **Physical Modeling, Keys & Organs** | 8 | **`FRODHES`** (58 · Mk1/Suitcase/Wurli/Vibes/Marimba), **`TONEWHEEL`** (7 · B3 Organ), **`PHYS 2`** (51 · 16v + World winds + `OCARNA`), `ELEM` (36 · World strings), `RINGS` (37 · Gamelan/Kora/Santoor), `SCANNED` (66 · touch membrane), `PRISM` (35), `PHYS` (9) |
+| **Granular, Sampler, Vocal & SFX** | 9 | **`SAMPLE`** (4 · `SAMPLE PRO` `.sf2`/`.sfz` + absorbed `ADPCM`/`SLICE`), `GRNSM` (50 · + absorbed `STRETCH`), `GRAIN` (8), `BEADS` (39), `VOX SING` (54), `VOICE` (5 + absorbed `VOX PRO`), `GRIMM` (60), `DRONE` (19), **`NOISE PRO`** (64 + absorbed `NOISE`) |
+| **Bio-Acoustic, Organic & Percussion** | 5 | **`FAUNA`** (62 · `FAUNA + MYTHOS` `67` presets), `DRUM` (10 + absorbed `DRUM-X`), `HEX` (40), `SID` (23), `LOFI` (3) |
+| **Modular, AI & User WASM** | 3 | `MOSAIC` (68), `ATTRACTOR` (69), `SPECTRA` (70) *(with `NEURAL` 67, `USER DSP` 63, `ADDTV` 33 accessible in Core/Browser)* |
 
 ### Highlighted Engines
 
@@ -305,7 +297,7 @@ FrankenLucca Studio maps Virtual Carts (`fs1`) to your shared Android Storage Ac
 ```
 
 ### Universal Preset Browser, Embedded Surge Base Pack, Full Expansion & SoundFont Pack
-- **Bundled Surge Base Pack (`assets/packs/felucca_unleashed-surge_data_pack.zip`, `3.27 MiB`):** Pre-embedded in Studio `2.6.0` and extracted non-blockingly on first launch (**`641`** Surge XT Factory `.u2p` patches, **`221`** `"vawt"` `.wt` tables, **`2,081`**-preset catalog across all `70` engines, `6` tunings, `14` lyric files).
+- **Bundled Surge Base Pack (`assets/packs/felucca_unleashed-surge_data_pack.zip`):** Pre-embedded in Studio `3.0.0` and updated cleanly over prior installs (**`641`** Surge XT Factory `.u2p` patches, **`221`** `"vawt"` `.wt` tables, **`1,971`**-preset catalog across all `55` engines, `9` `.scl` + `73` scales, `14` lyric files).
 - **Optional Full Expansion Pack (`felucca_unleashed-surge_full_expansion_pack.zip`, `29.04 MiB`) & Folder Mount:** Inside **Preset Browser**, tap **`Download Full Pack`**, import a local `.zip`, or **`Mount Original Surge Folder`** (`resources/data` via SAF) to unlock all **`3,563`** patches + **`1,097`** `.wt` + **`200`** tunings and stream arbitrary `.fxp` / `.wt` files over `ED_CRV ops 83 & 84`.
 - **SoundFont `CC0 1.0` Pack (`felucca_unleashed-soundfont_pack.zip`) & Optional `gm_default.sf2`:** Copy the `19` `CC0 1.0` `.sf2` banks (`soundfonts/*.sf2`) into **`/data/soundfonts/`** (`<Selected_Folder>/RemoteFM1/data/frankenlucca_unleashed/soundfonts/` or `/sdcard/Documents/felucca_unleashed/soundfonts/`), and optionally copy `samples/*` (`GrandPiano.sfz`, `ChamberStrings.sfz`, `Ocarina.sfz` + `.wav` audio) into **`/data/samples/`**. Selecting presets `12..63` on **`#12 SAMPLE`** (`SET = SF2/Z`) auto-loads the matching `.sf2` directly from `/data/soundfonts/` (or load any `.sf2`/`.sfz` manually in **`SAVE > FILES > SAMP`**). For full 128-program accompaniment in **Hybrid `4 Synth + 12 GM Bus`** mode, drop a custom GM SoundFont named **`/data/soundfonts/gm_default.sf2`** into `soundfonts/`; when absent, both `#12 SAMPLE` and the GM Backing Bus fall back seamlessly to Data Pack 2 `.sf2` banks + built-in CC0 waveforms. See **[Tutorial 11 — Ordered Installation & Setup Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**.
 
@@ -337,25 +329,18 @@ FrankenLucca Studio provides two distinct levels of reset so you never erase wor
 
 ---
 
-## 10. Tablet Stress Benchmark & Audio Diagnostics
+## 10. Dedicated 3-Tier Tablet Stress Benchmark & Audio Diagnostics
 
-Open **Settings › Diagnostics › Tablet Stress Benchmark** and tap **Run** to execute a 5-stage live Oboe audio & DSP stress test (`TabletStressRunner`) against your active core:
+Open **Controls › Tablet Stress Benchmark** (its own dedicated screen via `StressBenchmarkScreen.kt`) and choose **`Quick`**, **`Detailed`**, or **`Maximum`** to run the Core C `ul_stress_bench` (`rfm1_stress_bench_run`) 32-voice DSP stress suite directly against your active hardware:
 
-1. **Stage 1 — `SEEDS / VA PRO · 8 Voices` (10 s):** 2 parts × 4 voices.
-2. **Stage 2 — `SEEDS / VA PRO · 16 Voices` (10 s):** 4 parts × 4 voices.
-3. **Stage 3 — `SEEDS / VA PRO · 32 Voices` (10 s):** 4 parts × 8 voices.
-4. **Stage 4 — `4-Part Layer + INS1..3 + Reverb/FDN8` (10 s):** 24 voices across `FM6`, `SURGE`, `VA PRO`, and `SEEDS` with all 3 insert slots per track, `FDN8` reverb, and live Macro `CC 56..63` sweeps.
-5. **Stage 5 — `Rapid SysEx Telemetry Storm` (10 s):** 24 voices + full FX chain under continuous 20 Hz `ED_CRV` telemetry, Row 2 knob, `SMAT 40` bulk read, and Compare A/B SysEx traffic.
-
-Each stage reports `core_load_pct`, `core_avg_us`, `core_max_us`, `xruns`, `underruns`, and `buffer_size`, concluding with a **`safeMaxSummary`** and backend recommendation (`native_so` vs `wasm3`).
-
-For detailed audio stream metrics, open **Settings › Diagnostics › Diagnostics** to inspect Oboe API/sharing/burst stats, `RFMAudioCtl` open/close counters, `PerfGuard` headroom, MIDI device logs, and link status.
+- **3 Selectable Stress Tiers:** Tests progressive voice stacking up to **32 sustained voices** across heavy multi-engine / FX workloads, charting real-time `core_load_pct`, block `p50` / `p99` microseconds, `xruns`, and maximum safe polyphony verdicts.
+- **480×360 Diagnostics Preview:** Open **Controls › Settings › Diagnostics** to inspect Oboe USB/Audio routing stats and view the crisp hardware-scaled `480×360` live LCD preview inside the Diagnostics panel.
 
 ---
 
 ## 11. Open-Source Sustainability & Support (`Settings › Support & Community`)
 
-FrankenLucca Studio keeps **100% of its `GPL-3.0-only` codebase, all 64 synthesis engines, MIDI controller profiles, `Sound Lab`, and `NATIVE MC` backend completely unlocked**—with zero subscriptions, zero paywalls, and zero nag modals during playing (`SupportCommunity.kt`).
+FrankenLucca Studio keeps **100% of its `GPL-3.0-only` codebase, all 55 synthesis engines, MIDI controller profiles, `Sound Lab`, and `NATIVE MC` backend completely unlocked**—with zero subscriptions, zero paywalls, and zero nag modals during playing (`SupportCommunity.kt`).
 
 Inside **Settings › Support & Community** (and on the project showcase **[`#support`](https://cibernakaq.github.io/FrankenLucca/#support)**), the project documents **4 transparent funding modes**:
 

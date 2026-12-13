@@ -565,15 +565,15 @@ class KnobPrecisionAndTouchModeTest {
     }
 
     @Test fun displayToneDefaultsAndColorMatrixCalibration() {
-        // Default preset is SOFT_STUDIO with calibrated saturation, brightness, contrast
+        // Default preset is VIVID_FULL with 100% saturation, brightness, contrast (identity GPU matrix)
         val def = DisplayTone.DEFAULT
-        assertEquals(DisplayTonePreset.SOFT_STUDIO, def.preset)
-        assertEquals(0.78f, def.saturation, 0.0001f)
-        assertEquals(0.86f, def.brightness, 0.0001f)
-        assertEquals(0.95f, def.contrast, 0.0001f)
+        assertEquals(DisplayTonePreset.VIVID_FULL, def.preset)
+        assertEquals(1.00f, def.saturation, 0.0001f)
+        assertEquals(1.00f, def.brightness, 0.0001f)
+        assertEquals(1.00f, def.contrast, 0.0001f)
         assertTrue(def.isPresetExact)
-        assertFalse(def.isIdentity)
-        assertNotNull(def.colorFilter())
+        assertTrue(def.isIdentity)
+        assertNull(def.colorFilter())
 
         // VIVID_FULL produces exact 4x5 identity ColorMatrix and null ColorFilter (zero GPU shader overhead)
         val vivid = DisplayTonePreset.VIVID_FULL.toTone()
@@ -591,7 +591,10 @@ class KnobPrecisionAndTouchModeTest {
         }
 
         // SOFT_STUDIO: verify matrix row math (gray input stays neutral & scaled by brightness/contrast, alpha preserved)
-        val softValues = def.colorMatrix().values
+        val soft = DisplayTonePreset.SOFT_STUDIO.toTone()
+        assertFalse(soft.isIdentity)
+        assertNotNull(soft.colorFilter())
+        val softValues = soft.colorMatrix().values
         val g = 0.86f * 0.95f
         val t = 127.5f * (1f - 0.95f) * 0.86f
         assertEquals(g, softValues[0] + softValues[1] + softValues[2], 0.001f)
@@ -622,11 +625,11 @@ class KnobPrecisionAndTouchModeTest {
         DisplayToneStore.resetForTest()
         val prefs = MemPrefs()
 
-        // Missing prefs -> SOFT_STUDIO default
+        // Missing prefs -> VIVID_FULL default
         val initial = DisplayTonePrefs.read(prefs)
-        assertEquals(DisplayTonePreset.SOFT_STUDIO, initial.preset)
-        assertEquals(0.78f, initial.saturation, 0.0001f)
-        assertEquals(0.86f, initial.brightness, 0.0001f)
+        assertEquals(DisplayTonePreset.VIVID_FULL, initial.preset)
+        assertEquals(1.00f, initial.saturation, 0.0001f)
+        assertEquals(1.00f, initial.brightness, 0.0001f)
 
         // Store preset + fine slider clamping
         DisplayToneStore.selectPreset(prefs, DisplayTonePreset.WARM_AMBER)

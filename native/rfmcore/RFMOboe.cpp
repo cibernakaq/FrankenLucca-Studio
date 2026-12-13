@@ -230,8 +230,8 @@ rfmo_stream_t *rfmo_open_ex(rfmo_t *o, int32_t device_id, int usb_safe, int excl
         ->setDataCallback(st->cb)
         ->setErrorCallback(st->cb);
     if (usb_safe) {
-        // a USB sound card (the FM-1's): Android's mixer, no MMAP, no exclusive stream (MMAP to the FM-1 through the
-        // Qualcomm USB offload restarted a Galaxy Tab A9+; README "Known issues")
+        // a USB sound card (the FM-1's or USB Safe Mode): Android's mixer, no MMAP, no exclusive stream (MMAP to the
+        // FM-1 through the Qualcomm USB offload restarted a Galaxy Tab A9+; README "Known issues")
         b.setPerformanceMode(oboe::PerformanceMode::None)->setSharingMode(oboe::SharingMode::Shared);
     } else {
         b.setPerformanceMode(oboe::PerformanceMode::LowLatency)
@@ -245,6 +245,12 @@ rfmo_stream_t *rfmo_open_ex(rfmo_t *o, int32_t device_id, int usb_safe, int excl
         LOGI("MMAP off for this stream: %d", (int)r);
     }
     oboe::Result r = b.openStream(st->s);
+    if (r != oboe::Result::OK && !usb_safe && exclusive) {
+        // Standard USB headsets/DACs often reject Exclusive MMAP; fall back cleanly to LowLatency + Shared.
+        LOGI("exclusive open on device %d failed (%s), retrying shared", (int)device_id, oboe::convertToText(r));
+        b.setSharingMode(oboe::SharingMode::Shared);
+        r = b.openStream(st->s);
+    }
     if (usb_safe && mmapWas)
         oboe::OboeExtensions::setMMapEnabled(true);
     if (r != oboe::Result::OK) {
@@ -268,11 +274,12 @@ rfmo_stream_t *rfmo_open_ex(rfmo_t *o, int32_t device_id, int usb_safe, int excl
          (unsigned)st->gen, (int)device_id, (int)st->device, s->getAudioApi() == oboe::AudioApi::AAudio ? "AAudio" : "OpenSL ES",
          s->getSharingMode() == oboe::SharingMode::Exclusive ? "exclusive" : "shared", (int)st->performance, st->mmap,
          (int)st->rate, (int)st->burst);
-    // where it really goes: never a USB output the user did not pick (closed before a sample is played)
+    // Only reject explicitly forbidden device IDs (e.g., an unpicked FM-1 USB audio interface); standard USB
+    // headsets, DACs, and speakers are never blacklisted on device_id == 0 system routing.
     for (int i = 0; i < n_forbidden; i++) {
         if (forbidden[i] > 0 && forbidden[i] == st->device) {
             char e[96];
-            std::snprintf(e, sizeof e, "the stream went to USB output %d, not picked: closed", (int)st->device);
+            std::snprintf(e, sizeof e, "the stream went to forbidden output %d, not picked: closed", (int)st->device);
             sh->fail((int32_t)oboe::Result::ErrorInvalidState, e);
             putErr(err, n, e);
             LOGW("%s", e);

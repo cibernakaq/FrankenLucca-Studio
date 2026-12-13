@@ -338,6 +338,7 @@ object FaceplateLayout {
     enum class ConsoleAction(val legend: String, val spoken: String) {
         HELP("HELP", "Help overlay"),
         PANIC("PANIC", "MIDI panic all notes off"),
+        PRESETS("PRST", "Open preset browser"),
     }
 
     sealed class ConsoleTarget {
@@ -540,20 +541,28 @@ object FaceplateLayout {
     private fun actionSlot(action: ConsoleAction, x: Float, y: Float, w: Float, h: Float): ConsoleButtonSlot =
         ConsoleButtonSlot(ConsoleTarget.Action(action), PRect(x, y, w, h), radius = min(11f, h * 0.22f), font = max(9f, min(13f, h * 0.24f)))
 
-    /** Computes an OLED flank rail inside [bay] to the left or right of [display], returning null when zoomed to cover it. */
+    /**
+     * Computes an OLED flank rail inside [bay] to the left or right of [display].
+     * When [forceKeep] is true (`HIDE KB` active), the rail scales compactly instead of disappearing.
+     */
     private fun computeBayRail(
         bay: PRect,
         display: PRect,
         isLeft: Boolean,
         maxRailW: Float,
         minSpace: Float = 36f,
+        forceKeep: Boolean = false,
     ): PRect? {
         val space = if (isLeft) display.minX - bay.minX else bay.maxX - display.maxX
-        if (space < minSpace) return null
-        val railW = min(maxRailW, space - 4f)
-        val railX = if (isLeft) bay.x + 2f else display.maxX + 2f
+        if (!forceKeep && space < minSpace) return null
+        val railW = if (forceKeep) max(26f, min(maxRailW, space - 4f)) else min(maxRailW, space - 4f)
+        val railX = if (isLeft) bay.x + 2f else max(display.maxX + 2f, bay.maxX - railW - 2f)
         return PRect(railX, bay.y + 4f, railW, bay.h - 8f)
     }
+
+    /** Reserves symmetric left/right flank rail strips inside [bay] before sizing the LCD. */
+    private fun bayInnerForRails(bay: PRect, railReserve: Float): PRect =
+        PRect(bay.x + railReserve, bay.y, max(40f, bay.w - 2f * railReserve), bay.h)
 
     fun workstation(
         k: Kind,
@@ -567,7 +576,7 @@ object FaceplateLayout {
             Kind.PAD_LANDSCAPE -> {
                 if (hideKeysAndWheels) {
                     val bay = PRect(262f, 46f, 670f, 540f)
-                    val disp = workstationDisplayRect(bay, k, scale, srcW, srcH, displayBoost = 1.25f)
+                    val disp = workstationDisplayRect(bayInnerForRails(bay, 48f), k, scale, srcW, srcH, displayBoost = 1.25f)
                     val navKnobSize = 60f
                     val paramKnobSize = 54f
                     val navCell = knobCell(navKnobSize)
@@ -585,11 +594,12 @@ object FaceplateLayout {
                         val row = idx / 3
                         console.add(slot(lbl, 24f + col * 76f, 278f + row * 72f, 72f, 66f))
                     }
-                    console.add(slot(PanelLabel.HOME, 946f, 268f, 108f, 74f))
-                    console.add(actionSlot(ConsoleAction.HELP, 1062f, 268f, 108f, 74f))
-                    console.add(slot(PanelLabel.PLAY, 946f, 352f, 108f, 86f))
-                    console.add(slot(PanelLabel.REC, 1062f, 352f, 108f, 86f))
-                    console.add(actionSlot(ConsoleAction.PANIC, 946f, 448f, 224f, 86f))
+                    console.add(slot(PanelLabel.HOME, 946f, 268f, 108f, 66f))
+                    console.add(actionSlot(ConsoleAction.HELP, 1062f, 268f, 108f, 66f))
+                    console.add(slot(PanelLabel.PLAY, 946f, 344f, 108f, 64f))
+                    console.add(slot(PanelLabel.REC, 1062f, 344f, 108f, 64f))
+                    console.add(actionSlot(ConsoleAction.PRESETS, 946f, 418f, 108f, 64f))
+                    console.add(actionSlot(ConsoleAction.PANIC, 1062f, 418f, 108f, 64f))
 
                     val partButtons = row4Rects(946f, 100f, 224f, 52f, 44f)
                     val perfButtons = listOf(
@@ -627,8 +637,8 @@ object FaceplateLayout {
                         utilityDeck = PRect(24f, 498f, 224f, 86f),
                         bankStepPrev = PRect(412f, 592f, 44f, 28f),
                         bankStepNext = PRect(738f, 592f, 44f, 28f),
-                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 53f),
-                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 53f),
+                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 53f, minSpace = 30f, forceKeep = true),
+                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 53f, minSpace = 30f, forceKeep = true),
                         hasWheelsAndKeybed = false,
                     )
                 }
@@ -651,11 +661,12 @@ object FaceplateLayout {
                     val row = idx / 3
                     console.add(slot(lbl, 24f + col * 76f, 244f + row * 66f, 72f, 60f))
                 }
-                console.add(slot(PanelLabel.HOME, 946f, 254f, 108f, 64f))
-                console.add(actionSlot(ConsoleAction.HELP, 1062f, 254f, 108f, 64f))
-                console.add(slot(PanelLabel.PLAY, 946f, 328f, 108f, 76f))
-                console.add(slot(PanelLabel.REC, 1062f, 328f, 108f, 76f))
-                console.add(actionSlot(ConsoleAction.PANIC, 946f, 414f, 224f, 74f))
+                console.add(slot(PanelLabel.HOME, 946f, 254f, 108f, 60f))
+                console.add(actionSlot(ConsoleAction.HELP, 1062f, 254f, 108f, 60f))
+                console.add(slot(PanelLabel.PLAY, 946f, 322f, 108f, 60f))
+                console.add(slot(PanelLabel.REC, 1062f, 322f, 108f, 60f))
+                console.add(actionSlot(ConsoleAction.PRESETS, 946f, 390f, 108f, 60f))
+                console.add(actionSlot(ConsoleAction.PANIC, 1062f, 390f, 108f, 60f))
 
                 val partButtons = row4Rects(946f, 98f, 224f, 52f, 38f)
                 val perfButtons = listOf(
@@ -702,27 +713,44 @@ object FaceplateLayout {
             Kind.PAD_PORTRAIT -> {
                 if (hideKeysAndWheels) {
                     val bay = PRect(28f, 60f, 778f, 576f)
-                    val disp = workstationDisplayRect(bay, k, scale, srcW, srcH, displayBoost = 1.25f)
+                    val disp = workstationDisplayRect(bayInnerForRails(bay, 60f), k, scale, srcW, srcH, displayBoost = 1.25f)
                     val navKnobSize = 58f
                     val paramKnobSize = 64f
                     val navCell = knobCell(navKnobSize)
                     val paramCell = knobCell(paramKnobSize)
                     val navKnobs = grid2x2(40f, 790f, 18f, 4f, navCell)
                     val paramKnobs = row8(28f, 690f, 778f, paramCell)
-                    val consoleLabels = listOf(
-                        PanelLabel.EDIT, PanelLabel.ENV, PanelLabel.LFO, PanelLabel.FX, PanelLabel.ARP, PanelLabel.SEQ, PanelLabel.SEL,
-                        PanelLabel.SAVE, PanelLabel.GLO, PanelLabel.HOME, PanelLabel.PLAY, PanelLabel.REC,
+                    val row0Labels = listOf(
+                        PanelLabel.EDIT, PanelLabel.ENV, PanelLabel.LFO, PanelLabel.FX,
+                        PanelLabel.ARP, PanelLabel.SEQ, PanelLabel.SEL,
                     )
-                    val console = ArrayList<ConsoleButtonSlot>(14)
-                    val bw = 74f
-                    val gapX = (562f - 7f * bw) / 6f
-                    consoleLabels.forEachIndexed { idx, lbl ->
-                        val col = idx % 7
-                        val row = idx / 7
-                        console.add(slot(lbl, 244f + col * (bw + gapX), 842f + row * 62f, bw, 56f))
+                    val row1Targets = listOf(
+                        ConsoleTarget.Label(PanelLabel.SAVE),
+                        ConsoleTarget.Label(PanelLabel.GLO),
+                        ConsoleTarget.Label(PanelLabel.HOME),
+                        ConsoleTarget.Label(PanelLabel.PLAY),
+                        ConsoleTarget.Label(PanelLabel.REC),
+                        ConsoleTarget.Action(ConsoleAction.HELP),
+                        ConsoleTarget.Action(ConsoleAction.PRESETS),
+                        ConsoleTarget.Action(ConsoleAction.PANIC),
+                    )
+                    val console = ArrayList<ConsoleButtonSlot>(15)
+                    val bw0 = 74f
+                    val gapX0 = (562f - 7f * bw0) / 6f
+                    row0Labels.forEachIndexed { col, lbl ->
+                        console.add(slot(lbl, 244f + col * (bw0 + gapX0), 842f, bw0, 56f))
                     }
-                    console.add(actionSlot(ConsoleAction.HELP, 244f + 5f * (bw + gapX), 904f, bw, 56f))
-                    console.add(actionSlot(ConsoleAction.PANIC, 244f + 6f * (bw + gapX), 904f, bw, 56f))
+                    val bw1 = 64f
+                    val gapX1 = (562f - 8f * bw1) / 7f
+                    row1Targets.forEachIndexed { col, t ->
+                        val x = 244f + col * (bw1 + gapX1)
+                        console.add(
+                            when (t) {
+                                is ConsoleTarget.Label -> slot(t.label, x, 904f, bw1, 56f)
+                                is ConsoleTarget.Action -> actionSlot(t.action, x, 904f, bw1, 56f)
+                            }
+                        )
+                    }
 
                     val partButtons = row4Rects(528f, 790f, 278f, 65f, 44f)
                     val perfButtons = row4Rects(244f, 972f, 562f, 134f, 48f)
@@ -755,8 +783,8 @@ object FaceplateLayout {
                         utilityDeck = PRect(524f, 642f, 282f, 40f),
                         bankStepPrev = PRect(28f, 642f, 36f, 36f),
                         bankStepNext = PRect(256f, 642f, 36f, 36f),
-                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 76f),
-                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 76f),
+                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 76f, minSpace = 36f, forceKeep = true),
+                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 76f, minSpace = 36f, forceKeep = true),
                         hasWheelsAndKeybed = false,
                     )
                 }
@@ -768,20 +796,37 @@ object FaceplateLayout {
                 val paramCell = knobCell(paramKnobSize)
                 val navKnobs = grid2x2(40f, 632f, 18f, 2f, navCell)
                 val paramKnobs = row8(28f, 550f, 778f, paramCell)
-                val consoleLabels = listOf(
-                    PanelLabel.EDIT, PanelLabel.ENV, PanelLabel.LFO, PanelLabel.FX, PanelLabel.ARP, PanelLabel.SEQ, PanelLabel.SEL,
-                    PanelLabel.SAVE, PanelLabel.GLO, PanelLabel.HOME, PanelLabel.PLAY, PanelLabel.REC,
+                val row0Labels = listOf(
+                    PanelLabel.EDIT, PanelLabel.ENV, PanelLabel.LFO, PanelLabel.FX,
+                    PanelLabel.ARP, PanelLabel.SEQ, PanelLabel.SEL,
                 )
-                val console = ArrayList<ConsoleButtonSlot>(14)
-                val bw = 74f
-                val gapX = (562f - 7f * bw) / 6f
-                consoleLabels.forEachIndexed { idx, lbl ->
-                    val col = idx % 7
-                    val row = idx / 7
-                    console.add(slot(lbl, 244f + col * (bw + gapX), 678f + row * 56f, bw, 50f))
+                val row1Targets = listOf(
+                    ConsoleTarget.Label(PanelLabel.SAVE),
+                    ConsoleTarget.Label(PanelLabel.GLO),
+                    ConsoleTarget.Label(PanelLabel.HOME),
+                    ConsoleTarget.Label(PanelLabel.PLAY),
+                    ConsoleTarget.Label(PanelLabel.REC),
+                    ConsoleTarget.Action(ConsoleAction.HELP),
+                    ConsoleTarget.Action(ConsoleAction.PRESETS),
+                    ConsoleTarget.Action(ConsoleAction.PANIC),
+                )
+                val console = ArrayList<ConsoleButtonSlot>(15)
+                val bw0 = 74f
+                val gapX0 = (562f - 7f * bw0) / 6f
+                row0Labels.forEachIndexed { col, lbl ->
+                    console.add(slot(lbl, 244f + col * (bw0 + gapX0), 678f, bw0, 50f))
                 }
-                console.add(actionSlot(ConsoleAction.HELP, 244f + 5f * (bw + gapX), 734f, bw, 50f))
-                console.add(actionSlot(ConsoleAction.PANIC, 244f + 6f * (bw + gapX), 734f, bw, 50f))
+                val bw1 = 64f
+                val gapX1 = (562f - 8f * bw1) / 7f
+                row1Targets.forEachIndexed { col, t ->
+                    val x = 244f + col * (bw1 + gapX1)
+                    console.add(
+                        when (t) {
+                            is ConsoleTarget.Label -> slot(t.label, x, 734f, bw1, 50f)
+                            is ConsoleTarget.Action -> actionSlot(t.action, x, 734f, bw1, 50f)
+                        }
+                    )
+                }
 
                 val partButtons = row4Rects(528f, 632f, 278f, 65f, 38f)
                 val perfButtons = row4Rects(244f, 792f, 562f, 134f, 42f)
@@ -823,7 +868,7 @@ object FaceplateLayout {
             Kind.PHONE_LANDSCAPE -> {
                 if (hideKeysAndWheels) {
                     val bay = PRect(258f, 20f, 328f, 194f)
-                    val disp = workstationDisplayRect(bay, k, scale, srcW, srcH, displayBoost = 1.25f)
+                    val disp = workstationDisplayRect(bayInnerForRails(bay, 42f), k, scale, srcW, srcH, displayBoost = 1.25f)
                     val navKnobSize = 28f
                     val paramKnobSize = 30f
                     val navCell = knobCell(navKnobSize)
@@ -833,10 +878,11 @@ object FaceplateLayout {
                     val console = listOf(
                         slot(PanelLabel.PLAY, 130f, 140f, 56f, 40f),
                         slot(PanelLabel.REC, 190f, 140f, 56f, 40f),
-                        slot(PanelLabel.HOME, 12f, 186f, 56f, 40f),
-                        slot(PanelLabel.SAVE, 72f, 186f, 56f, 40f),
-                        actionSlot(ConsoleAction.HELP, 132f, 186f, 56f, 40f),
-                        actionSlot(ConsoleAction.PANIC, 192f, 186f, 56f, 40f),
+                        slot(PanelLabel.HOME, 12f, 186f, 44f, 40f),
+                        slot(PanelLabel.SAVE, 60f, 186f, 44f, 40f),
+                        actionSlot(ConsoleAction.HELP, 108f, 186f, 44f, 40f),
+                        actionSlot(ConsoleAction.PRESETS, 156f, 186f, 44f, 40f),
+                        actionSlot(ConsoleAction.PANIC, 204f, 186f, 44f, 40f),
                         slot(PanelLabel.EDIT, 596f, 92f, 56f, 42f),
                         slot(PanelLabel.ENV, 656f, 92f, 56f, 42f),
                         slot(PanelLabel.LFO, 716f, 92f, 56f, 42f),
@@ -877,8 +923,8 @@ object FaceplateLayout {
                         utilityDeck = PRect(596f, 188f, 236f, 28f),
                         bankStepPrev = PRect(596f, 20f, 26f, 24f),
                         bankStepNext = PRect(806f, 20f, 26f, 24f),
-                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 68f, minSpace = 44f),
-                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 68f, minSpace = 44f),
+                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 68f, minSpace = 34f, forceKeep = true),
+                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 68f, minSpace = 34f, forceKeep = true),
                         hasWheelsAndKeybed = false,
                     )
                 }
@@ -893,10 +939,11 @@ object FaceplateLayout {
                 val console = listOf(
                     slot(PanelLabel.PLAY, 130f, 126f, 56f, 36f),
                     slot(PanelLabel.REC, 190f, 126f, 56f, 36f),
-                    slot(PanelLabel.HOME, 12f, 166f, 56f, 36f),
-                    slot(PanelLabel.SAVE, 72f, 166f, 56f, 36f),
-                    actionSlot(ConsoleAction.HELP, 132f, 166f, 56f, 36f),
-                    actionSlot(ConsoleAction.PANIC, 192f, 166f, 56f, 36f),
+                    slot(PanelLabel.HOME, 12f, 166f, 44f, 36f),
+                    slot(PanelLabel.SAVE, 60f, 166f, 44f, 36f),
+                    actionSlot(ConsoleAction.HELP, 108f, 166f, 44f, 36f),
+                    actionSlot(ConsoleAction.PRESETS, 156f, 166f, 44f, 36f),
+                    actionSlot(ConsoleAction.PANIC, 204f, 166f, 44f, 36f),
                     slot(PanelLabel.EDIT, 596f, 84f, 56f, 38f),
                     slot(PanelLabel.ENV, 656f, 84f, 56f, 38f),
                     slot(PanelLabel.LFO, 716f, 84f, 56f, 38f),
@@ -946,7 +993,7 @@ object FaceplateLayout {
             Kind.PHONE_PORTRAIT -> {
                 if (hideKeysAndWheels) {
                     val bay = PRect(12f, 72f, 366f, 264f)
-                    val disp = workstationDisplayRect(bay, k, scale, srcW, srcH, displayBoost = 1.25f)
+                    val disp = workstationDisplayRect(bayInnerForRails(bay, 44f), k, scale, srcW, srcH, displayBoost = 1.25f)
                     val navKnobSize = 28f
                     val paramKnobSize = 30f
                     val navCell = knobCell(navKnobSize)
@@ -957,7 +1004,7 @@ object FaceplateLayout {
                         PanelLabel.EDIT, PanelLabel.ENV, PanelLabel.LFO, PanelLabel.FX,
                         PanelLabel.ARP, PanelLabel.SEQ, PanelLabel.SEL, PanelLabel.GLO,
                     )
-                    val console = ArrayList<ConsoleButtonSlot>(14)
+                    val console = ArrayList<ConsoleButtonSlot>(15)
                     val row0Gap = (366f - 8f * 42f) / 7f
                     row0Labels.forEachIndexed { i, lbl ->
                         console.add(slot(lbl, 12f + i * (42f + row0Gap), 626f, 42f, 34f))
@@ -968,14 +1015,15 @@ object FaceplateLayout {
                         ConsoleTarget.Label(PanelLabel.PLAY),
                         ConsoleTarget.Label(PanelLabel.REC),
                         ConsoleTarget.Action(ConsoleAction.HELP),
+                        ConsoleTarget.Action(ConsoleAction.PRESETS),
                         ConsoleTarget.Action(ConsoleAction.PANIC),
                     )
                     row1Targets.forEachIndexed { i, t ->
-                        val x = 12f + i * 46f
+                        val x = 12f + i * 40f
                         console.add(
                             when (t) {
-                                is ConsoleTarget.Label -> slot(t.label, x, 666f, 42f, 34f)
-                                is ConsoleTarget.Action -> actionSlot(t.action, x, 666f, 42f, 34f)
+                                is ConsoleTarget.Label -> slot(t.label, x, 666f, 36f, 34f)
+                                is ConsoleTarget.Action -> actionSlot(t.action, x, 666f, 36f, 34f)
                             }
                         )
                     }
@@ -1010,8 +1058,8 @@ object FaceplateLayout {
                         utilityDeck = PRect(12f, 706f, 366f, 24f),
                         bankStepPrev = PRect(12f, 342f, 26f, 30f),
                         bankStepNext = PRect(166f, 342f, 26f, 30f),
-                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 54f, minSpace = 40f),
-                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 54f, minSpace = 40f),
+                        leftBayRail = computeBayRail(bay, disp, isLeft = true, maxRailW = 54f, minSpace = 34f, forceKeep = true),
+                        rightBayRail = computeBayRail(bay, disp, isLeft = false, maxRailW = 54f, minSpace = 34f, forceKeep = true),
                         hasWheelsAndKeybed = false,
                     )
                 }
@@ -1027,7 +1075,7 @@ object FaceplateLayout {
                     PanelLabel.EDIT, PanelLabel.ENV, PanelLabel.LFO, PanelLabel.FX,
                     PanelLabel.ARP, PanelLabel.SEQ, PanelLabel.SEL, PanelLabel.GLO,
                 )
-                val console = ArrayList<ConsoleButtonSlot>(14)
+                val console = ArrayList<ConsoleButtonSlot>(15)
                 val row0Gap = (366f - 8f * 42f) / 7f
                 row0Labels.forEachIndexed { i, lbl ->
                     console.add(slot(lbl, 12f + i * (42f + row0Gap), 512f, 42f, 32f))
@@ -1038,14 +1086,15 @@ object FaceplateLayout {
                     ConsoleTarget.Label(PanelLabel.PLAY),
                     ConsoleTarget.Label(PanelLabel.REC),
                     ConsoleTarget.Action(ConsoleAction.HELP),
+                    ConsoleTarget.Action(ConsoleAction.PRESETS),
                     ConsoleTarget.Action(ConsoleAction.PANIC),
                 )
                 row1Targets.forEachIndexed { i, t ->
-                    val x = 12f + i * 46f
+                    val x = 12f + i * 40f
                     console.add(
                         when (t) {
-                            is ConsoleTarget.Label -> slot(t.label, x, 548f, 42f, 32f)
-                            is ConsoleTarget.Action -> actionSlot(t.action, x, 548f, 42f, 32f)
+                            is ConsoleTarget.Label -> slot(t.label, x, 548f, 36f, 32f)
+                            is ConsoleTarget.Action -> actionSlot(t.action, x, 548f, 36f, 32f)
                         }
                     )
                 }

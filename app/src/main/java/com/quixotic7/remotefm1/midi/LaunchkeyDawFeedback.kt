@@ -644,7 +644,10 @@ class AndroidLaunchkeyDawTransport(ctx: Context) : LaunchkeyDawTransport {
 }
 
 /** High-level host coordinator owned by [com.quixotic7.remotefm1.AppMidi] for Launchkey MK4 DAW sync. */
-class LaunchkeyDawFeedback(ctx: Context) {
+class LaunchkeyDawFeedback(
+    ctx: Context,
+    private val conservativeMode: Boolean = true,
+) {
     private val transport = AndroidLaunchkeyDawTransport(ctx)
     private val engine = LaunchkeyDawSyncEngine(transport)
 
@@ -653,33 +656,55 @@ class LaunchkeyDawFeedback(ctx: Context) {
         set(value) { engine.onStatusChanged = value }
 
     val connectedLabel: String?
-        get() = engine.connectedLabel
+        get() = if (conservativeMode) null else engine.connectedLabel
 
     val isConnected: Boolean
-        get() = engine.isConnected
+        get() = !conservativeMode && engine.isConnected
 
-    fun start() = engine.start(SystemClock.elapsedRealtime())
+    fun start() {
+        if (conservativeMode) return
+        engine.start(SystemClock.elapsedRealtime())
+    }
 
     fun willClose() = engine.stop()
 
-    fun setEnabled(on: Boolean) = engine.setEnabled(on, SystemClock.elapsedRealtime())
+    fun setEnabled(on: Boolean) {
+        if (conservativeMode) return
+        engine.setEnabled(on, SystemClock.elapsedRealtime())
+    }
 
-    fun rescan() = engine.scan(SystemClock.elapsedRealtime())
+    fun rescan() {
+        if (conservativeMode) return
+        engine.scan(SystemClock.elapsedRealtime())
+    }
 
-    fun syncState(state: LaunchkeyDawState, nowMs: Long = SystemClock.elapsedRealtime()) =
+    fun syncState(state: LaunchkeyDawState, nowMs: Long = SystemClock.elapsedRealtime()) {
+        if (conservativeMode) return
         engine.syncState(state, nowMs)
+    }
 
-    fun showTempParam(label: String, valueText: String, nowMs: Long = SystemClock.elapsedRealtime()) =
+    fun showTempParam(label: String, valueText: String, nowMs: Long = SystemClock.elapsedRealtime()) {
+        if (conservativeMode) return
         engine.showTempParam(label, valueText, nowMs)
+    }
 
-    fun tick(nowMs: Long = SystemClock.elapsedRealtime()) = engine.tick(nowMs)
+    fun tick(nowMs: Long = SystemClock.elapsedRealtime()) {
+        if (conservativeMode) return
+        engine.tick(nowMs)
+    }
 
-    fun sendRaw(bytes: ByteArray): Boolean = engine.sendRaw(bytes)
+    fun sendRaw(bytes: ByteArray): Boolean {
+        if (conservativeMode) return false
+        return engine.sendRaw(bytes)
+    }
 
-    fun sendControlCc(channel1Based: Int, cc: Int, value: Int): Boolean =
-        engine.sendControlCc(channel1Based, cc, value)
+    fun sendControlCc(channel1Based: Int, cc: Int, value: Int): Boolean {
+        if (conservativeMode) return false
+        return engine.sendControlCc(channel1Based, cc, value)
+    }
 
     fun resendDawInit(nowMs: Long = SystemClock.elapsedRealtime()): Boolean {
+        if (conservativeMode) return false
         if (engine.resendDawInit(nowMs)) return true
         engine.scan(nowMs)
         return engine.isConnected

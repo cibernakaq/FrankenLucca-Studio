@@ -121,7 +121,7 @@ private val BROWSER_CAT2_ORDER: List<Cat2> = listOf(
 private val BROWSER_SOURCES: List<Pair<SourceFilter, String>> = listOf(
     SourceFilter.ALL to "ALL",
     SourceFilter.FAVORITES to "FAVORITES ★",
-    SourceFilter.FACTORY to "FACTORY (70)",
+    SourceFilter.FACTORY to "FACTORY (55)",
     SourceFilter.SURGE_BASE to "SURGE XT BASE",
     SourceFilter.SURGE_FULL to "SURGE XT FULL",
     SourceFilter.SURGE_LOCAL to "MOUNTED (.FXP)",
@@ -297,8 +297,8 @@ fun PresetBrowserOverlay(
         )
     }
 
-    val engineRoster: List<CatalogEngine> = remember(allEngines) {
-        if (allEngines.isNotEmpty()) {
+    val engineRoster: List<CatalogEngine> = remember(allEngines, ui.dynamicEngines.size) {
+        val base = if (allEngines.isNotEmpty()) {
             allEngines
         } else {
             FRANKENLUCCA_ENGINES.mapIndexed { idx, e ->
@@ -312,10 +312,31 @@ fun PresetBrowserOverlay(
                 )
             }
         }
+        val knownIds = base.mapTo(HashSet()) { it.id }
+        val extras = ui.dynamicEngines.filter { it.id !in knownIds }.mapIndexed { idx, e ->
+            CatalogEngine(
+                id = e.id,
+                name = e.name,
+                familyRaw = e.family,
+                family = WorkstationEngineFamily.fromEngineId(e.id),
+                rank = base.size + idx,
+                presetCount = 0,
+            )
+        }
+        if (extras.isEmpty()) base else base + extras
     }
 
     val packStatus = remember(revision, installState, allPresets.size) {
         installer.status()
+    }
+
+    fun togglePresetFavorite(preset: CatalogPreset) {
+        val added = catalog.toggleFavorite(preset.id)
+        if (preset.source == PresetSource.FACTORY && preset.engineId in 0..79 && preset.factoryIndex >= 0) {
+            feed.sysexToFirmware(WorkstationSysEx.favoriteSet(preset.engineId, preset.factoryIndex, added))
+        } else {
+            feed.sysexToFirmware(WorkstationSysEx.favoriteSetExternal(preset.name, added))
+        }
     }
 
     fun auditionPreset(preset: CatalogPreset, rawBytesOverride: ByteArray? = null) {
@@ -696,7 +717,7 @@ fun PresetBrowserOverlay(
                             cyan = cyan,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             onSelectPreset = { auditionPreset(it) },
-                            onToggleFavorite = { catalog.toggleFavorite(it.id) },
+                            onToggleFavorite = { togglePresetFavorite(it) },
                         )
                     }
                 } else if (mediumTablet) {
@@ -747,7 +768,7 @@ fun PresetBrowserOverlay(
                                 cyan = cyan,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 onSelectPreset = { auditionPreset(it) },
-                                onToggleFavorite = { catalog.toggleFavorite(it.id) },
+                                onToggleFavorite = { togglePresetFavorite(it) },
                             )
                         }
                     }
@@ -779,7 +800,7 @@ fun PresetBrowserOverlay(
                             cyan = cyan,
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             onSelectPreset = { auditionPreset(it) },
-                            onToggleFavorite = { catalog.toggleFavorite(it.id) },
+                            onToggleFavorite = { togglePresetFavorite(it) },
                         )
                     }
                 }

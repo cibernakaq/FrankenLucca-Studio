@@ -38,8 +38,8 @@ class AudioRouteTest {
         assertEquals(listOf(31), R.forbidden(outs, null).toList())
     }
 
-    @Test fun savedNeverUsb() {
-        assertEquals(R.AUTO, R.saved(R.USB))
+    @Test fun savedAllowsUsb() {
+        assertEquals(R.USB, R.saved(R.USB))
         assertEquals(R.SPEAKER, R.saved(R.SPEAKER))
         assertEquals(R.BLUETOOTH, R.saved(R.BLUETOOTH))
     }

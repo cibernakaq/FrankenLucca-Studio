@@ -98,22 +98,22 @@ class PresetCatalogTest {
     }
 
     @Test
-    fun loadsFactory70EnginesAndSurgeBase641PresetsWithRealUlb2Banks() {
+    fun loadsFactory55EnginesAndSurgeBase641PresetsWithRealUlb2Banks() {
         val catalog = PresetCatalog(favoritesStore = InMemoryFavoritesStore())
 
         val factoryCount = catalog.loadFactoryCatalogJson(packAssetFile("factory_catalog.json").readText(Charsets.UTF_8))
         val surgeCount = catalog.loadSurgeCatalogJson(packAssetFile("surge_catalog.json").readText(Charsets.UTF_8))
 
-        assertEquals(70, catalog.engines.value.size)
-        assertEquals(2081, factoryCount)
+        assertEquals(55, catalog.engines.value.size)
+        assertEquals(1971, factoryCount)
         assertEquals(641, surgeCount)
-        assertEquals(2081 + 641, catalog.presets.value.size)
+        assertEquals(1971 + 641, catalog.presets.value.size)
 
-        // All 6 Workstation families must be represented across the 70 engines
+        // All 7 Workstation families must be represented across the 55 engines
         val familiesPresent = catalog.engines.value.map { it.family }.toSet()
         assertEquals(WorkstationEngineFamily.entries.toSet(), familiesPresent)
 
-        // Verify newest 70-engine additions (MOSAIC 68, ATTRACTOR 69, SPECTRA 70) and P600 255 presets
+        // Verify newest additions (MOSAIC 68, ATTRACTOR 69, SPECTRA 70) and POLY-600 255 presets
         val engineIds = catalog.engines.value.map { it.id }.toSet()
         assertTrue(68 in engineIds && 69 in engineIds && 70 in engineIds)
         assertEquals(255, catalog.filter(source = SourceFilter.FACTORY, engineId = 48).size)
@@ -195,7 +195,7 @@ class PresetCatalogTest {
         assertTrue((catCounts[Cat2.SEQ] ?: 0) > 20)
 
         val engCounts = catalog.countByEngine(source = SourceFilter.FACTORY)
-        assertEquals(70, engCounts.size)
+        assertEquals(55, engCounts.size)
         assertEquals(255, engCounts[48])
 
         // Favorites persistence & filtering
@@ -322,13 +322,13 @@ class PresetCatalogTest {
 
         val op83SummaryReply = byteArrayOf(
             0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 83, 0,
-            (641 and 0x7F).toByte(), (641 ushr 7).toByte(), 12, 70, 3, 5,
+            (641 and 0x7F).toByte(), (641 ushr 7).toByte(), 12, 55, 3, 5,
             0xF7.toByte(),
         )
         val parsed83 = PresetCatalog.parseOp83Or84Reply(op83SummaryReply) as PresetSysExReply.Op83LibSummary
         assertEquals(641, parsed83.libCount)
         assertEquals(12, parsed83.wtUsed)
-        assertEquals(70, parsed83.engineCount)
+        assertEquals(55, parsed83.engineCount)
     }
 
     @Test
@@ -368,7 +368,7 @@ class PresetCatalogTest {
             assertTrue(firstSummary.syncedToRemoteFolder)
             assertTrue(firstSummary.coreRescanSent)
             assertEquals(1, remoteChangedCount)
-            assertEquals(2081 + 641, catalog.presets.value.size)
+            assertEquals(1971 + 641, catalog.presets.value.size)
             assertEquals(221, catalog.wavetableResolver.size)
             assertTrue(File(internalDir, "presets/SX_BASSES.u2p").isFile)
             assertTrue(File(internalDir, "wavetables/Sawtooth_Window.wt").isFile)

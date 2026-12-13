@@ -3,6 +3,8 @@
 // Workstation keybed: Compact Test strip (default for external controller use) & Dual-Row 8-Octave (C0..C8) zoomable keyboard.
 package com.quixotic7.remotefm1.ui.faceplate
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +27,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +68,7 @@ import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.color
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -81,6 +85,7 @@ object MidiNoteUtil {
     const val HW_BASE_NATURAL_INDEX = 24 // F3 in 0..56
 
     private val NATURAL_SEMITONES = intArrayOf(0, 2, 4, 5, 7, 9, 11)
+    private val PC_TO_NATURAL_STEP = intArrayOf(0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6)
     private val NOTE_NAMES = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
     fun naturalIndexToMidi(natIdx: Int): Int {
@@ -88,6 +93,13 @@ object MidiNoteUtil {
         val oct = clamped / 7
         val step = clamped % 7
         return MIDI_C0 + oct * 12 + NATURAL_SEMITONES[step]
+    }
+
+    fun midiToNaturalIndex(midi: Int): Int {
+        val rel = midi.coerceIn(MIDI_C0, MIDI_C8) - MIDI_C0
+        val oct = rel / 12
+        val pc = rel % 12
+        return (oct * 7 + PC_TO_NATURAL_STEP[pc]).coerceIn(0, TOTAL_NATURALS_8OCT - 1)
     }
 
     fun hasSharpAfter(midi: Int): Boolean {
@@ -441,6 +453,7 @@ fun DualKeybedView(
     keybedTheme: KeybedTheme = KeybedThemeStore.current,
     activePart: Int = 0,
     modifier: Modifier = Modifier,
+    ui: FaceplateUi? = LocalFaceplateUi.current,
 ) {
     val ch = activePart.coerceIn(0, 3)
     var compactOctShift by remember { mutableIntStateOf(0) }
@@ -459,6 +472,58 @@ fun DualKeybedView(
             panNaturalOffset = panOffset,
             stepMode = stepNumbers,
         )
+    }
+    val curGeo by rememberUpdatedState(g)
+    val curHold by rememberUpdatedState(holdEnabled)
+
+    val extNotes = ui?.externalMidiNotes
+    val followExternalRange = ui?.followExternalMidiRange == true
+    val latestExtNote = extNotes?.lastOrNull()
+    val extCount = extNotes?.size ?: 0
+    LaunchedEffect(latestExtNote, extCount, followExternalRange, mode, visibleNaturalsPerRow) {
+        if (!followExternalRange || latestExtNote == null) return@LaunchedEffect
+        val visible = curGeo.keys.any { k ->
+            if (k.midiNote != latestExtNote) return@any false
+            val st = curGeo.rows.getOrNull(k.row)?.stage ?: curGeo.touchStage
+            k.rect.minX >= st.minX - 1f && k.rect.maxX <= st.maxX + 1f
+        }
+        if (visible) return@LaunchedEffect
+        val natIdx = MidiNoteUtil.midiToNaturalIndex(latestExtNote)
+        if (mode == HostKeybedMode.DUAL_ROW_8OCT) {
+            val vis = curGeo.visibleNaturals
+            val rowStride = if (vis >= 22) (vis / 7) * 7 else 7
+            val cand = if (natIdx >= rowStride + vis / 2) natIdx - rowStride - vis / 2 else natIdx - vis / 2
+            val targetPan = KeybedGeometry.clamp(cand.toFloat(), 0f, curGeo.maxPanOffset)
+            val startPan = curGeo.effectivePanOffset
+            if (abs(targetPan - startPan) > 0.05f) {
+                animate(
+                    initialValue = startPan,
+                    targetValue = targetPan,
+                    animationSpec = tween(durationMillis = 150),
+                ) { v, _ -> panOffset = v }
+            }
+        } else {
+            val baseNat = MidiNoteUtil.HW_BASE_NATURAL_INDEX
+            val shiftNat = natIdx - (baseNat + MidiNoteUtil.HW_NATURALS_COUNT / 2)
+            val targetOct = (shiftNat / 7f).roundToInt().coerceIn(-2, 2)
+            if (targetOct != compactOctShift) {
+                compactOctShift = targetOct
+            }
+            val shiftedBase = (baseNat + targetOct * 7)
+                .coerceIn(0, MidiNoteUtil.TOTAL_NATURALS_8OCT - MidiNoteUtil.HW_NATURALS_COUNT)
+            if (curGeo.maxPanOffset > 0f) {
+                val relNat = natIdx - shiftedBase
+                val targetPan = KeybedGeometry.clamp(relNat - curGeo.visibleNaturals / 2f, 0f, curGeo.maxPanOffset)
+                val startPan = curGeo.effectivePanOffset
+                if (abs(targetPan - startPan) > 0.05f) {
+                    animate(
+                        initialValue = startPan,
+                        targetValue = targetPan,
+                        animationSpec = tween(durationMillis = 140),
+                    ) { v, _ -> panOffset = v }
+                }
+            }
+        }
     }
 
     fun sendNoteOn(midi: Int, hwIdx: Int, vel: Int) {
@@ -562,12 +627,16 @@ fun DualKeybedView(
                     for (k in rowKeys) {
                         if (!k.natural) continue
                         val hwDown = k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT && L.keyDown(k.hwKeyIndex)
-                        val midiDown = (touchedMidiCounts[k.midiNote] ?: 0) > 0 || latchedMidi[k.midiNote] == true
+                        val extDown = extNotes != null && extNotes.contains(k.midiNote)
+                        val midiDown = (touchedMidiCounts[k.midiNote] ?: 0) > 0 || latchedMidi[k.midiNote] == true || extDown
                         val down = hwDown || midiDown
                         val hwLevel = if (k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT) L.keys[k.hwKeyIndex] else 0
-                        val vel = if (k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT) {
-                            feed.keyVelocities[k.hwKeyIndex].let { if (it in 1..127) it else 100 }
-                        } else 100
+                        val vel = when {
+                            extDown -> 118
+                            k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT ->
+                                feed.keyVelocities[k.hwKeyIndex].let { if (it in 1..127) it else 100 }
+                            else -> 100
+                        }
                         drawNaturalSynthKey(
                             k = k,
                             d = d,
@@ -587,12 +656,16 @@ fun DualKeybedView(
                     for (k in rowKeys) {
                         if (k.natural) continue
                         val hwDown = k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT && L.keyDown(k.hwKeyIndex)
-                        val midiDown = (touchedMidiCounts[k.midiNote] ?: 0) > 0 || latchedMidi[k.midiNote] == true
+                        val extDown = extNotes != null && extNotes.contains(k.midiNote)
+                        val midiDown = (touchedMidiCounts[k.midiNote] ?: 0) > 0 || latchedMidi[k.midiNote] == true || extDown
                         val down = hwDown || midiDown
                         val hwLevel = if (k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT) L.keys[k.hwKeyIndex] else 0
-                        val vel = if (k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT) {
-                            feed.keyVelocities[k.hwKeyIndex].let { if (it in 1..127) it else 100 }
-                        } else 100
+                        val vel = when {
+                            extDown -> 118
+                            k.hwKeyIndex in 0 until MidiNoteUtil.HW_KEY_COUNT ->
+                                feed.keyVelocities[k.hwKeyIndex].let { if (it in 1..127) it else 100 }
+                            else -> 100
+                        }
                         drawSharpSynthKey(
                             k = k,
                             d = d,
@@ -625,31 +698,25 @@ fun DualKeybedView(
             }
         }
 
+        fun toggleHold() {
+            val next = !holdEnabled
+            holdEnabled = next
+            if (!next) {
+                for (midi in latchedMidi.keys.toList()) {
+                    val hwIdx = if (midi in MidiNoteUtil.HW_MIN_MIDI..MidiNoteUtil.HW_MAX_MIDI) midi - MidiNoteUtil.HW_MIN_MIDI else -1
+                    sendNoteOff(midi, hwIdx)
+                }
+                latchedMidi.clear()
+            }
+        }
+
         // Top header bar (Compact audition bar OR Dual-Row 8-Octave range/pan + zoom bar)
         if (mode == HostKeybedMode.COMPACT_TEST) {
             CompactHeaderBar(
                 g = g,
                 theme = theme,
-                compactOctShift = compactOctShift,
                 holdEnabled = holdEnabled,
-                onOctShift = { delta ->
-                    val next = (compactOctShift + delta).coerceIn(-2, 2)
-                    if (next != compactOctShift) {
-                        clearAllActiveNotes()
-                        compactOctShift = next
-                    }
-                },
-                onToggleHold = {
-                    val next = !holdEnabled
-                    holdEnabled = next
-                    if (!next) {
-                        for (midi in latchedMidi.keys.toList()) {
-                            val hwIdx = if (midi in MidiNoteUtil.HW_MIN_MIDI..MidiNoteUtil.HW_MAX_MIDI) midi - MidiNoteUtil.HW_MIN_MIDI else -1
-                            sendNoteOff(midi, hwIdx)
-                        }
-                        latchedMidi.clear()
-                    }
-                },
+                onToggleHold = ::toggleHold,
                 onPanStep = { delta ->
                     if (g.maxPanOffset > 0f) {
                         val cur = g.effectivePanOffset
@@ -662,6 +729,8 @@ fun DualKeybedView(
                 g = g,
                 theme = theme,
                 visibleNaturalsPerRow = visibleNaturalsPerRow,
+                holdEnabled = holdEnabled,
+                onToggleHold = ::toggleHold,
                 onPanOffset = { panOffset = it },
                 onStepPan = { octDelta ->
                     val cur = g.effectivePanOffset
@@ -672,8 +741,6 @@ fun DualKeybedView(
         }
 
         // Multi-touch glissando key surface
-        val curGeo by rememberUpdatedState(g)
-        val curHold by rememberUpdatedState(holdEnabled)
         Box(
             Modifier
                 .place(g.touchStage)
@@ -691,7 +758,7 @@ fun DualKeybedView(
                                 if (c.pressed && !c.previousPressed) {
                                     if (feed.learnActive) continue
                                     val key = gg.keyNear(px, py, gg.gap * 0.6f) ?: continue
-                                    if (isHold && mode == HostKeybedMode.COMPACT_TEST) {
+                                    if (isHold) {
                                         if (latchedMidi[key.midiNote] == true) {
                                             latchedMidi.remove(key.midiNote)
                                             sendNoteOff(key.midiNote, key.hwKeyIndex)
@@ -707,7 +774,7 @@ fun DualKeybedView(
                                     }
                                     c.consume()
                                 } else if (c.pressed) {
-                                    if (isHold && mode == HostKeybedMode.COMPACT_TEST) {
+                                    if (isHold) {
                                         c.consume()
                                         continue
                                     }
@@ -744,9 +811,7 @@ fun DualKeybedView(
 private fun CompactHeaderBar(
     g: DualKeybedGeometry,
     theme: Theme,
-    compactOctShift: Int,
     holdEnabled: Boolean,
-    onOctShift: (Int) -> Unit,
     onToggleHold: () -> Unit,
     onPanStep: (Int) -> Unit,
 ) {
@@ -788,22 +853,6 @@ private fun CompactHeaderBar(
         Spacer(Modifier.weight(1f))
 
         MiniStripButton(
-            text = "OCT−",
-            theme = theme,
-            fontSize = f,
-            enabled = compactOctShift > -2,
-            tag = "compact-oct-down",
-        ) { onOctShift(-1) }
-
-        MiniStripButton(
-            text = "OCT+",
-            theme = theme,
-            fontSize = f,
-            enabled = compactOctShift < 2,
-            tag = "compact-oct-up",
-        ) { onOctShift(1) }
-
-        MiniStripButton(
             text = if (holdEnabled) "HOLD ●" else "HOLD",
             theme = theme,
             fontSize = f,
@@ -818,6 +867,8 @@ private fun DualRangeZoomBar(
     g: DualKeybedGeometry,
     theme: Theme,
     visibleNaturalsPerRow: Int,
+    holdEnabled: Boolean,
+    onToggleHold: () -> Unit,
     onPanOffset: (Float) -> Unit,
     onStepPan: (Int) -> Unit,
     onZoomChange: ((Int) -> Unit)?,
@@ -927,6 +978,14 @@ private fun DualRangeZoomBar(
             enabled = g.effectivePanOffset < g.maxPanOffset - 0.01f,
             tag = "dual-range-next",
         ) { onStepPan(1) }
+
+        MiniStripButton(
+            text = if (holdEnabled) "HOLD ●" else "HOLD",
+            theme = theme,
+            fontSize = f,
+            active = holdEnabled,
+            tag = "dual-hold",
+        ) { onToggleHold() }
 
         if (onZoomChange != null) {
             MiniStripButton(

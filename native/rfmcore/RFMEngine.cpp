@@ -2117,4 +2117,16 @@ void rfme_neural_set(rfme_t *e, int model, float drive01, float bias01)
     if (e) e->neuralInsert.setParams(model, drive01, bias01);
 }
 
+int rfme_stress_bench_run(rfme_t *e, int tier, char *json_out, int max_len)
+{
+    if (!e || !json_out || max_len <= 0)
+        return 0;
+    const int prev = e->stop();
+    int ok = 0;
+    if (e->booted && e->core)
+        ok = e->core->stress_bench_run(tier, json_out, max_len) ? 1 : 0;
+    e->resume(prev, false);
+    return ok;
+}
+
 } // extern "C"

@@ -8,6 +8,7 @@ import com.quixotic7.remotefm1.folder.Fs
 import com.quixotic7.remotefm1.folder.RemoteFolder
 import com.quixotic7.remotefm1.folder.RemoteFolderHost
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
+import com.quixotic7.remotefm1.ui.faceplate.resolveFrankenLuccaEngineAlias
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,37 +23,41 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Six canonical Workstation Engine Families grouping all 70 FrankenLucca Unleashed engines. */
+/** Seven Flagship-First Workstation Engine Families grouping all 55 consolidated FrankenLucca Unleashed engines. */
 enum class WorkstationEngineFamily(val label: String) {
-    ANALOG_BASS("Analog & Bass"),
-    FM_PD_ORGAN("FM, PD & Organ"),
-    WAVETABLE_HYBRID_ENSEMBLE("Wavetable, Hybrid & Ensemble"),
-    MUTABLE_PHYSICAL("Mutable & Physical"),
-    SAMPLE_GRANULAR_VOCAL_NOISE("Sample, Granular, Vocal & Noise"),
-    DRUMS_PERCUSSION("Drums & Percussion");
+    WAVETABLE_HYBRID_ENSEMBLE("Flagship Hybrid & Wavetable"),
+    VIRTUAL_ANALOG_CLASSICS("Virtual Analog & Classics"),
+    FM_PHASE_CHAOS("FM, Phase & Chaos"),
+    PHYSICAL_KEYS_ORGANS("Physical Modeling, Keys & Organs"),
+    GRANULAR_SAMPLER_VOCODER("Granular, Sampler & Vocoder"),
+    BIO_ORGANIC_PERCUSSION("Bio-Acoustic, Organic & Percussion"),
+    MODULAR_AI_WASM("Modular, AI & User WASM");
 
     companion object {
+        fun resolveEngineAlias(engineId: Int): Int = resolveFrankenLuccaEngineAlias(engineId)
+
         fun fromCatalogFamily(raw: String, engineId: Int = -1): WorkstationEngineFamily {
             val s = raw.trim().lowercase()
             return when {
-                s.contains("analog") || s.contains("wdf") || s.contains("polysynth") -> ANALOG_BASS
-                s.contains("fm,") || s.contains("phase distortion") || s.contains("organ") || s.startsWith("fm") -> FM_PD_ORGAN
-                s.contains("wavetable") || s.contains("hybrid") || s.contains("ensemble") || s.contains("additive") -> WAVETABLE_HYBRID_ENSEMBLE
-                s.contains("mutable") || s.contains("physical") || s.contains("scanned") -> MUTABLE_PHYSICAL
-                s.contains("sample") || s.contains("granular") || s.contains("vocal") || s.contains("drone") ||
-                    s.contains("noise") || s.contains("pulsar") || s.contains("neural") -> SAMPLE_GRANULAR_VOCAL_NOISE
-                s.contains("drum") || s.contains("percussion") -> DRUMS_PERCUSSION
+                s.contains("flagship") || s.contains("wavetable") -> WAVETABLE_HYBRID_ENSEMBLE
+                s.contains("virtual analog") || s.contains("classics") || s.contains("polysynth") -> VIRTUAL_ANALOG_CLASSICS
+                s.contains("fm,") || s.contains("phase") || s.contains("chaos") -> FM_PHASE_CHAOS
+                s.contains("bio-acoustic") || s.contains("organic") || s.contains("percussion") || s.contains("drum") -> BIO_ORGANIC_PERCUSSION
+                s.contains("physical") || s.contains("keys") || s.contains("organs") -> PHYSICAL_KEYS_ORGANS
+                s.contains("granular") || s.contains("sampler") || s.contains("vocoder") -> GRANULAR_SAMPLER_VOCODER
+                s.contains("modular") || s.contains("wasm") || s.contains("ai") -> MODULAR_AI_WASM
                 else -> fromEngineId(engineId)
             }
         }
 
-        fun fromEngineId(engineId: Int): WorkstationEngineFamily = when (engineId) {
-            0, 56, 32, 48, 24, 44, 45, 26, 41, 42, 18, 28, 59, 20, 6 -> ANALOG_BASS
-            12, 46, 55, 31, 27, 2, 7, 1 -> FM_PD_ORGAN
-            29, 49, 53, 61, 47, 17, 22, 57, 15, 21, 69, 70, 16, 43, 33, 23, 3 -> WAVETABLE_HYBRID_ENSEMBLE
-            35, 38, 36, 37, 39, 25, 9, 51, 58, 66, 62 -> MUTABLE_PHYSICAL
-            4, 14, 13, 8, 30, 50, 68, 5, 52, 54, 65, 19, 60, 11, 64, 63, 67 -> SAMPLE_GRANULAR_VOCAL_NOISE
-            10, 34, 40 -> DRUMS_PERCUSSION
+        fun fromEngineId(engineId: Int): WorkstationEngineFamily = when (resolveEngineAlias(engineId)) {
+            53, 61, 29, 55, 57, 70, 17, 22, 15, 21, 68 -> WAVETABLE_HYBRID_ENSEMBLE
+            32, 48, 26, 18, 56, 41, 42, 59, 44, 45, 0, 16, 23, 3 -> VIRTUAL_ANALOG_CLASSICS
+            46, 12, 1, 31, 27, 69 -> FM_PHASE_CHAOS
+            58, 7, 51, 37, 36, 38, 66, 65 -> PHYSICAL_KEYS_ORGANS
+            50, 39, 4, 13, 60, 52, 54, 19, 47 -> GRANULAR_SAMPLER_VOCODER
+            62, 64, 34, 40, 10 -> BIO_ORGANIC_PERCUSSION
+            35, 67, 63 -> MODULAR_AI_WASM
             else -> WAVETABLE_HYBRID_ENSEMBLE
         }
     }
@@ -281,7 +286,7 @@ class PresetCatalog(
     private val _revision = MutableStateFlow(0)
     val revision: StateFlow<Int> = _revision.asStateFlow()
 
-    /** Loads `assets/packs/factory_catalog.json` (70 engines, 2,081+ presets). */
+    /** Loads `assets/packs/factory_catalog.json` (55 consolidated engines + presets, resolving legacy aliases). */
     fun loadFactoryCatalogJson(jsonText: String): Int {
         val root = JSONObject(jsonText)
         val enginesArr = root.optJSONArray("engines")
@@ -294,12 +299,13 @@ class PresetCatalog(
         if (enginesArr != null) {
             for (i in 0 until enginesArr.length()) {
                 val obj = enginesArr.getJSONObject(i)
-                val id = obj.getInt("id")
+                val id = WorkstationEngineFamily.resolveEngineAlias(obj.getInt("id"))
                 val name = obj.optString("name", "ENG $id")
                 val familyRaw = obj.optString("family", "")
                 val fam = WorkstationEngineFamily.fromCatalogFamily(familyRaw, id)
                 val rank = obj.optInt("rank", i)
                 val npresets = obj.optInt("npresets", 0)
+                if (nameMap.containsKey(id)) continue
                 parsedEngines.add(
                     CatalogEngine(
                         id = id,
@@ -320,8 +326,9 @@ class PresetCatalog(
         if (presetsArr != null) {
             for (i in 0 until presetsArr.length()) {
                 val obj = presetsArr.getJSONObject(i)
-                val engId = obj.getInt("engine")
-                val engName = obj.optString("engine_name", nameMap[engId] ?: "ENG $engId")
+                val rawEngId = obj.getInt("engine")
+                val engId = WorkstationEngineFamily.resolveEngineAlias(rawEngId)
+                val engName = nameMap[engId] ?: obj.optString("engine_name", "ENG $engId")
                 val familyRaw = obj.optString("family", "")
                 val fam = famMap[engId] ?: WorkstationEngineFamily.fromCatalogFamily(familyRaw, engId)
                 val idx = obj.getInt("index")

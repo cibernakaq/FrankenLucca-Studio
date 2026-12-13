@@ -127,6 +127,7 @@ fun triggerMidiPanic(feed: PanelFeed) {
     for (ch in 0 until 16) {
         feed.midiToFirmware(byteArrayOf((0xB0 or ch).toByte(), 123.toByte(), 0.toByte()))
     }
+    feed.telemUi?.clearExternalMidiNotes()
     feed.toast.show("MIDI Panic · All Notes Off (CC 123)", ToastCenter.Tone.NEUTRAL, 1.8)
 }
 
@@ -240,51 +241,71 @@ fun triggerResetTrack(
 
 /** Hardware-style bank pill toggling the 8 under-LCD rotary knobs between PARAM 8 and MACROS 1-8. */
 @Composable
-fun WorkstationBankPill(theme: Theme, ui: FaceplateUi, scale: Float, modifier: Modifier = Modifier) {
+fun WorkstationBankPill(
+    theme: Theme,
+    ui: FaceplateUi,
+    scale: Float,
+    modifier: Modifier = Modifier,
+    feed: PanelFeed? = null,
+) {
     val pad = max(2f, 2.5f * scale)
     val fontSize = max(8.5f, 10.5f * scale)
-    Row(
+    Box(
         modifier
             .clip(RoundedCornerShape(50))
             .background(Color.Black.copy(alpha = 0.22f))
             .border(1.dp, theme.label.color.copy(alpha = 0.16f), RoundedCornerShape(50))
             .padding(pad.dp),
-        horizontalArrangement = Arrangement.spacedBy((2f * scale).dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        for ((title, bank) in listOf("PARAM 8" to FaceplateUi.KnobBank.PANEL, "MACROS 1–8" to FaceplateUi.KnobBank.MACROS)) {
-            val active = ui.knobBank == bank
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(50))
-                    .background(if (active) theme.key.color else Color.Transparent)
-                    .clickable(remember { MutableInteractionSource() }, null) { ui.knobBank = bank }
-                    .testTag("bank-${bank.raw}")
-                    .semantics { contentDescription = "$title knob bank"; role = Role.Tab },
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    title,
-                    Modifier.padding(horizontal = 4.dp),
-                    style = TextStyle(
-                        fontFamily = RfmFonts.hardware,
-                        fontSize = dsp(fontSize),
-                        letterSpacing = dsp(fontSize * 0.08f),
-                        color = if (active) theme.keyText.color else theme.label.color.copy(alpha = 0.78f),
-                        textAlign = TextAlign.Center,
-                    ),
-                    maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = dsp(7f), maxFontSize = dsp(fontSize)),
-                )
+        Row(
+            Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy((2f * scale).dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for ((title, bank) in listOf("PARAM 8" to FaceplateUi.KnobBank.PANEL, "MACROS 1–8" to FaceplateUi.KnobBank.MACROS)) {
+                val active = ui.knobBank == bank
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(if (active) theme.key.color else Color.Transparent)
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            if (feed?.learnActive == true) {
+                                feed.learn.pick("BANK")
+                            } else {
+                                ui.knobBank = bank
+                            }
+                        }
+                        .testTag("bank-${bank.raw}")
+                        .semantics { contentDescription = "$title knob bank"; role = Role.Tab },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        title,
+                        Modifier.padding(horizontal = 4.dp),
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontSize = dsp(fontSize),
+                            letterSpacing = dsp(fontSize * 0.08f),
+                            color = if (active) theme.keyText.color else theme.label.color.copy(alpha = 0.78f),
+                            textAlign = TextAlign.Center,
+                        ),
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(7f), maxFontSize = dsp(fontSize)),
+                    )
+                }
             }
+        }
+        if (feed != null) {
+            LearnOutline("BANK", 18f, theme, feed.learn)
         }
     }
 }
 
 /**
- * Dedicated ergonomic navigation stepper bar (`SEL − / +` and `VAL − / +` only) above `MASTER / SELECT`.
+ * Clean quick-preset launch bar above `MASTER / SELECT` (redundant `SEL -/+` and `VAL -/+` micro-steppers removed
+ * in favor of the dedicated rotary encoders and flank `PAGE`/`PRST` rails).
  */
 @Composable
 fun WorkstationQuickNavBar(
@@ -299,71 +320,48 @@ fun WorkstationQuickNavBar(
     },
 ) {
     val haptic = LocalHapticFeedback.current
-    val fontSize = max(9f, 11.5f * scale)
+    val fontSize = max(9f, 11f * scale)
     val corner = RoundedCornerShape(12.dp)
-    Row(
+    val activeLabel = ui.activePresetName.takeIf { it.isNotBlank() }?.let { "PRST · $it" } ?: "PRESET BROWSER"
+    Box(
         modifier
             .clip(corner)
-            .background(Color.Black.copy(alpha = 0.18f))
-            .border(1.dp, theme.label.color.copy(alpha = 0.14f), corner)
-            .padding(horizontal = max(2.5f, 3.5f * scale).dp, vertical = max(2f, 2f * scale).dp),
-        horizontalArrangement = Arrangement.spacedBy(max(3f, 4f * scale).dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        QuickEncoderPill(
-            label = "SEL",
-            knob = PanelKnob.SELECT,
-            theme = theme,
-            feed = feed,
-            fontSize = fontSize,
-            tag = "quick-select",
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-        )
-        QuickEncoderPill(
-            label = "VAL",
-            knob = PanelKnob.PRESETS,
-            theme = theme,
-            feed = feed,
-            fontSize = fontSize,
-            tag = "quick-presets",
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-        )
-        Box(
-            Modifier
-                .weight(0.68f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (ui.presetBrowserOpen) theme.hi.color else theme.bed.color.copy(alpha = 0.72f))
-                .border(1.dp, theme.led.color.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
-                .clickable(remember { MutableInteractionSource() }, null) {
+            .background(if (ui.presetBrowserOpen) theme.hi.color else theme.bed.color.copy(alpha = 0.72f))
+            .border(1.dp, theme.led.color.copy(alpha = 0.42f), corner)
+            .clickable(remember { MutableInteractionSource() }, null) {
+                if (feed.learnActive) {
+                    feed.learn.pick("PRST")
+                } else {
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     onOpenPresetBrowser()
                 }
-                .testTag("quick-preset-browser")
-                .semantics { contentDescription = "Open Universal Preset and Surge Browser"; role = Role.Button },
-            contentAlignment = Alignment.Center,
-        ) {
-            BasicText(
-                "PRST",
-                Modifier.padding(horizontal = 3.dp),
-                style = TextStyle(
-                    fontFamily = RfmFonts.hardware,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = dsp(fontSize * 0.86f),
-                    letterSpacing = dsp(fontSize * 0.04f),
-                    color = theme.led.color,
-                    textAlign = TextAlign.Center,
-                ),
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize * 0.90f)),
-            )
-        }
+            }
+            .padding(horizontal = max(6f, 8f * scale).dp)
+            .testTag("quick-preset-browser")
+            .semantics { contentDescription = "Open Universal Preset and Surge Browser"; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            activeLabel,
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(fontSize * 0.88f),
+                letterSpacing = dsp(fontSize * 0.04f),
+                color = theme.led.color,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(fontSize * 0.92f)),
+        )
+        LearnOutline("PRST", 12f, theme, feed.learn)
     }
 }
 
 /**
- * Balanced 2x3 (or compact 1x6) utility deck holding `MSTR`, `CMP`, `MOD`, `RST`, `SCN`, `LAB`
- * plus the Workstation Mod Matrix, Sound Lab, and Reset overlays.
+ * Balanced 2x3 (or compact 1x6) utility deck separating `MST` (top-left) from `RST` (opposite corner)
+ * so accidental micro-drags or near-edge taps on `RST` never affect master output volume.
  */
 @Composable
 fun WorkstationUtilityGrid(
@@ -406,15 +404,15 @@ fun WorkstationUtilityGrid(
                     horizontalArrangement = Arrangement.spacedBy(colGap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    QuickResetPill(theme, feed, fontSize, { resetDialogOpen = true }, Modifier.weight(1f).fillMaxHeight())
-                    QuickSceneMatrixPill(theme, ui, fontSize, {
-                        ui.soundLabStartTab = 2
-                        onOpenSoundLab()
-                    }, Modifier.weight(1f).fillMaxHeight())
-                    QuickSoundLabPill(theme, ui, fontSize, {
+                    QuickSoundLabPill(theme, feed, ui, fontSize, {
                         ui.soundLabStartTab = 0
                         onOpenSoundLab()
                     }, Modifier.weight(1f).fillMaxHeight())
+                    QuickSceneMatrixPill(theme, feed, ui, fontSize, {
+                        ui.soundLabStartTab = 2
+                        onOpenSoundLab()
+                    }, Modifier.weight(1f).fillMaxHeight())
+                    QuickResetPill(theme, feed, fontSize, { resetDialogOpen = true }, Modifier.weight(1f).fillMaxHeight())
                 }
             }
         } else {
@@ -426,15 +424,15 @@ fun WorkstationUtilityGrid(
                 QuickMasterPill(theme, feed, fontSize, Modifier.weight(1.1f).fillMaxHeight())
                 QuickComparePill(theme, feed, ui, fontSize, Modifier.weight(1f).fillMaxHeight())
                 QuickModGridPill(theme, feed, ui, fontSize, Modifier.weight(0.95f).fillMaxHeight())
-                QuickResetPill(theme, feed, fontSize, { resetDialogOpen = true }, Modifier.weight(0.9f).fillMaxHeight())
-                QuickSceneMatrixPill(theme, ui, fontSize, {
+                QuickSceneMatrixPill(theme, feed, ui, fontSize, {
                     ui.soundLabStartTab = 2
                     onOpenSoundLab()
                 }, Modifier.weight(0.92f).fillMaxHeight())
-                QuickSoundLabPill(theme, ui, fontSize, {
+                QuickSoundLabPill(theme, feed, ui, fontSize, {
                     ui.soundLabStartTab = 0
                     onOpenSoundLab()
                 }, Modifier.weight(0.92f).fillMaxHeight())
+                QuickResetPill(theme, feed, fontSize, { resetDialogOpen = true }, Modifier.weight(0.9f).fillMaxHeight())
             }
         }
     }
@@ -468,6 +466,7 @@ fun WorkstationUtilityGrid(
 @Composable
 private fun QuickSceneMatrixPill(
     theme: Theme,
+    feed: PanelFeed,
     ui: FaceplateUi,
     fontSize: Float,
     onOpen: () -> Unit,
@@ -484,8 +483,12 @@ private fun QuickSceneMatrixPill(
             .background(bg)
             .border(1.dp, border, RoundedCornerShape(50))
             .clickable(remember { MutableInteractionSource() }, null) {
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                onOpen()
+                if (feed.learnActive) {
+                    feed.learn.pick("SCN")
+                } else {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onOpen()
+                }
             }
             .testTag("quick-scenes")
             .semantics { contentDescription = "Open 4x4 Scene Matrix"; role = Role.Button },
@@ -505,12 +508,14 @@ private fun QuickSceneMatrixPill(
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.0f), maxFontSize = dsp(fontSize * 0.92f)),
         )
+        LearnOutline("SCN", 18f, theme, feed.learn)
     }
 }
 
 @Composable
 private fun QuickSoundLabPill(
     theme: Theme,
+    feed: PanelFeed,
     ui: FaceplateUi,
     fontSize: Float,
     onOpen: () -> Unit,
@@ -527,8 +532,12 @@ private fun QuickSoundLabPill(
             .background(bg)
             .border(1.dp, border, RoundedCornerShape(50))
             .clickable(remember { MutableInteractionSource() }, null) {
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                onOpen()
+                if (feed.learnActive) {
+                    feed.learn.pick("LAB")
+                } else {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onOpen()
+                }
             }
             .testTag("quick-lab")
             .semantics { contentDescription = "Open Sound Lab"; role = Role.Button },
@@ -548,6 +557,7 @@ private fun QuickSoundLabPill(
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.0f), maxFontSize = dsp(fontSize * 0.92f)),
         )
+        LearnOutline("LAB", 18f, theme, feed.learn)
     }
 }
 
@@ -570,12 +580,20 @@ private fun QuickResetPill(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {
-                    triggerResetPage(feed)
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    if (feed.learnActive) {
+                        feed.learn.pick("RST")
+                    } else {
+                        triggerResetPage(feed)
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
                 },
                 onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onOpenDialog()
+                    if (feed.learnActive) {
+                        feed.learn.pick("RST")
+                    } else {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onOpenDialog()
+                    }
                 },
             )
             .testTag("quick-reset")
@@ -595,6 +613,7 @@ private fun QuickResetPill(
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.0f), maxFontSize = dsp(fontSize * 0.92f)),
         )
+        LearnOutline("RST", 18f, theme, feed.learn)
     }
 }
 
@@ -741,8 +760,12 @@ private fun QuickModGridPill(
             .background(bg)
             .border(1.dp, borderColor, RoundedCornerShape(50))
             .clickable(remember { MutableInteractionSource() }, null) {
-                triggerModGridOpen(feed, ui)
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                if (feed.learnActive) {
+                    feed.learn.pick("MOD")
+                } else {
+                    triggerModGridOpen(feed, ui)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
             }
             .testTag("quick-mod")
             .semantics { contentDescription = "Modulation Matrix 40 slots"; role = Role.Button },
@@ -761,6 +784,7 @@ private fun QuickModGridPill(
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize * 0.95f)),
         )
+        LearnOutline("MOD", 18f, theme, feed.learn)
     }
 }
 
@@ -805,12 +829,20 @@ private fun QuickComparePill(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {
-                    triggerCompareTap(feed, ui)
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    if (feed.learnActive) {
+                        feed.learn.pick("CMP")
+                    } else {
+                        triggerCompareTap(feed, ui)
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
                 },
                 onLongClick = {
-                    triggerCompareLongPress(feed, ui)
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (feed.learnActive) {
+                        feed.learn.pick("CMP")
+                    } else {
+                        triggerCompareLongPress(feed, ui)
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
                 },
             )
             .testTag("quick-compare")
@@ -830,6 +862,7 @@ private fun QuickComparePill(
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize * 0.95f)),
         )
+        LearnOutline("CMP", 18f, theme, feed.learn)
     }
 }
 
@@ -1165,18 +1198,18 @@ fun WorkstationOledFlankRails(
             val pillMod = Modifier.fillMaxWidth().weight(1f)
             if (compact) {
                 Row(pillMod, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    RailStepperPill("PG−", "rail-page-minus", "Previous page", theme, fontSize, Modifier.weight(1f).fillMaxHeight()) {
+                    RailStepperPill("PG−", "rail-page-minus", "Previous page", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PAGE-", feed = feed) {
                         feed.turn(PanelKnob.SELECT, -1)
                     }
-                    RailStepperPill("PG+", "rail-page-plus", "Next page", theme, fontSize, Modifier.weight(1f).fillMaxHeight()) {
+                    RailStepperPill("PG+", "rail-page-plus", "Next page", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PAGE+", feed = feed) {
                         feed.turn(PanelKnob.SELECT, 1)
                     }
                 }
                 Row(pillMod, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    RailStepperPill("PR−", "rail-preset-minus", "Previous preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight()) {
+                    RailStepperPill("PR−", "rail-preset-minus", "Previous preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PRST-", feed = feed) {
                         feed.turn(PanelKnob.PRESETS, -1)
                     }
-                    RailStepperPill("PR+", "rail-preset-plus", "Next preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight()) {
+                    RailStepperPill("PR+", "rail-preset-plus", "Next preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PRST+", feed = feed) {
                         feed.turn(PanelKnob.PRESETS, 1)
                     }
                 }
@@ -1199,16 +1232,16 @@ fun WorkstationOledFlankRails(
                     )
                 }
             } else {
-                RailStepperPill("PAGE −", "rail-page-minus", "Previous page", theme, fontSize, pillMod) {
+                RailStepperPill("PAGE −", "rail-page-minus", "Previous page", theme, fontSize, pillMod, learnTargetId = "PAGE-", feed = feed) {
                     feed.turn(PanelKnob.SELECT, -1)
                 }
-                RailStepperPill("PAGE +", "rail-page-plus", "Next page", theme, fontSize, pillMod) {
+                RailStepperPill("PAGE +", "rail-page-plus", "Next page", theme, fontSize, pillMod, learnTargetId = "PAGE+", feed = feed) {
                     feed.turn(PanelKnob.SELECT, 1)
                 }
-                RailStepperPill("PRST −", "rail-preset-minus", "Previous preset", theme, fontSize, pillMod) {
+                RailStepperPill("PRST −", "rail-preset-minus", "Previous preset", theme, fontSize, pillMod, learnTargetId = "PRST-", feed = feed) {
                     feed.turn(PanelKnob.PRESETS, -1)
                 }
-                RailStepperPill("PRST +", "rail-preset-plus", "Next preset", theme, fontSize, pillMod) {
+                RailStepperPill("PRST +", "rail-preset-plus", "Next preset", theme, fontSize, pillMod, learnTargetId = "PRST+", feed = feed) {
                     feed.turn(PanelKnob.PRESETS, 1)
                 }
                 RailTogglePill(
@@ -1309,6 +1342,8 @@ fun WorkstationOledFlankRails(
                     tag = "rail-hold",
                     spoken = "Toggle Arp Hold",
                     modifier = pillMod,
+                    learnTargetId = "HOLD",
+                    feed = feed,
                 ) {
                     ui.arpLatchActive = !ui.arpLatchActive
                     feed.sysexToFirmware(WorkstationSysEx.arpLatch(null))
@@ -1377,31 +1412,46 @@ private fun RailStepperPill(
     theme: Theme,
     fontSize: Float,
     modifier: Modifier = Modifier,
+    learnTargetId: String? = null,
+    feed: PanelFeed? = null,
     onStep: () -> Unit,
 ) {
-    StepRepeaterBox(
-        tag = tag,
-        spoken = spoken,
-        modifier = modifier
+    Box(
+        modifier
             .clip(RoundedCornerShape(9.dp))
             .background(theme.bed.color.copy(alpha = 0.65f))
             .border(1.dp, theme.label.color.copy(alpha = 0.18f), RoundedCornerShape(9.dp)),
-        onStep = onStep,
     ) {
-        BasicText(
-            label,
-            Modifier.padding(horizontal = 2.dp),
-            style = TextStyle(
-                fontFamily = RfmFonts.hardware,
-                fontWeight = FontWeight.Bold,
-                fontSize = dsp(fontSize),
-                letterSpacing = dsp(fontSize * 0.03f),
-                color = theme.keyText.color,
-                textAlign = TextAlign.Center,
-            ),
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
-        )
+        StepRepeaterBox(
+            tag = tag,
+            spoken = spoken,
+            modifier = Modifier.fillMaxSize(),
+            onStep = {
+                if (feed?.learnActive == true && learnTargetId != null) {
+                    feed.learn.pick(learnTargetId)
+                } else {
+                    onStep()
+                }
+            },
+        ) {
+            BasicText(
+                label,
+                Modifier.padding(horizontal = 2.dp),
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = dsp(fontSize),
+                    letterSpacing = dsp(fontSize * 0.03f),
+                    color = theme.keyText.color,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
+            )
+        }
+        if (feed != null && learnTargetId != null) {
+            LearnOutline(learnTargetId, 9f, theme, feed.learn)
+        }
     }
 }
 
@@ -1415,6 +1465,8 @@ private fun RailTogglePill(
     tag: String,
     spoken: String,
     modifier: Modifier = Modifier,
+    learnTargetId: String? = null,
+    feed: PanelFeed? = null,
     onClick: () -> Unit,
 ) {
     val bg = if (active) lerp(theme.bed.color, accent, 0.24f) else theme.bed.color.copy(alpha = 0.65f)
@@ -1425,7 +1477,13 @@ private fun RailTogglePill(
             .clip(RoundedCornerShape(9.dp))
             .background(bg)
             .border(1.dp, border, RoundedCornerShape(9.dp))
-            .clickable(remember { MutableInteractionSource() }, null) { onClick() }
+            .clickable(remember { MutableInteractionSource() }, null) {
+                if (feed?.learnActive == true && learnTargetId != null) {
+                    feed.learn.pick(learnTargetId)
+                } else {
+                    onClick()
+                }
+            }
             .testTag(tag)
             .semantics {
                 contentDescription = spoken
@@ -1448,6 +1506,9 @@ private fun RailTogglePill(
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
         )
+        if (feed != null && learnTargetId != null) {
+            LearnOutline(learnTargetId, 9f, theme, feed.learn)
+        }
     }
 }
 
@@ -1469,14 +1530,27 @@ private fun QuickMasterPill(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
+                    if (feed.learnActive) {
+                        feed.learn.pick("MASTER")
+                        return@awaitEachGesture
+                    }
                     val startMaster = feed.knobs.master
+                    var anchorPos = down.position
+                    var dragStarted = false
                     while (true) {
                         val ev = awaitPointerEvent()
                         val c = ev.changes.firstOrNull { it.id == down.id } ?: break
                         if (!c.pressed) break
                         c.consume()
-                        val dx = (c.position.x - down.position.x) / density
-                        val dy = (c.position.y - down.position.y) / density
+                        val totalDx = (c.position.x - down.position.x) / density
+                        val totalDy = (c.position.y - down.position.y) / density
+                        if (!dragStarted) {
+                            if (hypot(totalDx, totalDy) < 10f) continue
+                            dragStarted = true
+                            anchorPos = c.position
+                        }
+                        val dx = (c.position.x - anchorPos.x) / density
+                        val dy = (c.position.y - anchorPos.y) / density
                         val delta = dx - dy
                         val next = (startMaster + (delta * feed.effectivePrecision.scale / 140f * 1023f).roundToInt())
                             .coerceIn(0, 1023)
@@ -1499,6 +1573,7 @@ private fun QuickMasterPill(
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
         )
+        LearnOutline("MASTER", 18f, theme, feed.learn)
     }
 }
 
@@ -1527,10 +1602,15 @@ fun MacroKnobView(
     val cellH = lf + 6f + size + 6f
     val knobTopOffset = if (stacked) lf + 2f else lf + 4f
 
+    val macroTargetId = "M${spec.index + 1}"
     val dragModifier = Modifier.pointerInput(spec, feed, ui, capSize, knobTopOffset) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             down.consume()
+            if (feed.learnActive) {
+                feed.learn.pick(macroTargetId)
+                return@awaitEachGesture
+            }
             val centerX = this.size.width / 2f
             val centerY = (knobTopOffset + capSize / 2f) * density
             var activePrecision = feed.knobPrecision
@@ -1649,6 +1729,7 @@ fun MacroKnobView(
                         directRing = feed.touchMode == TouchMode.DIRECT,
                     )
                 }
+                LearnRing(macroTargetId, capSize, theme, feed.learn)
                 if (dragging) {
                     val signed = value - 64
                     val txt = if (signed > 0) "+$signed" else "$signed"
@@ -1748,8 +1829,12 @@ private fun MacroActionButton(
             .background(faceColor)
             .border(1.dp, borderColor, RoundedCornerShape(50))
             .clickable(remember { MutableInteractionSource() }, null) {
-                toggleMacroAction(feed, ui, spec)
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                if (feed.learnActive) {
+                    feed.learn.pick("M${spec.index + 1}")
+                } else {
+                    toggleMacroAction(feed, ui, spec)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
             }
             .testTag("macro-btn-${spec.index + 1}")
             .semantics {
@@ -1852,6 +1937,10 @@ fun Row2ParamKnobView(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
+                    if (feed.learnActive) {
+                        feed.learn.pick(label)
+                        return@awaitEachGesture
+                    }
                     val centerX = this.size.width / 2f
                     val centerY = (lf + 6f + size / 2f) * density
                     var activePrecision = feed.knobPrecision
@@ -1978,6 +2067,7 @@ fun Row2ParamKnobView(
                     )
                 }
             }
+            LearnRing(label, size, theme, feed.learn)
             val eff = feed.effectivePrecision
             if (dragging && eff != KnobPrecision.NORMAL) {
                 Box(
@@ -2096,7 +2186,8 @@ fun WorkstationEngineSwitcher(
 ) {
     val haptic = LocalHapticFeedback.current
     val fontSize = max(8f, 10f * scale)
-    val selected = frankenLuccaEngineById(ui.selectedEngineId)
+    val allEngines = ui.allSelectableEngines()
+    val selected = allEngines.firstOrNull { it.id == ui.selectedEngineId } ?: frankenLuccaEngineById(ui.selectedEngineId)
     val centerTitle = selected?.name ?: "ENGINE"
     Row(
         modifier
@@ -2114,9 +2205,13 @@ fun WorkstationEngineSwitcher(
                 .clip(RoundedCornerShape(7.dp))
                 .background(theme.key.color)
                 .clickable(remember { MutableInteractionSource() }, null) {
-                    feed.sysexToFirmware(WorkstationSysEx.enginePrev())
-                    ui.selectedEngineId = stepFrankenLuccaEngineId(ui.selectedEngineId, -1)
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    if (feed.learnActive) {
+                        feed.learn.pick("ENG-")
+                    } else {
+                        feed.sysexToFirmware(WorkstationSysEx.enginePrev())
+                        ui.selectedEngineId = ui.stepSelectableEngineId(ui.selectedEngineId, -1)
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
                 }
                 .testTag("engine-prev")
                 .semantics { contentDescription = "Previous synth engine"; role = Role.Button },
@@ -2134,6 +2229,7 @@ fun WorkstationEngineSwitcher(
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(fontSize * 0.9f)),
             )
+            LearnOutline("ENG-", 7f, theme, feed.learn)
         }
         Box(
             Modifier
@@ -2141,12 +2237,12 @@ fun WorkstationEngineSwitcher(
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(7.dp))
                 .background(if (ui.enginePickerOpen) theme.hi.color else theme.bed.color.copy(alpha = 0.65f))
-                .border(1.dp, theme.led.color.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
+                .border(1.dp, if (ui.engineRosterMismatch) Palette.sheetAccent else theme.led.color.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
                 .clickable(remember { MutableInteractionSource() }, null) {
                     ui.enginePickerOpen = !ui.enginePickerOpen
                 }
                 .testTag("engine-picker")
-                .semantics { contentDescription = "Open ${FRANKENLUCCA_ENGINES.size}-engine picker"; role = Role.Button },
+                .semantics { contentDescription = "Open ${allEngines.size}-engine picker"; role = Role.Button },
             contentAlignment = Alignment.Center,
         ) {
             BasicText(
@@ -2171,9 +2267,13 @@ fun WorkstationEngineSwitcher(
                 .clip(RoundedCornerShape(7.dp))
                 .background(theme.key.color)
                 .clickable(remember { MutableInteractionSource() }, null) {
-                    feed.sysexToFirmware(WorkstationSysEx.engineNext())
-                    ui.selectedEngineId = stepFrankenLuccaEngineId(ui.selectedEngineId, 1)
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    if (feed.learnActive) {
+                        feed.learn.pick("ENG+")
+                    } else {
+                        feed.sysexToFirmware(WorkstationSysEx.engineNext())
+                        ui.selectedEngineId = ui.stepSelectableEngineId(ui.selectedEngineId, 1)
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
                 }
                 .testTag("engine-next")
                 .semantics { contentDescription = "Next synth engine"; role = Role.Button },
@@ -2191,6 +2291,7 @@ fun WorkstationEngineSwitcher(
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(fontSize * 0.9f)),
             )
+            LearnOutline("ENG+", 7f, theme, feed.learn)
         }
     }
 }
@@ -2220,6 +2321,10 @@ fun WorkstationPartStrip(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
+                        if (feed.learnActive) {
+                            feed.learn.pick("T${part + 1}")
+                            return@awaitEachGesture
+                        }
                         ui.optimisticPartSelect(part)
                         feed.sysexToFirmware(WorkstationSysEx.partSelect(part))
                         feed.requestTelemRefresh(immediate = true)
@@ -2257,6 +2362,7 @@ fun WorkstationPartStrip(
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(font)),
             )
+            LearnOutline("T${part + 1}", radius, theme, feed.learn)
         }
     }
 }
@@ -2271,6 +2377,7 @@ fun WorkstationPerformanceStrip(
     ui: FaceplateUi,
 ) {
     val haptic = LocalHapticFeedback.current
+    val learnIds = listOf("HOLD", "TAP", "MUTATE", "UNDO")
     val items = listOf(
         Triple("LATCH", "perf-latch", "Arpeggiator latch toggle"),
         Triple("TAP", "perf-tap", "Tap tempo"),
@@ -2298,6 +2405,10 @@ fun WorkstationPerformanceStrip(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
+                        if (feed.learnActive) {
+                            feed.learn.pick(learnIds[idx])
+                            return@awaitEachGesture
+                        }
                         pressed = true
                         var inside = true
                         while (true) {
@@ -2361,6 +2472,7 @@ fun WorkstationPerformanceStrip(
                     autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(font)),
                 )
             }
+            LearnOutline(learnIds[idx], radius, theme, feed.learn)
         }
     }
 }
@@ -2401,7 +2513,7 @@ fun WorkstationEnginePickerOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BasicText(
-                    "FRANKENLUCCA ENGINES (${FRANKENLUCCA_ENGINES.size})",
+                    "FRANKENLUCCA ENGINES (${ui.allSelectableEngines().size})",
                     style = TextStyle(
                         fontFamily = RfmFonts.hardware,
                         fontSize = dsp(13f),
@@ -2435,7 +2547,9 @@ fun WorkstationEnginePickerOverlay(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                for (family in FRANKENLUCCA_ENGINE_FAMILIES) {
+                for (family in FRANKENLUCCA_ENGINE_FAMILIES + listOfNotNull(
+                    if (ui.dynamicEngines.isNotEmpty()) FrankenLuccaFamily("Firmware Extra", ui.dynamicEngines.toList()) else null,
+                )) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         BasicText(
                             "${family.title.uppercase()} (${family.engines.size})",
@@ -2500,13 +2614,20 @@ fun WorkstationEnginePickerOverlay(
     }
 }
 
-/** Renders the Workstation Console Strip: direct PanelLabel buttons + 1-tap HELP [GLO+EDIT] & PANIC (CC 123). */
+/** Renders the Workstation Console Strip: direct PanelLabel buttons + 1-tap HELP, PANIC & PRST. */
 @Composable
 fun WorkstationConsoleStrip(
     slots: List<FaceplateLayout.ConsoleButtonSlot>,
     m: FaceplateLayout.Mapper,
     theme: Theme,
     feed: PanelFeed,
+    ui: FaceplateUi? = LocalFaceplateUi.current,
+    onOpenPresetBrowser: () -> Unit = {
+        ui?.let {
+            it.presetBrowserPackExpanded = false
+            it.presetBrowserOpen = true
+        }
+    },
 ) {
     for (slot in slots) {
         val r = m.rect(slot.rect)
@@ -2536,6 +2657,7 @@ fun WorkstationConsoleStrip(
                     radius = radius,
                     font = font,
                     drop = 3.5f * m.s,
+                    onOpenPresetBrowser = onOpenPresetBrowser,
                     modifier = Modifier.place(r),
                 )
             }
@@ -2543,7 +2665,7 @@ fun WorkstationConsoleStrip(
     }
 }
 
-/** Dedicated 1-tap Workstation Action Button (HELP [GLO+EDIT], PANIC CC 123). */
+/** Dedicated 1-tap Workstation Action Button (HELP [GLO+EDIT], PANIC CC 123, PRST browser). */
 @Composable
 fun WorkstationActionButton(
     action: FaceplateLayout.ConsoleAction,
@@ -2555,22 +2677,28 @@ fun WorkstationActionButton(
     font: Float,
     drop: Float = 3.5f,
     modifier: Modifier = Modifier,
+    onOpenPresetBrowser: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var pressed by remember(action) { mutableStateOf(false) }
     val faceColor = when (action) {
         FaceplateLayout.ConsoleAction.PANIC -> lerp(theme.key.color, Palette.recGlyph, if (pressed) 0.42f else 0.16f)
         FaceplateLayout.ConsoleAction.HELP -> lerp(theme.key.color, theme.hi.color, if (pressed) 0.8f else 0.25f)
+        FaceplateLayout.ConsoleAction.PRESETS -> lerp(theme.key.color, theme.led.color, if (pressed) 0.40f else 0.18f)
     }
     Box(
         modifier
             .size(w.dp, h.dp)
             .testTag("button-${action.legend}")
             .semantics { contentDescription = action.spoken; role = Role.Button }
-            .pointerInput(action, feed) {
+            .pointerInput(action, feed, onOpenPresetBrowser) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
+                    if (feed.learnActive) {
+                        feed.learn.pick(action.legend)
+                        return@awaitEachGesture
+                    }
                     pressed = true
                     var inside = true
                     while (true) {
@@ -2585,6 +2713,7 @@ fun WorkstationActionButton(
                         when (action) {
                             FaceplateLayout.ConsoleAction.HELP -> scope.launch { triggerHelpChord(feed) }
                             FaceplateLayout.ConsoleAction.PANIC -> triggerMidiPanic(feed)
+                            FaceplateLayout.ConsoleAction.PRESETS -> onOpenPresetBrowser()
                         }
                     }
                 }
@@ -2617,7 +2746,11 @@ fun WorkstationActionButton(
                     fontFamily = RfmFonts.hardware,
                     fontSize = dsp(font),
                     letterSpacing = dsp(font * 0.06f),
-                    color = if (action == FaceplateLayout.ConsoleAction.HELP) theme.led.color else theme.keyText.color,
+                    color = if (action == FaceplateLayout.ConsoleAction.HELP || action == FaceplateLayout.ConsoleAction.PRESETS) {
+                        theme.led.color
+                    } else {
+                        theme.keyText.color
+                    },
                     textAlign = TextAlign.Center,
                 ),
                 maxLines = 1,
@@ -2625,6 +2758,7 @@ fun WorkstationActionButton(
                 autoSize = TextAutoSize.StepBased(minFontSize = dsp(max(6.5f, font * 0.5f)), maxFontSize = dsp(font)),
             )
         }
+        LearnOutline(action.legend, radius, theme, feed.learn)
     }
 }
 
@@ -2636,11 +2770,13 @@ fun WorkstationWheelBay(
     scale: Float,
     feed: PanelFeed? = null,
     modifier: Modifier = Modifier,
+    ui: FaceplateUi? = LocalFaceplateUi.current,
 ) {
     PitchModWheelsContent(
         theme = theme,
         scale = scale,
         feed = feed,
+        ui = ui,
         modifier = modifier
             .place(r)
             .testTag("wheel-bay"),

@@ -311,7 +311,7 @@ enum class MidiControllerProfile(
         faderCcs = intArrayOf(5, 6, 7, 8, 9, 10, 11, 12, 13),
         macroCcs = intArrayOf(57, 58, 59, 60),
         supportsRelativeEncoders = true,
-        summary = "Encoders CC 21..28 -> K1..K8, Faders CC 5 Master / 6..9 T1..T4 / 10..13 Sends, Buttons CC 37..45, Pads Ch10, DAW Nav/Transport",
+        summary = "Class-Compliant MIDI by default (notes, Pitch Bend, Mod Wheel, Sustain, AT, Ch 10 pads, free CCs mappable via Universal MIDI Learn)",
     ),
     NOVATION_LP_X(
         displayName = "Novation Launchpad X / Mini MK3",
@@ -466,17 +466,18 @@ object MidiControllerRegistry {
     }
 
     /**
-     * Resolves the effective [EncoderMode] for an incoming encoder CC, automatically switching Novation Launchkey MK4
-     * DAW port messages (or Channel 16 messages under [EncoderMode.MK4_DAW_AUTO]) to 2's complement relative (`REL2C`).
+     * Resolves the effective [EncoderMode] for an incoming encoder CC. Preserves [EncoderMode.ABSOLUTE] on standard
+     * Class-Compliant MIDI ports and only uses `REL2C` when explicitly requested or when [EncoderMode.MK4_DAW_AUTO]
+     * is intentionally driven over a dedicated DAW port.
      */
     fun detectDawEncoderMode(
         profile: MidiControllerProfile,
-        rawCh: Int,
+        @Suppress("UNUSED_PARAMETER") rawCh: Int,
         isDawPort: Boolean = false,
         requestedMode: EncoderMode = EncoderMode.ABSOLUTE,
     ): EncoderMode = when {
         requestedMode == EncoderMode.REL64 || requestedMode == EncoderMode.REL2C || requestedMode == EncoderMode.RELSIGN -> requestedMode
-        profile == MidiControllerProfile.NOVATION_LK_MK4 && (isDawPort || (requestedMode == EncoderMode.MK4_DAW_AUTO && rawCh == 16)) -> EncoderMode.REL2C
+        profile == MidiControllerProfile.NOVATION_LK_MK4 && isDawPort && requestedMode == EncoderMode.MK4_DAW_AUTO -> EncoderMode.REL2C
         else -> EncoderMode.ABSOLUTE
     }
 

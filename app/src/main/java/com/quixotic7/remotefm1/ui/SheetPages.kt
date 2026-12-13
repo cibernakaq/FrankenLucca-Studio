@@ -40,9 +40,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -74,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import com.quixotic7.remotefm1.AudioInput
 import com.quixotic7.remotefm1.AudioRoute
 import com.quixotic7.remotefm1.AudioState
+import com.quixotic7.remotefm1.BuildConfig
 import com.quixotic7.remotefm1.Mode
 import com.quixotic7.remotefm1.firmware.BenchmarkReport
 import com.quixotic7.remotefm1.firmware.BenchmarkStage
@@ -97,6 +100,7 @@ import com.quixotic7.remotefm1.ui.faceplate.KeybedThemeStore
 import com.quixotic7.remotefm1.ui.faceplate.KeybedZoomPrefs
 import com.quixotic7.remotefm1.ui.faceplate.KnobPrecision
 import com.quixotic7.remotefm1.ui.faceplate.SoundLabPanel
+import com.quixotic7.remotefm1.ui.faceplate.ToastCenter
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.commitV090Config
 import com.quixotic7.remotefm1.ui.faceplate.displayTonePresetToV090
@@ -129,7 +133,7 @@ import kotlin.math.roundToInt
 
 /** the sheet's content: its main page or a sub-page */
 @Composable
-fun SheetContent(a: AppUi) {
+fun SheetContent(a: AppUi, onOpenStressBenchmark: (() -> Unit)? = null) {
     AnimatedContent(a.page, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "sheetpage") { p ->
         Box(Modifier.fillMaxSize()) {
             when (p) {
@@ -139,7 +143,7 @@ fun SheetContent(a: AppUi) {
                 SheetPageId.STATES -> StatesPage(a)
                 SheetPageId.SAFETY -> SafetyPage(a)
                 SheetPageId.GET_FIRMWARE -> a.firmware.getFirmwarePage?.invoke { a.page = SheetPageId.FIRMWARE }
-                    ?: LaterPage("Get firmware", "Firmware", "The list of firmware to download comes with the firmware milestone (A4).") { a.page = SheetPageId.FIRMWARE }
+                    ?: LaterPage("Get firmware", "Firmware Configuration", "The list of firmware to download comes with the firmware milestone (A4).") { a.page = SheetPageId.FIRMWARE }
                 SheetPageId.MIDI -> MidiAudioPage(a)
                 SheetPageId.AUDIO_OUTPUT -> AudioOutputPage(a)
                 SheetPageId.MIDI_INPUT -> MidiInputPage(a)
@@ -148,7 +152,7 @@ fun SheetContent(a: AppUi) {
                 SheetPageId.TRANSFER -> TransferPage(a)
                 SheetPageId.SOUND_LAB -> SoundLabSheetPage(a)
                 SheetPageId.MIDI_FILES -> MidiFileSheetPage(a)
-                SheetPageId.SETTINGS -> SettingsPage(a)
+                SheetPageId.SETTINGS -> SettingsPage(a, onOpenStressBenchmark)
                 SheetPageId.INSTALL -> a.fm1.installPage?.invoke { a.page = SheetPageId.SETTINGS }
                     ?: LaterPage("Install RemoteFM1", "Settings", "Installing RemoteFM1 on the FM-1 comes with milestone A7.") { a.page = SheetPageId.SETTINGS }
                 SheetPageId.CART -> a.fm1.cartPage?.invoke { a.page = if (a.cartBackTitle == "Firmware") SheetPageId.FIRMWARE else SheetPageId.SETTINGS }
@@ -170,22 +174,11 @@ private fun date(ms: Long): String = DateFormat.getDateTimeInstance(DateFormat.M
 @Composable
 private fun MainSheet(a: AppUi) {
     val m = a.model
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val vocoderAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch { stageVocoderAudioUri(ctx, uri, a.ui, a.feed) }
-        }
-    }
     Column(Modifier.fillMaxSize()) {
         SheetHeader("Controls") { a.closeSheet() }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
-            SheetSectionTitle(a.current?.let { "${it.name} ${it.version}" } ?: "Firmware", top = 18)
-            DataRows(a, from = null)
-            SheetList(Modifier.padding(top = 12.dp)) {
-                SheetRow("Sound Lab", value = "MANUAL · Q1–Q4 · Scenes · DSP · AI", tag = "row-sound-lab") {
-                    a.page = SheetPageId.SOUND_LAB
-                }
+            SheetSectionTitle("Performance & Routing", top = 16)
+            SheetList {
                 val catalogCount = a.model.presetCatalog.presets.collectAsState().value.size
                 SheetRow("Preset & Surge Browser", value = "$catalogCount presets · 70 engines · .fxp", tag = "row-preset-browser") {
                     a.ui.presetBrowserPackExpanded = false
@@ -196,13 +189,6 @@ private fun MainSheet(a: AppUi) {
                     a.midiFileBack = null
                     a.page = SheetPageId.MIDI_FILES
                 }
-                SheetRow(
-                    "Vocoder Modulator (AUD FILE)",
-                    value = a.ui.vocoderDeck.fileName.ifBlank { "WAV · MP3 · FLAC · OGG" },
-                    tag = "row-vocoder-aud-file",
-                ) {
-                    vocoderAudioPicker.launch(arrayOf("audio/*", "audio/wav", "audio/x-wav", "audio/mpeg", "audio/flac", "audio/ogg"))
-                }
                 SheetRow("Audio output", value = AudioRoute.kindTitle(m.pickable, m.outputPick), divider = false, tag = "row-output-main") {
                     a.page = SheetPageId.AUDIO_OUTPUT
                 }
@@ -210,17 +196,20 @@ private fun MainSheet(a: AppUi) {
             SheetSectionTitle("View · or swipe sideways")
             ViewTiles(a.ui)
             SheetList(Modifier.padding(top = 12.dp)) {
-                SheetToggle("Firmware's button names", a.buttonNames, tag = "toggle-names") { a.useButtonNames(it) }
                 SheetRow("Display tone", value = a.ui.displayTone.displayLabel, divider = false, tag = "row-display-tone") {
                     a.page = SheetPageId.SETTINGS
                 }
             }
             SheetSectionTitle("Theme")
             ThemeSwatches(a.themes) { a.ui.editorOpen = true }
-            SheetSectionTitle("Background")
-            com.quixotic7.remotefm1.ui.sheet.SkinSettings(a.skins, a.pickBackground?.let { p -> { a.skinFailed = false; p() } }, a.skinFailed)
-            SheetList(Modifier.padding(top = 20.dp)) {
-                SheetRow("Firmware", value = a.current?.name ?: "FrankenLucca", badge = 0, tag = "row-firmware") { a.page = SheetPageId.FIRMWARE }
+            SheetSectionTitle("Configuration", top = 18)
+            SheetList {
+                SheetRow(
+                    "Firmware Configuration",
+                    value = a.current?.let { "${it.name} ${it.version}" } ?: "FrankenLucca",
+                    badge = 0,
+                    tag = "row-firmware",
+                ) { a.page = SheetPageId.FIRMWARE }
                 SheetRow("MIDI & audio", tag = "row-midi") { a.page = SheetPageId.MIDI }
                 SheetRow("Settings", divider = false, tag = "row-settings") { a.page = SheetPageId.SETTINGS }
             }
@@ -269,14 +258,22 @@ private fun FirmwarePage(a: AppUi) {
         }
     }
     val all = a.firmware.entries
-    val imported = all.filter { it.imported }
     val c = a.current
-    SheetPage(c?.name ?: "Firmware", back = { a.page = null }) {
+    SheetPage("Firmware Configuration", back = { a.page = null }) {
         androidx.compose.runtime.SideEffect { Recompositions.firmwarePage++ }
         if (c != null) {
             FirmwareInfoCard(a, c)
             SheetNote("${c.version}${if (c.imported) " · imported" else ""}${if (a.running) " · running" else ""}")
             PerfNote(a)                                         // (E: PerfGuard, a firmware too heavy here)
+        }
+        SheetSectionTitle("Workstation & Panel", top = 12)
+        SheetList {
+            SheetRow("Sound Lab", value = "MANUAL · Q1–Q4 · Scenes · DSP · AI", tag = "row-sound-lab") {
+                a.page = SheetPageId.SOUND_LAB
+            }
+            SheetToggle("Firmware's button names", a.buttonNames, divider = false, tag = "toggle-names") { a.useButtonNames(it) }
+        }
+        if (c != null) {
             AudioInputSection(a, c)                             // (E: ain1, iOS c47ac4f)
             SheetList(Modifier.padding(top = 10.dp)) {
                 SheetRow(
@@ -307,7 +304,8 @@ private fun FirmwarePage(a: AppUi) {
             SheetRow("About this firmware", enabled = c != null, tag = "row-about") { a.page = SheetPageId.ABOUT }
             SheetRow("Restart the firmware", divider = false, chevron = false, enabled = c != null, tag = "row-restart") { m.restartFirmware() }
         }
-        Box(Modifier.padding(top = 12.dp)) { Column { DataRows(a, from = SheetPageId.FIRMWARE) } }
+        SheetSectionTitle("States, Backups & Reset", top = 12)
+        DataRows(a, from = SheetPageId.FIRMWARE)
         // (a Fantasy CFW that reads files) its RemoteFM1 folder
         c?.let { a.firmware.fantasy(it) }?.takeIf { it.virtual && it.usesFolder }?.let { FantasyFolderSection(a, it) }
         // Native ARM64 bundle: companion Data Packs load from Documents/felucca_unleashed/
@@ -331,7 +329,7 @@ private fun FirmwarePage(a: AppUi) {
             }
         }
         SheetNote(
-            "FrankenLucca Studio 2.1.0 runs the native ARM64 multi-core float32 Wave 3 engine directly. " +
+            "FrankenLucca Studio ${BuildConfig.VERSION_NAME} runs the native ARM64 multi-core float32 Wave 3 engine directly. " +
                 "Companion packs (felucca_unleashed-surge_data_pack.zip and felucca_unleashed-soundfont_pack.zip) " +
                 "and .mid files load automatically from Documents/felucca_unleashed/."
         )
@@ -448,7 +446,7 @@ private fun AboutPage(a: AppUi) {
 
 // ---------------------------------------------------------------- States, Safety copies
 
-private val SheetPageId?.backTitle get() = if (this == null) "Controls" else "Firmware"
+private val SheetPageId?.backTitle get() = if (this == null) "Controls" else "Firmware Configuration"
 
 @Composable
 private fun StatesPage(a: AppUi) {
@@ -634,21 +632,17 @@ private fun MidiAudioPage(a: AppUi) {
                 midi.update(ms.copy(audioSharingExclusive = idx == 0))
             }
             SheetStepper(
-                "Buffer bursts",
+                "Audio Buffer (Latency vs Stability)",
                 ms.audioBufferBursts,
                 2..6,
-                text = { "$it bursts" },
+                text = { "$it bursts (~${it * 4} ms)" },
                 divider = false,
             ) { bursts ->
                 midi.update(ms.copy(audioBufferBursts = bursts))
             }
         }
         LiveAudioLines(m)
-        SheetNote("Exclusive opens direct AAudio MMAP for lowest jitter (recommended). Switch to Shared if another app shares audio, or raise Buffer bursts (3–6) on older tablets to eliminate clicks.")
-        SheetList(Modifier.padding(top = 12.dp)) {
-            SheetToggle("Sound through USB devices (experimental)", m.usbAudio, divider = false, tag = "toggle-usbaudio") { m.useUsbAudio(it) }
-        }
-        SheetNote(AudioRoute.USB_WARNING, if (m.usbAudio) Palette.orange else Palette.sheetMuted)
+        SheetNote("Exclusive opens direct AAudio MMAP for lowest jitter (recommended). Audio Buffer controls latency vs stability (~8 ms at 2 bursts up to ~24 ms at 6 bursts); raise to 3–6 on older tablets to eliminate clicks. Switch to Shared if another app shares audio.")
 
         SheetSectionTitle("Microphone (Vocoder input)")
         val micEnabled = ain.isOn(fid) && ain.granted
@@ -826,14 +820,23 @@ private fun AudioOutputPage(a: AppUi) {
             }
         }
         if (m.soundOn) Live { SheetNote("Playing on ${AudioRoute.name(m.outputList, m.playingOn)}.") }
-        if (m.usbAudio && m.outputList.any { it.usb }) SheetNote(AudioRoute.USB_WARNING, Palette.orange)
+        SheetSectionTitle("USB Audio", top = 14)
+        SheetList {
+            SheetToggle("Allow USB Audio Routing", m.usbAudio, tag = "toggle-usbaudio") { m.useUsbAudio(it) }
+            SheetToggle("USB Audio Safe Mode", m.usbSafeMode, divider = false, tag = "toggle-usbsafe") { m.useUsbSafeMode(it) }
+        }
+        SheetNote(
+            "USB headphones, USB-C DACs, and USB speakers route automatically through Android system audio. " +
+                "Turn on USB Audio Safe Mode (Shared mixer, MMAP off) only if a specific USB interface crackles or stalls, or when bridging an FM-1 USB interface.",
+            if (m.usbSafeMode) Palette.orange else Palette.sheetMuted,
+        )
     }
 }
 
 // ---------------------------------------------------------------- Settings
 
 @Composable
-private fun SettingsPage(a: AppUi) {
+private fun SettingsPage(a: AppUi, onOpenStressBenchmark: (() -> Unit)? = null) {
     val d = a.data
     val midi = a.model.midi
     val ms = midi.settings
@@ -845,6 +848,7 @@ private fun SettingsPage(a: AppUi) {
     remember(prefs, isTablet) { KeybedSettingsStore.ensureLoaded(prefs, isTablet = isTablet) }
     remember(prefs) { KeybedThemeStore.ensureLoaded(prefs) }
     remember(prefs) { SupportPrefsStore.ensureLoaded(prefs) }
+    var confirmResetStudio by remember { mutableStateOf(false) }
     SheetPage("Settings", back = { a.page = null }) {
         BackgroundSection(a)
         SheetSectionTitle("Display")
@@ -923,9 +927,20 @@ private fun SettingsPage(a: AppUi) {
         SheetSectionTitle("Diagnostics")
         SheetList {
             SheetRow("Diagnostics", tag = "row-diagnostics") { a.overlay = Overlay.DIAGNOSTICS }
+            SheetRow(
+                "Stress Benchmark",
+                value = "32-voice Oboe DSP & SysEx audit",
+                tag = "row-stress-benchmark",
+            ) {
+                if (onOpenStressBenchmark != null) {
+                    onOpenStressBenchmark()
+                } else {
+                    a.overlay = Overlay.DIAGNOSTICS
+                }
+            }
             TabletStressBenchmarkRow(a)
         }
-        SheetNote("Diagnostics has the link, the core, the unit's HELLO_R, the test pattern mode, and the live Oboe Tablet Stress Benchmark.")
+        SheetNote("Diagnostics has the link, the core, the unit's HELLO_R, the test pattern mode, and the live Oboe Stress Benchmark.")
         SheetSectionTitle("Your data")
         SheetList {
             SheetRow(if (d.backingUp) "Backing up…" else "Back up everything", chevron = false) { if (!d.backingUp) d.backUp() }
@@ -942,7 +957,54 @@ private fun SettingsPage(a: AppUi) {
         if (d.sendTransfer != null) SheetNote("Send to another device makes one file with every state, each firmware's current " +
             "memory and the firmware files they need. Send it or save it, then open it on the other device (Android, iPhone " +
             "or iPad): everything is added there, and its current memory loads with one tap.")
+        SheetSectionTitle("Studio Preferences")
+        SheetList {
+            SheetRow("Reset Studio Settings…", divider = false, chevron = false, tag = "row-reset-studio") {
+                confirmResetStudio = true
+            }
+        }
+        SheetNote("Restores Android Studio settings (audio routing, display scale & tone, keybed layout, MIDI profile, and learned MIDI map) without deleting States/, RemoteFM1/, or Companion Data Packs.")
         SupportAndCommunitySection(prefs = prefs)
+    }
+    if (confirmResetStudio) {
+        AlertDialog(
+            onDismissRequest = { confirmResetStudio = false },
+            title = { Text("Reset Studio Settings?") },
+            text = {
+                Text(
+                    "Restores all Android Studio preferences (Audio routing & buffer, Display scale & tone, Keybed layout, " +
+                        "Knob touch settings, MIDI controller profile, and Universal MIDI Learn map) to defaults. " +
+                        "Your States/, Safety copies, Backups, RemoteFM1/, and Companion Data Packs are NOT deleted."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmResetStudio = false
+                    a.model.resetStudioSettings()
+                    val defaultScale = DisplayScale.entries.firstOrNull { it.label.startsWith("1.5") } ?: DisplayScale.entries.first()
+                    DisplayScaleStore.select(prefs, defaultScale)
+                    DisplayToneStore.reload(prefs)
+                    KeybedSettingsStore.selectMode(prefs, HostKeybedMode.COMPACT_TEST)
+                    KeybedSettingsStore.setZoom(prefs, if (isTablet) KeybedZoomPrefs.DEFAULT_TABLET else KeybedZoomPrefs.MIN)
+                    KeybedSettingsStore.setAlwaysShowRibbon(prefs, false)
+                    KeybedThemeStore.select(prefs, KeybedTheme.of(null))
+                    a.useButtonNames(true)
+                    a.useStepNumbers(false)
+                    a.feed.updateTouchMode(TouchMode.RELATIVE)
+                    a.feed.updateExpressiveVelocity(true)
+                    a.feed.updateVelocityCurve(VelocityCurve.LINEAR)
+                    a.feed.knobPrecision = KnobPrecision.NORMAL
+                    a.feed.toast.show("Studio settings restored to defaults", ToastCenter.Tone.NEUTRAL, 2.4)
+                }) {
+                    Text("Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetStudio = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 
@@ -954,7 +1016,7 @@ private fun BackgroundSection(a: AppUi) {
     val now = b.policy
     SheetSectionTitle("When you leave the app", top = 12)
     SheetList {
-        for (mode in com.quixotic7.remotefm1.BackgroundMode.entries) {
+        for (mode in com.quixotic7.remotefm1.BackgroundMode.entries.filter { it.userSelectable }) {
             SheetRow(mode.title, chevron = false, check = mode == now.mode, tag = "bg-${mode.raw}") { b.use(now.copy(mode = mode)) }
         }
         SheetToggle("Stop after 10 quiet minutes", now.idleStop, divider = false, tag = "toggle-idlestop") { b.use(now.copy(idleStop = it)) }

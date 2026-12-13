@@ -23,8 +23,12 @@ fun noteOff(n: Int, ch: Int = 1) = byteArrayOf((0x80 or (ch - 1)).toByte(), n.to
 
 class MidiMapTest {
     @Test fun targets() {
-        assertEquals(22, MidiTarget.all.size)
-        assertEquals(listOf("SELECT", "ALGORITHM", "PRESETS", "KN1", "KN2", "KN3", "KN4"), MidiTarget.all.filter { it.isEncoder }.map { it.id })
+        assertEquals(22, MidiTarget.allNative.size)
+        assertTrue(MidiTarget.all.size > MidiTarget.allNative.size)
+        assertEquals(listOf("SELECT", "ALGORITHM", "PRESETS", "KN1", "KN2", "KN3", "KN4"), MidiTarget.allNative.filter { it.isEncoder }.map { it.id })
+        assertTrue(MidiTarget.named("K5")?.takesMode == true)
+        assertTrue(MidiTarget.named("M1")?.takesMode == true)
+        assertEquals(false, MidiTarget.named("PANIC")?.isNative)
         assertEquals(PanelKnob.K1, MidiTarget.named("KN1")?.encoder)
         assertEquals(PanelLabel.HOME, MidiTarget.named("HOME")?.button)
         assertEquals(PanelLabel.OCT_UP, MidiTarget.named("OCT+")?.button)

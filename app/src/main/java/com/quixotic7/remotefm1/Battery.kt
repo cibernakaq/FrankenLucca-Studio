@@ -21,9 +21,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-enum class BackgroundMode(val raw: String, val title: String, val detail: String) {
+enum class BackgroundMode(
+    val raw: String,
+    val title: String,
+    val detail: String,
+    val userSelectable: Boolean = true,
+) {
     ALWAYS("always", "Keep playing", "The firmware keeps playing with the screen locked. This uses the battery."),
-    WITH_FM1("withFM1", "Only with an FM-1 connected", "It keeps playing while an FM-1 is connected, and stops when none is."),
+    WITH_FM1(
+        "withFM1",
+        "Only with an FM-1 connected",
+        "It keeps playing while an FM-1 is connected, and stops when none is.",
+        userSelectable = false,
+    ),
     NEVER("never", "Stop playing", "It stops when you leave the app or lock the screen.");
 
     companion object {
@@ -54,8 +64,11 @@ data class BackgroundPolicy(val mode: BackgroundMode = BackgroundMode.ALWAYS, va
         const val MODE_KEY = "rfm1.background"
         const val IDLE_KEY = "rfm1.idleStop"
 
-        fun load(p: SharedPreferences) =
-            BackgroundPolicy(BackgroundMode.of(p.getString(MODE_KEY, null)) ?: BackgroundMode.ALWAYS, p.getBoolean(IDLE_KEY, true))
+        fun load(p: SharedPreferences): BackgroundPolicy {
+            val loaded = BackgroundMode.of(p.getString(MODE_KEY, null)) ?: BackgroundMode.ALWAYS
+            val migrated = if (loaded == BackgroundMode.WITH_FM1) BackgroundMode.ALWAYS else loaded
+            return BackgroundPolicy(migrated, p.getBoolean(IDLE_KEY, true))
+        }
     }
 }
 

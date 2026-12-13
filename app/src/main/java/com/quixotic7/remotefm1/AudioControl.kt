@@ -29,6 +29,9 @@ interface StreamBackend {
     fun open(out: AudioOut, forbidden: IntArray): Opened
     /** stream open with Oboe sharing mode and target buffer bursts (`2..6`); defaults to [open] for test fakes */
     fun open(out: AudioOut, forbidden: IntArray, exclusive: Boolean, bufferBursts: Int): Opened = open(out, forbidden)
+    /** stream open with optional USB safe compatibility mode (Shared, no MMAP). */
+    fun open(out: AudioOut, forbidden: IntArray, exclusive: Boolean, bufferBursts: Int, usbSafe: Boolean = false): Opened =
+        open(out, forbidden, exclusive, bufferBursts)
     /** started (it plays silence until [activate]); null or the error */
     fun start(handle: Long): String?
     /** the stream that renders the engine from now on */
@@ -53,6 +56,7 @@ data class AudioWant(
     val retry: Int = 0,                                  // bumped when the user turns the sound on: failures forgotten
     val exclusive: Boolean = true,
     val bufferBursts: Int = 2,
+    val usbSafe: Boolean = false,
 )
 
 sealed class AudioState {
@@ -298,11 +302,20 @@ class AudioControl(
             var h = 0L
             var err: String?
             try {
-                val o = backend.open(out, forbidden, w.exclusive, w.bufferBursts)
+                var o = backend.open(out, forbidden, w.exclusive, w.bufferBursts, w.usbSafe)
                 err = o.error
                 if (err == null) {
                     err = backend.start(o.handle)
                     if (err != null) backend.close(o.handle) else h = o.handle
+                }
+                if (err != null && out.usb && !w.usbSafe) {
+                    // Fallback to USB Safe Mode (Shared, MMAP off) if low-latency USB open/start failed
+                    o = backend.open(out, forbidden, exclusive = false, bufferBursts = w.bufferBursts, usbSafe = true)
+                    err = o.error
+                    if (err == null) {
+                        err = backend.start(o.handle)
+                        if (err != null) backend.close(o.handle) else h = o.handle
+                    }
                 }
             } catch (e: Throwable) {
                 err = e.toString()

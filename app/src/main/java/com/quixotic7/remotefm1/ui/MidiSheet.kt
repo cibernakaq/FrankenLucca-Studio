@@ -110,15 +110,15 @@ fun SheetStatus(text: String, dot: Color, pulsing: Boolean = false, color: Color
     }
 }
 
-/** Keys from MIDI (a row that opens the page) and whether those notes reach the firmware too (dimmed when Off) */
+/** Keys from MIDI (a row that opens the page) */
 @Composable
-fun ColumnScope.KeyChannelRows(channel: KeyChannel, toFirmware: Boolean, setToFirmware: (Boolean) -> Unit, open: () -> Unit) {
+fun ColumnScope.KeyChannelRows(
+    channel: KeyChannel,
+    @Suppress("UNUSED_PARAMETER") toFirmware: Boolean,
+    @Suppress("UNUSED_PARAMETER") setToFirmware: (Boolean) -> Unit,
+    open: () -> Unit,
+) {
     SheetRow("Keys from MIDI", value = channel.label, tag = "row-keychannel", action = open)
-    Box(Modifier.alpha(if (channel == KeyChannel.Off) 0.45f else 1f)) {
-        SheetToggle("...and reach the firmware's MIDI in", toFirmware, tag = "toggle-keystofirmware") {
-            if (channel != KeyChannel.Off) setToFirmware(it)
-        }
-    }
 }
 
 /** the Keys from MIDI page's content: Any, Channel 1–16, Off, the current one checked */
@@ -186,33 +186,31 @@ fun LaunchkeyDawSyncCard(midi: AppMidi, top: Int = 12) {
     )
 }
 
-/** Knobs from MIDI: Learn, Use learned knobs, Knob speed, the mappings, Clear all */
+/** Universal MIDI Learn: Learn, Use learned controls, Knob speed, the mappings, Clear all */
 @Composable
 fun MidiMapSection(store: MidiMapStore, useMap: Boolean?, setUseMap: (Boolean) -> Unit, names: ButtonNames,
                    pickMode: (String) -> Unit, learn: () -> Unit, top: Int = 20) {
-    AppModel.peek()?.midi?.let { LaunchkeyDawSyncCard(it) }
     store.gen
     val maps = store.mappings
     var confirming by remember { mutableStateOf(false) }
     if (maps.isEmpty()) confirming = false
-    SheetSectionTitle("Knobs from MIDI", top = top)
+    SheetSectionTitle("Universal MIDI Learn", top = top)
     SheetList {
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).divider(true).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("MIDI learn", style = ui(15, 600))
-                Text(if (maps.isEmpty()) "Your controller's knobs, pots and buttons on the panel" else "${maps.size} learned",
+                Text(if (maps.isEmpty()) "Map knobs, K5–K8, macros M1–M8, strips, pads & buttons" else "${maps.size} learned",
                      style = ui(12, 400, Palette.sheetMuted2))
             }
             SheetButton("Learn", accent = true, tag = "button-learn", action = learn)
         }
-        if (useMap != null) SheetToggle("Use learned knobs", useMap, tag = "toggle-usemap", set = setUseMap)
+        if (useMap != null) SheetToggle("Use learned controls", useMap, tag = "toggle-usemap", set = setUseMap)
         SheetSegmented("Knob speed", listOf("½×", "1×", "2×"), MidiMap.SPEEDS.indexOf(store.speed).takeIf { it >= 0 } ?: 1,
                        divider = false, tag = "speed") { store.setSpeed(MidiMap.SPEEDS[it]) }
     }
-    SheetNote("Tap Learn, then a knob or button on the panel, then move a control on your MIDI device. Knob speed: " +
-              "detents per CC step, for learned knobs." + if (useMap == null) "" else " Use learned knobs off: the " +
-              "mappings are kept but do nothing, and their messages go on to the keys and the firmware. Learn still works.")
+    SheetNote("Controllers (including Launchkey MK4) run in Class-Compliant MIDI mode so every free knob, fader, pad, " +
+              "and button can be learned. Tap Learn, tap any control, then move your MIDI hardware.")
     if (maps.isNotEmpty()) {
         SheetList(Modifier.padding(top = 12.dp).testTag("mappings")) {
             maps.forEachIndexed { i, m -> MappingRow(store, m, names, i < maps.size - 1, pickMode) }

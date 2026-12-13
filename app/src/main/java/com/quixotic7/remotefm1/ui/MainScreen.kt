@@ -131,7 +131,15 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
         if (!ui.sheetOpen && !ui.editorOpen && a.overlay == null) EditorEdgeSwipe(a)
         // (F, iOS 836a983) the firmware sidebar: a swipe in from the left edge
         if (!ui.sheetOpen && !ui.editorOpen && !a.feed.learn.active && a.overlay == null) FirmwareSidebar(a)
-        PullDownSheet(ui.sheetOpen, { a.closeSheet() }) { SheetContent(a) }
+        PullDownSheet(ui.sheetOpen, { a.closeSheet() }) {
+            SheetContent(
+                a = a,
+                onOpenStressBenchmark = {
+                    a.closeSheet()
+                    a.overlay = Overlay.STRESS_BENCHMARK
+                },
+            )
+        }
         UpdateNoticeHost(a)                         // (F, iOS a67b1cf) the launch notice
         InstallProgressCover(a.appFm1.installer)
         AnimatedVisibility(ui.editorOpen, enter = slideInVertically(tween(300)) { it }, exit = slideOutVertically(tween(300)) { it }) {
@@ -153,6 +161,10 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
                 when (a.overlay) {
                     Overlay.DIAGNOSTICS -> pages.DiagnosticsPage()
                     Overlay.BLUETOOTH -> pages.BluetoothPage()
+                    Overlay.STRESS_BENCHMARK -> StressBenchmarkScreen(
+                        model = a.model,
+                        onDone = { a.overlay = null },
+                    )
                     Overlay.MANAGER, Overlay.READER, null -> {}
                 }
             }

@@ -343,6 +343,8 @@ int rfme_test_core_threads(void);
 int rfme_test_realtime(double period_s);
 // loads a core that echoes its MIDI in to its MIDI out and plays silence (RFMEchoCore.cpp; rfme_boot next); 1: done
 int rfme_test_load_echo(rfme_t *e);
+// runs the native core's 3-tier DSP stress benchmark (0=Quick, 1=Detailed, 2=Maximum) into json_out; 1: ok
+int rfme_stress_bench_run(rfme_t *e, int tier, char *json_out, int max_len);
 
 #ifdef __cplusplus
 }

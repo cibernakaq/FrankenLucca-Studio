@@ -84,6 +84,9 @@ public:
         mcBigCoresFn_ = reinterpret_cast<int32_t (*)(void)>(s->symbol("fm1core_mc_big_cores"));
         mcBigPinnedFn_ = reinterpret_cast<int32_t (*)(void)>(s->symbol("fm1core_mc_big_pinned"));
         mcAdpfFn_ = reinterpret_cast<int32_t (*)(void)>(s->symbol("fm1core_mc_adpf_active"));
+        stressBenchFn_ = reinterpret_cast<int32_t (*)(int32_t, char *, int32_t)>(s->symbol("rfm1_stress_bench_run"));
+        if (!stressBenchFn_)
+            stressBenchFn_ = reinterpret_cast<int32_t (*)(int32_t, char *, int32_t)>(s->symbol("fl_stress_bench_run"));
         d_.id = str(c_->id);
         d_.name = str(c_->name);
         d_.version = str(c_->version);
@@ -329,6 +332,10 @@ public:
         b[n - 1] = 0;
         return true;
     }
+    bool stress_bench_run(int tier, char *json_out, int max_len) override
+    {
+        return stressBenchFn_ && json_out && max_len > 0 && stressBenchFn_((int32_t)tier, json_out, (int32_t)max_len) != 0;
+    }
 
 private:
     struct FsSlot {
@@ -512,6 +519,7 @@ private:
     int32_t (*mcBigCoresFn_)(void) = nullptr;
     int32_t (*mcBigPinnedFn_)(void) = nullptr;
     int32_t (*mcAdpfFn_)(void) = nullptr;
+    int32_t (*stressBenchFn_)(int32_t, char *, int32_t) = nullptr;
     bool hasFb1_ = false;
     uint16_t fbMaxW_ = 0, fbMaxH_ = 0;
     AudioIn *audioIn_ = nullptr;
@@ -582,6 +590,10 @@ public:
     bool param_desc(uint32_t i, ParamDesc *o) override { return in_->param_desc(i, o); }
     int32_t param_target(uint32_t i) override { return in_->param_target(i); }
     bool param_text(uint32_t i, int32_t v, char *b, uint32_t n) override { return in_->param_text(i, v, b, n); }
+    bool stress_bench_run(int tier, char *json_out, int max_len) override
+    {
+        return in_->stress_bench_run(tier, json_out, max_len);
+    }
 
 private:
     std::unique_ptr<CoreBackend> in_;

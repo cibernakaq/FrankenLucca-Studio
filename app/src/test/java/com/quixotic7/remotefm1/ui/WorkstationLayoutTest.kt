@@ -520,7 +520,7 @@ class WorkstationLayoutTest {
         // #62 FAUNA registered
         val fauna = frankenLuccaEngineById(62)
         assertEquals("FAUNA", fauna?.name)
-        assertEquals("Mutable & Physical", fauna?.family)
+        assertEquals("Bio-Acoustic, Organic & Percussion", fauna?.family)
 
         // Wave Lines -> 256-sample interpolation & chunk streaming
         val ramp = FloatArray(32) { i -> -1f + 2f * i / 31f }

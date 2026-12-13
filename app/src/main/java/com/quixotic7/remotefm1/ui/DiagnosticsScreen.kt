@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -92,8 +94,8 @@ class Pages(val model: AppModel, val done: () -> Unit, val bluetooth: () -> Unit
             }
             ModeControls()
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Preview(300)
+                Column(Modifier.weight(1f, fill = false).widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Preview()
                     PanelCard()
                     MidiCard()
                     LaunchkeyLiveTraceCard()
@@ -456,16 +458,29 @@ class Pages(val model: AppModel, val done: () -> Unit, val bluetooth: () -> Unit
     }
 
     @Composable
-    internal fun Preview(size: Int) {
+    internal fun Preview(@Suppress("UNUSED_PARAMETER") size: Int = 360) {
         DisposableEffect(Unit) {
             model.previewWanted = true
             onDispose { model.previewWanted = false }
         }
         val frame = model.previewFrame.intValue
-        Box(Modifier.size(size.dp).clip(RoundedCornerShape(6.dp)).background(DebugTheme.card)) {
+        val pw = model.previewWidth.coerceAtLeast(1)
+        val ph = model.previewHeight.coerceAtLeast(1)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(4f / 3f)
+                .clip(RoundedCornerShape(6.dp))
+                .background(DebugTheme.card),
+        ) {
             if (frame != 0) {
-                Image(model.preview.asImageBitmap().also { frame }, contentDescription = "the screen being sent to the FM-1",
-                      modifier = Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
+                Image(
+                    model.preview.asImageBitmap().also { frame },
+                    contentDescription = "the screen being sent to the FM-1 ($pw×$ph)",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                    filterQuality = FilterQuality.None,
+                )
             }
         }
     }

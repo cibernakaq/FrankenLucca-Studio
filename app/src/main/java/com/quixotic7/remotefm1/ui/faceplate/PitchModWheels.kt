@@ -6,6 +6,7 @@ package com.quixotic7.remotefm1.ui.faceplate
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -26,8 +27,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -139,6 +140,7 @@ fun PitchModWheelsContent(
     scale: Float,
     feed: PanelFeed? = null,
     modifier: Modifier = Modifier,
+    ui: FaceplateUi? = LocalFaceplateUi.current,
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -151,9 +153,29 @@ fun PitchModWheelsContent(
     var pitchDragging by remember { mutableStateOf(false) }
     var lastSentPitch by remember { mutableIntStateOf(PitchModSpec.PITCH_CENTER) }
 
-    var modNorm by remember { mutableFloatStateOf(0f) }
+    val modAnim = remember { Animatable(0f) }
     var modDragging by remember { mutableStateOf(false) }
     var lastSentMod by remember { mutableIntStateOf(0) }
+
+    val extPitchNorm = ui?.externalPitchNorm
+    LaunchedEffect(extPitchNorm, pitchDragging) {
+        if (extPitchNorm != null && !pitchDragging) {
+            pitchAnim.animateTo(
+                targetValue = extPitchNorm.coerceIn(0f, 1f),
+                animationSpec = tween(durationMillis = 60),
+            )
+        }
+    }
+
+    val extModNorm = ui?.externalModNorm
+    LaunchedEffect(extModNorm, modDragging) {
+        if (extModNorm != null && !modDragging) {
+            modAnim.animateTo(
+                targetValue = extModNorm.coerceIn(0f, 1f),
+                animationSpec = tween(durationMillis = 60),
+            )
+        }
+    }
 
     fun sendPitchIfChanged(v14: Int) {
         val clamped = v14.coerceIn(PitchModSpec.PITCH_MIN, PitchModSpec.PITCH_MAX)
@@ -276,7 +298,7 @@ fun PitchModWheelsContent(
             }
 
             // Modulation wheel (latched CC#1 0..127)
-            val mod7 = PitchModSpec.normalizedToMod7(modNorm)
+            val mod7 = PitchModSpec.normalizedToMod7(modAnim.value)
             Box(
                 Modifier
                     .weight(1f)
@@ -291,7 +313,7 @@ fun PitchModWheelsContent(
                             val capPad = min(size.height * 0.14f, max(8f, size.width * 0.42f))
                             try {
                                 val initNorm = PitchModSpec.yToNormalized(down.position.y, size.height.toFloat(), capPad)
-                                modNorm = initNorm
+                                scope.launch { modAnim.snapTo(initNorm) }
                                 sendModIfChanged(PitchModSpec.normalizedToMod7(initNorm))
                                 while (true) {
                                     val ev = awaitPointerEvent(PointerEventPass.Main)
@@ -300,7 +322,7 @@ fun PitchModWheelsContent(
                                     c.consume()
                                     val n = PitchModSpec.yToNormalized(c.position.y, size.height.toFloat(), capPad)
                                     val next7 = PitchModSpec.normalizedToMod7(n)
-                                    modNorm = n
+                                    scope.launch { modAnim.snapTo(n) }
                                     if (next7 != lastSentMod && (next7 == 0 || next7 == 64 || next7 == 127)) {
                                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                     }
@@ -316,7 +338,7 @@ fun PitchModWheelsContent(
                 Canvas(Modifier.fillMaxSize()) {
                     drawWheelSlot(
                         theme = theme,
-                        norm = modNorm,
+                        norm = modAnim.value,
                         bipolar = false,
                         active = modDragging || mod7 > 0,
                     )

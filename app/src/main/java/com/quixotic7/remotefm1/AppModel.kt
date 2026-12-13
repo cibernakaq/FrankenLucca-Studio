@@ -173,8 +173,11 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     /** what the audio-control thread reports: Opening…, Playing on X, Busy, Failed */
     var audioState by mutableStateOf<AudioState>(AudioState.Off)
         private set
-    /** Settings › Sound through USB devices (experimental): USB outputs listed in the picker (off by default) */
-    var usbAudio by mutableStateOf(false)
+    /** Allow standard USB audio outputs (headsets, speakers, DACs); on by default for native system routing. */
+    var usbAudio by mutableStateOf(true)
+        private set
+    /** Compatibility fallback (Shared mixer, MMAP off) for problematic USB audio interfaces or FM-1 USB audio. */
+    var usbSafeMode by mutableStateOf(false)
         private set
     private var audioRetry = 0
     /** the selection asked for (a launch extra or the saved one) is not in this build: what was taken instead */
@@ -187,14 +190,22 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     val previewFrame = mutableIntStateOf(0)                          // moves when [preview] changed
     /** (A3) Diagnostics shows [preview]: copied only while it does (the faceplate reads the engine itself) */
     var previewWanted = false
-    val preview: Bitmap = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
+    var previewWidth by mutableIntStateOf(RfmEngine.FB1_MAX_W)
+        private set
+    var previewHeight by mutableIntStateOf(RfmEngine.FB1_MAX_H)
+        private set
+    var preview: Bitmap by mutableStateOf(Bitmap.createBitmap(RfmEngine.FB1_MAX_W, RfmEngine.FB1_MAX_H, Bitmap.Config.ARGB_8888))
+        private set
 
     val reconnect = ReconnectPolicy(prefs.getString(KEY_BLE, null))
     private var lastSeq = 0L
     private var linkSeq = 0
     private var coreSeq = 0
     private var searchingSince: Long? = null
-    private val rgba = ByteArray(240 * 240 * 4)
+    private val previewDims = IntArray(2) { if (it == 0) RfmEngine.FB1_MAX_W else RfmEngine.FB1_MAX_H }
+    private val previewRgbaBuf: ByteBuffer = ByteBuffer.allocateDirect(RfmEngine.FB1_MAX_W * RfmEngine.FB1_MAX_H * 4)
+        .order(java.nio.ByteOrder.nativeOrder())
+    private val linkRgba = ByteArray(240 * 240 * 4)
     @Volatile private var booted: String? = null
     var playingListener: ((Boolean, String) -> Unit)? = null
 
@@ -273,8 +284,9 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         fallbackNote = r?.note ?: ""
         saveSelection()
         outputList = outputs.list
-        outputPick = prefs.getString(KEY_OUTPUT, AudioRoute.AUTO)?.takeIf { it != AudioRoute.USB } ?: AudioRoute.AUTO
-        usbAudio = prefs.getBoolean(KEY_USB_AUDIO, false)
+        outputPick = prefs.getString(KEY_OUTPUT, AudioRoute.AUTO) ?: AudioRoute.AUTO
+        usbAudio = prefs.getBoolean(KEY_USB_AUDIO, true)
+        usbSafeMode = prefs.getBoolean(KEY_USB_SAFE, false)
         enableVirtual(options.virtual)                      // (listed to other apps only when asked for)
         RfmMidi.initContext(ctx)
         val src = if (options.source == "fm1" && BuildConfig.DEBUG) Source.FM1 else Source.TABLET
@@ -495,48 +507,107 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         pushAudio()
     }
 
-    /** Settings › Sound through USB devices (experimental); remembered. Off: USB outputs are not offered. */
+    /** Audio Output › Allow USB Audio Routing (on by default so USB-C headphones & USB speakers work automatically). */
     fun useUsbAudio(on: Boolean) {
-        Log.i(TAG, "user: sound through USB devices ${if (on) "on" else "off"}")
+        Log.i(TAG, "user: allow USB audio routing ${if (on) "on" else "off"}")
         usbAudio = on
         prefs.edit().putBoolean(KEY_USB_AUDIO, on).apply()
         if (!on && outputPick == AudioRoute.USB) outputPick = AudioRoute.AUTO
         pushAudio()
     }
 
-    /** the outputs the picker offers: USB ones only with the experimental setting on */
+    /** Audio Output › USB Audio Safe Mode (Shared mixer, MMAP off fallback for problematic USB interfaces / FM-1). */
+    fun useUsbSafeMode(on: Boolean) {
+        Log.i(TAG, "user: USB audio safe mode ${if (on) "on" else "off"}")
+        usbSafeMode = on
+        prefs.edit().putBoolean(KEY_USB_SAFE, on).apply()
+        pushAudio()
+    }
+
+    /** Restores Android Studio SharedPreferences (audio, display, keybed, MIDI, learned map) without deleting user data. */
+    fun resetStudioSettings() {
+        Log.i(TAG, "user: Reset Studio Settings")
+        prefs.edit()
+            .remove(KEY_OUTPUT)
+            .remove(KEY_USB_AUDIO)
+            .remove(KEY_USB_SAFE)
+            .remove(KEY_SOUND)
+            .remove(KEY_SOURCE)
+            .remove(KEY_MODE)
+            .remove(BackgroundPolicy.MODE_KEY)
+            .remove(BackgroundPolicy.IDLE_KEY)
+            .remove(com.quixotic7.remotefm1.midi.MidiSettings.PREFS_KEY)
+            .remove(AppMidi.PREF_CONTROLLER_PROFILE)
+            .remove(com.quixotic7.remotefm1.midi.ControllerInput.KEY)
+            .remove(com.quixotic7.remotefm1.ui.faceplate.DisplayScalePrefs.KEY)
+            .remove(com.quixotic7.remotefm1.ui.faceplate.DisplayTonePrefs.KEY_PRESET)
+            .remove(com.quixotic7.remotefm1.ui.faceplate.DisplayTonePrefs.KEY_SATURATION)
+            .remove(com.quixotic7.remotefm1.ui.faceplate.DisplayTonePrefs.KEY_BRIGHTNESS)
+            .remove(com.quixotic7.remotefm1.ui.faceplate.HostKeybedMode.PREF_KEY)
+            .remove(com.quixotic7.remotefm1.ui.faceplate.KeybedZoomPrefs.KEY)
+            .remove(com.quixotic7.remotefm1.ui.faceplate.KeybedSettingsStore.ALWAYS_SHOW_RIBBON_PREF_KEY)
+            .remove(com.quixotic7.remotefm1.ui.faceplate.KeybedTheme.PREF_KEY)
+            .remove(com.quixotic7.remotefm1.ui.faceplate.ScreenProtector.KEY)
+            .remove("rfm1.buttonNames")
+            .remove("rfm1.stepNumbers")
+            .remove("rfm1.view.phone")
+            .remove("rfm1.view.fm1")
+            .apply()
+        outputPick = AudioRoute.AUTO
+        usbAudio = true
+        usbSafeMode = false
+        battery.use(BackgroundPolicy())
+        midi.resetStudioSettings()
+        setSound(true, remember = true)
+        applyConcertMode(false)
+        pushAudio()
+        message = "Studio settings restored to defaults."
+    }
+
+    /** the outputs the picker offers: USB ones included when USB audio routing is allowed */
     val pickable: List<AudioOut> get() = if (usbAudio) outputList else outputList.filterNot { it.usb }
 
-    // the audio thread's notices: a USB output that played nothing (the Galaxy Tab A9+): Automatic again
+    // the audio thread's notices: an uncooperative USB output that stalled falls back cleanly to Automatic
     private fun audioNotice(what: String, out: AudioOut) {
         if (what == AudioControl.NOTICE_USB_FAILED) {
-            if (outputPick == AudioRoute.USB) outputPick = AudioRoute.AUTO
-            message = "Sound through USB didn't start on this tablet (${out.title}): back to Automatic."
+            if (out.isFm1Usb && outputPick == AudioRoute.USB) outputPick = AudioRoute.AUTO
+            message = "USB audio didn't start on ${out.title}: falling back to Automatic."
             pushAudio()
         }
     }
 
-    // what the audio-control thread should do now (never waits): the sound on in Core mode with a core booted, on the
-    // picked output, then Automatic's; never a USB output unless picked (and the setting on)
+    // what the audio-control thread should do now (never waits): defaults to native Android system routing (deviceId = 0)
+    // when Automatic is selected so USB-C headphones and USB speakers route with zero overhead.
     private fun pushAudio() {
         val list = outputs.list
         val ok = if (usbAudio) list else list.filterNot { it.usb }
         val pick = if (!usbAudio && outputPick == AudioRoute.USB) AudioRoute.AUTO else outputPick
-        val first = AudioRoute.choose(ok, pick)
         val auto = AudioRoute.choose(ok, AudioRoute.AUTO)
+        val first = if (pick == AudioRoute.AUTO && usbAudio && ok.isNotEmpty()) {
+            AudioOut(0, AudioRoute.kindTitle(ok, AudioRoute.AUTO), android.media.AudioDeviceInfo.TYPE_UNKNOWN)
+        } else {
+            AudioRoute.choose(ok, pick)
+        }
         val outs = listOfNotNull(first, auto?.takeIf { it.id != first?.id })
+        val fm1Connected = state is LinkState.Connected && midiEntries.any {
+            it.nativeId > 0 && it.desc.type == MidiDesc.TYPE_USB &&
+                it.desc.usbVid == Fm1Candidate.USB_VID && it.desc.usbPid == Fm1Candidate.USB_PID
+        }
         val ms = midi.settings
-        audio.want(AudioWant(mode == Mode.CORE && soundOn && booted != null && !suspended, outs, list, audioRetry,
-            exclusive = ms.audioSharingExclusive, bufferBursts = ms.audioBufferBursts))
+        audio.want(AudioWant(
+            on = mode == Mode.CORE && soundOn && booted != null && !suspended,
+            outs = outs,
+            all = list,
+            retry = audioRetry,
+            exclusive = ms.audioSharingExclusive,
+            bufferBursts = ms.audioBufferBursts,
+            usbSafe = usbSafeMode || fm1Connected,
+        ))
     }
 
     private fun outputsChanged(list: List<AudioOut>) {
         outputList = list
         routeChanges++
-        if (outputPick == AudioRoute.USB && list.none { it.usb }) {
-            outputPick = AudioRoute.AUTO                        // (the picked FM-1 went: never back to it by itself)
-            Log.i(TAG, "audio: the picked USB output went away; the pick is Automatic again")
-        }
         pushAudio()
     }
 
@@ -924,15 +995,33 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
             return
         }
         val seq: Int
+        val w: Int
+        val h: Int
         if (mode == Mode.CORE) {
-            seq = engine.preview(coreSeq, rgba)
+            previewRgbaBuf.clear()
+            seq = engine.previewEx(coreSeq, previewRgbaBuf, previewDims)
             if (seq != coreSeq) coreSeq = seq
+            w = previewDims[0].coerceIn(1, RfmEngine.FB1_MAX_W)
+            h = previewDims[1].coerceIn(1, RfmEngine.FB1_MAX_H)
         } else {
-            seq = link.preview(linkSeq, rgba)
+            seq = link.preview(linkSeq, linkRgba)
             if (seq != linkSeq) linkSeq = seq
+            w = 240
+            h = 240
+            if (seq != previewFrame.intValue && seq != 0) {
+                previewRgbaBuf.clear()
+                previewRgbaBuf.put(linkRgba)
+            }
         }
-        if (seq != previewFrame.intValue) {
-            preview.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
+        if (seq != previewFrame.intValue && seq != 0) {
+            if (w != previewWidth || h != previewHeight) {
+                preview = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                previewWidth = w
+                previewHeight = h
+            }
+            previewRgbaBuf.limit(w * h * 4)
+            previewRgbaBuf.rewind()
+            preview.copyPixelsFromBuffer(previewRgbaBuf)
             previewFrame.intValue = seq
         }
         if (source == Source.FM1) {
@@ -978,6 +1067,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         private const val KEY_BLE = "ble_address"
         private const val KEY_OUTPUT = "audio_output"
         private const val KEY_USB_AUDIO = "usb_audio"
+        private const val KEY_USB_SAFE = "usb_safe_mode"
         private const val KEY_SOUND = "sound"
         /** the cores' order in the picker (RemoteFM1IOS CorePlayer.order) */
         val ORDER = listOf("frankenlucca", "choralroot", "felucca", "melodee", "fizz", "saadet", "boardwalk", "loom")

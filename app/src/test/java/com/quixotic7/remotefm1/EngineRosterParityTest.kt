@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 RemoteFM1 contributors
+package com.quixotic7.remotefm1
+
+import com.quixotic7.remotefm1.preset.InMemoryFavoritesStore
+import com.quixotic7.remotefm1.preset.PresetCatalog
+import com.quixotic7.remotefm1.preset.PresetSysExReply
+import com.quixotic7.remotefm1.preset.WorkstationEngineFamily
+import com.quixotic7.remotefm1.ui.faceplate.DisplayTonePreset
+import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINES
+import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINE_FAMILIES
+import com.quixotic7.remotefm1.ui.faceplate.FaceplateLayout
+import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
+import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Verifies 100% engine ID/name/order parity across:
+ * 1) `FRANKENLUCCA_ENGINES` / `FRANKENLUCCA_ENGINE_FAMILIES` (`FaceplateState.kt`)
+ * 2) `packs/factory_catalog.json` & `PresetCatalog` (`PresetCatalog.kt`)
+ * 3) Firmware C source (`Felucca Unleashed/firmware/src/core.h` & `engines.c`, when present in workspace)
+ * Plus FaceplateUi roster cross-check, default Vivid LCD tone, flank bay rail visibility, and FAV SysEx encoding.
+ */
+class EngineRosterParityTest {
+
+    private fun packAssetFile(name: String): File {
+        val candidates = listOf(
+            File("src/main/assets/packs/$name"),
+            File("app/src/main/assets/packs/$name"),
+        )
+        return candidates.firstOrNull { it.isFile }
+            ?: error("Missing test asset packs/$name from cwd=${File("").absolutePath}")
+    }
+
+    private fun findFirmwareSrcDir(): File? {
+        var dir: File? = File("").absoluteFile
+        repeat(6) {
+            val base = dir ?: return@repeat
+            val candidates = listOf(
+                File(base, "Felucca Unleashed/firmware/src"),
+                File(base, "../Felucca Unleashed/firmware/src"),
+            )
+            val hit = candidates.firstOrNull {
+                File(it, "core.h").isFile && File(it, "engines.c").isFile
+            }
+            if (hit != null) return hit
+            dir = base.parentFile
+        }
+        return null
+    }
+
+    private fun parseFirmwareEngineOrder(fwSrc: File): Pair<Int, List<Int>> {
+        val coreH = File(fwSrc, "core.h").readText()
+        val engiMap = HashMap<String, Int>()
+        val defRegex = Regex("""#define\s+(ENGI_[A-Z0-9_]+)\s+(\d+)u?\b""")
+        for (m in defRegex.findAll(coreH)) {
+            engiMap[m.groupValues[1]] = m.groupValues[2].toInt()
+        }
+
+        val nengShown = Regex("""#define\s+NENG_SHOWN\s+\((\d+)u?\s*\+\s*FELUCCA_FM4\)""")
+            .find(coreH)?.groupValues?.get(1)?.toInt() ?: 55
+
+        val enginesC = File(fwSrc, "engines.c").readText()
+        val orderStart = enginesC.indexOf("ENGINE_ORDER[NENG_SHOWN]")
+        assertTrue("ENGINE_ORDER[NENG_SHOWN] found in engines.c", orderStart >= 0)
+        val afterDecl = enginesC.substring(orderStart)
+        val unleashedStart = afterDecl.indexOf("#if FELUCCA_UNLEASHED")
+        val elsePos = afterDecl.indexOf("#else", unleashedStart)
+        assertTrue("FELUCCA_UNLEASHED ENGINE_ORDER block found", unleashedStart >= 0 && elsePos > unleashedStart)
+
+        val blockLines = afterDecl.substring(unleashedStart, elsePos).lines()
+        val orderIds = ArrayList<Int>(72)
+        var skipFm4 = false
+        for (rawLine in blockLines) {
+            val noBlockComment = rawLine.replace(Regex("""/\*.*?\*/"""), "")
+            val trimmed = noBlockComment.trim()
+            if (trimmed.startsWith("#if FELUCCA_FM4")) {
+                skipFm4 = true
+                continue
+            }
+            if (skipFm4) {
+                if (trimmed.startsWith("#endif")) skipFm4 = false
+                continue
+            }
+            if (trimmed.startsWith("#")) continue
+            for (tok in trimmed.split(",")) {
+                val t = tok.trim()
+                if (t.isEmpty()) continue
+                val id = t.toIntOrNull() ?: engiMap[t]
+                    ?: error("Unrecognized ENGINE_ORDER token '$t' in engines.c")
+                orderIds.add(id)
+            }
+        }
+        return nengShown to orderIds
+    }
+
+    @Test
+    fun all55ConsolidatedEnginesMatchFactoryCatalogAndFamilies() {
+        assertEquals(7, FRANKENLUCCA_ENGINE_FAMILIES.size)
+        assertEquals(55, FRANKENLUCCA_ENGINES.size)
+
+        val ids = FRANKENLUCCA_ENGINES.map { it.id }
+        assertEquals("No duplicate engine IDs in FRANKENLUCCA_ENGINES", 55, ids.distinct().size)
+        assertFalse("Retired DIGITAL engine id=1 must not appear in selectable roster", 1 in ids)
+
+        // Verify Flagship-First & Batch 3 Tier-1 legal renames
+        assertEquals("SURGE", FRANKENLUCCA_ENGINES.first().name)
+        assertEquals("REV-5", frankenLuccaEngineById(32)?.name)
+        assertEquals("POLY-600", frankenLuccaEngineById(48)?.name)
+        assertEquals("J-106", frankenLuccaEngineById(26)?.name)
+        assertEquals("CS-POLY", frankenLuccaEngineById(18)?.name)
+        assertEquals("SVF-ANALOG", frankenLuccaEngineById(41)?.name)
+        assertEquals("BASS-DRIVE", frankenLuccaEngineById(42)?.name)
+        assertEquals("TONEWHEEL", frankenLuccaEngineById(7)?.name)
+        assertEquals("MOSAIC", frankenLuccaEngineById(68)?.name)
+        assertEquals("ATTRACTOR", frankenLuccaEngineById(69)?.name)
+        assertEquals("SPECTRA", frankenLuccaEngineById(70)?.name)
+        assertEquals("Flagship Hybrid & Wavetable", frankenLuccaEngineById(68)?.family)
+        assertEquals("FM, Phase & Chaos", frankenLuccaEngineById(69)?.family)
+        assertEquals("Flagship Hybrid & Wavetable", frankenLuccaEngineById(70)?.family)
+
+        // Compare against factory_catalog.json & PresetCatalog
+        val factoryJson = packAssetFile("factory_catalog.json").readText()
+        val root = JSONObject(factoryJson)
+        assertEquals(55, root.getInt("engine_count"))
+
+        val catalog = PresetCatalog(favoritesStore = InMemoryFavoritesStore())
+        catalog.loadFactoryCatalogJson(factoryJson)
+        val catalogEngines = catalog.engines.value
+        assertEquals(55, catalogEngines.size)
+
+        assertEquals(
+            "FRANKENLUCCA_ENGINES IDs must match factory_catalog.json rank order 1:1",
+            catalogEngines.map { it.id },
+            ids,
+        )
+        for (ce in catalogEngines) {
+            val fe = frankenLuccaEngineById(ce.id)
+            assertNotNull("Missing engine id=${ce.id} (${ce.name}) in FaceplateState", fe)
+            assertEquals("Engine name parity for id=${ce.id}", ce.name, fe!!.name)
+            assertEquals(
+                "Family parity for id=${ce.id}",
+                WorkstationEngineFamily.fromEngineId(ce.id),
+                ce.family,
+            )
+        }
+    }
+
+    @Test
+    fun parityWithFirmwareEnginesCWhenWorkspacePresent() {
+        val fwSrc = findFirmwareSrcDir() ?: return
+        val (nengShown, fwOrder) = parseFirmwareEngineOrder(fwSrc)
+        assertEquals(55, nengShown)
+        assertEquals(55, fwOrder.size)
+        assertEquals(
+            "FRANKENLUCCA_ENGINES must match firmware ENGINE_ORDER 1:1",
+            fwOrder,
+            FRANKENLUCCA_ENGINES.map { it.id },
+        )
+    }
+
+    @Test
+    fun faceplateUiContractsAndVividDefaultAndBayRailsAndFavSysEx() {
+        assertEquals(DisplayTonePreset.VIVID_FULL, DisplayTonePreset.DEFAULT)
+        assertEquals(1.00f, DisplayTonePreset.DEFAULT.saturation, 0.0001f)
+        assertEquals(1.00f, DisplayTonePreset.DEFAULT.brightness, 0.0001f)
+        assertEquals(1.00f, DisplayTonePreset.DEFAULT.contrast, 0.0001f)
+
+        val ui = FaceplateUi()
+        ui.applyPresetSysExReply(
+            PresetSysExReply.Op83LibSummary(
+                libCount = 100,
+                wtUsed = 4,
+                engineCount = 71, // NENGINES = 71 (0..70 with retired #1)
+                activeCat = 0,
+                sx2Mask = 0,
+            ),
+        )
+        assertFalse(ui.engineRosterMismatch)
+        assertEquals(55, ui.allSelectableEngines().size)
+
+        // Future firmware adding engine #71 must NOT be silently hidden
+        ui.verifyEngineRosterCount(72)
+        assertTrue(ui.engineRosterMismatch)
+        assertEquals(56, ui.allSelectableEngines().size)
+        assertEquals(71, ui.allSelectableEngines().last().id)
+
+        // External MIDI wheel & note hooks
+        ui.onExternalPitchBend(0x3FFF)
+        assertEquals(1.0f, ui.externalPitchNorm, 0.001f)
+        ui.onExternalPitchBend(0x2000)
+        assertEquals(0.5f, ui.externalPitchNorm, 0.001f)
+        ui.onExternalModWheel(127)
+        assertEquals(1.0f, ui.externalModNorm, 0.001f)
+        ui.onExternalMidiNote(36, true)
+        ui.onExternalMidiNote(96, true)
+        assertEquals(listOf(36, 96), ui.externalMidiNotes.toList())
+        ui.onExternalMidiNote(36, false)
+        assertEquals(listOf(96), ui.externalMidiNotes.toList())
+        ui.clearExternalMidiNotes()
+        assertTrue(ui.externalMidiNotes.isEmpty())
+
+        // ED_CRV op 86 FAV SysEx encoding check (engine=68 MOSAIC, preset=29, on=true -> mode=1)
+        val favFrame = WorkstationSysEx.favoriteSet(engineId = 68, presetIndex = 29, on = true)
+        assertEquals(11, favFrame.size)
+        assertEquals(0x63, favFrame[4].toInt() and 0xFF)
+        assertEquals(86, favFrame[5].toInt() and 0xFF)
+        assertEquals(0, favFrame[6].toInt() and 0xFF)
+        assertEquals(68, favFrame[7].toInt() and 0xFF)
+        assertEquals(29, favFrame[8].toInt() and 0xFF)
+        assertEquals(1, favFrame[9].toInt() and 0xFF)
+        val extFavFrame = WorkstationSysEx.favoriteSetExternal("Surge Bass", on = false)
+        assertEquals(14, extFavFrame.size)
+        assertEquals(86, extFavFrame[5].toInt() and 0xFF)
+        assertEquals(1, extFavFrame[6].toInt() and 0xFF)
+        assertEquals(2, extFavFrame[7].toInt() and 0xFF)
+
+        // Flank bay rails remain visible across all layouts/scales when HIDE KB is active
+        for (kind in FaceplateLayout.Kind.entries) {
+            for (scale in listOf(1.0f, 1.5f, 2.0f)) {
+                val hiddenLayout = FaceplateLayout.workstation(kind, displayScale = scale, hideKeysAndWheels = true)
+                assertNotNull("$kind scale=$scale leftBayRail must stay visible", hiddenLayout.leftBayRail)
+                assertNotNull("$kind scale=$scale rightBayRail must stay visible", hiddenLayout.rightBayRail)
+                assertTrue("$kind scale=$scale hidden layout must be non-overlapping", hiddenLayout.hasValidNonOverlappingLayout())
+
+                val fullLayout = FaceplateLayout.workstation(kind, displayScale = scale, hideKeysAndWheels = false)
+                assertTrue("$kind scale=$scale full layout must be non-overlapping", fullLayout.hasValidNonOverlappingLayout())
+            }
+        }
+    }
+}

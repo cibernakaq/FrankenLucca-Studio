@@ -99,6 +99,8 @@ class ControllerInput(ctx: Context, private val prefs: SharedPreferences, sink: 
     @Volatile var onMidiBytes: ((MidiDesc, ByteArray, Int) -> Unit)? = null
     /** optional port-aware MIDI hook `(desc, portIndex, isDawPort, bytes, len)`; overrides [onMidiBytes] & [sink] when set */
     @Volatile var onMidiPortBytes: ((MidiDesc, Int, Boolean, ByteArray, Int) -> Unit)? = null
+    /** optional main-thread callback when all hardware/controller ports disconnect (e.g. clear external held UI notes) */
+    @Volatile var onAllDisconnected: (() -> Unit)? = null
 
     private val app = ctx.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -121,6 +123,7 @@ class ControllerInput(ctx: Context, private val prefs: SharedPreferences, sink: 
                 override fun onDeviceAdded(info: MidiDeviceInfo) = scan()
                 override fun onDeviceRemoved(info: MidiDeviceInfo) {
                     open.remove(info.id)?.let { close(it) }
+                    if (open.isEmpty()) main.post { onAllDisconnected?.invoke() }
                     scan()
                 }
             }

@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -201,6 +202,12 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
             feed.fbResize(w, h)
         }
     }
+    LaunchedEffect(feed, feed.lights.booted, poll) {
+        if (poll && feed.lights.booted && ui.firmwareEngineCount == null) {
+            feed.sysexToFirmware(PresetCatalog.buildOp83LibraryQueryFrame())
+        }
+    }
+    CompositionLocalProvider(LocalFaceplateUi provides ui) {
     BoxWithConstraints(modifier.fillMaxSize().background(theme.body.color)) {
         val w = maxWidth.value
         val h = maxHeight.value
@@ -253,6 +260,7 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                 },
             )
         }
+    }
     }
 }
 
@@ -750,7 +758,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         L.bankStepPrev?.let { prevRect ->
             WorkstationBankStepButton(-1, theme, feed, s, Modifier.place(m.rect(prevRect)))
         }
-        WorkstationBankPill(theme, ui, s, Modifier.place(m.rect(L.bankSwitch)))
+        WorkstationBankPill(theme, ui, s, Modifier.place(m.rect(L.bankSwitch)), feed = feed)
         L.bankStepNext?.let { nextRect ->
             WorkstationBankStepButton(1, theme, feed, s, Modifier.place(m.rect(nextRect)))
         }
@@ -794,12 +802,12 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         val dr = m.rect(L.display)
         ProtectedDisplay(feed, theme, dr.w, ui, Modifier.place(dr), height = dr.h, tone = ui.displayTone)
         WorkstationOledFlankRails(L.leftBayRail, L.rightBayRail, m, theme, feed, ui)
-        WorkstationConsoleStrip(L.consoleButtons, m, theme, feed)
+        WorkstationConsoleStrip(L.consoleButtons, m, theme, feed, ui = ui, onOpenPresetBrowser = onOpenPresetBrowser)
         val o = L.octWell
         OctWell(theme, feed, o.width * m.sx, o.height * m.sy, o.pad * s, o.gap * s, o.radius * s, o.buttonRadius * s,
                 o.font * s, Modifier.place(m.rect(o.x, o.y, o.width, o.height)))
         if (L.hasWheelsAndKeybed && !keysAndWheelsHidden) {
-            WorkstationWheelBay(theme, m.rect(L.wheels), s, feed)
+            WorkstationWheelBay(theme, m.rect(L.wheels), s, feed, ui = ui)
         }
         val surfaceMode = KeybedSettingsStore.mode
         val alwaysShowRibbon = KeybedSettingsStore.alwaysShowRibbon
@@ -809,6 +817,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
                 feed = feed,
                 scale = s,
                 keybedTheme = KeybedThemeStore.current,
+                ui = ui,
                 modifier = Modifier.place(m.rect(L.ribbonStrip)),
             )
         }

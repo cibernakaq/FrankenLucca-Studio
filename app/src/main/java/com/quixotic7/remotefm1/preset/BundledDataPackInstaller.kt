@@ -580,11 +580,9 @@ class BundledDataPackInstaller(
 
     private fun loadAssetCatalogsIfMissing() {
         val opener = assetOpener ?: return
-        if (catalog.engines.value.isEmpty()) {
-            runCatching {
-                opener(PresetCatalog.ASSET_FACTORY_CATALOG)?.use { it.readBytes().toString(Charsets.UTF_8) }
-            }.getOrNull()?.let { catalog.loadFactoryCatalogJson(it) }
-        }
+        runCatching {
+            opener(PresetCatalog.ASSET_FACTORY_CATALOG)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        }.getOrNull()?.let { catalog.loadFactoryCatalogJson(it) }
         val hasSurge = catalog.presets.value.any {
             it.source == PresetSource.SURGE_BASE || it.source == PresetSource.SURGE_FULL
         }
@@ -596,8 +594,14 @@ class BundledDataPackInstaller(
     }
 
     private fun refreshCatalogFromDisk(rf: RemoteFolder?) {
+        val bundledFactory = runCatching {
+            assetOpener?.invoke(PresetCatalog.ASSET_FACTORY_CATALOG)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        }.getOrNull()
         val factoryFile = File(internalRoot, "factory_catalog.json")
-        if (factoryFile.isFile) {
+        if (bundledFactory != null) {
+            runCatching { factoryFile.writeText(bundledFactory, Charsets.UTF_8) }
+            runCatching { catalog.loadFactoryCatalogJson(bundledFactory) }
+        } else if (factoryFile.isFile) {
             runCatching { catalog.loadFactoryCatalogJson(factoryFile.readText(Charsets.UTF_8)) }
         }
         val fullCatalog = File(internalRoot, "surge_full_catalog.json")

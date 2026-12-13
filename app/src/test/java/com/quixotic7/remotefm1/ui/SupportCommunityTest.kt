@@ -143,29 +143,29 @@ class SupportCommunityTest {
     }
 
     @Test
-    fun engineTableHas67SelectableEnginesIncludingV220FrontierEngines() {
-        assertEquals(67, FRANKENLUCCA_ENGINES.size)
-        assertEquals(6, FRANKENLUCCA_ENGINE_FAMILIES.size)
+    fun engineTableHas55ConsolidatedEnginesAcross7Families() {
+        assertEquals(55, FRANKENLUCCA_ENGINES.size)
+        assertEquals(7, FRANKENLUCCA_ENGINE_FAMILIES.size)
 
         val noisePro = frankenLuccaEngineById(64)
         assertEquals("NOISE PRO", noisePro?.name)
-        assertEquals("Sample, Granular & Vocal", noisePro?.family)
+        assertEquals("Bio-Acoustic, Organic & Percussion", noisePro?.family)
 
         val userDsp = frankenLuccaEngineById(63)
         assertEquals("USER DSP", userDsp?.name)
-        assertEquals("Sample, Granular & Vocal", userDsp?.family)
+        assertEquals("Modular, AI & User WASM", userDsp?.family)
 
         val pulsar = frankenLuccaEngineById(65)
         assertEquals("PULSAR", pulsar?.name)
-        assertEquals("Pulsar FOF", pulsar?.family)
+        assertEquals("Physical Modeling, Keys & Organs", pulsar?.family)
 
         val scanned = frankenLuccaEngineById(66)
         assertEquals("SCANNED", scanned?.name)
-        assertEquals("Scanned 2D", scanned?.family)
+        assertEquals("Physical Modeling, Keys & Organs", scanned?.family)
 
         val neural = frankenLuccaEngineById(67)
         assertEquals("NEURAL", neural?.name)
-        assertEquals("RTNeural", neural?.family)
+        assertEquals("Modular, AI & User WASM", neural?.family)
     }
 
     @Test

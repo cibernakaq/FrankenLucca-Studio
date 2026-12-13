@@ -52,13 +52,24 @@ enum class MidiMode(val raw: String, val label: String, val engine: Int) {
 }
 
 /** a control a source can drive */
-data class MidiTarget(val id: String, val encoder: PanelKnob? = null, val master: Boolean = false, val button: PanelLabel? = null) {
-    val isButton: Boolean get() = button != null
+data class MidiTarget(
+    val id: String,
+    val encoder: PanelKnob? = null,
+    val master: Boolean = false,
+    val button: PanelLabel? = null,
+    val isNative: Boolean = true,
+    val isExtendedEncoder: Boolean = false,
+    val isMacro: Boolean = false,
+    val isExtendedButton: Boolean = false,
+    val extIndex: Int = -1,
+) {
+    val isButton: Boolean get() = button != null || isExtendedButton
     val isEncoder: Boolean get() = encoder != null
+    val takesMode: Boolean get() = isEncoder || isExtendedEncoder || isMacro
 
-    /** rfme_map_entry_t.target */
+    /** rfme_map_entry_t.target (-1 when handled in Android host rather than rfme_map_entry_t) */
     val engine: Int
-        get() = encoder?.ordinal ?: if (master) T_MASTER else T_BUTTON + button!!.ordinal
+        get() = if (!isNative) -1 else encoder?.ordinal ?: if (master) T_MASTER else T_BUTTON + button!!.ordinal
 
     companion object {
         const val T_MASTER = 7
@@ -68,16 +79,63 @@ data class MidiTarget(val id: String, val encoder: PanelKnob? = null, val master
         val BUTTON_NAMES = listOf("FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC",
                                   "OCT-", "OCT+")
 
-        /** midi-map.js TARGETS: the 7 encoders, MASTER, the 14 buttons */
-        val all: List<MidiTarget> = listOf("SELECT" to PanelKnob.SELECT, "ALGORITHM" to PanelKnob.ALGORITHM,
-                                           "PRESETS" to PanelKnob.PRESETS, "KN1" to PanelKnob.K1, "KN2" to PanelKnob.K2,
-                                           "KN3" to PanelKnob.K3, "KN4" to PanelKnob.K4).map { MidiTarget(it.first, encoder = it.second) } +
+        /** 22 firmware-native targets synchronized into RfmEngine.setMidiMap() */
+        val allNative: List<MidiTarget> = listOf("SELECT" to PanelKnob.SELECT, "ALGORITHM" to PanelKnob.ALGORITHM,
+                                                 "PRESETS" to PanelKnob.PRESETS, "KN1" to PanelKnob.K1, "KN2" to PanelKnob.K2,
+                                                 "KN3" to PanelKnob.K3, "KN4" to PanelKnob.K4).map { MidiTarget(it.first, encoder = it.second) } +
             MidiTarget("MASTER", master = true) + PanelLabel.entries.map { MidiTarget(BUTTON_NAMES[it.ordinal], button = it) }
+
+        val EXTENDED_BUTTON_IDS = listOf(
+            "PANIC", "PRST", "ENG_PREV", "ENG_NEXT", "CMP", "MOD", "RST", "HOLD",
+            "TAP", "MUTATE", "UNDO", "SCN", "LAB", "BANK", "PAGE_PREV", "PAGE_NEXT",
+            "PRST_PREV", "PRST_NEXT",
+        )
+
+        /** Extended workstation targets handled in Android Studio UI / WorkstationSysEx */
+        val allExtended: List<MidiTarget> =
+            (5..8).mapIndexed { idx, k ->
+                MidiTarget("K$k", isNative = false, isExtendedEncoder = true, extIndex = idx)
+            } +
+                (1..8).mapIndexed { idx, m ->
+                    MidiTarget("M$m", isNative = false, isMacro = true, extIndex = idx)
+                } +
+                (1..4).mapIndexed { idx, t ->
+                    MidiTarget("T$t", isNative = false, isExtendedButton = true, extIndex = idx)
+                } +
+                EXTENDED_BUTTON_IDS.mapIndexed { idx, id ->
+                    MidiTarget(id, isNative = false, isExtendedButton = true, extIndex = idx)
+                } +
+                (1..16).mapIndexed { idx, p ->
+                    MidiTarget("PAD_$p", isNative = false, isExtendedButton = true, extIndex = idx)
+                }
+
+        /** All native + extended workstation targets supported by Universal MIDI Learn */
+        val all: List<MidiTarget> = allNative + allExtended
 
         private val byId = all.associateBy { it.id }
 
-        fun named(id: String?): MidiTarget? = id?.let { byId[it] }
-        fun knob(k: PanelKnob): MidiTarget = if (k == PanelKnob.MASTER) byId["MASTER"]!! else all.first { it.encoder == k }
+        fun named(id: String?): MidiTarget? {
+            if (id.isNullOrBlank()) return null
+            val trimmed = id.trim()
+            byId[trimmed]?.let { return it }
+            val upper = trimmed.uppercase().replace("−", "-")
+            byId[upper]?.let { return it }
+            val mapped = when (upper) {
+                "ENG-" -> "ENG_PREV"
+                "ENG+" -> "ENG_NEXT"
+                "PAGE-" -> "PAGE_PREV"
+                "PAGE+" -> "PAGE_NEXT"
+                "PRST-" -> "PRST_PREV"
+                "PRST+" -> "PRST_NEXT"
+                "KN5" -> "K5"
+                "KN6" -> "K6"
+                "KN7" -> "K7"
+                "KN8" -> "K8"
+                else -> if (upper.startsWith("PAD") && !upper.startsWith("PAD_")) "PAD_${upper.removePrefix("PAD")}" else upper
+            }
+            return byId[mapped]
+        }
+        fun knob(k: PanelKnob): MidiTarget = if (k == PanelKnob.MASTER) byId["MASTER"]!! else allNative.first { it.encoder == k }
         fun button(l: PanelLabel): MidiTarget = byId[BUTTON_NAMES[l.ordinal]]!!
     }
 }
@@ -208,13 +266,14 @@ class MidiMap(list: List<MidiMapping> = emptyList(), speed: Double = 1.0) {
     fun clear() { mappings = emptyList() }
     fun setSpeed(v: Double) { speed = speedOf(v) }
 
-    /** the engine's form: 5 ints per entry (src, channel 0..15, number, target, mode) for RfmEngine.setMidiMap */
+    /** the engine's form: 5 ints per entry (src, channel 0..15, number, target, mode) for RfmEngine.setMidiMap (native targets only) */
     val entries: IntArray
         get() {
             val out = ArrayList<Int>()
             for (mp in mappings) {
                 val s = MidiSource.parse(mp.src) ?: continue
                 val t = MidiTarget.named(mp.target) ?: continue
+                if (!t.isNative || t.engine < 0) continue
                 out += listOf(if (s.note) SRC_NOTE else SRC_CC, s.channel - 1, s.number, t.engine, mp.mode?.engine ?: 0)
             }
             return out.toIntArray()
@@ -242,7 +301,7 @@ class MidiMap(list: List<MidiMapping> = emptyList(), speed: Double = 1.0) {
         val SPEEDS = listOf(0.5, 1.0, 2.0)
         fun speedOf(v: Double) = if (v in SPEEDS) v else 1.0
 
-        private fun modeFor(t: MidiTarget, src: String): MidiMode? = if (t.isEncoder && src.startsWith("cc:")) MidiMode.ABS else null
+        private fun modeFor(t: MidiTarget, src: String): MidiMode? = if (t.takesMode && src.startsWith("cc:")) MidiMode.ABS else null
 
         /** why a message can't drive a target ("" when it can) */
         fun canBind(targetId: String, m: MidiMessage?): String {

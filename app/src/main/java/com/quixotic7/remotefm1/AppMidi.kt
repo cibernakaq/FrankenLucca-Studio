@@ -36,12 +36,16 @@ import com.quixotic7.remotefm1.midi.LearnEngine
 import com.quixotic7.remotefm1.midi.MidiControllerProfile
 import com.quixotic7.remotefm1.midi.MidiControllerRegistry
 import com.quixotic7.remotefm1.midi.MidiMapStore
+import com.quixotic7.remotefm1.midi.MidiMapping
 import com.quixotic7.remotefm1.midi.MidiMessage
 import com.quixotic7.remotefm1.midi.MidiMode
 import com.quixotic7.remotefm1.midi.MidiSettings
+import com.quixotic7.remotefm1.midi.MidiTarget
 import com.quixotic7.remotefm1.midi.NavCommand
 import com.quixotic7.remotefm1.midi.TouchControlKind
 import com.quixotic7.remotefm1.midi.TransportCommand
+import kotlin.math.roundToInt
+import com.quixotic7.remotefm1.ui.faceplate.triggerCompareTap
 import com.quixotic7.remotefm1.preset.Cat2
 import com.quixotic7.remotefm1.ui.faceplate.EnginePanel
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
@@ -175,8 +179,15 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         private set
     @Volatile private var currentSettings = settings
     @Volatile private var learnedSources: Set<String> = emptySet()
+    @Volatile private var learnedNativeSources: Set<String> = emptySet()
+    @Volatile private var learnedExtended: Map<String, MidiMapping> = emptyMap()
+    private val extendedAbsPrev = ConcurrentHashMap<String, Int>()
+    private val extendedRelAccum = ConcurrentHashMap<String, Int>()
     @Volatile private var learnArmed = false
     @Volatile var activeTrack: Int = 0
+    /** Optional explicit FaceplateUi handle for mirroring external PB/MW/notes and extended MIDI Learn targets. */
+    @Volatile var faceplateUi: FaceplateUi? = null
+    private fun activeFaceplateUi(): FaceplateUi? = faceplateUi ?: feed.telemUi
     @Volatile private var profileOverrideVolatile: MidiControllerProfile? = loadControllerProfileOverride()
     var controllerProfileOverride by mutableStateOf(profileOverrideVolatile)
         private set
@@ -232,22 +243,31 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
     init {
         store.follow { e, sp ->
             engine.setMidiMap(e, sp)
-            learnedSources = store.mappings.mapTo(HashSet()) { it.src }
+            val allMappings = store.mappings
+            learnedSources = allMappings.mapTo(HashSet()) { it.src }
+            val nativeSet = HashSet<String>()
+            val extMap = HashMap<String, MidiMapping>()
+            for (mp in allMappings) {
+                val target = MidiTarget.named(mp.target) ?: continue
+                if (target.isNative) {
+                    nativeSet.add(mp.src)
+                } else {
+                    extMap[mp.src] = mp
+                }
+            }
+            learnedNativeSources = nativeSet
+            learnedExtended = extMap
         }
         input.onMidiPortBytes = { desc, portIndex, isDawPort, bytes, len ->
             routeControllerMidi(desc, portIndex, isDawPort, bytes, len)
         }
+        input.onAllDisconnected = {
+            activeFaceplateUi()?.clearExternalMidiNotes()
+        }
         launchkeyProbe.onChanged = { mainHandler.post { launchkeyProbeVersion++ } }
         applySettings()
-        launchkeyDaw.onStatusChanged = { label ->
-            mainHandler.post { launchkeyDawStatus = label }
-            if (label != null) {
-                dawButtonLedCache.fill(-1)
-                launchkeyDaw.sendRaw(LaunchkeyProfile.buildRelativeEncoderModeCc(true))
-            }
-        }
-        launchkeyDaw.start()
-        launchkeyDaw.setEnabled(settings.launchkeyDawSync)
+        // Conservative Class-Compliant MIDI mode: do not force Launchkey MK4 DAW SysEx (9F 0C 7F) or REL2C CC 0x45.
+        launchkeyDawStatus = null
     }
 
     // ---------------------------------------------------------------- the settings (iOS CorePlayer.midiSettings)
@@ -292,15 +312,31 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         GlobalSendKind.VOCODER_MIX -> 4
     }
 
-    /** Re-sends the Launchkey MK4 DAW handshake (`9F 0C 7F` + Channel 7 Feature Controls) and full pad/OLED state. */
-    fun resendLaunchkeyDawInit(): Boolean {
-        dawButtonLedCache.fill(-1)
-        val ok = launchkeyDaw.resendDawInit()
-        if (ok) {
-            launchkeyDaw.sendRaw(LaunchkeyProfile.buildRelativeEncoderModeCc(true))
-        }
-        return ok
+    /** Restores Android Studio MIDI settings, profile override, input filter, and learned MIDI map to clean defaults. */
+    fun resetStudioSettings() {
+        val defaults = MidiSettings()
+        val audioOrPerfChanged = defaults.audioSharingExclusive != settings.audioSharingExclusive ||
+            defaults.audioBufferBursts != settings.audioBufferBursts ||
+            defaults.liveConcertMode != settings.liveConcertMode
+        settings = defaults
+        currentSettings = defaults
+        prefs.edit()
+            .remove(MidiSettings.PREFS_KEY)
+            .remove(PREF_CONTROLLER_PROFILE)
+            .apply()
+        profileOverrideVolatile = null
+        controllerProfileOverride = null
+        input.select(ControllerInput.Selection.All)
+        store.clear()
+        store.setSpeed(1.0)
+        extendedAbsPrev.clear()
+        extendedRelAccum.clear()
+        applySettings()
+        if (audioOrPerfChanged) onAudioPerfChanged?.invoke()
     }
+
+    /** Conservative Class-Compliant mode: DAW SysEx handshake (`9F 0C 7F`) & relative takeover remain disabled. */
+    fun resendLaunchkeyDawInit(): Boolean = false
 
     private fun dispatchPadActions(actions: List<LaunchkeyPadAction>, syncMacros: Boolean = true) {
         for (padAct in actions) {
@@ -401,57 +437,44 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         }
         val profile = profileOverrideVolatile ?: detected
         val isLaunchkey = profile == MidiControllerProfile.NOVATION_LK_MK4 || LaunchkeyProfile.isLaunchkey(desc)
-        val rawLearned = ms.useLearnedMap && MidiMessage.of(msg)?.source?.let { it in learnedSources } == true
+        val parsedMsg = MidiMessage.of(msg)
+        val srcKey = parsedMsg?.source
+        val extMapping = if (ms.useLearnedMap && !learnArmed && srcKey != null) learnedExtended[srcKey] else null
+        if (extMapping != null && parsedMsg != null) {
+            val extTarget = MidiTarget.named(extMapping.target)
+            if (extTarget != null && !extTarget.isNative) {
+                if (isLaunchkey) {
+                    launchkeyProbe.record(System.currentTimeMillis(), isDawPort, msg, msg.size, "LEARNED ${extTarget.id}")
+                }
+                dispatchExtendedLearnedMapping(extMapping, extTarget, parsedMsg, store.map.speed)
+                return
+            }
+        }
+        val rawLearned = ms.useLearnedMap && srcKey != null && srcKey in learnedNativeSources
         val autoMap = ms.launchkeyAutoMap && !learnArmed && !rawLearned
         if (!autoMap) {
             if (isLaunchkey) {
-                launchkeyProbe.record(System.currentTimeMillis(), isDawPort, msg, msg.size, "RAW PASS (autoMap off)")
+                launchkeyProbe.record(System.currentTimeMillis(), isDawPort, msg, msg.size, "RAW PASS (class-compliant)")
             }
             engine.midiIn(msg, 0, msg.size)
+            if (!learnArmed) mirrorRawUiAction(msg)
             return
         }
 
-        // Route Launchkey MK4 DAW-port 16 physical pads through the 64-pad virtual matrix first
-        if (isLaunchkey && isDawPort && msg.size >= 3) {
-            val st = msg[0].toInt() and 0xF0
-            if (st == 0x90 || st == 0x80) {
-                val padIdx = LaunchkeyProfile.padIndexForDawNote(msg[1].toInt() and 0x7F)
-                if (padIdx != null) {
-                    val rawVel = msg[2].toInt() and 0x7F
-                    val down = st == 0x90 && rawVel > 0
-                    val trk = activeTrack.coerceIn(0, 3)
-                    launchkeyProbe.record(
-                        timestampMs = System.currentTimeMillis(),
-                        isDawPort = true,
-                        bytes = msg,
-                        len = msg.size,
-                        decodedLabel = "Pad ${padBanks.activeBank.shortTitle} #${padIdx + 1} ${if (down) "ON v$rawVel" else "OFF"}",
-                    )
-                    val actions = padBanks.onPadNote(
-                        padIndex = padIdx,
-                        down = down,
-                        velocity = rawVel,
-                        shiftHeld = encoderBridge.shiftHeld,
-                        activeTrack = trk,
-                        activeClips = dawActiveClipsProvider?.invoke().orEmpty(),
-                    )
-                    dispatchPadActions(actions)
-                    mainHandler.post { syncLaunchkeyDaw() }
-                    return
-                }
-            }
-        }
+        // Conservative Class-Compliant mode: Launchkey 49 MK4 operates as a standard USB MIDI controller
+        // (notes, Pitch Bend, Mod Wheel, Sustain, AT, Ch 10 pads, free CCs mappable via Universal MIDI Learn).
+        val effectiveProfile = if (isLaunchkey) MidiControllerProfile.GENERIC_CC else profile
 
         val state = controllerStates.getOrPut(desc.displayName) { ControllerTranslationState() }
         val actions = MidiControllerRegistry.translateMidiEvent(
-            profile = profile,
+            profile = effectiveProfile,
             msg = msg,
             activeTrack = activeTrack.coerceIn(0, 3),
             followActiveTrackCh1 = true,
             encoderMode = EncoderMode.ABSOLUTE,
             state = state,
             enabled = true,
-            isDawPort = isDawPort,
+            isDawPort = false,
         )
         if (isLaunchkey) {
             launchkeyProbe.record(
@@ -689,14 +712,17 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
                 is Action.Note -> {
                     val out = action.toMidiBytes()
                     engine.midiIn(out, 0, out.size)
+                    mainHandler.post { activeFaceplateUi()?.onExternalMidiNote(action.note, action.down) }
                 }
                 is Action.PitchBend -> {
                     val out = action.toMidiBytes()
                     engine.midiIn(out, 0, out.size)
+                    mainHandler.post { activeFaceplateUi()?.onExternalPitchBend(action.value14) }
                 }
                 is Action.ModWheel -> {
                     val out = action.toMidiBytes()
                     engine.midiIn(out, 0, out.size)
+                    mainHandler.post { activeFaceplateUi()?.onExternalModWheel(action.value) }
                 }
                 is Action.Sustain -> {
                     val out = action.toMidiBytes()
@@ -723,6 +749,7 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
                 }
                 is Action.PassThrough -> {
                     engine.midiIn(action.bytes, 0, action.bytes.size)
+                    mirrorRawUiAction(action.bytes)
                 }
                 is Action.Transport -> {
                     when (action.command) {
@@ -809,37 +836,178 @@ class AppMidi(ctx: Context, private val engine: RfmEngine, private val link: Rfm
         onQuantisePressed = quantisePressed
     }
 
-    /** Periodic main-thread sync pushing updated Theme/Track/Surface/OLED frames & button LEDs to Launchkey MK4 DAW port. */
-    fun syncLaunchkeyDaw(nowMs: Long = android.os.SystemClock.elapsedRealtime()) {
-        val state = dawStateProvider?.invoke() ?: LaunchkeyDawState(
-            theme = fallbackTheme,
-            activeTrack = activeTrack.coerceIn(0, 3),
-        )
-        encoderBridge.syncTrack(state.activeTrack)
-        val prevPage = lastDawPageName
-        if (prevPage != null && prevPage != state.pageName) {
-            launchkeyDaw.showTempParam("PAGE", state.pageName, nowMs)
-        }
-        lastDawPageName = state.pageName
-        launchkeyDaw.syncState(state, nowMs)
-        launchkeyDaw.tick(nowMs)
-        if (launchkeyDawStatus != null) {
-            val leds = dawButtonLedSnapshotProvider?.invoke() ?: LaunchkeyButtonLedSnapshot()
-            val pkts = padBanks.buildDawButtonLedPackets(
-                ccMap = LaunchkeyProfile.dawCcMap,
-                playing = leds.playing,
-                recording = leds.recording,
-                songLoop = leds.songLoop,
-                clickOn = leds.clickOn,
-                activeTrack = state.activeTrack,
-                partsOffMask = leds.partsOffMask,
-                compareShowingA = leds.compareShowingA,
-                cache = dawButtonLedCache,
-            )
-            for (pkt in pkts) {
-                launchkeyDaw.sendRaw(pkt)
+    /** Mirrors raw MIDI Pitch Bend, Mod Wheel (CC 1), and Note On/Off to the live UI faceplate. */
+    private fun mirrorRawUiAction(msg: ByteArray) {
+        if (msg.size < 3) return
+        val status = msg[0].toInt() and 0xF0
+        val d1 = msg[1].toInt() and 0x7F
+        val d2 = msg[2].toInt() and 0x7F
+        when (status) {
+            0xE0 -> {
+                val v14 = d1 or (d2 shl 7)
+                mainHandler.post { activeFaceplateUi()?.onExternalPitchBend(v14) }
+            }
+            0xB0 -> if (d1 == 1) {
+                mainHandler.post { activeFaceplateUi()?.onExternalModWheel(d2) }
+            }
+            0x90 -> {
+                val on = d2 > 0
+                mainHandler.post { activeFaceplateUi()?.onExternalMidiNote(d1, on) }
+            }
+            0x80 -> {
+                mainHandler.post { activeFaceplateUi()?.onExternalMidiNote(d1, false) }
             }
         }
+    }
+
+    /** Executes a Universal MIDI Learn mapping targeting a non-native Workstation UI / SysEx control. */
+    private fun dispatchExtendedLearnedMapping(
+        mapping: MidiMapping,
+        target: MidiTarget,
+        msg: MidiMessage,
+        speed: Double,
+    ) {
+        val mode = mapping.mode ?: MidiMode.ABS
+        val rawVal = msg.value.coerceIn(0, 127)
+        val deltaSteps: Int = if (msg.kind == MidiMessage.Kind.CC) {
+            when (mode) {
+                MidiMode.REL64 -> ((rawVal - 64) * speed).roundToInt()
+                MidiMode.REL2C -> {
+                    val signed = if (rawVal <= 63) rawVal else rawVal - 128
+                    (signed * speed).roundToInt()
+                }
+                MidiMode.RELSIGN -> {
+                    val mag = rawVal and 0x3F
+                    val signed = if ((rawVal and 0x40) != 0) -mag else mag
+                    (signed * speed).roundToInt()
+                }
+                MidiMode.ABS -> {
+                    val prev = extendedAbsPrev.put(mapping.src, rawVal)
+                    if (prev == null) 0 else ((rawVal - prev) * speed).roundToInt()
+                }
+            }
+        } else {
+            0
+        }
+
+        mainHandler.post {
+            val ui = activeFaceplateUi()
+            when {
+                target.isExtendedEncoder && target.extIndex in 0..3 -> {
+                    val slot = target.extIndex
+                    val stepDelta = if (mode == MidiMode.ABS) {
+                        val acc = (extendedRelAccum[mapping.src] ?: 0) + deltaSteps
+                        val det = acc / 4
+                        extendedRelAccum[mapping.src] = acc - det * 4
+                        det
+                    } else {
+                        deltaSteps
+                    }.coerceIn(-16, 16)
+                    if (stepDelta != 0) {
+                        feed.sysexToFirmware(WorkstationSysEx.knobRow2(slot, stepDelta))
+                        onRow2Knob?.invoke(slot, stepDelta)
+                        ui?.onExtendedMidiTarget?.invoke(target, rawVal, true)
+                    }
+                }
+                target.isMacro && target.extIndex in 0..7 -> {
+                    val idx = target.extIndex
+                    val nextVal = if (mode == MidiMode.ABS) {
+                        rawVal
+                    } else {
+                        val cur = ui?.macroValues?.getOrElse(idx) { 64 } ?: 64
+                        (cur + deltaSteps).coerceIn(0, 127)
+                    }
+                    val trk = activeTrack.coerceIn(0, 3)
+                    feed.midiToFirmware(byteArrayOf((0xB0 or trk).toByte(), (56 + idx).toByte(), nextVal.toByte()))
+                    ui?.setMacroValue(idx, nextVal)
+                    onMacroCc?.invoke(idx, nextVal)
+                    ui?.onExtendedMidiTarget?.invoke(target, nextVal, true)
+                }
+                target.id.startsWith("T") && target.id.length == 2 && target.extIndex in 0..3 -> {
+                    val trk = target.extIndex
+                    val down = if (msg.kind == MidiMessage.Kind.NOTE) msg.on else rawVal >= 64
+                    if (down) {
+                        ui?.optimisticPartSelect(trk)
+                        feed.sysexToFirmware(WorkstationSysEx.partSelect(trk))
+                        feed.requestTelemRefresh(immediate = true)
+                    }
+                    ui?.onExtendedMidiTarget?.invoke(target, rawVal, down)
+                }
+                target.id.startsWith("PAD_") && target.extIndex in 0..15 -> {
+                    val down = if (msg.kind == MidiMessage.Kind.NOTE) msg.on else rawVal >= 64
+                    feed.sysexToFirmware(WorkstationSysEx.fxPadHold(target.extIndex, down))
+                    ui?.onExtendedMidiTarget?.invoke(target, rawVal, down)
+                }
+                target.isExtendedButton -> {
+                    val down = if (msg.kind == MidiMessage.Kind.NOTE) msg.on else rawVal >= 64
+                    if (down) {
+                        when (target.id) {
+                            "PANIC" -> triggerMidiPanic(feed)
+                            "PRST" -> ui?.let { it.presetBrowserOpen = !it.presetBrowserOpen }
+                            "ENG_PREV" -> {
+                                feed.sysexToFirmware(WorkstationSysEx.enginePrev())
+                                feed.requestTelemRefresh(immediate = true)
+                            }
+                            "ENG_NEXT" -> {
+                                feed.sysexToFirmware(WorkstationSysEx.engineNext())
+                                feed.requestTelemRefresh(immediate = true)
+                            }
+                            "CMP" -> ui?.let { triggerCompareTap(feed, it) }
+                            "MOD" -> ui?.let { it.modGridOpen = !it.modGridOpen }
+                            "RST" -> {
+                                feed.sysexToFirmware(WorkstationSysEx.resetPage())
+                                feed.requestTelemRefresh(immediate = true)
+                            }
+                            "HOLD" -> {
+                                feed.sysexToFirmware(WorkstationSysEx.arpLatch(null))
+                                feed.requestTelemRefresh(immediate = true)
+                            }
+                            "TAP" -> feed.sysexToFirmware(WorkstationSysEx.tapTempo())
+                            "MUTATE" -> {
+                                feed.sysexToFirmware(WorkstationSysEx.mutate())
+                                feed.requestTelemRefresh(immediate = true)
+                            }
+                            "UNDO" -> {
+                                feed.sysexToFirmware(WorkstationSysEx.undo())
+                                feed.requestTelemRefresh(immediate = true)
+                            }
+                            "SCN" -> {
+                                val nextScene = ((ui?.v100SceneMatrix?.activeScene ?: 0) + 1) and 3
+                                feed.sysexToFirmware(WorkstationSysEx.sceneLaunch(nextScene))
+                            }
+                            "LAB" -> ui?.let { it.soundLabOpen = !it.soundLabOpen }
+                            "BANK" -> ui?.let {
+                                it.knobBank = if (it.knobBank == FaceplateUi.KnobBank.PANEL) {
+                                    FaceplateUi.KnobBank.MACROS
+                                } else {
+                                    FaceplateUi.KnobBank.PANEL
+                                }
+                            }
+                            "PAGE_PREV" -> {
+                                feed.sysexToFirmware(WorkstationSysEx.pageStep(-1))
+                                feed.requestTelemRefresh(immediate = true)
+                            }
+                            "PAGE_NEXT" -> {
+                                feed.sysexToFirmware(WorkstationSysEx.pageStep(1))
+                                feed.requestTelemRefresh(immediate = true)
+                            }
+                            "PRST_PREV" -> onStepPreset?.invoke(-1)
+                            "PRST_NEXT" -> onStepPreset?.invoke(1)
+                        }
+                    }
+                    ui?.onExtendedMidiTarget?.invoke(target, rawVal, down)
+                }
+            }
+        }
+    }
+
+    /** Periodic main-thread sync (no-op in Conservative Class-Compliant Launchkey mode). */
+    fun syncLaunchkeyDaw(nowMs: Long = android.os.SystemClock.elapsedRealtime()) {
+        val state = dawStateProvider?.invoke()
+        if (state != null) {
+            encoderBridge.syncTrack(state.activeTrack)
+        }
+        // Launchkey MK4 runs in Class-Compliant mode: no DAW SysEx or LED/OLED takeover packets are transmitted.
     }
 
     /** Learn: the sheet closes, the faceplate picks controls (a MIDI input on: All when it was None) */

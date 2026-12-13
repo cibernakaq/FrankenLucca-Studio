@@ -10,6 +10,7 @@ package com.quixotic7.remotefm1.ui.faceplate
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -390,6 +391,7 @@ fun WorkstationRibbonStrip(
     keybedTheme: KeybedTheme = KeybedThemeStore.current,
     controller: RibbonControllerState = remember { RibbonControllerState() },
     modifier: Modifier = Modifier,
+    ui: FaceplateUi? = LocalFaceplateUi.current,
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -398,7 +400,32 @@ fun WorkstationRibbonStrip(
     val ledAccent = theme.led.color
 
     val pitchAnim = remember { Animatable(0.5f) }
+    val modAnim = remember { Animatable(RibbonStripSpec.cc7ToNormalized(controller.modCc1)) }
     var diceFlash by remember { mutableStateOf(false) }
+
+    val extPitchNorm = ui?.externalPitchNorm
+    LaunchedEffect(extPitchNorm, controller.isDragging) {
+        if (extPitchNorm != null && !controller.isDragging) {
+            val clamped = extPitchNorm.coerceIn(0f, 1f)
+            controller.pitchSigned = RibbonStripSpec.pitch14ToSignedPitch(PitchModSpec.normalizedToPitch14(clamped))
+            pitchAnim.animateTo(
+                targetValue = clamped,
+                animationSpec = tween(durationMillis = 60),
+            )
+        }
+    }
+
+    val extModNorm = ui?.externalModNorm
+    LaunchedEffect(extModNorm, controller.isDragging) {
+        if (extModNorm != null && !controller.isDragging) {
+            val clamped = extModNorm.coerceIn(0f, 1f)
+            controller.modCc1 = RibbonStripSpec.normalizedToCc7(clamped)
+            modAnim.animateTo(
+                targetValue = clamped,
+                animationSpec = tween(durationMillis = 60),
+            )
+        }
+    }
 
     LaunchedEffect(diceFlash) {
         if (diceFlash) {
@@ -520,6 +547,8 @@ fun WorkstationRibbonStrip(
                                 val initY = RibbonStripSpec.yToNormalized(down.position.y, size.height.toFloat(), 2f)
                                 if (activeMode == RibbonMode.PITCH) {
                                     scope.launch { pitchAnim.snapTo(initX) }
+                                } else if (activeMode == RibbonMode.MOD) {
+                                    scope.launch { modAnim.snapTo(initX) }
                                 }
                                 controller.applyDrag(initX, initY) { feed?.midiToFirmware(it) }
                                 while (true) {
@@ -531,6 +560,8 @@ fun WorkstationRibbonStrip(
                                     val ny = RibbonStripSpec.yToNormalized(c.position.y, size.height.toFloat(), 2f)
                                     if (activeMode == RibbonMode.PITCH) {
                                         scope.launch { pitchAnim.snapTo(nx) }
+                                    } else if (activeMode == RibbonMode.MOD) {
+                                        scope.launch { modAnim.snapTo(nx) }
                                     }
                                     controller.applyDrag(nx, ny) { feed?.midiToFirmware(it) }
 
@@ -587,13 +618,19 @@ fun WorkstationRibbonStrip(
                     },
             ) {
                 Canvas(Modifier.fillMaxSize()) {
-                    val xNorm = if (activeMode == RibbonMode.PITCH) pitchAnim.value else controller.currentNormalizedX()
+                    val xNorm = when (activeMode) {
+                        RibbonMode.PITCH -> pitchAnim.value
+                        RibbonMode.MOD -> if (controller.isDragging) controller.currentNormalizedX() else modAnim.value
+                        else -> controller.currentNormalizedX()
+                    }
                     val zNorm = controller.currentNormalizedZ()
+                    val extActive = (activeMode == RibbonMode.PITCH && controller.pitchSigned != 0) ||
+                        (activeMode == RibbonMode.MOD && controller.modCc1 > 0)
                     drawRibbonTrack(
                         mode = activeMode,
                         xNorm = xNorm,
                         zNorm = zNorm,
-                        active = controller.isDragging,
+                        active = controller.isDragging || extActive,
                         glowAccent = glowAccent,
                         ledAccent = ledAccent,
                         labelColor = theme.label.color,

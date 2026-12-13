@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "RFMEngine.h"
 #include "RFMV100.h"
 #include "RtNeuralInsert.h"
 #include "UserDspWasm.h"
@@ -260,6 +261,20 @@ JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_dsp_UserDspNative_native
     env->SetFloatArrayRegion(left, 0, n, L.data());
     if (right) env->SetFloatArrayRegion(right, 0, n, R.data());
     return rfm::RtNeuralInsert::neonAvailable() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeStressBenchRun(
+    JNIEnv *env, jclass, jlong p, jint tier)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) {
+        return utf(env, "{\"unsupported\":true,\"error\":\"Engine handle is null\"}");
+    }
+    std::vector<char> out(32768, 0);
+    if (rfme_stress_bench_run(e, (int)tier, out.data(), (int)out.size()) && out[0] != '\0') {
+        return utf(env, out.data());
+    }
+    return utf(env, "{\"unsupported\":true,\"error\":\"Core C stress benchmark symbol (rfm1_stress_bench_run) not available on active core.\"}");
 }
 
 } // extern "C"

@@ -77,11 +77,15 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     /** The back end AudioControl drives: this engine's Oboe streams and its clock. */
     val streams: StreamBackend = object : StreamBackend {
         override fun open(out: AudioOut, forbidden: IntArray): StreamBackend.Opened =
-            open(out, forbidden, exclusive = true, bufferBursts = 2)
+            open(out, forbidden, exclusive = true, bufferBursts = 2, usbSafe = false)
 
-        override fun open(out: AudioOut, forbidden: IntArray, exclusive: Boolean, bufferBursts: Int): StreamBackend.Opened {
+        override fun open(out: AudioOut, forbidden: IntArray, exclusive: Boolean, bufferBursts: Int): StreamBackend.Opened =
+            open(out, forbidden, exclusive, bufferBursts, usbSafe = false)
+
+        override fun open(out: AudioOut, forbidden: IntArray, exclusive: Boolean, bufferBursts: Int, usbSafe: Boolean): StreamBackend.Opened {
             val h = LongArray(1)
-            val err = nativeStreamOpen(handle, out.id, out.usb, exclusive, bufferBursts.coerceIn(2, 6), forbidden, h).ifEmpty { null }
+            val effectiveUsbSafe = usbSafe || out.isFm1Usb
+            val err = nativeStreamOpen(handle, out.id, effectiveUsbSafe, exclusive, bufferBursts.coerceIn(2, 6), forbidden, h).ifEmpty { null }
             return StreamBackend.Opened(h[0], err)
         }
         override fun start(handle: Long): String? = nativeStreamStart(handle).ifEmpty { null }
@@ -320,6 +324,9 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     fun neuralSet(model: Int, drive01: Float, bias01: Float) =
         nativeNeuralSet(handle, model, drive01.coerceIn(0f, 1f), bias01.coerceIn(0f, 1f))
 
+    /** Runs the Core C 3-tier 32-voice DSP stress benchmark (0=Quick, 1=Detailed, 2=Maximum) and returns JSON. */
+    fun runStressBenchmark(tier: Int): String = nativeStressBenchRun(handle, tier.coerceIn(0, 2))
+
     override fun close() {
         if (handle != 0L) {
             nativeDestroy(handle)
@@ -452,6 +459,7 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeUserDspPushMidi(h: Long, status: Int, d1: Int, d2: Int)
         @JvmStatic private external fun nativeUserDspStatus(h: Long): String
         @JvmStatic private external fun nativeNeuralSet(h: Long, model: Int, drive01: Float, bias01: Float)
+        @JvmStatic private external fun nativeStressBenchRun(h: Long, tier: Int): String
     }
 }
 

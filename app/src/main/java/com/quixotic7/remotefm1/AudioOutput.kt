@@ -22,13 +22,15 @@ import android.util.Log
 /** One output Android offers. */
 data class AudioOut(val id: Int, val name: String, val type: Int) {
     val usb: Boolean get() = type in USB_TYPES
+    val isFm1Usb: Boolean get() = usb && (Fm1Candidate.nameSaysFm1(name) || name.contains("remotefm1", ignoreCase = true))
     /** what the picker remembers: [AudioRoute.SPEAKER], HEADPHONES, BLUETOOTH, USB, OTHER */
     val pickKind: String get() = when (type) {
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> AudioRoute.SPEAKER
-        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> AudioRoute.HEADPHONES
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_USB_HEADSET -> AudioRoute.HEADPHONES
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
         AudioDeviceInfo.TYPE_BLE_BROADCAST -> AudioRoute.BLUETOOTH
-        in USB_TYPES -> AudioRoute.USB
+        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_ACCESSORY -> AudioRoute.USB
         else -> AudioRoute.OTHER
     }
     val kind: String get() = when (type) {
@@ -85,35 +87,37 @@ object AudioRoute {
         else -> outs.firstOrNull { it.pickKind == kind }?.title ?: kind
     }
 
-    /** what is saved: the kind, but never USB (a relaunch after a restart must not play to the FM-1 again) */
-    fun saved(kind: String): String = if (kind == USB) AUTO else kind
+    /** what is saved: the picked kind (including user-picked USB routes) */
+    fun saved(kind: String): String = kind
 
     /**
      * The output to play on for the pick [kind]: that kind's device while Android lists it; otherwise (and for
-     * Automatic) the first of wired headphones, Bluetooth, other non-USB outputs, the speaker. A USB output only
-     * when [kind] is USB. Null: nothing but USB outputs, and USB not picked (the sound stays off).
+     * Automatic) the first of headphones (wired or USB headset), class-compliant USB speakers/DACs, Bluetooth,
+     * other outputs, and the speaker. An FM-1's own USB audio is only chosen when [kind] is explicitly USB.
      */
     fun choose(outs: List<AudioOut>, kind: String): AudioOut? {
         if (kind == USB) outs.firstOrNull { it.usb }?.let { return it }
-        if (kind != AUTO && kind != USB) outs.firstOrNull { !it.usb && it.pickKind == kind }?.let { return it }
-        return listOf(HEADPHONES, BLUETOOTH, OTHER, SPEAKER).firstNotNullOfOrNull { k -> outs.firstOrNull { !it.usb && it.pickKind == k } }
+        if (kind != AUTO && kind != USB) outs.firstOrNull { !it.isFm1Usb && it.pickKind == kind }?.let { return it }
+        return listOf(HEADPHONES, USB, BLUETOOTH, OTHER, SPEAKER).firstNotNullOfOrNull { k ->
+            outs.firstOrNull { !it.isFm1Usb && it.pickKind == k }
+        }
     }
 
-    /** the outputs the stream must not land on: every USB output but the one chosen */
+    /** the outputs the stream must not land on: unpicked FM-1 USB interfaces (standard USB audio is never banned) */
     fun forbidden(outs: List<AudioOut>, chosen: AudioOut?): IntArray =
-        outs.filter { it.usb && it.id != chosen?.id }.map { it.id }.toIntArray()
+        outs.filter { it.isFm1Usb && it.id != chosen?.id }.map { it.id }.toIntArray()
 
     /**
      * After an output came or went, or the stream died: nothing while the sound is off; a new stream when it died,
-     * never ran, or its device is gone; a move between the non-USB outputs when the pick says so (headphones plugged
-     * in with Automatic); never to or from a USB output by itself (the FM-1 plugged in or out). Else only the names.
+     * never ran, or its device is gone; a move between outputs when the pick says so (e.g. USB/wired headphones
+     * plugged in with Automatic); never to or from an FM-1 USB output by itself. Else only the names.
      */
     fun action(soundOn: Boolean, streamOpen: Boolean, streamDead: Boolean, playingOn: Int, outs: List<AudioOut>,
                chosen: AudioOut?): Action {
         if (!soundOn) return Action.NONE
         if (!streamOpen || streamDead) return Action.RESTART
         val now = outs.firstOrNull { it.id == playingOn } ?: return Action.RESTART
-        if (chosen != null && !chosen.usb && !now.usb && chosen.id != now.id) return Action.RESTART
+        if (chosen != null && !chosen.isFm1Usb && !now.isFm1Usb && chosen.id != now.id) return Action.RESTART
         return Action.RENAME
     }
 
@@ -121,9 +125,9 @@ object AudioRoute {
     fun name(outs: List<AudioOut>, playingOn: Int): String =
         outs.firstOrNull { it.id == playingOn }?.title ?: if (playingOn > 0) "device $playingOn" else "nothing"
 
-    /** a note under the row when the sound goes to a USB sound card (the FM-1) */
+    /** a note under the row when the sound goes to the FM-1's USB audio */
     fun hint(outs: List<AudioOut>, playingOn: Int): String? =
-        if (outs.firstOrNull { it.id == playingOn }?.usb == true) "The sound goes out of the FM-1's USB audio. $USB_WARNING"
+        if (outs.firstOrNull { it.id == playingOn }?.isFm1Usb == true) "The sound goes out of the FM-1's USB audio. $USB_WARNING"
         else null
 }
 
