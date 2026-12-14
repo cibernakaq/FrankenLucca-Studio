@@ -182,7 +182,7 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     /** (fb1) Non-null [maxW, maxH] when the booted core exports rfm1_fb / rfm1_fb_resize; null otherwise. */
     fun fbCaps(out: IntArray = IntArray(2)): IntArray? = if (nativeFbCaps(handle, out)) out else null
 
-    /** (fb1) Requests a framebuffer resize (e.g. 480x360) on the running core; false if unsupported. */
+    /** (fb1) Requests a framebuffer resize (e.g. 800x600) on the running core; false if unsupported. */
     fun fbResize(width: Int, height: Int): Boolean = nativeFbResize(handle, width, height)
 
     /** (touch1) True when the running core exports rfm1_touch. */
@@ -352,10 +352,10 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         const val B_PLAY = 10; const val B_REC = 11; const val B_OCTDN = 12; const val B_OCTUP = 13
         const val E_SELECT = 0; const val E_ALGO = 1; const val E_PRESETS = 2; const val E_K1 = 3; const val E_K2 = 4
         const val E_K3 = 5; const val E_K4 = 6
-        const val FB1_MAX_W = 480
-        const val FB1_MAX_H = 360
-        const val FB1_WIDE_W = 480
-        const val FB1_WIDE_H = 360
+        const val FB1_MAX_W = 800
+        const val FB1_MAX_H = 600
+        const val FB1_WIDE_W = 800
+        const val FB1_WIDE_H = 600
         const val TOUCH_DOWN = 0
         const val TOUCH_MOVE = 1
         const val TOUCH_UP = 2

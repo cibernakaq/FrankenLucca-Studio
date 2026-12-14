@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 RemoteFM1 contributors
-// Shared Studio Deck v4.1.0 UI components, mini-scope, and playable audition mini-keyboard.
+// Shared Studio Deck v5.0.0 ("Obsidian Hardware Cockpit") palette, machined controls, mini-scope, and audition mini-keyboard.
 package com.quixotic7.remotefm1.ui.faceplate.deck
 
 import androidx.compose.foundation.Canvas
@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,18 +24,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
@@ -44,10 +46,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,15 +71,29 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-internal val DECK_CYAN = Color(0xFF3EE8C8)
+// Matte Obsidian hardware chassis & subtle section-coded LED accents (Iridium MK2 / Leviasynth / MiniFreak aesthetic)
+internal val DECK_CHASSIS = Color(0xFF0B0E13)
+internal val DECK_BAY = Color(0xFF11151C)
+internal val DECK_OLED = Color(0xFF05070A)
+internal val DECK_BORDER = Color(0xFF222A37)
+internal val DECK_KEYCAP = Color(0xFF171C26)
+internal val DECK_KEY_BORDER = Color(0xFF2A3444)
 
-internal enum class StudioDeckTab(val title: String) {
-    SRC_OSC("1 · SRC / OSC"),
-    FLT_EQ("2 · FLT / EQ"),
-    ENV("3 · ENV"),
-    MOD_XYZ("4 · MOD / XYZ"),
-    FX_BUS("5 · FX / BUS"),
-    MUTATE_SEQ("6 · MUT / SEQ"),
+internal val DECK_ACCENT_OSC = Color(0xFF35E3C7)
+internal val DECK_ACCENT_FLT = Color(0xFF4AA8FF)
+internal val DECK_ACCENT_ENV = Color(0xFFF5A623)
+internal val DECK_ACCENT_MOD = Color(0xFFA97BFF)
+internal val DECK_ACCENT_FX = Color(0xFF2ED47A)
+internal val DECK_ACCENT_SEQ = Color(0xFFFF6B5A)
+internal val DECK_CYAN = DECK_ACCENT_OSC
+
+internal enum class StudioDeckTab(val title: String, val shortTitle: String, val accent: Color) {
+    SRC_OSC("1 · SRC / OSC", "1 · OSC", DECK_ACCENT_OSC),
+    FLT_EQ("2 · FLT / EQ", "2 · FLT", DECK_ACCENT_FLT),
+    ENV("3 · ENV", "3 · ENV", DECK_ACCENT_ENV),
+    MOD_XYZ("4 · MOD / XYZ", "4 · MOD", DECK_ACCENT_MOD),
+    FX_BUS("5 · FX / BUS", "5 · FX", DECK_ACCENT_FX),
+    MUTATE_SEQ("6 · MUT / SEQ", "6 · SEQ", DECK_ACCENT_SEQ),
 }
 
 internal enum class StudioDeckSrcView(val label: String, val legacyTag: String? = null) {
@@ -104,11 +124,11 @@ internal fun DeckCard(
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Palette.sheetSurface)
-            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(16.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .background(DECK_BAY)
+            .border(1.dp, DECK_BORDER, RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         content()
     }
@@ -126,7 +146,7 @@ internal fun DeckSectionHeader(
         style = TextStyle(
             fontFamily = RfmFonts.hardware,
             fontWeight = FontWeight.Bold,
-            fontSize = dsp(10.5f),
+            fontSize = dsp(10f),
             letterSpacing = dsp(0.8f),
             color = color,
         ),
@@ -135,6 +155,7 @@ internal fun DeckSectionHeader(
     )
 }
 
+/** Anodized dark hardware keycap with razor-sharp top LED strip when active. */
 @Composable
 internal fun DeckMiniBtn(
     label: String,
@@ -144,12 +165,25 @@ internal fun DeckMiniBtn(
     accent: Color = DECK_CYAN,
     onClick: () -> Unit,
 ) {
+    val bgTop = if (active) Color(0xFF1F2734) else Color(0xFF181E28)
+    val bgBot = if (active) Color(0xFF141A24) else Color(0xFF11151D)
     Box(
         modifier
-            .height(30.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) accent else Palette.sheetRaised)
-            .border(1.dp, if (active) accent else Palette.sheetBorder, RoundedCornerShape(8.dp))
+            .height(28.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Brush.verticalGradient(listOf(bgTop, bgBot)))
+            .border(1.dp, if (active) accent.copy(alpha = 0.72f) else DECK_KEY_BORDER, RoundedCornerShape(6.dp))
+            .drawBehind {
+                if (active) {
+                    drawLine(
+                        color = accent,
+                        start = Offset(6f, 2.2f),
+                        end = Offset((size.width - 6f).coerceAtLeast(6f), 2.2f),
+                        strokeWidth = 3.0f,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
             .clickable(remember { MutableInteractionSource() }, null) { onClick() }
             .padding(horizontal = 9.dp)
             .testTag(tag),
@@ -160,14 +194,16 @@ internal fun DeckMiniBtn(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(10f),
-                color = if (active) Color(0xFF0A1014) else Palette.sheetText,
+                fontSize = dsp(9.5f),
+                letterSpacing = dsp(0.4f),
+                color = if (active) Color(0xFFF1F5F9) else Palette.sheetMuted2,
             ),
             maxLines = 1,
         )
     }
 }
 
+/** Machined Obsidian horizontal hardware bar slider with recessed trough, tick marks, metallic thumb cap, and OLED readout. */
 @Composable
 internal fun DeckSliderRow(
     title: String,
@@ -176,53 +212,171 @@ internal fun DeckSliderRow(
     display: String,
     accent: Color,
     tag: String,
+    defaultValue: Int = ((range.start + range.endInclusive) * 0.5f).roundToInt(),
     onChange: (Int) -> Unit,
 ) {
+    val span = (range.endInclusive - range.start).coerceAtLeast(1f)
+    val norm = ((value.toFloat() - range.start) / span).coerceIn(0f, 1f)
+    val bipolar = range.start < 0f
+    val currentValue by rememberUpdatedState(value)
+    val currentOnChange by rememberUpdatedState(onChange)
+
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().height(28.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         BasicText(
             title,
-            Modifier.width(88.dp),
+            Modifier.width(78.dp),
             style = TextStyle(
-                fontFamily = RfmFonts.ui,
+                fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = dsp(12f),
-                color = Palette.sheetText,
+                fontSize = dsp(10f),
+                color = Palette.sheetMuted2,
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Slider(
-            value = value.toFloat().coerceIn(range.start, range.endInclusive),
-            onValueChange = { raw ->
-                val next = raw.roundToInt().coerceIn(range.start.roundToInt(), range.endInclusive.roundToInt())
-                if (next != value) onChange(next)
-            },
-            valueRange = range,
-            modifier = Modifier.weight(1f).testTag(tag),
-            colors = SliderDefaults.colors(
-                thumbColor = accent,
-                activeTrackColor = accent,
-                inactiveTrackColor = Palette.sheetRaised,
-            ),
-        )
-        BasicText(
-            display,
-            Modifier.width(46.dp),
-            style = TextStyle(
-                fontFamily = RfmFonts.mono,
-                fontSize = dsp(11.5f),
-                color = Palette.sheetMuted2,
-                textAlign = TextAlign.End,
-            ),
-            maxLines = 1,
-        )
+        Canvas(
+            Modifier
+                .weight(1f)
+                .height(24.dp)
+                .testTag(tag)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = title
+                    stateDescription = display
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        value.toFloat().coerceIn(range.start, range.endInclusive),
+                        range,
+                    )
+                }
+                .pointerInput(range.start, range.endInclusive, defaultValue) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            val clamped = defaultValue.coerceIn(range.start.roundToInt(), range.endInclusive.roundToInt())
+                            if (clamped != currentValue) currentOnChange(clamped)
+                        },
+                    )
+                }
+                .pointerInput(range.start, range.endInclusive) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        fun applyX(px: Float) {
+                            val pad = 8f
+                            val usable = (size.width.toFloat() - 2f * pad).coerceAtLeast(1f)
+                            val n = ((px - pad) / usable).coerceIn(0f, 1f)
+                            val next = (range.start + n * span).roundToInt()
+                                .coerceIn(range.start.roundToInt(), range.endInclusive.roundToInt())
+                            if (next != currentValue) currentOnChange(next)
+                        }
+                        applyX(down.position.x)
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) break
+                            c.consume()
+                            applyX(c.position.x)
+                        }
+                    }
+                },
+        ) {
+            val w = size.width
+            val h = size.height
+            val padX = 8f
+            val trackW = (w - 2f * padX).coerceAtLeast(1f)
+            val cy = h * 0.5f
+
+            // Precision calibration tick marks along trough
+            for (t in 0..8) {
+                val tx = padX + trackW * (t / 8f)
+                val tickH = if (t % 4 == 0) 4.5f else 2.5f
+                drawLine(Color.White.copy(alpha = 0.14f), Offset(tx, cy + 5.5f), Offset(tx, cy + 5.5f + tickH), 1f)
+            }
+
+            // Recessed pitch-black channel slot
+            drawRoundRect(
+                color = DECK_OLED,
+                topLeft = Offset(padX, cy - 3.5f),
+                size = Size(trackW, 7f),
+                cornerRadius = CornerRadius(3.5f, 3.5f),
+            )
+            drawRoundRect(
+                color = DECK_BORDER,
+                topLeft = Offset(padX, cy - 3.5f),
+                size = Size(trackW, 7f),
+                cornerRadius = CornerRadius(3.5f, 3.5f),
+                style = Stroke(0.8f),
+            )
+
+            // Active glowing fill bar (unipolar or bipolar from center)
+            val thumbX = padX + norm * trackW
+            val fillLeft = if (bipolar) minOf(padX + trackW * 0.5f, thumbX) else padX
+            val fillWidth = if (bipolar) kotlin.math.abs(thumbX - (padX + trackW * 0.5f)) else (thumbX - padX)
+            if (fillWidth > 1f) {
+                drawRoundRect(
+                    color = accent.copy(alpha = 0.85f),
+                    topLeft = Offset(fillLeft, cy - 2.2f),
+                    size = Size(fillWidth, 4.4f),
+                    cornerRadius = CornerRadius(2.2f, 2.2f),
+                )
+            }
+
+            // Brushed metallic fader cap
+            val capW = 12f
+            val capH = 16f
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFF434E5E), Color(0xFF1F252F)),
+                    startY = cy - capH * 0.5f,
+                    endY = cy + capH * 0.5f,
+                ),
+                topLeft = Offset(thumbX - capW * 0.5f, cy - capH * 0.5f),
+                size = Size(capW, capH),
+                cornerRadius = CornerRadius(3f, 3f),
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.24f),
+                topLeft = Offset(thumbX - capW * 0.5f, cy - capH * 0.5f),
+                size = Size(capW, capH),
+                cornerRadius = CornerRadius(3f, 3f),
+                style = Stroke(0.8f),
+            )
+            drawLine(
+                color = accent,
+                start = Offset(thumbX, cy - capH * 0.34f),
+                end = Offset(thumbX, cy + capH * 0.34f),
+                strokeWidth = 1.8f,
+                cap = StrokeCap.Round,
+            )
+        }
+        Box(
+            Modifier
+                .width(46.dp)
+                .height(22.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(DECK_OLED)
+                .border(1.dp, DECK_BORDER, RoundedCornerShape(4.dp))
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            BasicText(
+                display,
+                style = TextStyle(
+                    fontFamily = RfmFonts.mono,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = dsp(9.5f),
+                    color = accent,
+                    textAlign = TextAlign.End,
+                ),
+                maxLines = 1,
+            )
+        }
     }
 }
 
+/** Anodized dark hardware rocker bank with top LED bar indicators (zero flat orange capsules). */
 @Composable
 internal fun DeckSegmentedRow(
     title: String,
@@ -230,6 +384,7 @@ internal fun DeckSegmentedRow(
     selectedIdx: Int,
     tagPrefix: String,
     accent: Color = DECK_CYAN,
+    compactTitleWidth: Boolean = false,
     onSelect: (Int) -> Unit,
 ) {
     Row(
@@ -239,12 +394,12 @@ internal fun DeckSegmentedRow(
     ) {
         BasicText(
             title,
-            Modifier.width(82.dp),
+            Modifier.width(if (compactTitleWidth) 64.dp else 78.dp),
             style = TextStyle(
-                fontFamily = RfmFonts.ui,
+                fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = dsp(12f),
-                color = Palette.sheetText,
+                fontSize = dsp(10f),
+                color = Palette.sheetMuted2,
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -252,9 +407,10 @@ internal fun DeckSegmentedRow(
         Row(
             Modifier
                 .weight(1f)
-                .height(32.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(Palette.sheetRaised)
+                .height(30.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(DECK_OLED)
+                .border(1.dp, DECK_BORDER, RoundedCornerShape(7.dp))
                 .padding(2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -264,8 +420,23 @@ internal fun DeckSegmentedRow(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (active) accent else Color.Transparent)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(
+                            if (active) Brush.verticalGradient(listOf(Color(0xFF212937), Color(0xFF141A23)))
+                            else Brush.verticalGradient(listOf(Color(0xFF12161E), Color(0xFF0E1218))),
+                        )
+                        .border(1.dp, if (active) accent.copy(alpha = 0.65f) else Color.Transparent, RoundedCornerShape(5.dp))
+                        .drawBehind {
+                            if (active) {
+                                drawLine(
+                                    color = accent,
+                                    start = Offset(6f, 2.2f),
+                                    end = Offset((size.width - 6f).coerceAtLeast(6f), 2.2f),
+                                    strokeWidth = 2.6f,
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+                        }
                         .clickable(remember { MutableInteractionSource() }, null) { onSelect(idx) }
                         .testTag("$tagPrefix-$idx")
                         .semantics { selected = active; role = Role.Tab },
@@ -277,12 +448,12 @@ internal fun DeckSegmentedRow(
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9.5f),
-                            color = if (active) Color(0xFF0A1014) else Palette.sheetMuted2,
+                            fontSize = dsp(9f),
+                            color = if (active) Color(0xFFF8FAFC) else Palette.sheetMuted,
                             textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(10f)),
+                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(9.5f)),
                     )
                 }
             }
@@ -303,11 +474,11 @@ internal fun DeckMiniScope(
     val shapeNorm = (ui.slotTelem.getOrNull(1)?.normVal?.takeIf { it in 0..127 } ?: 64) / 127f
     Box(
         modifier
-            .width(104.dp)
-            .height(38.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF060A0E))
-            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
+            .width(86.dp)
+            .height(32.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(DECK_OLED)
+            .border(1.dp, DECK_BORDER, RoundedCornerShape(6.dp))
             .testTag("deck-mini-scope"),
     ) {
         Canvas(Modifier.fillMaxSize().padding(2.dp)) {

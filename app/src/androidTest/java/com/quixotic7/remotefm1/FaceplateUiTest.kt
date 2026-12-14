@@ -36,6 +36,7 @@ import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
 import com.quixotic7.remotefm1.ui.faceplate.ScreenProtector
 import com.quixotic7.remotefm1.ui.theme.ThemeTokens
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -163,19 +164,15 @@ class FaceplateUiTest {
         assertEquals(100, feed.knobs.master)
     }
 
-    @Test fun pageDotsAndDeckSwitch() {
+    @Test fun workstationDeckToggleAndKeybed() {
         val ui = FaceplateUi()
-        show(FaceplateLayout.Kind.PHONE_PORTRAIT, 390, 844, ui)
-        rule.onNodeWithTag("view-controls").performClick()
+        show(FaceplateLayout.Kind.PAD_LANDSCAPE, 1194, 834, ui)
+        assertEquals(FaceplateUi.Page.FULL, ui.page)
+        assertFalse(ui.soundLabOpen)
+        rule.onNodeWithTag("deck-toggle", useUnmergedTree = true).assertIsDisplayed().performClick()
         tick()
-        assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
-        rule.onNodeWithTag("deck-keys").performClick()
-        tick()
-        assertEquals(FaceplateUi.Deck.KEYS, ui.deck)
-        rule.onNodeWithTag("set-kn").performClick()
-        tick()
-        assertEquals(FaceplateUi.KnobSet.KN, ui.knobSet)
-        rule.onNodeWithTag("knob-KN3").assertIsDisplayed()
+        assertTrue(ui.soundLabOpen)
+        rule.onNodeWithTag("sound-lab-overlay").assertIsDisplayed()
     }
 }
 
@@ -234,7 +231,6 @@ class AppScreenTest {
     @Test fun aTouchKeyReachesTheCore() {
         val m = AppModel.peek()!!
         val key = ensureImportedWasm(m)
-        rule.onNodeWithTag("view-full").performClick()
         rule.runOnUiThread {
             if (m.source != Source.TABLET) m.useSource(Source.TABLET)
             if (m.selected != key) m.select(key)

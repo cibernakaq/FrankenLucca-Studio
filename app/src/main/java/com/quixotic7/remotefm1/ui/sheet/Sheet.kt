@@ -83,7 +83,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Theme
@@ -195,65 +194,6 @@ fun RowScope.SourceCard(title: String, sub: String, selected: Boolean, dot: Colo
             Text(title, style = ui(15, 700))
         }
         Text(sub, style = ui(12, 400, Palette.sheetMuted2), maxLines = 2)
-    }
-}
-
-/** the View tiles: Full, Panel (Controls with the buttons), Keys (Controls with the keys) */
-@Composable
-fun ViewTiles(ui: FaceplateUi, pick: () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (t in listOf("Full", "Panel", "Keys")) {
-            val on = when (t) {
-                "Full" -> ui.page == FaceplateUi.Page.FULL
-                "Panel" -> ui.page == FaceplateUi.Page.CONTROLS && ui.deck == FaceplateUi.Deck.BUTTONS
-                else -> ui.page == FaceplateUi.Page.CONTROLS && ui.deck == FaceplateUi.Deck.KEYS
-            }
-            val shape = RoundedCornerShape(18.dp)
-            Column(
-                Modifier.weight(1f).height(96.dp).clip(shape).background(if (on) Palette.sheetRaised else Color.Transparent)
-                    .border(if (on) 1.5.dp else 1.dp, if (on) Palette.sheetAccent else Palette.sheetBorder, shape)
-                    .clickable {
-                        when (t) {
-                            "Full" -> ui.page = FaceplateUi.Page.FULL
-                            "Panel" -> { ui.page = FaceplateUi.Page.CONTROLS; ui.deck = FaceplateUi.Deck.BUTTONS }
-                            else -> { ui.page = FaceplateUi.Page.CONTROLS; ui.deck = FaceplateUi.Deck.KEYS }
-                        }
-                        pick()
-                    }
-                    .semantics { contentDescription = "$t view"; selected = on }.testTag("tile-$t"),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-            ) {
-                Wire(t)
-                Spacer(Modifier.height(9.dp))
-                Text(t, style = ui(12, if (on) 700 else 600))
-            }
-        }
-    }
-}
-
-/** the tiles' mini wireframes */
-@Composable
-private fun Wire(t: String) {
-    val fg = Palette.sheetText
-    val dim = Palette.sheetDim
-    val acc = Palette.sheetAccent
-    val r = RoundedCornerShape(3.dp)
-    Box(Modifier.size(48.dp, 40.dp), contentAlignment = Alignment.Center) {
-        when (t) {
-            "Full" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.height(20.dp).width(48.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.width(12.dp).height(20.dp).background(dim, r))
-                    Box(Modifier.width(20.dp).height(20.dp).background(fg, r))
-                    Box(Modifier.weight(1f).height(20.dp).background(dim, r))
-                }
-                Box(Modifier.width(48.dp).height(16.dp).background(acc, r))
-            }
-            else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val s = if (t == "Panel") 22 else 20
-                Box(Modifier.size(s.dp).background(fg, r))
-                Box(Modifier.width(48.dp).height((40 - 4 - s).dp).background(if (t == "Panel") dim else acc, r))
-            }
-        }
     }
 }
 

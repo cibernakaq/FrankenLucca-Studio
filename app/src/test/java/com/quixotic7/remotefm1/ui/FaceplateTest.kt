@@ -294,10 +294,6 @@ class FaceplateLayoutTest {
                 assertTrue("${k.name} exp=$exp buttons", f.buttons.x + f.buttons.size.w <= k.ref.w + 1)
                 assertTrue("${k.name} exp=$exp display", f.displayX + f.displayWidth <= k.ref.w + 1 && f.displayY + f.displayHeight <= f.keybed.minY + 1)
             }
-            for (l in listOf(false, true)) {
-                val c = FaceplateLayout.controls(l, expanded = exp)
-                assertTrue("ctrl l=$l exp=$exp", c.deck.maxY <= c.ref.h && c.keybed.maxX <= c.ref.w)
-            }
         }
     }
 
@@ -310,21 +306,17 @@ class FaceplateLayoutTest {
                 assertTrue("4:3 ${k.name} exp=$exp display", f.displayX + f.displayWidth <= k.ref.w + 1 && f.displayY + f.displayHeight <= f.keybed.minY + 1)
                 assertEquals("4:3 ${k.name} exp=$exp aspect", 4f / 3f, f.displayWidth / f.displayHeight, 0.02f)
             }
-            for (l in listOf(false, true)) {
-                val c = FaceplateLayout.controls(l, expanded = exp, aspect43 = true)
-                assertTrue("4:3 ctrl l=$l exp=$exp", c.deck.maxY <= c.ref.h && c.keybed.maxX <= c.ref.w)
-                assertEquals("4:3 ctrl l=$l exp=$exp aspect", 4f / 3f, c.displayWidth / c.displayHeight, 0.02f)
-            }
         }
     }
 
     @Test fun viewsAndWord() {
         val ui = FaceplateUi()
-        ui.move(1); assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
-        ui.move(1); assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
-        ui.move(-1); assertEquals(FaceplateUi.Page.FULL, ui.page)
+        assertEquals(listOf(FaceplateUi.Page.FULL), FaceplateUi.Page.entries)
+        ui.move(1); assertEquals(FaceplateUi.Page.FULL, ui.page)
         ui.move(-1); assertEquals(FaceplateUi.Page.FULL, ui.page)
         assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("screen"))
+        assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("ctrl"))
+        assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("controls"))
         assertEquals("FRANKENLUCCA STUDIO", FaceplateUi.word(null))
         assertEquals("FRANKENLUCCA STUDIO", FaceplateUi.word("  "))
         assertEquals("CHORALROOT", FaceplateUi.word("ChoralRoot"))
@@ -550,10 +542,10 @@ class KnobPrecisionAndTouchModeTest {
                 return true
             }
         }
-        // Before any frame arrives (frames == 0 on 240x240 initial state) or 320x320/<=0 -> 480x360 (4:3)
-        assertEquals(480 to 360, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(240, 240, 0))
-        assertEquals(480 to 360, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(320, 320, 2))
-        assertEquals(480 to 360, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(0, 0, 2))
+        // Before any frame arrives (frames == 0 on 240x240 initial state) or 320x320/<=0 -> 800x600 (4:3)
+        assertEquals(800 to 600, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(240, 240, 0))
+        assertEquals(800 to 600, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(320, 320, 2))
+        assertEquals(800 to 600, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(0, 0, 2))
         // Once a core explicitly emits frames at another aspect, Workstation switches cleanly
         assertEquals(240 to 240, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(240, 240, 1))
         assertEquals(480 to 272, com.quixotic7.remotefm1.ui.faceplate.resolveWorkstationSourceDims(480, 272, 1))

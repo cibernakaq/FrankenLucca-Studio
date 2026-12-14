@@ -235,91 +235,6 @@ object FaceplateLayout {
             displayWidth = 528f, displayHeight = 299f)
     }
 
-    /** the Controls view (PhonePanel, PhoneKeys): a big display, one knob row with its MAIN | KN 1-4 switch, the
-     *  BUTTONS | KEYS switch and the deck; landscape puts the display left and the rest on the right */
-    data class Controls(val ref: PSize, val status: Status?, val grabber: PRect?, val displayX: Float, val displayY: Float,
-                        val displaySize: Float, val knobRow: PRect, val knob: Float, val setSwitch: PRect,
-                        val deckSwitch: PRect, val deck: PRect, val buttons: Buttons, val oct: Well, val keybed: PRect,
-                        val keyWidth: Float, val displayWidth: Float = displaySize, val displayHeight: Float = displaySize)
-
-    fun controls(landscape: Boolean, expanded: Boolean = false, aspect43: Boolean = false): Controls = if (aspect43) {
-        if (!expanded) {
-            if (!landscape) Controls(Kind.PHONE_PORTRAIT.ref, phoneStatus, null, 25f, 92f, 340f,
-                knobRow = PRect(12f, 444f, 366f, 71f), knob = 50f,
-                setSwitch = PRect(75f, 523f, 240f, 32f),
-                deckSwitch = PRect(95f, 565f, 200f, 36f),
-                deck = PRect(0f, 605f, 390f, 196f),
-                buttons = Buttons(15f, 611f, 50f, 48f, 8f),
-                oct = Well(95f, 747f, 200f, 48f, 4f, 6f, 14f, 10f, 13f),
-                keybed = PRect(16f, 611f, 358f, 186f), keyWidth = 40f,
-                displayWidth = 340f, displayHeight = 255f)
-            else Controls(Kind.PHONE_LANDSCAPE.ref, null, PRect(378f, 0f, 88f, 20f), 36f, 32f, 340f,
-                knobRow = PRect(404f, 30f, 410f, 67f), knob = 46f,
-                setSwitch = PRect(489f, 98f, 240f, 30f),
-                deckSwitch = PRect(509f, 132f, 200f, 34f),
-                deck = PRect(396f, 170f, 448f, 210f),
-                buttons = Buttons(399f, 176f, 61f, 46f, 8f),
-                oct = Well(509f, 304f, 200f, 46f, 4f, 6f, 14f, 10f, 13f),
-                keybed = PRect(404f, 176f, 420f, 186f), keyWidth = 40f,
-                displayWidth = 340f, displayHeight = 255f)
-        } else {
-            if (!landscape) Controls(Kind.PHONE_PORTRAIT.ref, phoneStatus, null, 12f, 88f, 366f,
-                knobRow = PRect(12f, 376f, 366f, 71f), knob = 50f,
-                setSwitch = PRect(75f, 456f, 240f, 32f),
-                deckSwitch = PRect(95f, 498f, 200f, 36f),
-                deck = PRect(0f, 544f, 390f, 252f),
-                buttons = Buttons(15f, 556f, 50f, 50f, 8f),
-                oct = Well(95f, 724f, 200f, 48f, 4f, 6f, 14f, 10f, 13f),
-                keybed = PRect(16f, 556f, 358f, 224f), keyWidth = 40f,
-                displayWidth = 366f, displayHeight = 275f)
-            else Controls(Kind.PHONE_LANDSCAPE.ref, null, PRect(378f, 0f, 88f, 20f), 20f, 40f, 404f,
-                knobRow = PRect(440f, 30f, 384f, 67f), knob = 44f,
-                setSwitch = PRect(512f, 98f, 240f, 30f),
-                deckSwitch = PRect(532f, 132f, 200f, 34f),
-                deck = PRect(436f, 170f, 404f, 210f),
-                buttons = Buttons(440f, 176f, 56f, 46f, 6f),
-                oct = Well(532f, 304f, 200f, 46f, 4f, 6f, 14f, 10f, 13f),
-                keybed = PRect(440f, 176f, 384f, 186f), keyWidth = 40f,
-                displayWidth = 404f, displayHeight = 303f)
-        }
-    } else if (!expanded) {
-        if (!landscape) Controls(Kind.PHONE_PORTRAIT.ref, phoneStatus, null, 25f, 92f, 340f,
-            knobRow = PRect(12f, 444f, 366f, 71f), knob = 50f,
-            setSwitch = PRect(75f, 523f, 240f, 32f),
-            deckSwitch = PRect(95f, 565f, 200f, 36f),
-            deck = PRect(0f, 605f, 390f, 196f),
-            buttons = Buttons(15f, 611f, 50f, 48f, 8f),
-            oct = Well(95f, 747f, 200f, 48f, 4f, 6f, 14f, 10f, 13f),
-            keybed = PRect(16f, 611f, 358f, 186f), keyWidth = 40f)
-        else Controls(Kind.PHONE_LANDSCAPE.ref, null, PRect(378f, 0f, 88f, 20f), 40f, 32f, 330f,
-            knobRow = PRect(404f, 30f, 410f, 67f), knob = 46f,
-            setSwitch = PRect(489f, 98f, 240f, 30f),
-            deckSwitch = PRect(509f, 132f, 200f, 34f),
-            deck = PRect(396f, 170f, 448f, 210f),
-            buttons = Buttons(399f, 176f, 61f, 46f, 8f),
-            oct = Well(509f, 304f, 200f, 46f, 4f, 6f, 14f, 10f, 13f),
-            keybed = PRect(404f, 176f, 420f, 186f), keyWidth = 40f)
-    } else {
-        if (!landscape) Controls(Kind.PHONE_PORTRAIT.ref, phoneStatus, null, 12f, 108f, 366f,
-            knobRow = PRect(12f, 352f, 366f, 71f), knob = 50f,
-            setSwitch = PRect(75f, 440f, 240f, 32f),
-            deckSwitch = PRect(95f, 484f, 200f, 36f),
-            deck = PRect(0f, 536f, 390f, 260f),
-            buttons = Buttons(15f, 548f, 50f, 52f, 8f),
-            oct = Well(95f, 720f, 200f, 48f, 4f, 6f, 14f, 10f, 13f),
-            keybed = PRect(16f, 548f, 358f, 232f), keyWidth = 40f,
-            displayWidth = 366f, displayHeight = 207f)
-        else Controls(Kind.PHONE_LANDSCAPE.ref, null, PRect(378f, 0f, 88f, 20f), 20f, 66f, 404f,
-            knobRow = PRect(440f, 30f, 384f, 67f), knob = 44f,
-            setSwitch = PRect(512f, 98f, 240f, 30f),
-            deckSwitch = PRect(532f, 132f, 200f, 34f),
-            deck = PRect(436f, 170f, 404f, 210f),
-            buttons = Buttons(440f, 176f, 56f, 46f, 6f),
-            oct = Well(532f, 304f, 200f, 46f, 4f, 6f, 14f, 10f, 13f),
-            keybed = PRect(440f, 176f, 384f, 186f), keyWidth = 40f,
-            displayWidth = 404f, displayHeight = 229f)
-    }
-
     /** Readable knob label height in dp (bold hardware labels >= 10 dp compact, >= 11.5 dp normal). */
     fun knobLabelHeight(size: Float): Float =
         if (size >= 34f) max(11.5f, Math.round(size * 0.24f).toFloat())
@@ -376,7 +291,7 @@ object FaceplateLayout {
         val bankSwitch: PRect,
         val quickNav: PRect,
         val engineSwitcher: PRect,
-        val viewSwitcher: PRect,
+        val deckToggle: PRect,
         val surfaceSwitcher: PRect,
         val partButtons: List<PRect>,
         val perfButtons: List<PRect>,
@@ -424,7 +339,7 @@ object FaceplateLayout {
             out.add("quickNav" to quickNav)
             utilityDeck?.let { out.add("utilityDeck" to it) }
             out.add("engineSwitcher" to engineSwitcher)
-            out.add("viewSwitcher" to viewSwitcher)
+            out.add("deckToggle" to deckToggle)
             out.add("surfaceSwitcher" to surfaceSwitcher)
             out.add("keybedToggle" to keybedToggle)
             out.add("octWell" to octRect)
@@ -625,7 +540,7 @@ object FaceplateLayout {
                         bankSwitch = PRect(462f, 592f, 270f, 28f),
                         quickNav = PRect(24f, 46f, 224f, 40f),
                         engineSwitcher = PRect(946f, 46f, 224f, 46f),
-                        viewSwitcher = PRect(946f, 544f, 118f, 38f),
+                        deckToggle = PRect(946f, 544f, 118f, 38f),
                         surfaceSwitcher = PRect(946f, 590f, 224f, 38f),
                         partButtons = partButtons,
                         perfButtons = perfButtons,
@@ -693,7 +608,7 @@ object FaceplateLayout {
                     bankSwitch = PRect(462f, 472f, 270f, 24f),
                     quickNav = PRect(24f, 44f, 224f, 38f),
                     engineSwitcher = PRect(946f, 48f, 224f, 42f),
-                    viewSwitcher = PRect(946f, 494f, 118f, 32f),
+                    deckToggle = PRect(946f, 494f, 118f, 32f),
                     surfaceSwitcher = PRect(946f, 532f, 224f, 34f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,
@@ -771,7 +686,7 @@ object FaceplateLayout {
                         bankSwitch = PRect(68f, 642f, 184f, 36f),
                         quickNav = PRect(300f, 642f, 216f, 38f),
                         engineSwitcher = PRect(244f, 790f, 276f, 44f),
-                        viewSwitcher = PRect(28f, 1028f, 202f, 42f),
+                        deckToggle = PRect(28f, 1028f, 202f, 42f),
                         surfaceSwitcher = PRect(244f, 1028f, 420f, 42f),
                         partButtons = partButtons,
                         perfButtons = perfButtons,
@@ -848,7 +763,7 @@ object FaceplateLayout {
                     bankSwitch = PRect(68f, 510f, 184f, 32f),
                     quickNav = PRect(300f, 508f, 216f, 36f),
                     engineSwitcher = PRect(244f, 632f, 276f, 38f),
-                    viewSwitcher = PRect(28f, 844f, 202f, 34f),
+                    deckToggle = PRect(28f, 844f, 202f, 34f),
                     surfaceSwitcher = PRect(244f, 844f, 420f, 34f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,
@@ -911,7 +826,7 @@ object FaceplateLayout {
                         bankSwitch = PRect(625f, 20f, 178f, 24f),
                         quickNav = PRect(12f, 18f, 236f, 24f),
                         engineSwitcher = PRect(12f, 102f, 236f, 32f),
-                        viewSwitcher = PRect(596f, 222f, 118f, 26f),
+                        deckToggle = PRect(596f, 222f, 118f, 26f),
                         surfaceSwitcher = PRect(596f, 254f, 236f, 26f),
                         partButtons = partButtons,
                         perfButtons = perfButtons,
@@ -973,7 +888,7 @@ object FaceplateLayout {
                     bankSwitch = PRect(625f, 20f, 178f, 22f),
                     quickNav = PRect(12f, 18f, 236f, 24f),
                     engineSwitcher = PRect(12f, 94f, 236f, 28f),
-                    viewSwitcher = PRect(596f, 193f, 118f, 21f),
+                    deckToggle = PRect(596f, 193f, 118f, 21f),
                     surfaceSwitcher = PRect(596f, 217f, 236f, 23f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,
@@ -1046,7 +961,7 @@ object FaceplateLayout {
                         bankSwitch = PRect(41f, 342f, 122f, 30f),
                         quickNav = PRect(196f, 342f, 182f, 30f),
                         engineSwitcher = PRect(12f, 548f, 186f, 34f),
-                        viewSwitcher = PRect(12f, 736f, 114f, 26f),
+                        deckToggle = PRect(12f, 736f, 114f, 26f),
                         surfaceSwitcher = PRect(132f, 736f, 162f, 26f),
                         partButtons = partButtons,
                         perfButtons = perfButtons,
@@ -1118,7 +1033,7 @@ object FaceplateLayout {
                     bankSwitch = PRect(41f, 264f, 122f, 28f),
                     quickNav = PRect(196f, 264f, 182f, 28f),
                     engineSwitcher = PRect(12f, 445f, 186f, 30f),
-                    viewSwitcher = PRect(12f, 608f, 114f, 22f),
+                    deckToggle = PRect(12f, 608f, 114f, 22f),
                     surfaceSwitcher = PRect(132f, 608f, 162f, 22f),
                     partButtons = partButtons,
                     perfButtons = perfButtons,

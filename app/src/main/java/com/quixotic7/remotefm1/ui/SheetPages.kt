@@ -124,7 +124,6 @@ import com.quixotic7.remotefm1.ui.sheet.SheetStepper
 import com.quixotic7.remotefm1.ui.sheet.SheetToggle
 import com.quixotic7.remotefm1.ui.sheet.StateItem
 import com.quixotic7.remotefm1.ui.sheet.ThemeSwatches
-import com.quixotic7.remotefm1.ui.sheet.ViewTiles
 import com.quixotic7.remotefm1.ui.sheet.divider
 import com.quixotic7.remotefm1.ui.sheet.ui
 import com.quixotic7.remotefm1.ui.theme.Palette
@@ -200,9 +199,8 @@ private fun MainSheet(a: AppUi) {
                     a.page = SheetPageId.AUDIO_OUTPUT
                 }
             }
-            SheetSectionTitle("View · or swipe sideways")
-            ViewTiles(a.ui)
-            SheetList(Modifier.padding(top = 12.dp)) {
+            SheetSectionTitle("Display")
+            SheetList {
                 SheetRow("Display tone", value = a.ui.displayTone.displayLabel, divider = false, tag = "row-display-tone") {
                     a.page = SheetPageId.SETTINGS
                 }
@@ -861,7 +859,7 @@ private fun SettingsPage(a: AppUi, onOpenStressBenchmark: (() -> Unit)? = null) 
         SheetSectionTitle("Display")
         SheetList {
             SheetSegmented(
-                "Screen scale (480×360)",
+                "Screen scale (800×600)",
                 DisplayScale.entries.map { it.label },
                 DisplayScale.entries.indexOf(DisplayScaleStore.current).coerceAtLeast(0),
                 divider = true,
@@ -879,7 +877,7 @@ private fun SettingsPage(a: AppUi, onOpenStressBenchmark: (() -> Unit)? = null) 
                 onBrightnessChange = { DisplayToneStore.setBrightness(prefs, it) },
             )
         }
-        SheetNote("Scales the 480×360 display from 1× to 2× (default 1.50×). Display tone calibrates saturation, brightness, and contrast on the GPU; Soft Studio is the default for comfortable dark-room viewing.")
+        SheetNote("Scales the 800×600 (4:3) display from 1× to 2× (default 1.50×). Display tone calibrates saturation, brightness, and contrast on the GPU; Soft Studio is available for comfortable dark-room viewing.")
         SheetSectionTitle("Keys")
         SheetList {
             WorkstationSurfacePickerRow(
@@ -988,8 +986,7 @@ private fun SettingsPage(a: AppUi, onOpenStressBenchmark: (() -> Unit)? = null) 
                 TextButton(onClick = {
                     confirmResetStudio = false
                     a.model.resetStudioSettings()
-                    val defaultScale = DisplayScale.entries.firstOrNull { it.label.startsWith("1.5") } ?: DisplayScale.entries.first()
-                    DisplayScaleStore.select(prefs, defaultScale)
+                    DisplayScaleStore.select(prefs, DisplayScale.DEFAULT)
                     DisplayToneStore.reload(prefs)
                     KeybedSettingsStore.selectMode(prefs, HostKeybedMode.COMPACT_TEST)
                     KeybedSettingsStore.setZoom(prefs, if (isTablet) KeybedZoomPrefs.DEFAULT_TABLET else KeybedZoomPrefs.MIN)

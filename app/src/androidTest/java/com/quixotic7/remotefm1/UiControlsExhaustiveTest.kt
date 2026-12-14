@@ -69,7 +69,7 @@ import java.io.File
 
 /**
  * Exhaustive Compose instrumentation regression suite for all interactive Workstation (`WS`),
- * `MUTATE` configurator, `CTRL`, `PADS` 4x4, and `LAB` (Studio Deck v4.1.0) controls.
+ * `DECK` toggle, `MUTATE` configurator, `PADS` 4x4, and `LAB` (Studio Deck v4.1.0) controls.
  */
 @RunWith(AndroidJUnit4::class)
 class UiControlsExhaustiveTest {
@@ -500,71 +500,45 @@ class UiControlsExhaustiveTest {
     }
 
     @Test
-    fun ctrlViewAndPads4x4AllModesAndGridWork() {
+    fun deckTogglePartAutoEnableAndPads4x4AllModesAndGridWork() {
         val ui = FaceplateUi()
         val (e, _) = showWorkstation(ui, poll = false)
 
-        // ---- 1. CTRL View (MAIN / KN / MACROS + BUTTONS / KEYS)
-        rule.onNodeWithTag("view-controls", useUnmergedTree = true).performClick()
-        tick()
-        assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
-        rule.onNodeWithTag("display", useUnmergedTree = true).assertIsDisplayed()
-
-        // Knob sets: MAIN -> KN -> MACROS
-        rule.onNodeWithTag("set-main", useUnmergedTree = true).performClick()
-        tick()
-        rule.onNodeWithTag("knob-Select", useUnmergedTree = true).assertIsDisplayed()
-        e.events.clear()
-        rule.onNodeWithTag("knob-Select", useUnmergedTree = true).performTouchInput {
-            val d = 1.dp.toPx()
-            down(center)
-            for (i in 1..6) moveTo(center + Offset(0f, -6f * d * i))
-            up()
-        }
-        tick()
-        assertTrue(e.of(RfmEngine.EV_ENC).any { it.second == PanelKnob.SELECT.ordinal + 200 })
-
-        rule.onNodeWithTag("set-kn", useUnmergedTree = true).performClick()
-        tick()
-        rule.onNodeWithTag("knob-KN1", useUnmergedTree = true).assertIsDisplayed()
-
-        rule.onNodeWithTag("set-macros", useUnmergedTree = true).performClick()
-        tick()
-        rule.onNodeWithTag("knob-macro-TIMB", useUnmergedTree = true).assertIsDisplayed()
-        e.midiEvents.clear()
-        rule.onNodeWithTag("macro-btn-1", useUnmergedTree = true).performClick()
-        tick()
-        assertTrue(ui.macroLatched[0])
-        assertTrue(
-            e.midiEvents.any { (b, toFw) -> toFw && b.size >= 3 && (b[0].toInt() and 0xF0) == 0xB0 && (b[1].toInt() and 0xFF) == 56 },
-        )
-
-        // Deck switch: BUTTONS vs KEYS
-        rule.onNodeWithTag("deck-buttons", useUnmergedTree = true).performClick()
-        tick()
-        assertEquals(FaceplateUi.Deck.BUTTONS, ui.deck)
-        e.events.clear()
-        rule.onNodeWithTag("button-EDIT", useUnmergedTree = true).assertIsDisplayed().performTouchInput { down(center); up() }
-        rule.onNodeWithTag("button-OCT+", useUnmergedTree = true).assertIsDisplayed().performTouchInput { down(center); up() }
-        tick()
-        assertTrue(e.of(RfmEngine.EV_BUTTON).any { it.second == PanelLabel.EDIT.ordinal + 100 })
-        assertTrue(e.of(RfmEngine.EV_BUTTON).any { it.second == PanelLabel.OCT_UP.ordinal + 100 })
-
-        rule.onNodeWithTag("deck-keys", useUnmergedTree = true).performClick()
-        tick()
-        assertEquals(FaceplateUi.Deck.KEYS, ui.deck)
-        e.events.clear()
-        rule.onNodeWithTag("keybed", useUnmergedTree = true).assertIsDisplayed().performTouchInput {
-            down(Offset(width * 0.4f, height * 0.7f))
-            up()
-        }
-        tick()
-        assertTrue(e.of(RfmEngine.EV_KEY).isNotEmpty())
-
-        // Return to WS Full View
-        rule.onNodeWithTag("view-full", useUnmergedTree = true).performClick()
-        tick()
+        // ---- 1. DECK Toggle pill (replaces removed CTRL ViewSwitcher) + T5..T8 auto-enable + HIDE KB rails
         assertEquals(FaceplateUi.Page.FULL, ui.page)
+        assertEquals(DisplayScale.X1_50, DisplayScaleStore.current)
+        rule.onNodeWithTag("deck-toggle", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        assertTrue(ui.soundLabOpen)
+        rule.onNodeWithTag("sound-lab-overlay").assertIsDisplayed()
+        rule.onNodeWithTag("sound-lab-close", useUnmergedTree = true).performClick()
+        tick()
+        assertFalse(ui.soundLabOpen)
+
+        // Tapping disabled T5 auto-enables it and selects track 4
+        assertTrue(ui.isTrackDisabled(4))
+        e.sysexEvents.clear()
+        rule.onNodeWithTag("part-bank-toggle", useUnmergedTree = true).performClick()
+        tick()
+        rule.onNodeWithTag("part-t5", useUnmergedTree = true).performClick()
+        tick()
+        assertEquals(4, ui.selectedPart)
+        assertFalse(ui.isTrackDisabled(4))
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.setTrackEnabled(4, WorkstationSysEx.TRACK_MODE_ON)) })
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.partSelect(4)) })
+
+        // Left/right screen-side quick nav rails stay visible when HIDE KB is active
+        rule.runOnUiThread { ui.externalMidiKeyboardConnected = true }
+        tick()
+        rule.onNodeWithTag("keybed-hide-toggle", useUnmergedTree = true).performClick()
+        tick()
+        assertTrue(ui.effectiveHideKeysAndWheels)
+        rule.onNodeWithTag("oled-left-rail", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("oled-right-rail", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("keybed-hide-toggle", useUnmergedTree = true).performClick()
+        tick()
+        rule.runOnUiThread { ui.externalMidiKeyboardConnected = false }
+        tick()
 
         // ---- 2. PADS 4x4 Surface & All Sub-Modes
         rule.onNodeWithTag("surface-pads4x4", useUnmergedTree = true).performClick()

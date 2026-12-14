@@ -217,8 +217,8 @@ fun DisplayView(
         val u = pxW / max(1f, size)                           // px per dp
         val dw = max(1, feed.displayWidth)
         val dh = max(1, feed.displayHeight)
-        val layoutW = if (feed.frames == 0 && dw == 240 && dh == 240) 480 else dw
-        val layoutH = if (feed.frames == 0 && dw == 240 && dh == 240) 360 else dh
+        val layoutW = if (feed.frames == 0 && dw == 240 && dh == 240) 800 else dw
+        val layoutH = if (feed.frames == 0 && dw == 240 && dh == 240) 600 else dh
         val geo = DisplayGeometry.layout(size, height, layoutW, layoutH, density)
         drawRoundRect(Color.Black.copy(alpha = 0.25f), Offset(0f, 4 * u), Size(pxW, pxH),
                       CornerRadius(geo.bezelRadius * u))

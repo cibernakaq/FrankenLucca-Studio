@@ -155,8 +155,8 @@ struct AudioIn {
 
 inline constexpr uint32_t kFb1Magic = 0x31424652u;
 inline constexpr uint32_t kFb1Version = 1u;
-inline constexpr uint32_t kFb1MaxW = 480u;
-inline constexpr uint32_t kFb1MaxH = 360u;
+inline constexpr uint32_t kFb1MaxW = 800u;
+inline constexpr uint32_t kFb1MaxH = 600u;
 inline constexpr uint32_t kFb1FlagActive = 1u;
 
 class CoreBackend {

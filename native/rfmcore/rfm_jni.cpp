@@ -707,7 +707,7 @@ JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativePreviewDirec
     return (jint)rfme_preview(host(p)->e, (uint32_t)have, static_cast<uint8_t *>(dst));
 }
 
-// (fb1) RGBA8888 preview up to 480x360 into direct `buf`; fills dims[0]=w, dims[1]=h and returns seq
+// (fb1) RGBA8888 preview up to 800x600 into direct `buf`; fills dims[0]=w, dims[1]=h and returns seq
 JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativePreviewEx(JNIEnv *env, jclass, jlong p, jint have,
                                                                                jobject buf, jintArray dims)
 {

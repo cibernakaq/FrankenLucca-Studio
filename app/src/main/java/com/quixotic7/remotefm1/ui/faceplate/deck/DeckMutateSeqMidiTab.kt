@@ -18,6 +18,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -96,6 +97,7 @@ internal fun DeckMutateSeqMidiTab(
     accent: Color,
     seqSub: StudioDeckSeqSub,
     onSelectSeqSub: (StudioDeckSeqSub) -> Unit,
+    isActiveTab: Boolean = true,
 ) {
     val trk = ui.activePart.coerceIn(0, 7)
 
@@ -105,61 +107,72 @@ internal fun DeckMutateSeqMidiTab(
         feed.sysexToFirmware(WorkstationSysEx.lmidGetStatus())
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (sub in StudioDeckSeqSub.entries) {
-                val active = seqSub == sub
-                val tag = sub.legacyTag ?: "deck-seq-sub-${sub.name.lowercase()}"
-                Box(
-                    Modifier
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) DECK_CYAN else Palette.sheetRaised)
-                        .border(1.dp, if (active) DECK_CYAN else Palette.sheetBorder, RoundedCornerShape(8.dp))
-                        .clickable(remember { MutableInteractionSource() }, null) { onSelectSeqSub(sub) }
-                        .padding(horizontal = 10.dp)
-                        .testTag(tag)
-                        .semantics { role = Role.Tab; selected = active },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        sub.label,
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9.5f),
-                            color = if (active) Color(0xFF0A1014) else Palette.sheetText,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-
-        when (seqSub) {
-            StudioDeckSeqSub.MUTATE_ARP -> {
-                DeckCard {
-                    DeckSectionHeader("SMART MUTATE · T${trk + 1}", accent)
-                    SmartMutateControlsBody(
-                        ui = ui,
-                        feed = feed,
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 680.dp
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(DECK_BAY)
+                    .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (sub in StudioDeckSeqSub.entries) {
+                    val active = seqSub == sub
+                    val tag = sub.legacyTag ?: "deck-seq-sub-${sub.name.lowercase()}"
+                    DeckMiniBtn(
+                        label = sub.label,
+                        tag = tag,
+                        active = active,
                         accent = accent,
-                        tagPrefix = "deck-mut",
-                    )
+                        modifier = Modifier.semantics { role = Role.Tab; selected = active },
+                    ) { onSelectSeqSub(sub) }
                 }
-                ArpToStepMultiCopyCard(ui = ui, feed = feed, accent = accent)
             }
-            StudioDeckSeqSub.LINEAR_MIDI -> LinearMidiPlayerCard(ui = ui, feed = feed, accent = accent)
-            StudioDeckSeqSub.SCENES -> SceneMatrixPanel(ui = ui, feed = feed)
-            StudioDeckSeqSub.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)
-            StudioDeckSeqSub.AUDIO_MIDI -> AudioToMidiPanel(ui = ui, feed = feed, accent = accent)
-            StudioDeckSeqSub.AI_SEQ -> SoundLabAiSeqPanel(ui = ui, feed = feed)
+
+            when (seqSub) {
+                StudioDeckSeqSub.MUTATE_ARP -> {
+                    if (wide) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DeckRackModule(title = "SMART MUTATE · T${trk + 1}", accent = accent, modifier = Modifier.weight(1.06f)) {
+                                SmartMutateControlsBody(
+                                    ui = ui,
+                                    feed = feed,
+                                    accent = accent,
+                                    tagPrefix = "deck-mut",
+                                )
+                            }
+                            Column(Modifier.weight(0.94f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DeckRackModule(
+                                    title = "MUTATE RADAR · ARP GRID · NPU STATUS",
+                                    accent = accent,
+                                    ledOn = isActiveTab,
+                                ) {
+                                    DeckMutateSeqVisualizer(ui = ui, accent = accent, isActiveTab = isActiveTab)
+                                }
+                                ArpToStepMultiCopyCard(ui = ui, feed = feed, accent = accent)
+                            }
+                        }
+                    } else {
+                        DeckRackModule(title = "MUTATE RADAR · ARP GRID · NPU STATUS", accent = accent, ledOn = isActiveTab) {
+                            DeckMutateSeqVisualizer(ui = ui, accent = accent, isActiveTab = isActiveTab)
+                        }
+                        DeckRackModule(title = "SMART MUTATE · T${trk + 1}", accent = accent) {
+                            SmartMutateControlsBody(ui = ui, feed = feed, accent = accent, tagPrefix = "deck-mut")
+                        }
+                        ArpToStepMultiCopyCard(ui = ui, feed = feed, accent = accent)
+                    }
+                }
+                StudioDeckSeqSub.LINEAR_MIDI -> LinearMidiPlayerCard(ui = ui, feed = feed, accent = accent)
+                StudioDeckSeqSub.SCENES -> SceneMatrixPanel(ui = ui, feed = feed)
+                StudioDeckSeqSub.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)
+                StudioDeckSeqSub.AUDIO_MIDI -> AudioToMidiPanel(ui = ui, feed = feed, accent = accent)
+                StudioDeckSeqSub.AI_SEQ -> SoundLabAiSeqPanel(ui = ui, feed = feed)
+            }
         }
     }
 }
@@ -176,13 +189,10 @@ private fun ArpToStepMultiCopyCard(
     var reps by remember { mutableIntStateOf(1) }
     var append by remember { mutableStateOf(false) }
 
-    DeckCard {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            DeckSectionHeader("ARP → STEP MULTI-COPY", DECK_CYAN)
+    DeckRackModule(
+        title = "ARP → STEP MULTI-COPY",
+        accent = DECK_CYAN,
+        headerTrailing = {
             Box(
                 Modifier
                     .clip(RoundedCornerShape(6.dp))
@@ -197,36 +207,22 @@ private fun ArpToStepMultiCopyCard(
                     maxLines = 1,
                 )
             }
-        }
+        },
+    ) {
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             for ((repVal, label) in ARP_REP_OPTIONS) {
                 val active = reps == repVal
                 val tagSuffix = if (repVal == 0) "fill" else "$repVal"
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) DECK_CYAN else Palette.sheetRaised)
-                        .border(1.dp, if (active) DECK_CYAN else Palette.sheetBorder, RoundedCornerShape(8.dp))
-                        .clickable(remember { MutableInteractionSource() }, null) {
-                            reps = repVal
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        }
-                        .testTag("deck-arp-rep-$tagSuffix"),
-                    contentAlignment = Alignment.Center,
+                DeckMiniBtn(
+                    label = label,
+                    tag = "deck-arp-rep-$tagSuffix",
+                    active = active,
+                    accent = DECK_ACCENT_OSC,
+                    modifier = Modifier.weight(1f),
                 ) {
-                    BasicText(
-                        label,
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9.5f),
-                            color = if (active) Color(0xFF0A1014) else Palette.sheetText,
-                        ),
-                        maxLines = 1,
-                    )
+                    reps = repVal
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
             }
         }
@@ -234,76 +230,40 @@ private fun ArpToStepMultiCopyCard(
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(
-                Modifier
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (append) Palette.orange.copy(alpha = 0.22f) else Palette.sheetRaised)
-                    .border(1.dp, if (append) Palette.orange else Palette.sheetBorder, RoundedCornerShape(8.dp))
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        append = !append
-                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    }
-                    .padding(horizontal = 10.dp)
-                    .testTag("deck-arp-append"),
-                contentAlignment = Alignment.Center,
+            DeckMiniBtn(
+                label = if (append) "MODE: APPEND" else "MODE: OVERWRITE",
+                tag = "deck-arp-append",
+                active = append,
+                accent = DECK_ACCENT_ENV,
             ) {
-                BasicText(
-                    if (append) "MODE: APPEND" else "MODE: OVERWRITE",
-                    style = TextStyle(
-                        fontFamily = RfmFonts.hardware,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = dsp(9.5f),
-                        color = if (append) Palette.orange else Palette.sheetText,
-                    ),
-                    maxLines = 1,
-                )
+                append = !append
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
             }
 
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(accent)
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        feed.sysexToFirmware(WorkstationSysEx.arpCaptureToStep(trk, reps, append))
-                        feed.requestTelemRefresh(immediate = true)
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                    .testTag("deck-arp-copy-go"),
-                contentAlignment = Alignment.Center,
+            DeckMiniBtn(
+                label = "COPY TO STEP",
+                tag = "deck-arp-copy-go",
+                active = true,
+                accent = accent,
+                modifier = Modifier.weight(1f),
             ) {
-                BasicText(
-                    "COPY TO STEP",
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Color(0xFF0A1014)),
-                    maxLines = 1,
-                )
+                feed.sysexToFirmware(WorkstationSysEx.arpCaptureToStep(trk, reps, append))
+                feed.requestTelemRefresh(immediate = true)
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             }
 
-            Box(
-                Modifier
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Palette.sheetRaised)
-                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
-                    .alpha(if (ui.arpStepUndoValid) 1f else 0.55f)
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        feed.sysexToFirmware(WorkstationSysEx.arpUndoCapture(trk))
-                        feed.requestTelemRefresh(immediate = true)
-                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    }
-                    .padding(horizontal = 10.dp)
-                    .testTag("deck-arp-copy-undo"),
-                contentAlignment = Alignment.Center,
+            DeckMiniBtn(
+                label = "UNDO",
+                tag = "deck-arp-copy-undo",
+                active = false,
+                accent = accent,
+                modifier = Modifier.alpha(if (ui.arpStepUndoValid) 1f else 0.55f),
             ) {
-                BasicText(
-                    "UNDO",
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Palette.sheetText),
-                    maxLines = 1,
-                )
+                feed.sysexToFirmware(WorkstationSysEx.arpUndoCapture(trk))
+                feed.requestTelemRefresh(immediate = true)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
             }
         }
     }
@@ -404,13 +364,11 @@ private fun LinearMidiPlayerCard(
         )
     }
 
-    DeckCard {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            DeckSectionHeader("LINEAR MIDI TRACK PLAYER", DECK_CYAN)
+    DeckRackModule(
+        title = "LINEAR MIDI TRACK PLAYER",
+        accent = DECK_CYAN,
+        ledOn = st.state == 1,
+        headerTrailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
                     Modifier
@@ -435,7 +393,8 @@ private fun LinearMidiPlayerCard(
                     ui.linearMidi = com.quixotic7.remotefm1.ui.faceplate.LinearMidiUiState()
                 }
             }
-        }
+        },
+    ) {
 
         val statusLine = if (st.loaded) {
             val nm = st.fileName.ifBlank { "SMF Type ${st.format}" }

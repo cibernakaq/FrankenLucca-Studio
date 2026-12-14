@@ -187,22 +187,4 @@ class SupportCommunityTest {
         assertEquals("WAVELET", wavelet?.name)
         assertEquals("Spectral & Experimental", wavelet?.family)
     }
-
-    @Test
-    fun controlsSetSwitchHasWideNonWrappingWidthAcrossAllModes() {
-        for (landscape in listOf(false, true)) {
-            for (expanded in listOf(false, true)) {
-                for (aspect43 in listOf(false, true)) {
-                    val c = FaceplateLayout.controls(landscape = landscape, expanded = expanded, aspect43 = aspect43)
-                    assertTrue(
-                        "setSwitch width ${c.setSwitch.w} too narrow for MAIN | KN 1-4 | MACROS",
-                        c.setSwitch.w >= 240f,
-                    )
-                    assertTrue(c.setSwitch.minX >= 0f && c.setSwitch.maxX <= c.ref.w)
-                    assertTrue(c.setSwitch.minY >= c.knobRow.maxY)
-                    assertTrue(c.setSwitch.maxY <= c.deckSwitch.minY)
-                }
-            }
-        }
-    }
 }

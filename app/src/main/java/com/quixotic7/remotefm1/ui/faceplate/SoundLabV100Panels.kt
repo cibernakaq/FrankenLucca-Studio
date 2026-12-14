@@ -2368,48 +2368,24 @@ fun RaveNeuralLatentCard(
 
 @Composable
 private fun V100Card(content: @Composable () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Palette.sheetSurface)
-            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(16.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    com.quixotic7.remotefm1.ui.faceplate.deck.DeckCard {
         content()
     }
 }
 
 @Composable
 private fun V100SectionHeader(title: String, color: Color) {
-    BasicText(
-        title,
-        style = TextStyle(
-            fontFamily = RfmFonts.hardware,
-            fontWeight = FontWeight.Bold,
-            fontSize = dsp(10.5f),
-            letterSpacing = dsp(0.8f),
-            color = color,
-        ),
-    )
+    com.quixotic7.remotefm1.ui.faceplate.deck.DeckSectionHeader(title = title, color = color)
 }
 
 @Composable
 private fun V100MiniBtn(label: String, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .height(30.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Palette.sheetRaised)
-            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
-            .clickable(remember { MutableInteractionSource() }, null) { onClick() }
-            .padding(horizontal = 10.dp)
-            .testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(label, style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = Palette.sheetText), maxLines = 1)
-    }
+    com.quixotic7.remotefm1.ui.faceplate.deck.DeckMiniBtn(
+        label = label,
+        tag = tag,
+        modifier = modifier,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -2422,31 +2398,15 @@ private fun V100SliderRow(
     tag: String,
     onChange: (Int) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BasicText(
-            title,
-            Modifier.width(86.dp),
-            style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12f), color = Palette.sheetText),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { raw ->
-                val next = raw.roundToInt().coerceIn(range.start.roundToInt(), range.endInclusive.roundToInt())
-                if (next != value) onChange(next)
-            },
-            valueRange = range,
-            modifier = Modifier.weight(1f).testTag(tag),
-            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = Palette.sheetRaised),
-        )
-        BasicText(
-            display,
-            Modifier.width(46.dp),
-            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11.5f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-            maxLines = 1,
-        )
-    }
+    com.quixotic7.remotefm1.ui.faceplate.deck.DeckSliderRow(
+        title = title,
+        value = value,
+        range = range,
+        display = display,
+        accent = accent,
+        tag = tag,
+        onChange = onChange,
+    )
 }
 
 @Composable
@@ -2458,52 +2418,14 @@ private fun V100SegmentedRow(
     accent: Color,
     onSelect: (Int) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BasicText(
-            title,
-            Modifier.width(78.dp),
-            style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12f), color = Palette.sheetText),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Row(
-            Modifier
-                .weight(1f)
-                .height(32.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(Palette.sheetRaised)
-                .padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            options.forEachIndexed { idx, label ->
-                val active = selected == idx
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (active) accent else Color.Transparent)
-                        .clickable(remember { MutableInteractionSource() }, null) { onSelect(idx) }
-                        .testTag("$tagPrefix-$idx"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        label,
-                        Modifier.padding(horizontal = 3.dp),
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9.5f),
-                            color = if (active) Color(0xFF0A1014) else Palette.sheetMuted2,
-                            textAlign = TextAlign.Center,
-                        ),
-                        maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(10f)),
-                    )
-                }
-            }
-        }
-    }
+    com.quixotic7.remotefm1.ui.faceplate.deck.DeckSegmentedRow(
+        title = title,
+        options = options,
+        selectedIdx = selected,
+        tagPrefix = tagPrefix,
+        accent = accent,
+        onSelect = onSelect,
+    )
 }
 
 private val OSC_VIEW_LABELS = listOf("WAVE", "3D-WT", "SPEC", "XY")

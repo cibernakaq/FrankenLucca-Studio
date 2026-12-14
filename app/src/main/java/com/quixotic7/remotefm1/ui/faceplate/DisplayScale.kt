@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 RemoteFM1 contributors
-// Settings-controlled display scale (1x..2x, default 1.50x) for 4:3 (480x360) cores and proportional bounding.
+// Settings-controlled display scale (1x..2x, default 1.50×) for 4:3 (800x600) cores and proportional bounding.
 package com.quixotic7.remotefm1.ui.faceplate
 
 import android.content.SharedPreferences

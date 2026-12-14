@@ -201,8 +201,44 @@ class WorkstationTrackChannelTest {
             WorkstationSysEx.resetTrack(7),
         )
         assertEquals(69, FRANKENLUCCA_ENGINES.size)
-        assertEquals(2, FaceplateUi.Page.entries.size)
+        assertEquals(1, FaceplateUi.Page.entries.size)
         assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("screen"))
-        assertEquals(FaceplateUi.Page.CONTROLS, FaceplateUi.Page.of("ctrl"))
+        assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("ctrl"))
+        assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("controls"))
+    }
+
+    @Test
+    fun selectPartAndAutoEnableEnablesDisabledT5ToT8AndSelectsTrack() {
+        val sentSysEx = mutableListOf<ByteArray>()
+        var telemRequests = 0
+        val sender: (ByteArray) -> Boolean = { sentSysEx.add(it.copyOf()); true }
+        val reqTelem: () -> Unit = { telemRequests++ }
+        val ui = FaceplateUi()
+        assertTrue(ui.isTrackDisabled(4)) // T5 initially disabled (0xF0)
+
+        ui.selectPartAndAutoEnable(4, sender, reqTelem)
+
+        assertEquals(4, ui.activePart)
+        assertEquals(4, ui.selectedPart)
+        assertFalse("T5 should auto-enable on tap", ui.isTrackDisabled(4))
+        assertEquals(1, telemRequests)
+        assertTrue(
+            "Should emit setTrackEnabled(4, ON)",
+            sentSysEx.any { it.contentEquals(WorkstationSysEx.setTrackEnabled(4, WorkstationSysEx.TRACK_MODE_ON)) },
+        )
+        assertTrue(
+            "Should emit partSelect(4)",
+            sentSysEx.any { it.contentEquals(WorkstationSysEx.partSelect(4)) },
+        )
+
+        // Tapping an already-enabled track only emits partSelect (no redundant setTrackEnabled)
+        sentSysEx.clear()
+        ui.selectPartAndAutoEnable(1, sender, reqTelem)
+        assertEquals(1, ui.activePart)
+        assertEquals(2, telemRequests)
+        assertFalse(
+            sentSysEx.any { it.contentEquals(WorkstationSysEx.setTrackEnabled(1, WorkstationSysEx.TRACK_MODE_ON)) },
+        )
+        assertTrue(sentSysEx.any { it.contentEquals(WorkstationSysEx.partSelect(1)) })
     }
 }

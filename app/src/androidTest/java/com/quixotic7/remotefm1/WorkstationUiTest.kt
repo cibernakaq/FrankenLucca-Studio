@@ -369,11 +369,11 @@ class WorkstationFaceplateUiTest {
     }
 
     @Test
-    fun viewSwitcherAndSurfaceSwitcherSwitchPagesAndModes() {
+    fun deckToggleAndSurfaceSwitcherSwitchOverlayAndModes() {
         val ui = FaceplateUi()
         showPadWorkstation(ui)
 
-        rule.onNodeWithTag("view-switcher", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("deck-toggle", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("surface-switcher", useUnmergedTree = true).assertIsDisplayed()
 
         rule.onNodeWithTag("surface-dual8", useUnmergedTree = true).performClick()
@@ -395,12 +395,10 @@ class WorkstationFaceplateUiTest {
         tick()
         assertEquals(HostKeybedMode.COMPACT_TEST, KeybedSettingsStore.mode)
 
-        rule.onNodeWithTag("view-controls", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("deck-toggle", useUnmergedTree = true).performClick()
         tick()
-        assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
-        rule.onNodeWithTag("view-full", useUnmergedTree = true).performClick()
-        tick()
-        assertEquals(FaceplateUi.Page.FULL, ui.page)
+        assertTrue(ui.soundLabOpen)
+        rule.onNodeWithTag("sound-lab-overlay").assertIsDisplayed()
     }
 
     @Test
@@ -532,11 +530,13 @@ class WorkstationFaceplateUiTest {
         toggle.performClick()
         tick()
 
-        // Keys & pitch/mod wheels are hidden, but the expanded Ribbon Strip stays visible
+        // Keys & pitch/mod wheels are hidden, but expanded Ribbon Strip and side-rail quick nav stay visible
         assertTrue(ui.effectiveHideKeysAndWheels)
         assertTrue(rule.onAllNodesWithTag("wheel-bay", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithTag("compact-keybed-bar", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         rule.onNodeWithTag("ribbon-strip", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("oled-left-rail", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("oled-right-rail", useUnmergedTree = true).assertIsDisplayed()
 
         // Disconnecting MIDI keyboard automatically restores on-screen keys & wheels
         rule.runOnUiThread { ui.externalMidiKeyboardConnected = false }
@@ -630,11 +630,6 @@ class WorkstationAppUiTest {
         for (i in DisplayScale.entries.indices) {
             rule.onNodeWithTag("screen-scale-$i").assertExists()
         }
-        rule.onNodeWithTag("screen-scale-0").performSemanticsAction(SemanticsActions.OnClick)
-        tick()
-        assertEquals(DisplayScale.X1_00, DisplayScaleStore.current)
-        assertEquals("1.00", prefs.getString(DisplayScale.PREF_KEY, null))
-
         rule.onNodeWithTag("screen-scale-4").performSemanticsAction(SemanticsActions.OnClick)
         tick()
         assertEquals(DisplayScale.X2_00, DisplayScaleStore.current)
@@ -643,6 +638,11 @@ class WorkstationAppUiTest {
         rule.onNodeWithTag("screen-scale-2").performSemanticsAction(SemanticsActions.OnClick)
         tick()
         assertEquals(DisplayScale.X1_50, DisplayScaleStore.current)
+
+        rule.onNodeWithTag("screen-scale-0").performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(DisplayScale.X1_00, DisplayScaleStore.current)
+        assertEquals("1.00", prefs.getString(DisplayScale.PREF_KEY, null))
 
         // Display tone presets (default Vivid Full -> Night Dim -> Soft Studio -> Vivid Full)
         assertEquals(DisplayTonePreset.VIVID_FULL, DisplayToneStore.current.preset)

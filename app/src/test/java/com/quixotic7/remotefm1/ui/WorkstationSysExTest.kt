@@ -325,9 +325,9 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun buildConfigMatchesHostV400VersionMetadata() {
-        assertEquals(35, BuildConfig.VERSION_CODE)
-        assertEquals("4.0.0", BuildConfig.VERSION_NAME)
+    fun buildConfigMatchesHostV500VersionMetadata() {
+        assertEquals(37, BuildConfig.VERSION_CODE)
+        assertEquals("5.0.0", BuildConfig.VERSION_NAME)
     }
 
     @Test

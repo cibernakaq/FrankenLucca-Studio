@@ -3811,13 +3811,11 @@ object WorkstationMidiTargets {
 
 class FaceplateUi {
     enum class Page(val raw: String, val title: String) {
-        FULL("full", "Workstation"),
-        CONTROLS("controls", "Controls");
+        FULL("full", "Workstation");
 
         companion object {
             fun of(s: String?): Page? = when (s?.trim()?.lowercase()) {
-                "full", "screen", "workstation", "ws" -> FULL
-                "controls", "ctrl" -> CONTROLS
+                "full", "screen", "workstation", "ws", "controls", "ctrl" -> FULL
                 else -> null
             }
         }
@@ -4017,6 +4015,40 @@ class FaceplateUi {
             activePart = clamped
             selectedPart = clamped
         }
+    }
+
+    /**
+     * Selects [part] optimistically, auto-enables it when currently disabled (e.g. `T5..T8` after boot),
+     * and emits the corresponding `setTrackEnabled(ON)` + `partSelect` SysEx frames to firmware.
+     */
+    fun selectPartAndAutoEnable(part: Int, feed: PanelFeed) {
+        selectPartAndAutoEnable(
+            part = part,
+            sysexSender = { feed.sysexToFirmware(it) },
+            requestTelem = { feed.requestTelemRefresh(immediate = true) },
+        )
+    }
+
+    /** Pure-Kotlin testable core for [selectPartAndAutoEnable]. */
+    fun selectPartAndAutoEnable(
+        part: Int,
+        sysexSender: (ByteArray) -> Boolean,
+        requestTelem: () -> Unit = {},
+    ) {
+        val clamped = part.coerceIn(0, (trackCount - 1).coerceIn(0, 7))
+        val wasDisabled = isTrackDisabled(clamped)
+        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+            activePart = clamped
+            selectedPart = clamped
+            if (wasDisabled) {
+                partsOffMask = partsOffMask and (1 shl clamped).inv()
+            }
+        }
+        if (wasDisabled) {
+            sysexSender(WorkstationSysEx.setTrackEnabled(clamped, WorkstationSysEx.TRACK_MODE_ON))
+        }
+        sysexSender(WorkstationSysEx.partSelect(clamped))
+        requestTelem()
     }
 
     /** Applies a decoded `ED_CRV` 112/113/114/115 reply from the running firmware. */

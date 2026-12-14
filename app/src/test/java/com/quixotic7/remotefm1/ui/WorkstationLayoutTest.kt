@@ -129,7 +129,7 @@ class WorkstationLayoutTest {
                     assertFalse("${k.name} display vs bankSwitch", overlaps(d, w.bankSwitch))
                     assertFalse("${k.name} display vs quickNav", overlaps(d, w.quickNav))
                     assertFalse("${k.name} display vs engineSwitcher", overlaps(d, w.engineSwitcher))
-                    assertFalse("${k.name} display vs viewSwitcher", overlaps(d, w.viewSwitcher))
+                    assertFalse("${k.name} display vs deckToggle", overlaps(d, w.deckToggle))
                     assertFalse("${k.name} display vs surfaceSwitcher", overlaps(d, w.surfaceSwitcher))
                     assertFalse("${k.name} display vs octWell", overlaps(d, w.octRect))
                     w.navKnobs.forEachIndexed { idx, kr ->
@@ -219,7 +219,7 @@ class WorkstationLayoutTest {
                 allRects.add("quickNav" to w.quickNav)
                 w.utilityDeck?.let { allRects.add("utilityDeck" to it) }
                 allRects.add("engineSwitcher" to w.engineSwitcher)
-                allRects.add("viewSwitcher" to w.viewSwitcher)
+                allRects.add("deckToggle" to w.deckToggle)
                 allRects.add("surfaceSwitcher" to w.surfaceSwitcher)
                 allRects.add("octWell" to w.octRect)
                 allRects.add("displayBay" to w.displayBay)
@@ -285,11 +285,11 @@ class WorkstationLayoutTest {
         assertTrue(w.hasValidNonOverlappingLayout())
         assertFalse(w.pageDots)
         // Switchers sit cleanly inside x=946..1170, y=492..566 pocket
-        assertTrue(w.viewSwitcher.minX >= 946f && w.viewSwitcher.maxX <= 1170f)
-        assertTrue(w.viewSwitcher.minY >= 492f && w.viewSwitcher.maxY <= 566f)
+        assertTrue(w.deckToggle.minX >= 946f && w.deckToggle.maxX <= 1170f)
+        assertTrue(w.deckToggle.minY >= 492f && w.deckToggle.maxY <= 566f)
         assertTrue(w.surfaceSwitcher.minX >= 946f && w.surfaceSwitcher.maxX <= 1170f)
         assertTrue(w.surfaceSwitcher.minY >= 492f && w.surfaceSwitcher.maxY <= 566f)
-        assertFalse(overlaps(w.viewSwitcher, w.surfaceSwitcher))
+        assertFalse(overlaps(w.deckToggle, w.surfaceSwitcher))
 
         assertEquals(PRect(144f, 580f, 1026f, 48f), w.ribbonStrip)
         assertEquals(PRect(144f, 634f, 1026f, 182f), w.keybed)
@@ -302,17 +302,16 @@ class WorkstationLayoutTest {
     }
 
     @Test
-    fun twoViewModesAndLegacyScreenMigrationAndProtocolBuilders() {
-        assertEquals(listOf(FaceplateUi.Page.FULL, FaceplateUi.Page.CONTROLS), FaceplateUi.Page.entries)
+    fun soleWorkstationViewModeAndLegacyScreenMigrationAndProtocolBuilders() {
+        assertEquals(listOf(FaceplateUi.Page.FULL), FaceplateUi.Page.entries)
         assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("screen"))
         assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("full"))
-        assertEquals(FaceplateUi.Page.CONTROLS, FaceplateUi.Page.of("controls"))
+        assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("controls"))
+        assertEquals(FaceplateUi.Page.FULL, FaceplateUi.Page.of("ctrl"))
 
         val ui = FaceplateUi()
         ui.move(1)
-        assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
-        ui.move(1)
-        assertEquals(FaceplateUi.Page.CONTROLS, ui.page)
+        assertEquals(FaceplateUi.Page.FULL, ui.page)
         ui.move(-1)
         assertEquals(FaceplateUi.Page.FULL, ui.page)
 
@@ -625,7 +624,7 @@ class WorkstationLayoutTest {
                     // Zero collisions with every other control (excluding ribbonStrip which is hidden)
                     assertFalse("${k.name} $perfMode eff vs displayBay", overlaps(eff, w.displayBay))
                     assertFalse("${k.name} $perfMode eff vs display", overlaps(eff, w.display))
-                    assertFalse("${k.name} $perfMode eff vs viewSwitcher", overlaps(eff, w.viewSwitcher))
+                    assertFalse("${k.name} $perfMode eff vs deckToggle", overlaps(eff, w.deckToggle))
                     assertFalse("${k.name} $perfMode eff vs surfaceSwitcher", overlaps(eff, w.surfaceSwitcher))
                     assertFalse("${k.name} $perfMode eff vs octWell", overlaps(eff, w.octRect))
                     w.navKnobs.forEachIndexed { idx, r -> assertFalse("${k.name} eff vs navKnob[$idx]", overlaps(eff, r)) }

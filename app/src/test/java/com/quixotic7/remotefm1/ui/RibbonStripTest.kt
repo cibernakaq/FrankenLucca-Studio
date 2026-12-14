@@ -60,7 +60,7 @@ class RibbonStripTest {
                 assertFalse("${kind.name} ribbon vs octWell", overlaps(w.ribbonStrip, w.octRect))
                 assertFalse("${kind.name} ribbon vs keybed", overlaps(w.ribbonStrip, w.keybed))
                 assertFalse("${kind.name} ribbon vs displayBay", overlaps(w.ribbonStrip, w.displayBay))
-                assertFalse("${kind.name} ribbon vs viewSwitcher", overlaps(w.ribbonStrip, w.viewSwitcher))
+                assertFalse("${kind.name} ribbon vs deckToggle", overlaps(w.ribbonStrip, w.deckToggle))
                 assertFalse("${kind.name} ribbon vs surfaceSwitcher", overlaps(w.ribbonStrip, w.surfaceSwitcher))
                 w.perfButtons.forEachIndexed { idx, pr ->
                     assertFalse("${kind.name} ribbon vs perf[$idx]", overlaps(w.ribbonStrip, pr))

@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +39,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -80,7 +85,7 @@ private fun resolveStartTab(startTab: Int): Triple<StudioDeckTab, StudioDeckSrcV
 }
 
 /**
- * STUDIO DECK · v4.1.0 — Deep Sound-Design Workstation Deck.
+ * STUDIO DECK · v5.0.0 — Obsidian Hardware Cockpit Workstation Deck.
  * Used both inside `SoundLabOverlayDialog` (`onDismiss != null`) and `SoundLabPanel` (`embeddedInSheet = true`).
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -97,7 +102,6 @@ fun StudioDeckScreen(
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     val haptic = LocalHapticFeedback.current
-    val activeAccent = theme?.led?.color ?: accent
 
     val initial = remember(ui.soundLabStartTab) { resolveStartTab(ui.soundLabStartTab) }
     var activeTab by remember { mutableStateOf(initial.first) }
@@ -136,377 +140,370 @@ fun StudioDeckScreen(
     val engLabel = frankenLuccaEngineById(engId)?.let { "#${it.id} ${it.name}" } ?: "#$engId"
     val presetLabel = ui.activePresetName.ifBlank { "INIT / LIVE" }
     val v090 = ui.v090State
+    val sectionAccent = activeTab.accent
 
-    Column(
-        modifier
-            .fillMaxWidth()
-            .then(if (!embeddedInSheet) Modifier.fillMaxHeight() else Modifier),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // ---- Top Bar Row 1: Title, Live Mini-Scope, Mini-Kbd Toggle, DONE
+    @Composable
+    fun SignalChainRibbon(modifier: Modifier = Modifier, scrollable: Boolean = false) {
         Row(
-            Modifier.fillMaxWidth(),
+            modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(DECK_OLED)
+                .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                .then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 3.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                BasicText(
-                    "STUDIO DECK · v4.1.0",
-                    style = TextStyle(
-                        fontFamily = RfmFonts.hardware,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = dsp(13.5f),
-                        letterSpacing = dsp(0.8f),
-                        color = Palette.sheetText,
-                    ),
-                    maxLines = 1,
-                )
-                BasicText(
-                    "$engLabel · $presetLabel",
-                    style = TextStyle(
-                        fontFamily = RfmFonts.mono,
-                        fontSize = dsp(10.5f),
-                        color = DECK_CYAN,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            DeckMiniScope(feed = feed, ui = ui, accent = activeAccent)
-
-            Box(
-                Modifier
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (miniKbdOpen) DECK_CYAN else Palette.sheetRaised)
-                    .border(1.dp, if (miniKbdOpen) DECK_CYAN else Palette.sheetBorder, RoundedCornerShape(8.dp))
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        miniKbdOpen = !miniKbdOpen
-                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    }
-                    .padding(horizontal = 9.dp)
-                    .testTag("deck-kbd-toggle")
-                    .semantics { contentDescription = "Toggle audition mini keyboard"; selected = miniKbdOpen },
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    "KEYS",
-                    style = TextStyle(
-                        fontFamily = RfmFonts.hardware,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = dsp(9.5f),
-                        color = if (miniKbdOpen) Color(0xFF0A1014) else Palette.sheetText,
-                    ),
-                    maxLines = 1,
-                )
-            }
-
-            if (onDismiss != null) {
-                Box(
-                    Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Palette.sheetRaised)
-                        .border(1.dp, Palette.sheetBorder, RoundedCornerShape(50))
-                        .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
-                        .padding(horizontal = 12.dp)
-                        .testTag("sound-lab-close"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        "DONE",
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(10.5f),
-                            color = Palette.sheetText,
-                        ),
-                    )
-                }
-            }
-        }
-
-        // ---- Top Bar Row 2: T1..T8 Switcher + Preset Steppers (< / >)
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                for (t in 0 until trkCount) {
-                    val active = trk == t
-                    val disabled = ui.isTrackDisabled(t)
-                    Box(
-                        Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(if (active) activeAccent else Palette.sheetRaised)
-                            .border(1.dp, if (active) activeAccent else Palette.sheetBorder, RoundedCornerShape(7.dp))
-                            .alpha(if (disabled) 0.45f else 1f)
-                            .clickable(remember { MutableInteractionSource() }, null) {
-                                ui.optimisticPartSelect(t)
-                                feed.sysexToFirmware(WorkstationSysEx.partSelect(t))
-                                feed.requestTelemRefresh(immediate = true)
-                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            }
-                            .padding(horizontal = 8.dp)
-                            .testTag("deck-trk-$t"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BasicText(
-                            "T${t + 1}",
-                            style = TextStyle(
-                                fontFamily = RfmFonts.hardware,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = dsp(9.5f),
-                                color = if (active) Color(0xFF0A1014) else Palette.sheetText,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-
-            DeckMiniBtn("◀", "deck-prst-prev") {
-                ui.resetModWheel(feed)
-                feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
-                feed.requestTelemRefresh(immediate = true)
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            }
-            DeckMiniBtn("▶", "deck-prst-next") {
-                ui.resetModWheel(feed)
-                feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
-                feed.requestTelemRefresh(immediate = true)
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            }
-        }
-
-        // ---- Top Bar Row 3: MANUAL + Q1..Q4 Quick Recall + SAVE
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
-                Modifier
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Palette.sheetAccent)
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        triggerManualSnapshot(feed)
-                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    }
-                    .padding(horizontal = 10.dp)
-                    .testTag("v090-manual")
-                    .semantics { contentDescription = "MANUAL snapshot"; role = Role.Button },
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    "MANUAL",
-                    style = TextStyle(
-                        fontFamily = RfmFonts.hardware,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = dsp(10.5f),
-                        color = Palette.sheetBackground,
-                    ),
-                    maxLines = 1,
-                )
-            }
-
-            for (slot in 0 until 4) {
-                val populated = (v090.quickRecallMask and (1 shl slot)) != 0
-                val bg = when {
-                    qrSaveMode -> Palette.orange.copy(alpha = 0.24f)
-                    populated -> Palette.sheetRaised
-                    else -> Color.White.copy(alpha = 0.04f)
-                }
-                val brd = when {
-                    qrSaveMode -> Palette.orange.copy(alpha = 0.72f)
-                    populated -> activeAccent.copy(alpha = 0.72f)
-                    else -> Palette.sheetBorder
-                }
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .height(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(bg)
-                        .border(1.dp, brd, RoundedCornerShape(8.dp))
-                        .combinedClickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {
-                                val act = if (qrSaveMode) WorkstationSysEx.V090_QR_SAVE else WorkstationSysEx.V090_QR_LOAD
-                                triggerQuickRecall(ui, feed, act, slot)
-                                if (qrSaveMode) qrSaveMode = false
-                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            },
-                            onLongClick = {
-                                triggerQuickRecall(ui, feed, WorkstationSysEx.V090_QR_SAVE, slot)
-                                qrSaveMode = false
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            },
-                        )
-                        .testTag("v090-qr-${slot + 1}")
-                        .semantics { contentDescription = "Quick Recall Q${slot + 1}"; role = Role.Button },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(if (populated) activeAccent else Palette.sheetDim),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    BasicText(
-                        "Q${slot + 1}",
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(10.5f),
-                            color = if (populated || qrSaveMode) Palette.sheetText else Palette.sheetMuted2,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            Box(
-                Modifier
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (qrSaveMode) Palette.orange else Palette.sheetRaised)
-                    .border(1.dp, if (qrSaveMode) Palette.orange else Palette.sheetBorder, RoundedCornerShape(50))
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        qrSaveMode = !qrSaveMode
-                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    }
-                    .padding(horizontal = 10.dp)
-                    .testTag("v090-qr-save-mode")
-                    .semantics {
-                        contentDescription = "Quick Recall Save mode"
-                        selected = qrSaveMode
-                        role = Role.Switch
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    if (qrSaveMode) "SAVE ON" else "SAVE",
-                    style = TextStyle(
-                        fontFamily = RfmFonts.hardware,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = dsp(9.5f),
-                        color = if (qrSaveMode) Palette.sheetBackground else Palette.sheetText,
-                    ),
-                    maxLines = 1,
-                )
-            }
-        }
-
-        // ---- 6 Signal-Flow Tabs (`studio-deck-tab-0..5`)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Palette.sheetSurface)
-                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(10.dp))
-                .horizontalScroll(rememberScrollState())
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             StudioDeckTab.entries.forEachIndexed { idx, tab ->
                 val active = activeTab == tab
+                val tabCol = tab.accent
                 Box(
                     Modifier
-                        .widthIn(min = 84.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (active) Palette.sheetAccent else Color.Transparent)
+                        .then(if (scrollable) Modifier.widthIn(min = 68.dp) else Modifier.weight(1f))
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(
+                            if (active) Brush.verticalGradient(listOf(Color(0xFF212937), Color(0xFF141A24)))
+                            else Brush.verticalGradient(listOf(Color(0xFF12161E), Color(0xFF0E1218))),
+                        )
+                        .border(1.dp, if (active) tabCol.copy(alpha = 0.72f) else Color.Transparent, RoundedCornerShape(5.dp))
+                        .drawBehind {
+                            drawLine(
+                                color = if (active) tabCol else tabCol.copy(alpha = 0.28f),
+                                start = Offset(6f, 2.2f),
+                                end = Offset((size.width - 6f).coerceAtLeast(6f), 2.2f),
+                                strokeWidth = 2.6f,
+                                cap = StrokeCap.Round,
+                            )
+                        }
                         .clickable(remember { MutableInteractionSource() }, null) {
                             activeTab = tab
                             haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         }
-                        .padding(horizontal = 10.dp)
+                        .padding(horizontal = 4.dp)
                         .testTag("studio-deck-tab-$idx")
                         .semantics { role = Role.Tab; selected = active },
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(
-                        tab.title,
+                        tab.shortTitle,
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9.5f),
-                            color = if (active) Palette.sheetBackground else Palette.sheetMuted2,
+                            fontSize = dsp(9f),
+                            letterSpacing = dsp(0.3f),
+                            color = if (active) Color(0xFFF8FAFC) else Palette.sheetMuted,
                             textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
                     )
                 }
-            }
-        }
-
-        // ---- Active Tab Content
-        val deckScrollState = rememberScrollState()
-        LaunchedEffect(activeTab) {
-            deckScrollState.scrollTo(0)
-        }
-        val bodyMod = if (embeddedInSheet) {
-            Modifier.fillMaxWidth()
-        } else {
-            Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(deckScrollState)
-        }
-        Column(
-            modifier = bodyMod,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            when (activeTab) {
-                StudioDeckTab.SRC_OSC -> DeckSrcOscTab(
-                    ui = ui,
-                    feed = feed,
-                    prefs = prefs,
-                    accent = activeAccent,
-                    srcView = srcView,
-                    onSelectSrcView = { srcView = it },
-                )
-                StudioDeckTab.FLT_EQ -> DeckFilterEqTab(ui = ui, feed = feed, accent = activeAccent)
-                StudioDeckTab.ENV -> DeckEnvTab(ui = ui, feed = feed, accent = activeAccent)
-                StudioDeckTab.MOD_XYZ -> {
-                    val resolvedTheme = theme ?: remember {
-                        com.quixotic7.remotefm1.ui.theme.ThemeTokens(
-                            com.quixotic7.remotefm1.ui.theme.ThemeTokens.FALLBACK
-                        ).presets.first()
-                    }
-                    DeckModLfoTab(
-                        theme = resolvedTheme,
-                        ui = ui,
-                        feed = feed,
-                        accent = activeAccent,
+                if (idx < StudioDeckTab.entries.lastIndex) {
+                    BasicText(
+                        "▸",
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontSize = dsp(9f),
+                            color = if (activeTab.ordinal >= idx) tab.accent.copy(alpha = 0.75f) else Color(0xFF334155),
+                        ),
                     )
                 }
-                StudioDeckTab.FX_BUS -> DeckFxBusTab(ui = ui, feed = feed, accent = activeAccent)
-                StudioDeckTab.MUTATE_SEQ -> DeckMutateSeqMidiTab(
-                    ui = ui,
-                    feed = feed,
-                    accent = activeAccent,
-                    seqSub = seqSub,
-                    onSelectSeqSub = { seqSub = it },
-                )
             }
         }
+    }
 
-        // ---- Audition Mini-Keyboard Strip (when toggled open)
-        if (miniKbdOpen) {
-            DeckMiniKeyboardStrip(feed = feed, ui = ui, accent = activeAccent)
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .then(if (!embeddedInSheet) Modifier.fillMaxHeight() else Modifier),
+    ) {
+        val wideHeader = maxWidth >= 760.dp
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(if (!embeddedInSheet) Modifier.fillMaxHeight() else Modifier),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // ---- Compact Console Strip 1: Identity + Scope + Signal-Chain Ribbon (wide) + Keys + Close
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(DECK_BAY)
+                    .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.widthIn(min = 132.dp, max = if (wideHeader) 220.dp else 260.dp)) {
+                    BasicText(
+                        "STUDIO DECK · v${com.quixotic7.remotefm1.BuildConfig.VERSION_NAME}",
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = dsp(10.5f),
+                            letterSpacing = dsp(0.8f),
+                            color = Color(0xFFE2E8F0),
+                        ),
+                        maxLines = 1,
+                    )
+                    BasicText(
+                        "$engLabel · $presetLabel",
+                        style = TextStyle(
+                            fontFamily = RfmFonts.mono,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = dsp(9.5f),
+                            color = sectionAccent,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                DeckMiniBtn("◀", "deck-prst-prev", accent = sectionAccent) {
+                    ui.resetModWheel(feed)
+                    feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
+                    feed.requestTelemRefresh(immediate = true)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                DeckMiniBtn("▶", "deck-prst-next", accent = sectionAccent) {
+                    ui.resetModWheel(feed)
+                    feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
+                    feed.requestTelemRefresh(immediate = true)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+
+                DeckMiniScope(feed = feed, ui = ui, accent = sectionAccent)
+
+                if (wideHeader) {
+                    SignalChainRibbon(Modifier.weight(1f), scrollable = false)
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+
+                DeckMiniBtn(
+                    label = "KEYS",
+                    tag = "deck-kbd-toggle",
+                    active = miniKbdOpen,
+                    accent = sectionAccent,
+                    modifier = Modifier.semantics {
+                        contentDescription = "Toggle audition mini keyboard"
+                        selected = miniKbdOpen
+                    },
+                ) {
+                    miniKbdOpen = !miniKbdOpen
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+
+                if (onDismiss != null) {
+                    DeckMiniBtn("DONE", "sound-lab-close", active = true, accent = sectionAccent) {
+                        onDismiss()
+                    }
+                }
+            }
+
+            if (!wideHeader) {
+                SignalChainRibbon(Modifier.fillMaxWidth(), scrollable = true)
+            }
+
+            // ---- Compact Console Strip 2: T1..T8 Illuminated Key Bank + Compact MANUAL / Q1..Q4 / SAVE
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(DECK_BAY.copy(alpha = 0.72f))
+                    .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (t in 0 until trkCount) {
+                        val active = trk == t
+                        val disabled = ui.isTrackDisabled(t)
+                        DeckMiniBtn(
+                            label = "T${t + 1}",
+                            tag = "deck-trk-$t",
+                            active = active,
+                            accent = sectionAccent,
+                            modifier = Modifier.width(34.dp).alpha(if (disabled) 0.40f else 1f),
+                        ) {
+                            ui.selectPartAndAutoEnable(t, feed)
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DeckMiniBtn(
+                        label = "MANUAL",
+                        tag = "v090-manual",
+                        active = true,
+                        accent = sectionAccent,
+                        modifier = Modifier.semantics { contentDescription = "MANUAL snapshot"; role = Role.Button },
+                    ) {
+                        triggerManualSnapshot(feed)
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+
+                    for (slot in 0 until 4) {
+                        val populated = (v090.quickRecallMask and (1 shl slot)) != 0
+                        val bg = when {
+                            qrSaveMode -> DECK_ACCENT_ENV.copy(alpha = 0.20f)
+                            populated -> Color(0xFF1B2330)
+                            else -> DECK_OLED
+                        }
+                        val brd = when {
+                            qrSaveMode -> DECK_ACCENT_ENV.copy(alpha = 0.75f)
+                            populated -> sectionAccent.copy(alpha = 0.75f)
+                            else -> DECK_BORDER
+                        }
+                        Row(
+                            Modifier
+                                .width(46.dp)
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(bg)
+                                .border(1.dp, brd, RoundedCornerShape(6.dp))
+                                .combinedClickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {
+                                        val act = if (qrSaveMode) WorkstationSysEx.V090_QR_SAVE else WorkstationSysEx.V090_QR_LOAD
+                                        triggerQuickRecall(ui, feed, act, slot)
+                                        if (qrSaveMode) qrSaveMode = false
+                                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    },
+                                    onLongClick = {
+                                        triggerQuickRecall(ui, feed, WorkstationSysEx.V090_QR_SAVE, slot)
+                                        qrSaveMode = false
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                )
+                                .testTag("v090-qr-${slot + 1}")
+                                .semantics { contentDescription = "Quick Recall Q${slot + 1}"; role = Role.Button },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(if (populated) sectionAccent else Color(0xFF2B3442)),
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            BasicText(
+                                "Q${slot + 1}",
+                                style = TextStyle(
+                                    fontFamily = RfmFonts.hardware,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = dsp(9.5f),
+                                    color = if (populated || qrSaveMode) Color(0xFFF1F5F9) else Palette.sheetMuted,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    DeckMiniBtn(
+                        label = if (qrSaveMode) "SAVE*" else "SAVE",
+                        tag = "v090-qr-save-mode",
+                        active = qrSaveMode,
+                        accent = DECK_ACCENT_ENV,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Quick Recall Save mode"
+                            selected = qrSaveMode
+                            role = Role.Switch
+                        },
+                    ) {
+                        qrSaveMode = !qrSaveMode
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                }
+            }
+
+            // ---- Active Tab Content (subtle section accent per stage)
+            val deckScrollState = rememberScrollState()
+            LaunchedEffect(activeTab) {
+                deckScrollState.scrollTo(0)
+            }
+            val bodyMod = if (embeddedInSheet) {
+                Modifier.fillMaxWidth()
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(deckScrollState)
+            }
+            Column(
+                modifier = bodyMod,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (activeTab) {
+                    StudioDeckTab.SRC_OSC -> DeckSrcOscTab(
+                        ui = ui,
+                        feed = feed,
+                        prefs = prefs,
+                        accent = StudioDeckTab.SRC_OSC.accent,
+                        srcView = srcView,
+                        onSelectSrcView = { srcView = it },
+                        isActiveTab = activeTab == StudioDeckTab.SRC_OSC,
+                    )
+                    StudioDeckTab.FLT_EQ -> DeckFilterEqTab(
+                        ui = ui,
+                        feed = feed,
+                        accent = StudioDeckTab.FLT_EQ.accent,
+                        isActiveTab = activeTab == StudioDeckTab.FLT_EQ,
+                    )
+                    StudioDeckTab.ENV -> DeckEnvTab(
+                        ui = ui,
+                        feed = feed,
+                        accent = StudioDeckTab.ENV.accent,
+                        isActiveTab = activeTab == StudioDeckTab.ENV,
+                    )
+                    StudioDeckTab.MOD_XYZ -> {
+                        val resolvedTheme = theme ?: remember {
+                            com.quixotic7.remotefm1.ui.theme.ThemeTokens(
+                                com.quixotic7.remotefm1.ui.theme.ThemeTokens.FALLBACK
+                            ).presets.first()
+                        }
+                        DeckModLfoTab(
+                            theme = resolvedTheme,
+                            ui = ui,
+                            feed = feed,
+                            accent = StudioDeckTab.MOD_XYZ.accent,
+                            isActiveTab = activeTab == StudioDeckTab.MOD_XYZ,
+                        )
+                    }
+                    StudioDeckTab.FX_BUS -> DeckFxBusTab(
+                        ui = ui,
+                        feed = feed,
+                        accent = StudioDeckTab.FX_BUS.accent,
+                        isActiveTab = activeTab == StudioDeckTab.FX_BUS,
+                    )
+                    StudioDeckTab.MUTATE_SEQ -> DeckMutateSeqMidiTab(
+                        ui = ui,
+                        feed = feed,
+                        accent = StudioDeckTab.MUTATE_SEQ.accent,
+                        seqSub = seqSub,
+                        onSelectSeqSub = { seqSub = it },
+                        isActiveTab = activeTab == StudioDeckTab.MUTATE_SEQ,
+                    )
+                }
+            }
+
+            // ---- Audition Mini-Keyboard Strip (when toggled open)
+            if (miniKbdOpen) {
+                DeckMiniKeyboardStrip(feed = feed, ui = ui, accent = sectionAccent)
+            }
         }
     }
 }

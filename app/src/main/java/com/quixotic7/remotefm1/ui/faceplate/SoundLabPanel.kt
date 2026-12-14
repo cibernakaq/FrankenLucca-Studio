@@ -66,6 +66,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -79,6 +80,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.quixotic7.remotefm1.preset.PresetCatalog
 import com.quixotic7.remotefm1.ui.faceplate.deck.StudioDeckScreen
 import com.quixotic7.remotefm1.ui.theme.Palette
@@ -198,7 +203,7 @@ private enum class VitalisEditorMode(val label: String, val tag: String) {
     HARMONICS("Harmonics", "vitalis-mode-harm"),
 }
 
-/** Standalone modal wrapper for [StudioDeckScreen] when opened directly from the Faceplate `LAB` pill without a host sheet. */
+/** Full-screen Obsidian immersive container for [StudioDeckScreen] opened from the `DECK` / `LAB` control. */
 @Composable
 fun SoundLabOverlayDialog(
     theme: Theme,
@@ -208,44 +213,41 @@ fun SoundLabOverlayDialog(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        BoxWithConstraints(
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val view = LocalView.current
+        LaunchedEffect(dialogWindow) {
+            if (dialogWindow != null) {
+                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
+                val ctrl = WindowInsetsControllerCompat(dialogWindow, view)
+                ctrl.hide(WindowInsetsCompat.Type.systemBars())
+                ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
+        Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.72f))
-                .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
-                .padding(10.dp)
+                .background(Color(0xFF0B0E13))
+                .clickable(remember { MutableInteractionSource() }, null) {}
+                .padding(horizontal = 10.dp, vertical = 6.dp)
                 .testTag("sound-lab-overlay"),
-            contentAlignment = Alignment.Center,
         ) {
-            Column(
-                Modifier
-                    .widthIn(max = 980.dp)
-                    .fillMaxWidth()
-                    .heightIn(max = minOf(maxHeight, 840.dp))
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Palette.sheetBackground)
-                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(18.dp))
-                    .clickable(remember { MutableInteractionSource() }, null) {}
-                    .padding(14.dp),
-            ) {
-                StudioDeckScreen(
-                    feed = feed,
-                    ui = ui,
-                    accent = theme.led.color,
-                    theme = theme,
-                    embeddedInSheet = false,
-                    onDismiss = onDismiss,
-                )
-            }
+            StudioDeckScreen(
+                feed = feed,
+                ui = ui,
+                accent = theme.led.color,
+                theme = theme,
+                embeddedInSheet = false,
+                onDismiss = onDismiss,
+            )
         }
     }
 }
 
 /**
  * Shared Studio Deck / Sound Lab panel used inside `SheetPages` (`SheetPageId.SOUND_LAB`).
- * Provides the full 6-tab `STUDIO DECK · v4.1.0` workstation editor.
+ * Provides the full 6-tab Obsidian Hardware Cockpit workstation editor.
  */
 @Composable
 fun SoundLabPanel(
@@ -337,31 +339,15 @@ internal fun VoiceAndJunoPanel(
         inactiveTrackColor = Palette.sheetRaised,
     )
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (isVaProActive) {
             VaproTriVcoCard(ui = ui, feed = feed)
         }
 
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Palette.sheetSurface)
-                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(16.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        com.quixotic7.remotefm1.ui.faceplate.deck.DeckRackModule(
+            title = "VOICE, TAKEOVER & JN-80 ANALOG PANEL",
+            accent = com.quixotic7.remotefm1.ui.faceplate.deck.DECK_ACCENT_OSC,
         ) {
-            BasicText(
-                "VOICE & TAKEOVER",
-                style = TextStyle(
-                    fontFamily = RfmFonts.hardware,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = dsp(10.5f),
-                    letterSpacing = dsp(0.8f),
-                    color = Palette.sheetAccent,
-                ),
-            )
-
             LabSegmentedRow(
                 title = "Voice Alloc",
                 options = listOf("STEAL", "ACTIVE"),
@@ -380,33 +366,16 @@ internal fun VoiceAndJunoPanel(
                 commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_TAKEOVER, idx)
             }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                BasicText(
-                    "Voice Spread",
-                    Modifier.width(96.dp),
-                    style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(13f), color = Palette.sheetText),
-                )
-                Slider(
-                    value = state.voiceSpread.toFloat(),
-                    onValueChange = { raw ->
-                        val next = raw.roundToInt().coerceIn(0, 100)
-                        if (next != ui.v090State.voiceSpread) {
-                            commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_VOICE_SPREAD, next)
-                        }
-                    },
-                    valueRange = 0f..100f,
-                    modifier = Modifier.weight(1f).testTag("v090-voice-spread"),
-                    colors = sliderColors,
-                )
-                BasicText(
-                    "${state.voiceSpread}%",
-                    Modifier.width(42.dp),
-                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(12f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-                )
+            com.quixotic7.remotefm1.ui.faceplate.deck.DeckSliderRow(
+                title = "Voice Spread",
+                value = state.voiceSpread,
+                range = 0f..100f,
+                display = "${state.voiceSpread}%",
+                accent = com.quixotic7.remotefm1.ui.faceplate.deck.DECK_ACCENT_OSC,
+                tag = "v090-voice-spread",
+                defaultValue = 0,
+            ) { next ->
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_VOICE_SPREAD, next)
             }
 
             LabSegmentedRow(
@@ -421,18 +390,7 @@ internal fun VoiceAndJunoPanel(
                 ui.displayTone = DisplayToneStore.current
             }
 
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.sheetLine))
-
-            BasicText(
-                "JN-80 ANALOG PANEL",
-                style = TextStyle(
-                    fontFamily = RfmFonts.hardware,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = dsp(10.5f),
-                    letterSpacing = dsp(0.8f),
-                    color = Palette.sheetAccent,
-                ),
-            )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(com.quixotic7.remotefm1.ui.faceplate.deck.DECK_BORDER))
 
             LabSegmentedRow(
                 title = "Juno VCA",
@@ -444,28 +402,22 @@ internal fun VoiceAndJunoPanel(
             }
 
             Row(
-                Modifier.fillMaxWidth().height(40.dp),
+                Modifier.fillMaxWidth().height(34.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 BasicText(
                     "Juno VCF Invert",
-                    style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(13f), color = Palette.sheetText),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.SemiBold, fontSize = dsp(10f), color = Palette.sheetMuted2),
                 )
-                Switch(
-                    checked = state.junoVcfInv,
-                    onCheckedChange = { on ->
-                        commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_VCF_INV, if (on) 1 else 0)
-                    },
-                    modifier = Modifier.testTag("v090-juno-vcf-inv"),
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = Palette.sheetAccent,
-                        checkedThumbColor = Color.White,
-                        uncheckedTrackColor = Palette.sheetRaised,
-                        uncheckedBorderColor = Palette.sheetBorder,
-                        uncheckedThumbColor = Palette.sheetMuted2,
-                    ),
-                )
+                com.quixotic7.remotefm1.ui.faceplate.deck.DeckMiniBtn(
+                    label = if (state.junoVcfInv) "INV ON" else "NORMAL",
+                    tag = "v090-juno-vcf-inv",
+                    active = state.junoVcfInv,
+                    accent = com.quixotic7.remotefm1.ui.faceplate.deck.DECK_ACCENT_OSC,
+                ) {
+                    commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_VCF_INV, if (!state.junoVcfInv) 1 else 0)
+                }
             }
 
             LabSegmentedRow(
@@ -477,33 +429,16 @@ internal fun VoiceAndJunoPanel(
                 commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_CHORUS, idx)
             }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                BasicText(
-                    "LFO Delay",
-                    Modifier.width(96.dp),
-                    style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(13f), color = Palette.sheetText),
-                )
-                Slider(
-                    value = state.junoLfoDly.toFloat(),
-                    onValueChange = { raw ->
-                        val next = raw.roundToInt().coerceIn(0, 127)
-                        if (next != ui.v090State.junoLfoDly) {
-                            commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_LFO_DLY, next)
-                        }
-                    },
-                    valueRange = 0f..127f,
-                    modifier = Modifier.weight(1f).testTag("v090-juno-lfo-dly"),
-                    colors = sliderColors,
-                )
-                BasicText(
-                    "${state.junoLfoDly}",
-                    Modifier.width(42.dp),
-                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(12f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-                )
+            com.quixotic7.remotefm1.ui.faceplate.deck.DeckSliderRow(
+                title = "LFO Delay",
+                value = state.junoLfoDly,
+                range = 0f..127f,
+                display = "${state.junoLfoDly}",
+                accent = com.quixotic7.remotefm1.ui.faceplate.deck.DECK_ACCENT_OSC,
+                tag = "v090-juno-lfo-dly",
+                defaultValue = 0,
+            ) { next ->
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_LFO_DLY, next)
             }
         }
 
@@ -1011,60 +946,12 @@ private fun LabSegmentedRow(
     tagPrefix: String,
     onSelect: (Int) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        BasicText(
-            title,
-            Modifier.width(90.dp),
-            style = TextStyle(
-                fontFamily = RfmFonts.ui,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = dsp(12.5f),
-                color = Palette.sheetText,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Row(
-            Modifier
-                .weight(1f)
-                .height(32.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(Palette.sheetRaised)
-                .padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            options.forEachIndexed { idx, label ->
-                val active = selected == idx
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (active) Palette.sheetAccent else Color.Transparent)
-                        .clickable(remember { MutableInteractionSource() }, null) { onSelect(idx) }
-                        .testTag("$tagPrefix-$idx")
-                        .semantics { this.selected = active; role = Role.Tab },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        label,
-                        Modifier.padding(horizontal = 3.dp),
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(10f),
-                            color = if (active) Palette.sheetBackground else Palette.sheetMuted2,
-                            textAlign = TextAlign.Center,
-                        ),
-                        maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(7f), maxFontSize = dsp(10.5f)),
-                    )
-                }
-            }
-        }
-    }
+    com.quixotic7.remotefm1.ui.faceplate.deck.DeckSegmentedRow(
+        title = title,
+        options = options,
+        selectedIdx = selected,
+        tagPrefix = tagPrefix,
+        accent = com.quixotic7.remotefm1.ui.faceplate.deck.DECK_ACCENT_OSC,
+        onSelect = onSelect,
+    )
 }

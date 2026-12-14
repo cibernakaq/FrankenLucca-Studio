@@ -63,6 +63,7 @@ internal fun DeckModLfoTab(
     ui: FaceplateUi,
     feed: PanelFeed,
     accent: Color,
+    isActiveTab: Boolean = true,
 ) {
     val trk = ui.activePart.coerceIn(0, 7)
     val h8 = ui.hyper8V2State
@@ -86,10 +87,9 @@ internal fun DeckModLfoTab(
         )
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // ---- Spacious Ergonomic 3D XYZ Morph Pad
-        DeckCard {
-            DeckSectionHeader("3D XYZ MORPH PAD", DECK_CYAN)
+    @Composable
+    fun XyzBay(modifier: Modifier = Modifier) {
+        DeckRackModule(title = "3D XYZ MORPH PAD", accent = accent, ledOn = isActiveTab, modifier = modifier) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val padW = maxWidth.value.coerceAtLeast(240f)
                 Xyz3dPadView(
@@ -97,60 +97,100 @@ internal fun DeckModLfoTab(
                     feed = feed,
                     ui = ui,
                     w = padW,
-                    h = 216f,
+                    h = 204f,
                     keybedTheme = KeybedThemeStore.current,
                     modifier = Modifier.testTag("deck-xyz-pad"),
                 )
             }
         }
+    }
 
-        // ---- LFO Chaos & Interactive 16-Node PATH 2D Canvas
-        LfoChaosCard(ui = ui, feed = feed)
+    @Composable
+    fun ModMatrixBay(modifier: Modifier = Modifier) {
+        val activeSlots = ui.modSlots.filter { it.isActive }
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DeckRackModule(title = "MODULATION ROUTING MATRIX & PULSES", accent = accent, ledOn = isActiveTab) {
+                DeckModMatrixVisualizer(ui = ui, accent = accent, isActiveTab = isActiveTab)
+            }
+            DeckRackModule(
+                title = "SMAT 40 PATCH BAY (${activeSlots.size} ACTIVE)",
+                accent = accent,
+                ledOn = activeSlots.isNotEmpty(),
+                headerTrailing = {
+                    DeckMiniBtn("OPEN SMAT 40", "deck-smat-open", active = true, accent = accent) {
+                        ui.openModSlot(0, feed)
+                    }
+                },
+            ) {
+                if (activeSlots.isEmpty()) {
+                    BasicText(
+                        "No active modulation slots on T${trk + 1}. Tap OPEN SMAT 40 to patch.",
+                        style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(10.5f), color = Palette.sheetMuted),
+                    )
+                } else {
+                    for (slot in activeSlots.take(3)) {
+                        BasicText(
+                            "M${slot.slotIndex + 1}: ${smatSourceLabel(slot.src)} → ${smatDestLabel(slot.dst)} (${slot.amt}%)",
+                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = Palette.sheetText),
+                        )
+                    }
+                }
+            }
+        }
+    }
 
-        // ---- HYPER8 3-LFO + 8-Step Programmable Step-LFO
-        DeckCard {
-            DeckSectionHeader("HYPER8 3-LFO & 8-STEP PROGRAMMABLE LFO", accent)
-            DeckSegmentedRow("LFO Slot", listOf("LFO 1", "LFO 2", "LFO 3 / STEP"), lfoIdx, "h8-lfo-slot", accent) {
+    @Composable
+    fun Hyper8LfoBay(modifier: Modifier = Modifier) {
+        DeckRackModule(title = "HYPER8 3-LFO & 8-STEP LFO", accent = accent, ledOn = lfo.dst != 0, modifier = modifier) {
+            DeckSegmentedRow("Slot", listOf("LFO 1", "LFO 2", "LFO 3 / STEP"), lfoIdx, "h8-lfo-slot", accent, compactTitleWidth = true) {
                 ui.hyper8V2State = h8.copy(selectedLfo = it)
             }
-            DeckSegmentedRow("Shape", H8_LFO_SHAPES, lfo.shape.coerceIn(0, 7), "h8-lfo-shape", DECK_CYAN) {
+            DeckSegmentedRow("Shape", H8_LFO_SHAPES, lfo.shape.coerceIn(0, 7), "h8-lfo-shape", accent, compactTitleWidth = true) {
                 pushLfo(lfo.copy(shape = it))
             }
-            DeckSegmentedRow("Dest", H8_LFO_DSTS, lfo.dst.coerceIn(0, 7), "h8-lfo-dst", Palette.orange) {
+            DeckSegmentedRow("Dest", H8_LFO_DSTS, lfo.dst.coerceIn(0, 7), "h8-lfo-dst", DECK_ACCENT_ENV, compactTitleWidth = true) {
                 pushLfo(lfo.copy(dst = it))
             }
-            DeckSegmentedRow("Phase", listOf("FREE", "KEY SYNC"), lfo.phaseMode.coerceIn(0, 1), "h8-lfo-phase", DECK_CYAN) {
+            DeckSegmentedRow("Phase", listOf("FREE", "KEY SYNC"), lfo.phaseMode.coerceIn(0, 1), "h8-lfo-phase", accent, compactTitleWidth = true) {
                 pushLfo(lfo.copy(phaseMode = it))
             }
-            DeckSliderRow("Rate", lfo.rate, 0f..127f, "${lfo.rate}", DECK_CYAN, "h8-lfo-rate") {
-                pushLfo(lfo.copy(rate = it))
-            }
-            DeckSliderRow(
-                "Depth",
-                lfo.depth,
-                -64f..63f,
-                lfo.depth.let { if (it > 0) "+$it" else "$it" },
-                accent,
-                "h8-lfo-depth",
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                pushLfo(lfo.copy(depth = it))
-            }
-            DeckSliderRow("Fade In", lfo.fadeIn, 0f..127f, "${lfo.fadeIn}", Palette.orange, "h8-lfo-fade") {
-                pushLfo(lfo.copy(fadeIn = it))
+                DeckHardwareKnob("RATE", lfo.rate, 0f..127f, "${lfo.rate}", accent, "h8-lfo-rate", defaultValue = 48, modifier = Modifier.weight(1f)) {
+                    pushLfo(lfo.copy(rate = it))
+                }
+                DeckHardwareKnob(
+                    "DEPTH",
+                    lfo.depth,
+                    -64f..63f,
+                    lfo.depth.let { if (it > 0) "+$it" else "$it" },
+                    DECK_ACCENT_OSC,
+                    "h8-lfo-depth",
+                    defaultValue = 0,
+                    bipolar = true,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    pushLfo(lfo.copy(depth = it))
+                }
+                DeckHardwareKnob("FADE IN", lfo.fadeIn, 0f..127f, "${lfo.fadeIn}", DECK_ACCENT_ENV, "h8-lfo-fade", defaultValue = 0, modifier = Modifier.weight(1f)) {
+                    pushLfo(lfo.copy(fadeIn = it))
+                }
             }
 
-            // 8-Step Programmable Step-LFO Bipolar Bar Canvas
             BasicText(
                 "8-STEP LFO SHAPE (DRAG BARS)",
-                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Palette.sheetMuted2),
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9f), color = Palette.sheetMuted2),
             )
             Canvas(
                 Modifier
                     .fillMaxWidth()
-                    .height(108.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF090D12))
-                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(10.dp))
+                    .height(92.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(DECK_OLED)
+                    .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
                     .testTag("hyper8-steplfo-canvas")
                     .pointerInput(trk) {
                         awaitEachGesture {
@@ -180,7 +220,7 @@ internal fun DeckModLfoTab(
                 val w = size.width
                 val h = size.height
                 val midY = h * 0.5f
-                drawLine(Color.White.copy(alpha = 0.20f), Offset(0f, midY), Offset(w, midY), 1.2f)
+                drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, midY), Offset(w, midY), 1.0f)
                 val stepW = w / 8f
                 val barW = stepW * 0.70f
                 for (i in 0 until 8) {
@@ -190,54 +230,33 @@ internal fun DeckModLfoTab(
                     val bh = (frac * (h * 0.45f)).coerceAtLeast(3f)
                     val top = if (v >= 0) midY - bh else midY
                     drawRoundRect(
-                        color = if (v >= 0) DECK_CYAN else Palette.orange,
+                        color = if (v >= 0) accent else DECK_ACCENT_ENV,
                         topLeft = Offset(x, top),
                         size = Size(barW, bh),
-                        cornerRadius = CornerRadius(3f, 3f),
+                        cornerRadius = CornerRadius(2.5f, 2.5f),
                     )
                 }
             }
         }
+    }
 
-        // ---- SMAT 40 Quick Launch & Active Slots Summary
-        DeckCard {
-            val activeSlots = ui.modSlots.filter { it.isActive }
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                DeckSectionHeader("SMAT 40 MOD MATRIX (${activeSlots.size} ACTIVE)", DECK_CYAN)
-                Box(
-                    Modifier
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(DECK_CYAN)
-                        .clickable(remember { MutableInteractionSource() }, null) {
-                            ui.openModSlot(0, feed)
-                        }
-                        .padding(horizontal = 10.dp)
-                        .testTag("deck-smat-open"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        "OPEN SMAT 40",
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Color(0xFF0A1014)),
-                    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 680.dp
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (wide) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    XyzBay(Modifier.weight(1f))
+                    ModMatrixBay(Modifier.weight(1f))
                 }
-            }
-            if (activeSlots.isEmpty()) {
-                BasicText(
-                    "No active modulation slots on T${trk + 1}. Tap OPEN SMAT 40 to patch.",
-                    style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11.5f), color = Palette.sheetMuted),
-                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) { LfoChaosCard(ui = ui, feed = feed) }
+                    Hyper8LfoBay(Modifier.weight(1f))
+                }
             } else {
-                for (slot in activeSlots.take(4)) {
-                    BasicText(
-                        "M${slot.slotIndex + 1}: ${smatSourceLabel(slot.src)} → ${smatDestLabel(slot.dst)} (${slot.amt}%)",
-                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetText),
-                    )
-                }
+                XyzBay(Modifier.fillMaxWidth())
+                ModMatrixBay(Modifier.fillMaxWidth())
+                LfoChaosCard(ui = ui, feed = feed)
+                Hyper8LfoBay(Modifier.fillMaxWidth())
             }
         }
     }

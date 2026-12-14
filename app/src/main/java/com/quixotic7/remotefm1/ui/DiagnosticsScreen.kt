@@ -13,10 +13,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,6 +62,7 @@ import com.quixotic7.remotefm1.BleScanner
 import com.quixotic7.remotefm1.LinkState
 import com.quixotic7.remotefm1.Mode
 import com.quixotic7.remotefm1.PanelEvent
+import com.quixotic7.remotefm1.RfmEngine
 import com.quixotic7.remotefm1.RfmMidi
 import com.quixotic7.remotefm1.Source
 import com.quixotic7.remotefm1.midi.LaunchkeyProfile
@@ -93,17 +94,32 @@ class Pages(val model: AppModel, val done: () -> Unit, val bluetooth: () -> Unit
                 StatusPill(m.state, m.backend.isFake, m.source)
             }
             ModeControls()
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f, fill = false).widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Preview()
-                    PanelCard()
-                    MidiCard()
-                    LaunchkeyLiveTraceCard()
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (m.mode == Mode.CORE) CoreCard()
-                    UnitCard()
-                    LinkCard()
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val wide = maxWidth >= 720.dp
+                if (wide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(Modifier.weight(1.25f, fill = false).widthIn(max = RfmEngine.FB1_WIDE_W.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Preview()
+                            PanelCard()
+                            MidiCard()
+                            LaunchkeyLiveTraceCard()
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            if (m.mode == Mode.CORE) CoreCard()
+                            UnitCard()
+                            LinkCard()
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Preview()
+                        PanelCard()
+                        if (m.mode == Mode.CORE) CoreCard()
+                        UnitCard()
+                        LinkCard()
+                        MidiCard()
+                        LaunchkeyLiveTraceCard()
+                    }
                 }
             }
         }
@@ -458,29 +474,48 @@ class Pages(val model: AppModel, val done: () -> Unit, val bluetooth: () -> Unit
     }
 
     @Composable
-    internal fun Preview(@Suppress("UNUSED_PARAMETER") size: Int = 360) {
+    internal fun Preview() {
         DisposableEffect(Unit) {
             model.previewWanted = true
             onDispose { model.previewWanted = false }
         }
         val frame = model.previewFrame.intValue
-        val pw = model.previewWidth.coerceAtLeast(1)
-        val ph = model.previewHeight.coerceAtLeast(1)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(4f / 3f)
-                .clip(RoundedCornerShape(6.dp))
-                .background(DebugTheme.card),
-        ) {
-            if (frame != 0) {
-                Image(
-                    model.preview.asImageBitmap().also { frame },
-                    contentDescription = "the screen being sent to the FM-1 ($pw×$ph)",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                    filterQuality = FilterQuality.None,
-                )
+        val isCore = model.mode == Mode.CORE
+        val pw = if (frame != 0) model.previewWidth.coerceAtLeast(1) else if (isCore) RfmEngine.FB1_WIDE_W else 240
+        val ph = if (frame != 0) model.previewHeight.coerceAtLeast(1) else if (isCore) RfmEngine.FB1_WIDE_H else 240
+        val targetAspect = if (isCore || pw != ph) (pw.toFloat() / ph.toFloat()).coerceIn(0.5f, 2.5f) else (4f / 3f)
+        Card("Firmware Screen (${pw}×${ph})") {
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = RfmEngine.FB1_WIDE_W.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val maxW = minOf(maxWidth.value, RfmEngine.FB1_WIDE_W.toFloat()).coerceAtLeast(1f)
+                val maxH = minOf(maxHeight.value, RfmEngine.FB1_WIDE_H.toFloat()).coerceAtLeast(1f)
+                val fittedW = minOf(maxW, maxH * targetAspect)
+                val fittedH = fittedW / targetAspect
+                Box(
+                    Modifier
+                        .size(fittedW.dp, fittedH.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(DebugTheme.background)
+                        .testTag("diagnostics-preview"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (frame != 0) {
+                        val bmp = remember(frame) { model.preview.asImageBitmap() }
+                        Image(
+                            bmp,
+                            contentDescription = "the screen being sent to the FM-1 ($pw×$ph)",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.Low,
+                        )
+                    } else {
+                        Mono("${pw}×${ph} preview waiting for frame…", DebugTheme.dim, 11)
+                    }
+                }
             }
         }
     }

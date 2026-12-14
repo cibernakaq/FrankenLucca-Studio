@@ -1,21 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 RemoteFM1 contributors
-// Studio Deck Tab 1 (1 · SRC / OSC):
-//   - Adaptive engine-aware deck for #52 VOX PRO v2, #55 HYPER8 v2, #57 SEEDS, #61 VITALIS, #53 SURGE XT, #56 VA PRO / #26 J-106
-//   - Universal PARAM 8 live KN1..KN8 sliders for all 69 engines
+// Studio Deck Tab 1 (1 · OSC / ENG) — Multi-Column Hardware Oscillator & Engine Cockpit
 package com.quixotic7.remotefm1.ui.faceplate.deck
 
 import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,8 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,7 +39,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
@@ -59,7 +53,6 @@ import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
 import com.quixotic7.remotefm1.ui.faceplate.resolveFrankenLuccaEngineAlias
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
-import kotlin.math.roundToInt
 
 private val VOX_REG_NAMES = listOf("AUTO", "CHEST", "MIXED", "HEAD", "FALS", "FRY")
 private val VOX_ARTIC_NAMES = listOf("NONE", "M/N", "L", "S/SH", "P/T/K", "B/D/G", "H")
@@ -98,6 +91,7 @@ internal fun DeckSrcOscTab(
     accent: Color,
     srcView: StudioDeckSrcView,
     onSelectSrcView: (StudioDeckSrcView) -> Unit,
+    isActiveTab: Boolean = true,
 ) {
     val engId = resolveFrankenLuccaEngineAlias(ui.liveEngineId ?: ui.v090State.engineId)
     val engName = frankenLuccaEngineById(engId)?.name ?: "ENG #$engId"
@@ -121,66 +115,90 @@ internal fun DeckSrcOscTab(
         srcView
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Source sub-deck switcher (also preserves soundlab-tab-voice / vitalis / surge testTags)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (view in StudioDeckSrcView.entries) {
-                val active = srcView == view
-                val label = if (view == StudioDeckSrcView.AUTO) "AUTO ($engName)" else view.label
-                val tag = view.legacyTag ?: "deck-src-view-${view.name.lowercase()}"
-                Box(
-                    Modifier
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) accent else Palette.sheetRaised)
-                        .border(1.dp, if (active) accent else Palette.sheetBorder, RoundedCornerShape(8.dp))
-                        .clickable(remember { MutableInteractionSource() }, null) { onSelectSrcView(view) }
-                        .padding(horizontal = 10.dp)
-                        .testTag(tag)
-                        .semantics { role = Role.Tab; selected = active },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        label,
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9.5f),
-                            color = if (active) Color(0xFF0A1014) else Palette.sheetText,
-                        ),
-                        maxLines = 1,
-                    )
+    @Composable
+    fun ScopeAndEngineSpecBay(modifier: Modifier = Modifier) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DeckRackModule(
+                title = "OSC SCOPE & HARMONIC SPECTRUM · $engName",
+                accent = accent,
+                ledOn = isActiveTab,
+            ) {
+                DeckSrcOscVisualizer(
+                    ui = ui,
+                    feed = feed,
+                    accent = accent,
+                    isActiveTab = isActiveTab,
+                    height = 176.dp,
+                )
+            }
+            if (effectiveView == StudioDeckSrcView.VOICE_JN80) {
+                VoiceAndJunoPanel(ui = ui, feed = feed, prefs = prefs, state = ui.v090State)
+            }
+        }
+    }
+
+    @Composable
+    fun EngineControlBay(modifier: Modifier = Modifier) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (effectiveView) {
+                StudioDeckSrcView.VOX_PRO -> {
+                    VoxPro2DeckCard(ui = ui, feed = feed, accent = accent)
+                    Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
+                }
+                StudioDeckSrcView.HYPER8 -> {
+                    Hyper8V2OscDeckCard(ui = ui, feed = feed, accent = accent)
+                    Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
+                }
+                StudioDeckSrcView.SEEDS -> {
+                    SeedsDeepDeckCard(ui = ui, feed = feed, accent = accent)
+                    Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
+                }
+                StudioDeckSrcView.VITALIS -> VitalisWavetablePanel(ui = ui, feed = feed, state = ui.v090State)
+                StudioDeckSrcView.SURGE -> SurgeXtScenePanel(ui = ui, feed = feed)
+                StudioDeckSrcView.VOICE_JN80, StudioDeckSrcView.PARAM8, StudioDeckSrcView.AUTO -> {
+                    Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
                 }
             }
         }
+    }
 
-        when (effectiveView) {
-            StudioDeckSrcView.VOX_PRO -> {
-                VoxPro2DeckCard(ui = ui, feed = feed, accent = accent)
-                Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 680.dp
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Compact Sub-View Hardware Selector Bar
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(DECK_BAY)
+                    .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (view in StudioDeckSrcView.entries) {
+                    val active = srcView == view
+                    val label = if (view == StudioDeckSrcView.AUTO) "AUTO ($engName)" else view.label
+                    val tag = view.legacyTag ?: "deck-src-view-${view.name.lowercase()}"
+                    DeckMiniBtn(
+                        label = label,
+                        tag = tag,
+                        active = active,
+                        accent = accent,
+                        modifier = Modifier.semantics { role = Role.Tab; selected = active },
+                    ) { onSelectSrcView(view) }
+                }
             }
-            StudioDeckSrcView.HYPER8 -> {
-                Hyper8V2OscDeckCard(ui = ui, feed = feed, accent = accent)
-                Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
-            }
-            StudioDeckSrcView.SEEDS -> {
-                SeedsDeepDeckCard(ui = ui, feed = feed, accent = accent)
-                Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
-            }
-            StudioDeckSrcView.VITALIS -> VitalisWavetablePanel(ui = ui, feed = feed, state = ui.v090State)
-            StudioDeckSrcView.SURGE -> SurgeXtScenePanel(ui = ui, feed = feed)
-            StudioDeckSrcView.VOICE_JN80 -> {
-                VoiceAndJunoPanel(ui = ui, feed = feed, prefs = prefs, state = ui.v090State)
-                Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
-            }
-            StudioDeckSrcView.PARAM8, StudioDeckSrcView.AUTO -> {
-                Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
+
+            if (wide && effectiveView != StudioDeckSrcView.SURGE && effectiveView != StudioDeckSrcView.VITALIS) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ScopeAndEngineSpecBay(Modifier.weight(0.92f))
+                    EngineControlBay(Modifier.weight(1.08f))
+                }
+            } else {
+                ScopeAndEngineSpecBay(Modifier.fillMaxWidth())
+                EngineControlBay(Modifier.fillMaxWidth())
             }
         }
     }
@@ -203,39 +221,38 @@ private fun VoxPro2DeckCard(
         feed.sysexToFirmware(WorkstationSysEx.voxproSetField(trk, fieldId, value))
     }
 
-    DeckCard {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            DeckSectionHeader("#52 VOX PRO v2 · SINGING & SATB", DECK_CYAN)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DeckMiniBtn("SYNC", "voxpro-sync") {
+    DeckRackModule(
+        title = "#52 VOX PRO v2 · SINGING & SATB",
+        accent = accent,
+        headerTrailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DeckMiniBtn("SYNC", "voxpro-sync", accent = accent) {
                     feed.sysexToFirmware(WorkstationSysEx.voxproGet(trk))
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
-                DeckMiniBtn("PRESET", "voxpro-sync-preset") {
+                DeckMiniBtn("PRESET", "voxpro-sync-preset", accent = accent) {
                     feed.sysexToFirmware(WorkstationSysEx.voxproSyncPreset(trk, 0))
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
             }
-        }
-
-        DeckSegmentedRow("Register", VOX_REG_NAMES, st.regMode, "voxpro-reg", DECK_CYAN) { setField(0, it) }
-        DeckSegmentedRow("Consonant", VOX_ARTIC_NAMES, st.articType, "voxpro-artic", DECK_CYAN) { setField(1, it) }
-        DeckSegmentedRow("Diphthong", VOX_DIPH_NAMES, st.diphthongId, "voxpro-diph", accent) { setField(2, it) }
-        DeckSegmentedRow("Melisma In", VOX_MEL_IN_NAMES, st.melismaIn, "voxpro-mel-in", Palette.orange) { setField(3, it) }
-        DeckSegmentedRow("Melisma Out", VOX_MEL_OUT_NAMES, st.melismaOut, "voxpro-mel-out", Palette.orange) { setField(4, it) }
-        DeckSliderRow("Melisma Amt", st.melismaAmt, 0f..127f, "${st.melismaAmt}", Palette.orange, "voxpro-mel-amt") { setField(5, it) }
-        DeckSegmentedRow("AUTO-SATB", VOX_POLY_NAMES, st.polyMode, "voxpro-poly", DECK_CYAN) { setField(6, it) }
+        },
+    ) {
+        DeckSegmentedRow("Register", VOX_REG_NAMES, st.regMode, "voxpro-reg", accent) { setField(0, it) }
+        DeckSegmentedRow("Consonant", VOX_ARTIC_NAMES, st.articType, "voxpro-artic", accent) { setField(1, it) }
+        DeckSegmentedRow("Diphthong", VOX_DIPH_NAMES, st.diphthongId, "voxpro-diph", DECK_ACCENT_MOD) { setField(2, it) }
+        DeckSegmentedRow("Melisma In", VOX_MEL_IN_NAMES, st.melismaIn, "voxpro-mel-in", DECK_ACCENT_ENV) { setField(3, it) }
+        DeckSegmentedRow("Melisma Out", VOX_MEL_OUT_NAMES, st.melismaOut, "voxpro-mel-out", DECK_ACCENT_ENV) { setField(4, it) }
+        DeckSegmentedRow("AUTO-SATB", VOX_POLY_NAMES, st.polyMode, "voxpro-poly", accent) { setField(6, it) }
 
         val panDisplay = (st.stagePan - 64).let { if (it == 0) "C" else if (it > 0) "R$it" else "L${-it}" }
-        DeckSliderRow("Stage Pan", st.stagePan, 0f..127f, panDisplay, DECK_CYAN, "voxpro-stage-pan") { setField(7, it) }
-        DeckSliderRow("Vib Delay", st.vibDelay, 0f..127f, "${st.vibDelay}", accent, "voxpro-vib-delay") { setField(8, it) }
-        DeckSliderRow("Vib Rate", st.vibRate, 0f..127f, "${st.vibRate}", accent, "voxpro-vib-rate") { setField(9, it) }
-        DeckSliderRow("Vib Depth", st.vibDepth, 0f..127f, "${st.vibDepth}", accent, "voxpro-vib-depth") { setField(10, it) }
-        DeckSliderRow("Humanize", st.humanize, 0f..127f, "${st.humanize}", DECK_CYAN, "voxpro-humanize") { setField(11, it) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            DeckHardwareKnob("MEL AMT", st.melismaAmt, 0f..127f, "${st.melismaAmt}", DECK_ACCENT_ENV, "voxpro-mel-amt", knobSize = 48.dp, modifier = Modifier.weight(1f)) { setField(5, it) }
+            DeckHardwareKnob("PAN", st.stagePan, 0f..127f, panDisplay, accent, "voxpro-stage-pan", defaultValue = 64, knobSize = 48.dp, modifier = Modifier.weight(1f)) { setField(7, it) }
+            DeckHardwareKnob("VIB DLY", st.vibDelay, 0f..127f, "${st.vibDelay}", DECK_ACCENT_MOD, "voxpro-vib-delay", knobSize = 48.dp, modifier = Modifier.weight(1f)) { setField(8, it) }
+            DeckHardwareKnob("VIB RTE", st.vibRate, 0f..127f, "${st.vibRate}", DECK_ACCENT_MOD, "voxpro-vib-rate", knobSize = 48.dp, modifier = Modifier.weight(1f)) { setField(9, it) }
+            DeckHardwareKnob("VIB DPT", st.vibDepth, 0f..127f, "${st.vibDepth}", DECK_ACCENT_MOD, "voxpro-vib-depth", knobSize = 48.dp, modifier = Modifier.weight(1f)) { setField(10, it) }
+            DeckHardwareKnob("HUMAN", st.humanize, 0f..127f, "${st.humanize}", accent, "voxpro-humanize", knobSize = 48.dp, modifier = Modifier.weight(1f)) { setField(11, it) }
+        }
     }
 }
 
@@ -267,90 +284,69 @@ private fun Hyper8V2OscDeckCard(
         }
     }
 
-    DeckCard {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            DeckSectionHeader("#55 HYPER8 v2 · 8-OP KERNEL", DECK_CYAN)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DeckMiniBtn("ALG ${st.morphAlg0 + 1}↔${st.morphAlg7 + 1}", "hyper8-alg-badge", active = !st.customMatrix) {
+    DeckRackModule(
+        title = "#55 HYPER8 v2 · 8-OP KERNEL",
+        accent = accent,
+        headerTrailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DeckMiniBtn("ALG ${st.morphAlg0 + 1}↔${st.morphAlg7 + 1}", "hyper8-alg-badge", active = !st.customMatrix, accent = accent) {
                     val nextCustom = !st.customMatrix
                     ui.hyper8V2State = st.copy(customMatrix = nextCustom)
                 }
-                DeckMiniBtn("SYNC", "hyper8-sync") {
+                DeckMiniBtn("SYNC", "hyper8-sync", accent = accent) {
                     feed.sysexToFirmware(WorkstationSysEx.hyper8V2Get(trk))
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+            }
+        },
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (i in 0 until 8) {
+                DeckMiniBtn(
+                    label = "OP${i + 1}",
+                    tag = "hyper8-op-$i",
+                    active = selOp == i,
+                    accent = accent,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    ui.hyper8V2State = st.copy(selectedOp = i)
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
             }
         }
 
-        // 8-Operator selector strip
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (i in 0 until 8) {
-                val active = selOp == i
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (active) DECK_CYAN else Palette.sheetRaised)
-                        .border(1.dp, if (active) DECK_CYAN else Palette.sheetBorder, RoundedCornerShape(7.dp))
-                        .clickable(remember { MutableInteractionSource() }, null) {
-                            ui.hyper8V2State = st.copy(selectedOp = i)
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        }
-                        .testTag("hyper8-op-$i"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        "OP${i + 1}",
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9.5f),
-                            color = if (active) Color(0xFF0A1014) else Palette.sheetText,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-
-        // Wave stepper (0..95)
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             BasicText(
-                "Wave",
-                Modifier.width(72.dp),
-                style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12f), color = Palette.sheetText),
+                "WAVE",
+                Modifier.width(46.dp),
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Palette.sheetMuted2),
             )
-            DeckMiniBtn("◀", "hyper8-wave-prev") {
+            DeckMiniBtn("◀", "hyper8-wave-prev", accent = accent) {
                 val w = (op.wave + 95) % 96
                 updateOp(op.copy(wave = w), syncExt = true, syncCore = false)
             }
             Box(
                 Modifier
                     .weight(1f)
-                    .height(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF0B0E14))
-                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(DECK_OLED)
+                    .border(1.dp, DECK_BORDER, RoundedCornerShape(6.dp))
                     .testTag("hyper8-wave-name"),
                 contentAlignment = Alignment.Center,
             ) {
                 val wName = H8_WAVE_GROUPS.getOrElse(op.wave) { "W${op.wave}" }
                 BasicText(
                     "${op.wave}: $wName",
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = DECK_CYAN),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = accent),
                     maxLines = 1,
                 )
             }
-            DeckMiniBtn("▶", "hyper8-wave-next") {
+            DeckMiniBtn("▶", "hyper8-wave-next", accent = accent) {
                 val w = (op.wave + 1) % 96
                 updateOp(op.copy(wave = w), syncExt = true, syncCore = false)
             }
@@ -359,37 +355,41 @@ private fun Hyper8V2OscDeckCard(
         DeckSegmentedRow("Mod Mode", H8_MOD_MODES, op.mode.coerceIn(0, 6), "hyper8-op-mode", accent) { mode ->
             updateOp(op.copy(mode = mode), syncExt = false, syncCore = true)
         }
-        DeckSliderRow("Coarse", op.coarse, 0f..31f, "${op.coarse}x", DECK_CYAN, "hyper8-op-coarse") { c ->
-            updateOp(op.copy(coarse = c), syncExt = false, syncCore = true)
-        }
-        DeckSliderRow("Fine", op.fine, 0f..99f, "+${op.fine}", DECK_CYAN, "hyper8-op-fine") { f ->
-            val nextOps = st.ops.toMutableList().apply { set(selOp, op.copy(fine = f)) }
-            ui.hyper8V2State = st.copy(ops = nextOps)
-        }
-        DeckSliderRow("Op Level", op.level, 0f..127f, "${op.level}", accent, "hyper8-op-level") { lvl ->
-            updateOp(op.copy(level = lvl), syncExt = false, syncCore = true)
-        }
-        DeckSliderRow(
-            "Key Scale",
-            op.kbdScale,
-            -64f..63f,
-            op.kbdScale.let { if (it > 0) "+$it" else "$it" },
-            Palette.orange,
-            "hyper8-op-kbdscale",
-        ) { ks ->
-            updateOp(op.copy(kbdScale = ks), syncExt = true, syncCore = false)
-        }
-        DeckSliderRow("ADAA2 FB", op.fbAmt, 0f..127f, "${op.fbAmt}", Palette.orange, "hyper8-op-fb") { fb ->
-            updateOp(op.copy(fbAmt = fb), syncExt = true, syncCore = false)
-        }
-        val panDisp = (op.pan - 64).let { if (it == 0) "C" else if (it > 0) "R$it" else "L${-it}" }
-        DeckSliderRow("Op Pan", op.pan, 0f..127f, panDisp, DECK_CYAN, "hyper8-op-pan") { p ->
-            updateOp(op.copy(pan = p), syncExt = true, syncCore = false)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            DeckHardwareKnob("COARSE", op.coarse, 0f..31f, "${op.coarse}x", accent, "hyper8-op-coarse", knobSize = 48.dp, modifier = Modifier.weight(1f)) {
+                updateOp(op.copy(coarse = it), syncExt = false, syncCore = true)
+            }
+            DeckHardwareKnob("FINE", op.fine, 0f..99f, "+${op.fine}", accent, "hyper8-op-fine", knobSize = 48.dp, modifier = Modifier.weight(1f)) { f ->
+                val nextOps = st.ops.toMutableList().apply { set(selOp, op.copy(fine = f)) }
+                ui.hyper8V2State = st.copy(ops = nextOps)
+            }
+            DeckHardwareKnob("LEVEL", op.level, 0f..127f, "${op.level}", DECK_ACCENT_FLT, "hyper8-op-level", knobSize = 48.dp, modifier = Modifier.weight(1f)) {
+                updateOp(op.copy(level = it), syncExt = false, syncCore = true)
+            }
+            DeckHardwareKnob(
+                "KEY SCL",
+                op.kbdScale,
+                -64f..63f,
+                op.kbdScale.let { if (it > 0) "+$it" else "$it" },
+                DECK_ACCENT_ENV,
+                "hyper8-op-kbdscale",
+                defaultValue = 0,
+                bipolar = true,
+                knobSize = 48.dp,
+                modifier = Modifier.weight(1f),
+            ) { updateOp(op.copy(kbdScale = it), syncExt = true, syncCore = false) }
+            DeckHardwareKnob("ADAA2 FB", op.fbAmt, 0f..127f, "${op.fbAmt}", DECK_ACCENT_SEQ, "hyper8-op-fb", knobSize = 48.dp, modifier = Modifier.weight(1f)) {
+                updateOp(op.copy(fbAmt = it), syncExt = true, syncCore = false)
+            }
+            val panDisp = (op.pan - 64).let { if (it == 0) "C" else if (it > 0) "R$it" else "L${-it}" }
+            DeckHardwareKnob("PAN", op.pan, 0f..127f, panDisp, accent, "hyper8-op-pan", defaultValue = 64, knobSize = 48.dp, modifier = Modifier.weight(1f)) {
+                updateOp(op.copy(pan = it), syncExt = true, syncCore = false)
+            }
         }
     }
 }
 
-/** `#57 SEEDS` Deep Macro / Particle / Resonator / Kernels parameter bank (`E1..E8`). */
+/** `#57 SEEDS` Deep Macro / Particle / Resonator / Kernels encoder bank (`E1..E8`). */
 @Composable
 private fun SeedsDeepDeckCard(
     ui: FaceplateUi,
@@ -401,27 +401,34 @@ private fun SeedsDeepDeckCard(
             for (i in 0 until 8) add(ui.slotTelem.getOrNull(i)?.normVal?.takeIf { it in 0..127 } ?: 64)
         }
     }
-    DeckCard {
-        DeckSectionHeader("#57 SEEDS · GRANULAR & KERNELS (E1–E8)", DECK_CYAN)
-        for (i in 0 until 8) {
-            val slotLbl = ui.slotTelem.getOrNull(i)?.label?.takeIf { it.isNotBlank() } ?: SEEDS_PARAM_LABELS[i]
-            DeckSliderRow(
-                title = slotLbl,
-                value = localVals[i],
-                range = 0f..127f,
-                display = "${localVals[i]}",
-                accent = if (i < 4) DECK_CYAN else accent,
-                tag = "seeds-e$i",
-            ) { next ->
-                localVals[i] = next
-                feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E0 + i, next))
-                feed.requestTelemRefresh()
+    DeckRackModule(title = "#57 SEEDS · GRANULAR & KERNELS (E1–E8)", accent = accent) {
+        for (row in 0..1) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                for (c in 0..3) {
+                    val i = row * 4 + c
+                    val slotLbl = ui.slotTelem.getOrNull(i)?.label?.takeIf { it.isNotBlank() } ?: SEEDS_PARAM_LABELS[i]
+                    DeckHardwareKnob(
+                        label = slotLbl.uppercase(),
+                        value = localVals[i],
+                        range = 0f..127f,
+                        display = "${localVals[i]}",
+                        accent = if (i < 4) accent else DECK_ACCENT_MOD,
+                        tag = "seeds-e$i",
+                        defaultValue = 64,
+                        knobSize = 50.dp,
+                        modifier = Modifier.weight(1f),
+                    ) { next ->
+                        localVals[i] = next
+                        feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E0 + i, next))
+                        feed.requestTelemRefresh()
+                    }
+                }
             }
         }
     }
 }
 
-/** Universal live `PARAM 8` (`KN1..KN8`) direct telemetry strip for all 69 engines. */
+/** Universal live `PARAM 8` (`KN1..KN8`) 4×2 hardware encoder bank for all 69 engines. */
 @Composable
 internal fun Param8UniversalDeckCard(
     ui: FaceplateUi,
@@ -431,36 +438,37 @@ internal fun Param8UniversalDeckCard(
     var localSlotFallback by remember(ui.activePart, ui.liveEngineId) { mutableIntStateOf(0) }
     val row1Knobs = PanelKnob.KN
 
-    DeckCard {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            DeckSectionHeader("PARAM 8 · LIVE KN1–KN8", accent)
-            DeckMiniBtn("SYNC", "deck-param8-sync") {
+    DeckRackModule(
+        title = "PARAM 8 · LIVE ENCODER BANK (KN1–KN8)",
+        accent = accent,
+        headerTrailing = {
+            DeckMiniBtn("SYNC", "deck-param8-sync", accent = accent) {
                 feed.requestTelemRefresh(immediate = true)
             }
-        }
-        for (i in 0 until 8) {
-            val slot = ui.slotTelem.getOrNull(i)
-            val label = slot?.label?.takeIf { it.isNotBlank() } ?: "KN${i + 1}"
-            val val7 = (slot?.normVal?.takeIf { it in 0..127 } ?: 64)
+        },
+    ) {
+        for (row in 0..1) {
             Row(
                 Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                BasicText(
-                    label,
-                    Modifier.width(74.dp),
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(10.5f), color = Palette.sheetText),
-                    maxLines = 1,
-                )
-                Slider(
-                    value = val7.toFloat(),
-                    onValueChange = { raw ->
-                        val next = raw.roundToInt().coerceIn(0, 127)
+                for (c in 0..3) {
+                    val i = row * 4 + c
+                    val slot = ui.slotTelem.getOrNull(i)
+                    val label = slot?.label?.takeIf { it.isNotBlank() } ?: "KN${i + 1}"
+                    val val7 = (slot?.normVal?.takeIf { it in 0..127 } ?: 64)
+                    DeckHardwareKnob(
+                        label = label.uppercase(),
+                        value = val7,
+                        range = 0f..127f,
+                        display = "$val7",
+                        accent = if (row == 0) accent else DECK_ACCENT_FLT,
+                        tag = "deck-param8-slider-$i",
+                        defaultValue = 64,
+                        knobSize = 52.dp,
+                        modifier = Modifier.weight(1f),
+                    ) { next ->
                         val delta = (next - val7).coerceIn(-16, 16)
                         if (delta != 0) {
                             if (i < 4) {
@@ -471,20 +479,8 @@ internal fun Param8UniversalDeckCard(
                             ui.slotTelem[i] = com.quixotic7.remotefm1.ui.faceplate.SlotTelem(label = label, normVal = next)
                             localSlotFallback++
                         }
-                    },
-                    valueRange = 0f..127f,
-                    modifier = Modifier.weight(1f).testTag("deck-param8-slider-$i"),
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (i < 4) accent else DECK_CYAN,
-                        activeTrackColor = if (i < 4) accent else DECK_CYAN,
-                        inactiveTrackColor = Palette.sheetRaised,
-                    ),
-                )
-                BasicText(
-                    "$val7",
-                    Modifier.width(34.dp),
-                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-                )
+                    }
+                }
             }
         }
     }

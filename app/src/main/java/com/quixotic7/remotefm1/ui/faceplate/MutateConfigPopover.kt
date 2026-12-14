@@ -6,6 +6,8 @@ package com.quixotic7.remotefm1.ui.faceplate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -118,9 +121,13 @@ fun MutateConfigPopover(
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Palette.sheetBackground)
-                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(18.dp))
-                    .clickable(remember { MutableInteractionSource() }, null) {}
+                    .background(Color(0xFF0E1218))
+                    .border(1.dp, Color(0xFF222A37), RoundedCornerShape(18.dp))
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false).consume()
+                        }
+                    }
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -221,83 +228,36 @@ fun SmartMutateControlsBody(
         )
         FlowRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             SMART_MUTATE_GROUPS.forEachIndexed { idx, label ->
                 val bit = 1 shl idx
                 val on = (st.groupMask and bit) != 0
-                Box(
-                    Modifier
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (on) cyan else Palette.sheetRaised)
-                        .border(1.dp, if (on) cyan else Palette.sheetBorder, RoundedCornerShape(8.dp))
-                        .clickable(remember { MutableInteractionSource() }, null) {
-                            val nextMask = st.groupMask xor bit
-                            pushCfg(st.copy(groupMask = nextMask))
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        }
-                        .padding(horizontal = 10.dp)
-                        .testTag("$grpPrefix-$idx")
-                        .semantics { selected = on; role = Role.Checkbox },
-                    contentAlignment = Alignment.Center,
+                com.quixotic7.remotefm1.ui.faceplate.deck.DeckMiniBtn(
+                    label = label,
+                    tag = "$grpPrefix-$idx",
+                    active = on,
+                    accent = cyan,
+                    modifier = Modifier.semantics { selected = on; role = Role.Checkbox },
                 ) {
-                    BasicText(
-                        label,
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(10f),
-                            color = if (on) Color(0xFF0A1014) else Palette.sheetText,
-                        ),
-                        maxLines = 1,
-                    )
+                    val nextMask = st.groupMask xor bit
+                    pushCfg(st.copy(groupMask = nextMask))
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
             }
         }
 
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BasicText(
-                "Intensity",
-                Modifier.width(74.dp),
-                style = TextStyle(
-                    fontFamily = RfmFonts.ui,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = dsp(12f),
-                    color = Palette.sheetText,
-                ),
-            )
-            Slider(
-                value = st.intensityPct.coerceIn(5, 100).toFloat(),
-                onValueChange = { raw ->
-                    val nextPct = raw.roundToInt().coerceIn(5, 100)
-                    if (nextPct != st.intensityPct) {
-                        pushCfg(st.copy(intensityPct = nextPct))
-                    }
-                },
-                valueRange = 5f..100f,
-                modifier = Modifier.weight(1f).testTag(sliderTag),
-                colors = SliderDefaults.colors(
-                    thumbColor = accent,
-                    activeTrackColor = accent,
-                    inactiveTrackColor = Palette.sheetRaised,
-                ),
-            )
-            BasicText(
-                "${st.intensityPct}%",
-                Modifier.width(42.dp),
-                style = TextStyle(
-                    fontFamily = RfmFonts.mono,
-                    fontSize = dsp(11.5f),
-                    color = Palette.sheetMuted2,
-                    textAlign = TextAlign.End,
-                ),
-            )
+        com.quixotic7.remotefm1.ui.faceplate.deck.DeckSliderRow(
+            title = "Intensity",
+            value = st.intensityPct.coerceIn(5, 100),
+            range = 5f..100f,
+            display = "${st.intensityPct}%",
+            accent = accent,
+            tag = sliderTag,
+            defaultValue = 35,
+        ) { nextPct ->
+            pushCfg(st.copy(intensityPct = nextPct))
         }
 
         BasicText(
@@ -305,45 +265,27 @@ fun SmartMutateControlsBody(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(10f),
+                fontSize = dsp(9.5f),
                 letterSpacing = dsp(0.7f),
-                color = Palette.orange,
+                color = com.quixotic7.remotefm1.ui.faceplate.deck.DECK_ACCENT_ENV,
             ),
         )
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             SMART_MUTATE_GUARDRAILS.forEachIndexed { idx, label ->
                 val bit = 1 shl idx
                 val on = (st.guardFlags and bit) != 0
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (on) Palette.orange.copy(alpha = 0.22f) else Palette.sheetRaised)
-                        .border(1.dp, if (on) Palette.orange else Palette.sheetBorder, RoundedCornerShape(8.dp))
-                        .clickable(remember { MutableInteractionSource() }, null) {
-                            pushCfg(st.copy(guardFlags = st.guardFlags xor bit))
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        }
-                        .padding(horizontal = 4.dp)
-                        .testTag("$guardPrefix-$idx")
-                        .semantics { selected = on; role = Role.Checkbox },
-                    contentAlignment = Alignment.Center,
+                com.quixotic7.remotefm1.ui.faceplate.deck.DeckMiniBtn(
+                    label = label,
+                    tag = "$guardPrefix-$idx",
+                    active = on,
+                    accent = com.quixotic7.remotefm1.ui.faceplate.deck.DECK_ACCENT_ENV,
+                    modifier = Modifier.weight(1f).semantics { selected = on; role = Role.Checkbox },
                 ) {
-                    BasicText(
-                        label,
-                        style = TextStyle(
-                            fontFamily = RfmFonts.hardware,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9f),
-                            color = if (on) Palette.orange else Palette.sheetMuted2,
-                            textAlign = TextAlign.Center,
-                        ),
-                        maxLines = 1,
-                    )
+                    pushCfg(st.copy(guardFlags = st.guardFlags xor bit))
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
             }
         }
@@ -352,120 +294,54 @@ fun SmartMutateControlsBody(
 
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Box(
-                Modifier
-                    .weight(1.35f)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(accent)
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        triggerSmartMutateNow(ui, feed, useInlineConfig = true)
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                    .testTag(goTag)
-                    .semantics { contentDescription = "Mutate now"; role = Role.Button },
-                contentAlignment = Alignment.Center,
+            com.quixotic7.remotefm1.ui.faceplate.deck.DeckMiniBtn(
+                label = "MUTATE NOW",
+                tag = goTag,
+                active = true,
+                accent = accent,
+                modifier = Modifier.weight(1.35f).semantics { contentDescription = "Mutate now"; role = Role.Button },
             ) {
-                BasicText(
-                    "MUTATE NOW",
-                    style = TextStyle(
-                        fontFamily = RfmFonts.hardware,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = dsp(10.5f),
-                        color = Color(0xFF0A1014),
-                    ),
-                    maxLines = 1,
-                )
+                triggerSmartMutateNow(ui, feed, useInlineConfig = true)
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             }
 
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Palette.sheetRaised)
-                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(9.dp))
-                    .alpha(if (st.undoCount > 0) 1f else 0.55f)
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        feed.sysexToFirmware(WorkstationSysEx.smartMutateUndo(trk))
-                        feed.requestTelemRefresh(immediate = true)
-                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    }
-                    .testTag(undoTag),
-                contentAlignment = Alignment.Center,
+            com.quixotic7.remotefm1.ui.faceplate.deck.DeckMiniBtn(
+                label = "UNDO (${st.undoCount})",
+                tag = undoTag,
+                active = false,
+                accent = accent,
+                modifier = Modifier.weight(1f).alpha(if (st.undoCount > 0) 1f else 0.55f),
             ) {
-                BasicText(
-                    "UNDO (${st.undoCount})",
-                    style = TextStyle(
-                        fontFamily = RfmFonts.hardware,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = dsp(9.5f),
-                        color = Palette.sheetText,
-                    ),
-                    maxLines = 1,
-                )
+                feed.sysexToFirmware(WorkstationSysEx.smartMutateUndo(trk))
+                feed.requestTelemRefresh(immediate = true)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
             }
 
-            Box(
-                Modifier
-                    .weight(0.75f)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (st.abActive) cyan else Palette.sheetRaised)
-                    .border(1.dp, if (st.abActive) cyan else Palette.sheetBorder, RoundedCornerShape(9.dp))
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        ui.smartMutate = st.copy(abActive = !st.abActive)
-                        feed.sysexToFirmware(WorkstationSysEx.smartMutateAbToggle(trk))
-                        feed.requestTelemRefresh(immediate = true)
-                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    }
-                    .testTag(abTag),
-                contentAlignment = Alignment.Center,
+            com.quixotic7.remotefm1.ui.faceplate.deck.DeckMiniBtn(
+                label = "A/B",
+                tag = abTag,
+                active = st.abActive,
+                accent = cyan,
+                modifier = Modifier.weight(0.75f),
             ) {
-                BasicText(
-                    "A/B",
-                    style = TextStyle(
-                        fontFamily = RfmFonts.hardware,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = dsp(10f),
-                        color = if (st.abActive) Color(0xFF0A1014) else Palette.sheetText,
-                    ),
-                    maxLines = 1,
-                )
+                ui.smartMutate = st.copy(abActive = !st.abActive)
+                feed.sysexToFirmware(WorkstationSysEx.smartMutateAbToggle(trk))
+                feed.requestTelemRefresh(immediate = true)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
             }
 
-            Box(
-                Modifier
-                    .weight(0.9f)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (st.origValid) Palette.recGlyph.copy(alpha = 0.22f) else Palette.sheetRaised)
-                    .border(
-                        1.dp,
-                        if (st.origValid) Palette.recGlyph.copy(alpha = 0.7f) else Palette.sheetBorder,
-                        RoundedCornerShape(9.dp),
-                    )
-                    .alpha(if (st.origValid) 1f else 0.55f)
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        feed.sysexToFirmware(WorkstationSysEx.smartMutateRevert(trk))
-                        feed.requestTelemRefresh(immediate = true)
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                    .testTag(revertTag),
-                contentAlignment = Alignment.Center,
+            com.quixotic7.remotefm1.ui.faceplate.deck.DeckMiniBtn(
+                label = "REVERT",
+                tag = revertTag,
+                active = st.origValid,
+                accent = Palette.recGlyph,
+                modifier = Modifier.weight(0.9f).alpha(if (st.origValid) 1f else 0.55f),
             ) {
-                BasicText(
-                    "REVERT",
-                    style = TextStyle(
-                        fontFamily = RfmFonts.hardware,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = dsp(9.5f),
-                        color = if (st.origValid) Palette.recGlyph else Palette.sheetMuted2,
-                    ),
-                    maxLines = 1,
-                )
+                feed.sysexToFirmware(WorkstationSysEx.smartMutateRevert(trk))
+                feed.requestTelemRefresh(immediate = true)
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             }
         }
     }

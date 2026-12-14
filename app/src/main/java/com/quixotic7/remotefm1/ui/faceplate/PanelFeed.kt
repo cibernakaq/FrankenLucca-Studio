@@ -50,7 +50,7 @@ interface PanelEngine {
     fun telemetry(out: IntArray): Int = 0
     /** the LCD into [buf] (RGBA, 240 x 240) when it changed since [have]; its number */
     fun preview(have: Int, buf: ByteBuffer): Int
-    /** (fb1) dynamic RGBA preview into [buf] (up to 480 x 360 x 4) and active [dims] = [w, h]; its seq */
+    /** (fb1) dynamic RGBA preview into [buf] (up to 800 x 600 x 4) and active [dims] = [w, h]; its seq */
     fun previewEx(have: Int, buf: ByteBuffer, dims: IntArray): Int {
         dims[0] = 240
         dims[1] = 240

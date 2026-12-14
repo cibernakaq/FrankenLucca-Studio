@@ -1,29 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 RemoteFM1 contributors
-// Studio Deck Tab 3 (3 · ENV):
-//   - Interactive visual DAHDSR Envelope Canvas (Amp Env, Mod Env, MSEG, and HYPER8 13-Env: OP 1..8 / GRP 1..5 via op 90 sub 2)
+// Studio Deck Tab 3 (3 · ENV) — Multi-Column Hardware Envelope Cockpit:
+//   - Touch-draggable visual DAHDSR Envelope OLED (left bay) + 6-stage hardware fader/encoder bank (right bay)
+//   - Supports AMP ENV, MOD ENV, MSEG, and HYPER8 13-Env (OP 1..8 / GRP 1..5 via op 90 sub 2)
 package com.quixotic7.remotefm1.ui.faceplate.deck
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,18 +35,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.Hyper8V2GrpEnvUiState
 import com.quixotic7.remotefm1.ui.faceplate.Hyper8V2OpUiState
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
-import com.quixotic7.remotefm1.ui.faceplate.dsp
-import com.quixotic7.remotefm1.ui.theme.Palette
-import com.quixotic7.remotefm1.ui.theme.RfmFonts
+import kotlin.math.roundToInt
 
 private val ENV_TARGETS = listOf(
     "AMP ENV", "MOD ENV", "MSEG",
@@ -61,7 +58,9 @@ internal fun DeckEnvTab(
     ui: FaceplateUi,
     feed: PanelFeed,
     accent: Color,
+    isActiveTab: Boolean = true,
 ) {
+    val envPhaseState = rememberActiveDeckPhase(isActiveTab = isActiveTab, durationMs = 2800)
     val trk = ui.activePart.coerceIn(0, 7)
     val h8 = ui.hyper8V2State
     var targetIdx by remember { mutableIntStateOf(0) } // 0=AMP, 1=MOD, 2=MSEG, 3..10=OP1..8, 11..15=GRP1..5
@@ -144,53 +143,72 @@ internal fun DeckEnvTab(
         }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        DeckCard {
-            DeckSectionHeader("ENVELOPE TARGETS · DAHDSR + 13-ENV", DECK_CYAN)
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                ENV_TARGETS.forEachIndexed { idx, label ->
-                    val active = targetIdx == idx
-                    Box(
-                        Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) DECK_CYAN else Palette.sheetRaised)
-                            .border(1.dp, if (active) DECK_CYAN else Palette.sheetBorder, RoundedCornerShape(8.dp))
-                            .clickable(remember { MutableInteractionSource() }, null) { targetIdx = idx }
-                            .padding(horizontal = 10.dp)
-                            .testTag("env-target-$idx"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BasicText(
-                            label,
-                            style = TextStyle(
-                                fontFamily = RfmFonts.hardware,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = dsp(9.5f),
-                                color = if (active) Color(0xFF0A1014) else Palette.sheetText,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+    val currentTargetIdx by rememberUpdatedState(targetIdx)
 
-            // Visual DAHDSR Curve Canvas
+    @Composable
+    fun EnvTargetRibbon() {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            ENV_TARGETS.forEachIndexed { idx, label ->
+                DeckMiniBtn(
+                    label = label,
+                    tag = "env-target-$idx",
+                    active = targetIdx == idx,
+                    accent = accent,
+                ) { targetIdx = idx }
+            }
+        }
+    }
+
+    @Composable
+    fun EnvOledBay(modifier: Modifier = Modifier) {
+        DeckRackModule(
+            title = "${ENV_TARGETS.getOrElse(targetIdx) { "ENV" }} · DAHDSR CURVE (DRAG NODES)",
+            accent = accent,
+            ledOn = isActiveTab,
+            modifier = modifier,
+        ) {
             Canvas(
                 Modifier
                     .fillMaxWidth()
-                    .height(148.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF090D12))
-                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(12.dp))
-                    .testTag("deck-env-canvas"),
+                    .height(196.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(DECK_OLED)
+                    .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                    .testTag("deck-env-canvas")
+                    .pointerInput(currentTargetIdx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            val zone = ((down.position.x / w).coerceIn(0f, 0.99f) * 3f).toInt()
+                            var prev = down.position
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!c.pressed) break
+                                c.consume()
+                                val dx = ((c.position.x - prev.x) / (w * 0.35f) * 127f).roundToInt()
+                                val dy = ((prev.y - c.position.y) / h * 127f).roundToInt()
+                                prev = c.position
+                                when (zone) {
+                                    0 -> if (dx != 0) applyStage(atk = (curAtk + dx).coerceIn(0, 127))
+                                    1 -> applyStage(
+                                        dec = (curDec + dx).coerceIn(0, 127),
+                                        sus = (curSus + dy).coerceIn(0, 127),
+                                    )
+                                    else -> if (dx != 0) applyStage(rel = (curRel + dx).coerceIn(0, 127))
+                                }
+                            }
+                        }
+                    },
             ) {
                 val w = size.width
                 val h = size.height
-                val padX = 12f
+                val padX = 14f
                 val padY = 14f
                 val innerW = (w - 2f * padX).coerceAtLeast(1f)
                 val innerH = (h - 2f * padY).coerceAtLeast(1f)
@@ -199,7 +217,7 @@ internal fun DeckEnvTab(
 
                 for (g in 1..3) {
                     val gy = padY + innerH * g / 4f
-                    drawLine(Color.White.copy(alpha = 0.08f), Offset(0f, gy), Offset(w, gy), 1f)
+                    drawLine(Color.White.copy(alpha = 0.06f), Offset(padX, gy), Offset(w - padX, gy), 1f)
                 }
 
                 val wDly = (curDly / 127f) * 0.14f
@@ -219,6 +237,10 @@ internal fun DeckEnvTab(
                 val x6 = (x5 + (wRel / totalW) * innerW).coerceAtMost(padX + innerW)
                 val susY = baseY - (curSus / 127f) * innerH
 
+                for (vx in listOf(x1, x2, x3, x4, x5)) {
+                    drawLine(Color.White.copy(alpha = 0.05f), Offset(vx, padY), Offset(vx, baseY), 1f)
+                }
+
                 val fillPath = Path().apply {
                     moveTo(x0, baseY)
                     lineTo(x1, baseY)
@@ -229,10 +251,7 @@ internal fun DeckEnvTab(
                     lineTo(x6, baseY)
                     close()
                 }
-                drawPath(
-                    fillPath,
-                    Brush.verticalGradient(listOf(DECK_CYAN.copy(alpha = 0.34f), DECK_CYAN.copy(alpha = 0.03f))),
-                )
+                drawPath(fillPath, Brush.verticalGradient(listOf(accent.copy(alpha = 0.28f), accent.copy(alpha = 0.02f))))
 
                 val strokePath = Path().apply {
                     moveTo(x0, baseY)
@@ -243,20 +262,43 @@ internal fun DeckEnvTab(
                     lineTo(x5, susY)
                     lineTo(x6, baseY)
                 }
-                drawPath(strokePath, DECK_CYAN, style = Stroke(width = 2.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(strokePath, accent.copy(alpha = 0.30f), style = Stroke(width = 6.0f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(strokePath, accent, style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 
                 for ((px, py) in listOf(x1 to baseY, x2 to topY, x3 to topY, x4 to susY, x5 to susY, x6 to baseY)) {
-                    drawCircle(Color(0xFF090D12), radius = 4.8f, center = Offset(px, py))
-                    drawCircle(accent, radius = 3.2f, center = Offset(px, py))
+                    drawCircle(DECK_OLED, radius = 5.0f, center = Offset(px, py))
+                    drawCircle(accent, radius = 5.0f, center = Offset(px, py), style = Stroke(1.8f))
                 }
             }
+        }
+    }
 
-            DeckSliderRow("Delay", curDly, 0f..127f, "$curDly", DECK_CYAN, "env-delay") { applyStage(dly = it) }
-            DeckSliderRow("Attack", curAtk, 0f..127f, "$curAtk", DECK_CYAN, "env-atk") { applyStage(atk = it) }
-            DeckSliderRow("Hold", curHold, 0f..127f, "$curHold", DECK_CYAN, "env-hold") { applyStage(hold = it) }
-            DeckSliderRow("Decay", curDec, 0f..127f, "$curDec", accent, "env-dec") { applyStage(dec = it) }
-            DeckSliderRow("Sustain", curSus, 0f..127f, "$curSus", accent, "env-sus") { applyStage(sus = it) }
-            DeckSliderRow("Release", curRel, 0f..127f, "$curRel", Palette.orange, "env-rel") { applyStage(rel = it) }
+    @Composable
+    fun EnvControlsBay(modifier: Modifier = Modifier) {
+        DeckRackModule(
+            title = "STAGE SHAPER · DLY / ATK / HOLD / DEC / SUS / REL",
+            accent = accent,
+            ledOn = isActiveTab,
+            modifier = modifier,
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DeckHardwareKnob("DELAY", curDly, 0f..127f, "$curDly", accent, "env-delay", defaultValue = 0, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(dly = it) }
+                DeckHardwareKnob("ATTACK", curAtk, 0f..127f, "$curAtk", accent, "env-atk", defaultValue = 12, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(atk = it) }
+                DeckHardwareKnob("HOLD", curHold, 0f..127f, "$curHold", accent, "env-hold", defaultValue = 8, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(hold = it) }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DeckHardwareKnob("DECAY", curDec, 0f..127f, "$curDec", DECK_ACCENT_FLT, "env-dec", defaultValue = 48, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(dec = it) }
+                DeckHardwareKnob("SUSTAIN", curSus, 0f..127f, "$curSus", DECK_ACCENT_FLT, "env-sus", defaultValue = 96, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(sus = it) }
+                DeckHardwareKnob("RELEASE", curRel, 0f..127f, "$curRel", DECK_ACCENT_SEQ, "env-rel", defaultValue = 42, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(rel = it) }
+            }
 
             if (targetIdx in 11..15) {
                 val gi = targetIdx - 11
@@ -280,7 +322,7 @@ internal fun DeckEnvTab(
                         )
                     )
                 }
-                DeckSegmentedRow("Grp Dest", H8_GRP_DSTS, grp.dst.coerceIn(0, 6), "env-grp-dst", Palette.orange) {
+                DeckSegmentedRow("Grp Dest", H8_GRP_DSTS, grp.dst.coerceIn(0, 6), "env-grp-dst", accent) {
                     pushGrp(grp.copy(dst = it))
                 }
                 DeckSliderRow(
@@ -288,12 +330,46 @@ internal fun DeckEnvTab(
                     grp.amt,
                     -64f..63f,
                     grp.amt.let { if (it > 0) "+$it" else "$it" },
-                    Palette.orange,
+                    accent,
                     "env-grp-amt",
                 ) { pushGrp(grp.copy(amt = it)) }
-                DeckSliderRow("Vel Sens", grp.velSens, 0f..127f, "${grp.velSens}", DECK_CYAN, "env-grp-vel") {
+                DeckSliderRow("Vel Sens", grp.velSens, 0f..127f, "${grp.velSens}", DECK_ACCENT_OSC, "env-grp-vel") {
                     pushGrp(grp.copy(velSens = it))
                 }
+            }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 680.dp
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DeckRackModule(
+                title = "ENVELOPE TARGETS · DAHDSR + 13-ENV",
+                accent = accent,
+                ledOn = isActiveTab,
+            ) {
+                EnvTargetRibbon()
+            }
+            if (wide) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EnvOledBay(Modifier.weight(1.08f))
+                    EnvControlsBay(Modifier.weight(0.92f))
+                }
+            } else {
+                EnvOledBay(Modifier.fillMaxWidth())
+                EnvControlsBay(Modifier.fillMaxWidth())
+            }
+            DeckRackModule(
+                title = "DUAL-LFO TRACE & DEPTH MONITOR",
+                accent = accent,
+                ledOn = isActiveTab,
+            ) {
+                DeckEnvDualLfoVisualizer(
+                    ui = ui,
+                    feed = feed,
+                    accent = accent,
+                    isActiveTab = isActiveTab,
+                )
             }
         }
     }

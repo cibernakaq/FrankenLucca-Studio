@@ -146,7 +146,7 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
             ThemeEditor(a.themes, a.feed) { ui.editorOpen = false }
         }
         // (A6) the toast and MIDI learn's bar, over everything but the full-screen pages
-        FaceplateOverlay(a.feed, barAtTop = ui.page == FaceplateUi.Page.CONTROLS)
+        FaceplateOverlay(a.feed)
         // (G, iOS eb3455c) the web editor slides in from the right as a layer, and out on Done or the back gesture
         val editorShown = a.overlay == Overlay.MANAGER || a.overlay == Overlay.READER
         var lastEditor by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Overlay.MANAGER) }

@@ -2491,9 +2491,7 @@ private fun WorkstationPartPill(
                         feed.learn.pick("T${part + 1}")
                         return@combinedClickable
                     }
-                    ui.optimisticPartSelect(part)
-                    feed.sysexToFirmware(WorkstationSysEx.partSelect(part))
-                    feed.requestTelemRefresh(immediate = true)
+                    ui.selectPartAndAutoEnable(part, feed)
                     onHaptic(HapticFeedbackType.SegmentTick)
                 },
                 onLongClick = {
