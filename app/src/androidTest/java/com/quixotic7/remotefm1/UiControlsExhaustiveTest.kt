@@ -649,15 +649,22 @@ class UiControlsExhaustiveTest {
         )
         val (e, _) = showWorkstation(ui, poll = false)
 
-        // Open LAB Studio Deck
+        // Open LAB Studio Deck (Geometry A Center-LCD Cockpit)
         rule.onNodeWithTag("quick-lab", useUnmergedTree = true).assertIsDisplayed().performClick()
         tick()
         rule.onNodeWithTag("sound-lab-overlay").assertIsDisplayed()
         rule.onNodeWithTag("deck-mini-scope", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("deck-lcd-live", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("deck-core-nav", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("deck-lcd-sync", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        rule.onNodeWithTag("deck-lcd-sync", useUnmergedTree = true).performClick()
+        tick()
 
-        // Audition mini-keyboard toggle (KEYS)
+        // Audition mini-keyboard toggle (KEYS) replaces ONLY lower half; center LCD remains visible
         rule.onNodeWithTag("deck-kbd-toggle", useUnmergedTree = true).assertIsDisplayed().performClick()
         tick()
+        rule.onNodeWithTag("deck-lcd-live", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("deck-mini-kbd", useUnmergedTree = true).assertIsDisplayed()
         e.midiEvents.clear()
         rule.onNodeWithTag("deck-mini-kbd", useUnmergedTree = true).performTouchInput {
@@ -671,14 +678,23 @@ class UiControlsExhaustiveTest {
         tick()
         assertTrue(rule.onAllNodesWithTag("deck-mini-kbd", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
 
-        // Tab 0 (1 · SRC / OSC)
+        // Tab 0 (1 · SRC / OSC) — PARAM 8 opens in spacious Floating Popup Drawer; close reveals Center LCD again
         rule.onNodeWithTag("studio-deck-tab-0", useUnmergedTree = true).performClick()
         tick()
         rule.onNodeWithTag("deck-src-view-param8", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.OnClick)
         tick()
+        rule.onNodeWithTag("deck-floating-drawer", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("deck-param8-sync", useUnmergedTree = true).assertIsDisplayed().performClick()
         rule.onNodeWithTag("deck-param8-slider-0", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("deck-src-back-hw", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        assertTrue(rule.onAllNodesWithTag("deck-floating-drawer", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithTag("deck-lcd-live", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("deck-enc-mode-1", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        rule.onNodeWithTag("deck-enc-mode-0", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
 
         // Tab 1 (2 · FLT / EQ)
         rule.onNodeWithTag("studio-deck-tab-1", useUnmergedTree = true).performClick()
@@ -777,10 +793,11 @@ class UiControlsExhaustiveTest {
         tick()
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.arpUndoCapture(0)) })
 
-        // LINEAR MIDI sub-tab
+        // LINEAR MIDI floating drawer
         rule.onNodeWithTag("deck-seq-sub-linear_midi", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.OnClick)
         tick()
+        rule.onNodeWithTag("deck-floating-drawer", useUnmergedTree = true).assertIsDisplayed()
         e.sysexEvents.clear()
         rule.onNodeWithTag("lmid-play", useUnmergedTree = true).assertIsDisplayed().performClick()
         tick()
@@ -814,6 +831,7 @@ class UiControlsExhaustiveTest {
 
         rule.onNodeWithTag("soundlab-tab-dspai", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         tick()
+        rule.onNodeWithTag("deck-floating-drawer", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("userdsp-mount-saf", useUnmergedTree = true).scrollToWithClock().assertExists()
         rule.onNodeWithTag("userdsp-rescan-saf", useUnmergedTree = true).scrollToWithClock().performClick()
         tick()
@@ -844,6 +862,12 @@ class UiControlsExhaustiveTest {
         rule.onNodeWithTag("soundlab-tab-aiseq", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         tick()
         rule.onNodeWithTag("ai-seq-panel", useUnmergedTree = true).assertExists()
+
+        // Close floating drawer cleanly, confirming cockpit & Center LCD return before closing Deck
+        rule.onNodeWithTag("deck-drawer-close", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        assertTrue(rule.onAllNodesWithTag("deck-floating-drawer", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithTag("deck-lcd-live", useUnmergedTree = true).assertIsDisplayed()
 
         // Close Studio Deck
         rule.onNodeWithTag("sound-lab-close", useUnmergedTree = true).performClick()

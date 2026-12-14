@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +60,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
+import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
+import com.quixotic7.remotefm1.ui.faceplate.PanelKnob
+import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
+import com.quixotic7.remotefm1.ui.faceplate.SlotTelem
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.dsp
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
@@ -129,8 +136,8 @@ internal fun DeckRackModule(
                 style = TextStyle(
                     fontFamily = RfmFonts.hardware,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(9.5f),
-                    letterSpacing = dsp(0.8f),
+                    fontSize = dsp(11.5f),
+                    letterSpacing = dsp(0.75f),
                     color = if (ledOn) accent else Palette.sheetMuted2,
                 ),
                 maxLines = 1,
@@ -142,8 +149,8 @@ internal fun DeckRackModule(
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
             content = content,
         )
     }
@@ -184,8 +191,8 @@ internal fun DeckHardwareKnob(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(8.5f),
-                letterSpacing = dsp(0.45f),
+                fontSize = dsp(11f),
+                letterSpacing = dsp(0.35f),
                 color = Palette.sheetMuted2,
                 textAlign = TextAlign.Center,
             ),
@@ -326,7 +333,7 @@ internal fun DeckHardwareKnob(
                 style = TextStyle(
                     fontFamily = RfmFonts.mono,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(9f),
+                    fontSize = dsp(11f),
                     color = accent,
                     textAlign = TextAlign.Center,
                 ),
@@ -368,8 +375,8 @@ internal fun DeckVerticalFader(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(8.5f),
-                letterSpacing = dsp(0.4f),
+                fontSize = dsp(11f),
+                letterSpacing = dsp(0.35f),
                 color = Palette.sheetMuted2,
                 textAlign = TextAlign.Center,
             ),
@@ -521,7 +528,7 @@ internal fun DeckVerticalFader(
                 style = TextStyle(
                     fontFamily = RfmFonts.mono,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(8.5f),
+                    fontSize = dsp(10.5f),
                     color = accent,
                     textAlign = TextAlign.Center,
                 ),
@@ -643,5 +650,260 @@ internal fun DeckSignalArrow(
                 drawPath(head, accent, style = Stroke(width = 1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
+    }
+}
+
+/**
+ * Invariant SBC / DIY 1:1 Core Hardware Navigation rack (`MASTER`, `SELECT`, `PRESETS`, `ALGO` + `PAGE-/+`, `PRST-/+`)
+ * pinned to Upper-Left Wing across every Studio Deck tab for hardware muscle memory.
+ */
+@Composable
+internal fun DeckFixedCoreNavBay(
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    engName: String,
+    presetLabel: String,
+    modifier: Modifier = Modifier,
+) {
+    var algoVal by remember { mutableStateOf(64) }
+    var selectVal by remember { mutableStateOf(64) }
+    var presetVal by remember { mutableStateOf(64) }
+    val master127 = ((feed.knobs.master.coerceIn(0, 1023) / 1023f) * 127f).roundToInt().coerceIn(0, 127)
+    val masterPct = ((feed.knobs.master.coerceIn(0, 1023) * 100f) / 1023f).roundToInt().coerceIn(0, 100)
+
+    DeckRackModule(
+        title = "FIXED CORE NAV (SBC / DIY 1:1)",
+        accent = DECK_ACCENT_OSC,
+        ledOn = true,
+        modifier = modifier.testTag("deck-core-nav"),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            DeckHardwareKnob(
+                label = "MASTER",
+                value = master127,
+                range = 0f..127f,
+                display = "$masterPct%",
+                accent = DECK_ACCENT_OSC,
+                tag = "deck-core-master",
+                defaultValue = 88,
+                knobSize = 31.dp,
+                modifier = Modifier.weight(1f),
+            ) { next ->
+                val raw = ((next / 127f) * 1023f).roundToInt().coerceIn(0, 1023)
+                feed.master(raw)
+                feed.requestTelemRefresh()
+            }
+            DeckHardwareKnob(
+                label = "SELECT",
+                value = selectVal,
+                range = 0f..127f,
+                display = ui.activePart.let { "T${it + 1}" },
+                accent = DECK_ACCENT_OSC,
+                tag = "deck-core-select",
+                defaultValue = 64,
+                knobSize = 31.dp,
+                modifier = Modifier.weight(1f),
+            ) { next ->
+                val d = (next - selectVal).coerceIn(-6, 6)
+                selectVal = next
+                if (d != 0) feed.turn(PanelKnob.SELECT, d)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            DeckHardwareKnob(
+                label = "PRESETS",
+                value = presetVal,
+                range = 0f..127f,
+                display = presetLabel.take(6).ifBlank { "INIT" },
+                accent = DECK_ACCENT_OSC,
+                tag = "deck-core-presets",
+                defaultValue = 64,
+                knobSize = 31.dp,
+                modifier = Modifier.weight(1f),
+            ) { next ->
+                val d = (next - presetVal).coerceIn(-6, 6)
+                presetVal = next
+                if (d != 0) feed.turn(PanelKnob.PRESETS, d)
+            }
+            DeckHardwareKnob(
+                label = "ALGO",
+                value = algoVal,
+                range = 0f..127f,
+                display = engName.take(6),
+                accent = DECK_ACCENT_OSC,
+                tag = "deck-core-algo",
+                defaultValue = 64,
+                knobSize = 31.dp,
+                modifier = Modifier.weight(1f),
+            ) { next ->
+                val d = (next - algoVal).coerceIn(-6, 6)
+                algoVal = next
+                if (d != 0) feed.turn(PanelKnob.ALGORITHM, d)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            DeckMiniBtn("PG-", "deck-core-page-prev", accent = DECK_ACCENT_OSC, modifier = Modifier.weight(1f)) {
+                feed.turn(PanelKnob.SELECT, -1)
+            }
+            DeckMiniBtn("PG+", "deck-core-page-next", accent = DECK_ACCENT_OSC, modifier = Modifier.weight(1f)) {
+                feed.turn(PanelKnob.SELECT, 1)
+            }
+            DeckMiniBtn("PR-", "deck-core-prst-prev", accent = DECK_ACCENT_OSC, modifier = Modifier.weight(1f)) {
+                ui.resetModWheel(feed)
+                feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
+                feed.requestTelemRefresh(immediate = true)
+            }
+            DeckMiniBtn("PR+", "deck-core-prst-next", accent = DECK_ACCENT_OSC, modifier = Modifier.weight(1f)) {
+                ui.resetModWheel(feed)
+                feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
+                feed.requestTelemRefresh(immediate = true)
+            }
+        }
+    }
+}
+
+/**
+ * Full-width 8-encoder context / PARAM 8 / MACROS strip (`E1..E8`) sitting directly below the 3-Zone Upper Bay.
+ */
+internal data class DeckContextKnobSpec(
+    val label: String,
+    val value: Int,
+    val range: ClosedFloatingPointRange<Float> = 0f..127f,
+    val display: String = "$value",
+    val defaultValue: Int = 64,
+    val onChange: (Int) -> Unit,
+)
+
+@Composable
+internal fun DeckContextEncoderStrip(
+    title: String,
+    accent: Color,
+    mode: Int,
+    onSelectMode: (Int) -> Unit,
+    contextKnobs: List<DeckContextKnobSpec>,
+    ui: FaceplateUi,
+    feed: PanelFeed,
+    modifier: Modifier = Modifier,
+) {
+    val row1Knobs = PanelKnob.KN
+    val macroVals = remember(ui.activePart) {
+        androidx.compose.runtime.mutableStateListOf<Int>().apply { repeat(8) { add(64) } }
+    }
+    var paramSyncTick by remember { mutableStateOf(0) }
+
+    DeckRackModule(
+        title = title,
+        accent = accent,
+        ledOn = true,
+        modifier = modifier,
+        headerTrailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("CONTEXT", "PARAM 8", "MACROS").forEachIndexed { idx, lbl ->
+                    DeckMiniBtn(
+                        label = lbl,
+                        tag = "deck-enc-mode-$idx",
+                        active = mode == idx,
+                        accent = accent,
+                    ) { onSelectMode(idx) }
+                }
+            }
+        },
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (i in 0 until 8) {
+                when (mode) {
+                    1 -> {
+                        val slot = ui.slotTelem.getOrNull(i)
+                        val lbl = slot?.label?.takeIf { it.isNotBlank() } ?: "KN${i + 1}"
+                        val val7 = (slot?.normVal?.takeIf { it in 0..127 } ?: 64)
+                        DeckHardwareKnob(
+                            label = lbl.uppercase(),
+                            value = val7,
+                            range = 0f..127f,
+                            display = "$val7",
+                            accent = DECK_ACCENT_OSC,
+                            tag = "deck-ctx-enc-$i",
+                            defaultValue = 64,
+                            knobSize = 40.dp,
+                            modifier = Modifier.weight(1f),
+                        ) { next ->
+                            val d = (next - val7).coerceIn(-16, 16)
+                            if (d != 0) {
+                                if (i < 4) feed.turn(row1Knobs[i], d)
+                                else feed.sysexToFirmware(WorkstationSysEx.knobRow2(i - 4, d))
+                                ui.slotTelem[i] = SlotTelem(label = lbl, normVal = next)
+                                paramSyncTick++
+                            }
+                        }
+                    }
+                    2 -> {
+                        val macroNames = listOf("TIMB", "ENV", "FILT", "CHAR", "MOTN", "SPAC", "DRIV", "PTCH")
+                        val mv = macroVals[i]
+                        DeckHardwareKnob(
+                            label = macroNames[i],
+                            value = mv,
+                            range = 0f..127f,
+                            display = "${((mv - 64) * 100 / 63)}%",
+                            accent = DECK_ACCENT_ENV,
+                            tag = "deck-ctx-enc-$i",
+                            defaultValue = 64,
+                            bipolar = true,
+                            knobSize = 40.dp,
+                            modifier = Modifier.weight(1f),
+                        ) { next ->
+                            macroVals[i] = next
+                            val ch = ui.activePart.coerceIn(0, 7)
+                            feed.midiToFirmware(byteArrayOf((0xB0 or ch).toByte(), (56 + i).toByte(), next.coerceIn(0, 127).toByte()))
+                        }
+                    }
+                    else -> {
+                        val spec = contextKnobs.getOrNull(i)
+                        if (spec != null) {
+                            DeckHardwareKnob(
+                                label = spec.label,
+                                value = spec.value,
+                                range = spec.range,
+                                display = spec.display,
+                                accent = accent,
+                                tag = "deck-ctx-enc-$i",
+                                defaultValue = spec.defaultValue,
+                                bipolar = spec.range.start < 0f,
+                                knobSize = 40.dp,
+                                modifier = Modifier.weight(1f),
+                                onChange = spec.onChange,
+                            )
+                        } else {
+                            val slot = ui.slotTelem.getOrNull(i)
+                            val lbl = slot?.label?.takeIf { it.isNotBlank() } ?: "E${i + 1}"
+                            val val7 = (slot?.normVal?.takeIf { it in 0..127 } ?: 64)
+                            DeckHardwareKnob(
+                                label = lbl.uppercase(),
+                                value = val7,
+                                range = 0f..127f,
+                                display = "$val7",
+                                accent = accent,
+                                tag = "deck-ctx-enc-$i",
+                                defaultValue = 64,
+                                knobSize = 40.dp,
+                                modifier = Modifier.weight(1f),
+                            ) { next ->
+                                val d = (next - val7).coerceIn(-16, 16)
+                                if (d != 0) {
+                                    if (i < 4) feed.turn(row1Knobs[i], d)
+                                    else feed.sysexToFirmware(WorkstationSysEx.knobRow2(i - 4, d))
+                                    ui.slotTelem[i] = SlotTelem(label = lbl, normVal = next)
+                                    paramSyncTick++
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (paramSyncTick < 0) Unit
     }
 }

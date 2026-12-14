@@ -9,9 +9,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,10 +44,12 @@ import androidx.compose.ui.unit.dp
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.PanelKnob
+import com.quixotic7.remotefm1.ui.faceplate.SlotTelem
 import com.quixotic7.remotefm1.ui.faceplate.SurgeXtScenePanel
 import com.quixotic7.remotefm1.ui.faceplate.VitalisWavetablePanel
 import com.quixotic7.remotefm1.ui.faceplate.VoiceAndJunoPanel
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
+import com.quixotic7.remotefm1.ui.faceplate.commitV090Config
 import com.quixotic7.remotefm1.ui.faceplate.dsp
 import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
 import com.quixotic7.remotefm1.ui.faceplate.resolveFrankenLuccaEngineAlias
@@ -83,8 +85,9 @@ private val SEEDS_PARAM_LABELS = listOf(
     "Kernels", "Feedback", "Spread", "Morph",
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DeckSrcOscTab(
+internal fun rememberDeckSrcOscTabSpec(
     ui: FaceplateUi,
     feed: PanelFeed,
     prefs: SharedPreferences,
@@ -92,10 +95,12 @@ internal fun DeckSrcOscTab(
     srcView: StudioDeckSrcView,
     onSelectSrcView: (StudioDeckSrcView) -> Unit,
     isActiveTab: Boolean = true,
-) {
+): DeckGeometryATabSpec {
     val engId = resolveFrankenLuccaEngineAlias(ui.liveEngineId ?: ui.v090State.engineId)
     val engName = frankenLuccaEngineById(engId)?.name ?: "ENG #$engId"
     val trk = ui.activePart.coerceIn(0, 7)
+    val state = ui.v090State
+    var slotBump by remember(trk, engId) { mutableIntStateOf(0) }
 
     LaunchedEffect(trk, engId) {
         if (engId == 52) feed.sysexToFirmware(WorkstationSysEx.voxproGet(trk))
@@ -115,93 +120,183 @@ internal fun DeckSrcOscTab(
         srcView
     }
 
-    @Composable
-    fun ScopeAndEngineSpecBay(modifier: Modifier = Modifier) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DeckRackModule(
-                title = "OSC SCOPE & HARMONIC SPECTRUM · $engName",
-                accent = accent,
-                ledOn = isActiveTab,
-            ) {
-                DeckSrcOscVisualizer(
-                    ui = ui,
-                    feed = feed,
-                    accent = accent,
-                    isActiveTab = isActiveTab,
-                    height = 176.dp,
-                )
-            }
-            if (effectiveView == StudioDeckSrcView.VOICE_JN80) {
-                VoiceAndJunoPanel(ui = ui, feed = feed, prefs = prefs, state = ui.v090State)
+    val row1Knobs = PanelKnob.KN
+    val contextKnobs = remember(slotBump, trk, engId, ui.slotTelem.size) {
+        (0 until 8).map { i ->
+            val slot = ui.slotTelem.getOrNull(i)
+            val lbl = (slot?.label?.takeIf { it.isNotBlank() } ?: "KN${i + 1}").uppercase()
+            val v = slot?.normVal?.takeIf { it in 0..127 } ?: 64
+            DeckContextKnobSpec(
+                label = lbl,
+                value = v,
+                display = "$v",
+                defaultValue = 64,
+            ) { next ->
+                val d = (next - v).coerceIn(-16, 16)
+                if (d != 0) {
+                    if (i < 4) feed.turn(row1Knobs[i], d)
+                    else feed.sysexToFirmware(WorkstationSysEx.knobRow2(i - 4, d))
+                    ui.slotTelem[i] = SlotTelem(label = lbl, normVal = next)
+                    slotBump++
+                }
             }
         }
     }
 
+    val isSubDrawer = srcView != StudioDeckSrcView.AUTO
+
     @Composable
-    fun EngineControlBay(modifier: Modifier = Modifier) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (effectiveView) {
-                StudioDeckSrcView.VOX_PRO -> {
-                    VoxPro2DeckCard(ui = ui, feed = feed, accent = accent)
-                    Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
+    fun SrcViewBar(inModal: Boolean = false) {
+        val tagSuffix = if (isSubDrawer && !inModal) "-bg" else ""
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(DECK_BAY)
+                .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (view in StudioDeckSrcView.entries) {
+                val active = srcView == view
+                val label = if (view == StudioDeckSrcView.AUTO) "AUTO ($engName)" else view.label
+                val tag = (view.legacyTag ?: "deck-src-view-${view.name.lowercase()}") + tagSuffix
+                DeckMiniBtn(
+                    label = label,
+                    tag = tag,
+                    active = active,
+                    accent = accent,
+                    modifier = Modifier.semantics { role = Role.Tab; selected = active },
+                ) { onSelectSrcView(view) }
+            }
+            if (inModal && isSubDrawer) {
+                DeckMiniBtn(
+                    label = "✕ HARDWARE",
+                    tag = "deck-src-back-hw",
+                    active = true,
+                    accent = DECK_ACCENT_ENV,
+                ) { onSelectSrcView(StudioDeckSrcView.AUTO) }
+            }
+        }
+    }
+
+    return DeckGeometryATabSpec(
+        lcdPageLabel = "LCD: EDIT > SRC",
+        bankATitle = "OSC CORE · $engName",
+        bankAContent = {
+            if (slotBump < 0) Unit
+            for (row in 0..1) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    for (c in 0..1) {
+                        val i = row * 2 + c
+                        val slot = ui.slotTelem.getOrNull(i)
+                        val lbl = (slot?.label?.takeIf { it.isNotBlank() } ?: "KN${i + 1}").uppercase()
+                        val v = slot?.normVal?.takeIf { it in 0..127 } ?: 64
+                        DeckHardwareKnob(
+                            label = lbl,
+                            value = v,
+                            range = 0f..127f,
+                            display = "$v",
+                            accent = accent,
+                            tag = "deck-osc-banka-$i",
+                            defaultValue = 64,
+                            knobSize = 31.dp,
+                            modifier = Modifier.weight(1f),
+                        ) { next ->
+                            val d = (next - v).coerceIn(-16, 16)
+                            if (d != 0) {
+                                feed.turn(row1Knobs[i], d)
+                                ui.slotTelem[i] = SlotTelem(label = lbl, normVal = next)
+                                slotBump++
+                            }
+                        }
+                    }
                 }
-                StudioDeckSrcView.HYPER8 -> {
-                    Hyper8V2OscDeckCard(ui = ui, feed = feed, accent = accent)
-                    Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
+            }
+        },
+        bankB1Title = "VOICE & JUNO ANALOG",
+        bankB1LedOn = isActiveTab,
+        bankB1Content = {
+            DeckSegmentedRow("Alloc", listOf("STEAL", "ACTIVE"), state.voiceAlloc.coerceIn(0, 1), "deck-v090-alloc", accent, compactTitleWidth = true) { idx ->
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_VOICE_ALLOC, idx)
+            }
+            DeckSegmentedRow("Catch", listOf("JUMP", "JOIN"), state.takeover.coerceIn(0, 1), "deck-v090-catch", accent, compactTitleWidth = true) { idx ->
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_TAKEOVER, idx)
+            }
+            DeckSliderRow("Spread", state.voiceSpread, 0f..100f, "${state.voiceSpread}%", accent, "deck-v090-spread", defaultValue = 0) {
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_VOICE_SPREAD, it)
+            }
+        },
+        bankB2Title = "CHORUS & VOICE STAGE",
+        bankB2LedOn = state.junoChorus != 0 || state.junoVcfInv,
+        bankB2Content = {
+            DeckSegmentedRow("Chorus", listOf("OFF", "I", "II", "I+II"), state.junoChorus.coerceIn(0, 3), "deck-v090-chorus", accent, compactTitleWidth = true) { idx ->
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_CHORUS, idx)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DeckMiniBtn(
+                    label = if (state.junoVca == 0) "VCA: ENV" else "VCA: GATE",
+                    tag = "deck-v090-vca",
+                    active = state.junoVca == 0,
+                    accent = accent,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_VCA, if (state.junoVca == 0) 1 else 0)
                 }
-                StudioDeckSrcView.SEEDS -> {
-                    SeedsDeepDeckCard(ui = ui, feed = feed, accent = accent)
-                    Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
+                DeckMiniBtn(
+                    label = if (state.junoVcfInv) "VCF INV" else "VCF NORM",
+                    tag = "deck-v090-vcf-inv",
+                    active = state.junoVcfInv,
+                    accent = DECK_ACCENT_ENV,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_VCF_INV, if (!state.junoVcfInv) 1 else 0)
                 }
+            }
+            DeckSliderRow("LFO Dly", state.junoLfoDly, 0f..127f, "${state.junoLfoDly}", accent, "deck-v090-lfo-dly", defaultValue = 0) {
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_JUNO_LFO_DLY, it)
+            }
+        },
+        contextTitle = "LIVE PARAMETER & MACRO ENCODER STRIP (1 · SRC / OSC)",
+        contextKnobs = contextKnobs,
+        isLowerReplaced = isSubDrawer,
+        lowerReplacementContent = {
+            SrcViewBar(inModal = true)
+            when (srcView) {
+                StudioDeckSrcView.VOX_PRO -> VoxPro2DeckCard(ui = ui, feed = feed, accent = accent)
+                StudioDeckSrcView.HYPER8 -> Hyper8V2OscDeckCard(ui = ui, feed = feed, accent = accent)
+                StudioDeckSrcView.SEEDS -> SeedsDeepDeckCard(ui = ui, feed = feed, accent = accent)
                 StudioDeckSrcView.VITALIS -> VitalisWavetablePanel(ui = ui, feed = feed, state = ui.v090State)
                 StudioDeckSrcView.SURGE -> SurgeXtScenePanel(ui = ui, feed = feed)
-                StudioDeckSrcView.VOICE_JN80, StudioDeckSrcView.PARAM8, StudioDeckSrcView.AUTO -> {
-                    Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
-                }
+                StudioDeckSrcView.VOICE_JN80 -> VoiceAndJunoPanel(ui = ui, feed = feed, prefs = prefs, state = ui.v090State)
+                StudioDeckSrcView.PARAM8, StudioDeckSrcView.AUTO -> Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
             }
-        }
-    }
-
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val wide = maxWidth >= 680.dp
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Compact Sub-View Hardware Selector Bar
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(DECK_BAY)
-                    .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        },
+        lowerStripContent = {
+            DeckRackModule(
+                title = "DEEP ENGINE FLOATING DRAWERS & LIVE OSCILLOSCOPE",
+                accent = accent,
+                ledOn = isActiveTab,
+                headerTrailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (effectiveView != StudioDeckSrcView.VOICE_JN80) {
+                            DeckMiniBtn("OPEN ${effectiveView.label} ↗", "deck-src-open-active", active = true, accent = accent) {
+                                onSelectSrcView(effectiveView)
+                            }
+                        }
+                        DeckMiniBtn("PARAM 8 ↗", "deck-src-open-param8", active = false, accent = DECK_ACCENT_FLT) {
+                            onSelectSrcView(StudioDeckSrcView.PARAM8)
+                        }
+                    }
+                },
             ) {
-                for (view in StudioDeckSrcView.entries) {
-                    val active = srcView == view
-                    val label = if (view == StudioDeckSrcView.AUTO) "AUTO ($engName)" else view.label
-                    val tag = view.legacyTag ?: "deck-src-view-${view.name.lowercase()}"
-                    DeckMiniBtn(
-                        label = label,
-                        tag = tag,
-                        active = active,
-                        accent = accent,
-                        modifier = Modifier.semantics { role = Role.Tab; selected = active },
-                    ) { onSelectSrcView(view) }
-                }
+                SrcViewBar(inModal = false)
+                DeckSrcOscVisualizer(ui = ui, feed = feed, accent = accent, isActiveTab = isActiveTab, height = 112.dp)
             }
-
-            if (wide && effectiveView != StudioDeckSrcView.SURGE && effectiveView != StudioDeckSrcView.VITALIS) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ScopeAndEngineSpecBay(Modifier.weight(0.92f))
-                    EngineControlBay(Modifier.weight(1.08f))
-                }
-            } else {
-                ScopeAndEngineSpecBay(Modifier.fillMaxWidth())
-                EngineControlBay(Modifier.fillMaxWidth())
-            }
-        }
-    }
+        },
+    )
 }
 
 /** `#52 VOX PRO v2` Singing + Auto-SATB Choral Deck (`ED_CRV op 89`). */

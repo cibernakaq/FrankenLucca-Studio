@@ -18,7 +18,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -89,14 +88,14 @@ private val ARP_REP_OPTIONS = listOf(
 private val LMID_QDIV_NAMES = listOf("1/4", "1/8", "1/16", "1/32")
 
 @Composable
-internal fun DeckMutateSeqMidiTab(
+internal fun rememberDeckMutateSeqMidiTabSpec(
     ui: FaceplateUi,
     feed: PanelFeed,
     accent: Color,
     seqSub: StudioDeckSeqSub,
     onSelectSeqSub: (StudioDeckSeqSub) -> Unit,
     isActiveTab: Boolean = true,
-) {
+): DeckGeometryATabSpec {
     val trk = ui.activePart.coerceIn(0, 7)
 
     LaunchedEffect(trk) {
@@ -105,74 +104,137 @@ internal fun DeckMutateSeqMidiTab(
         feed.sysexToFirmware(WorkstationSysEx.lmidGetStatus())
     }
 
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val wide = maxWidth >= 680.dp
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(DECK_BAY)
-                    .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (sub in StudioDeckSeqSub.entries) {
-                    val active = seqSub == sub
-                    val tag = sub.legacyTag ?: "deck-seq-sub-${sub.name.lowercase()}"
-                    DeckMiniBtn(
-                        label = sub.label,
-                        tag = tag,
-                        active = active,
-                        accent = accent,
-                        modifier = Modifier.semantics { role = Role.Tab; selected = active },
-                    ) { onSelectSeqSub(sub) }
+    val udsp = ui.v100UserDsp
+    val isSubDrawer = seqSub != StudioDeckSeqSub.MUTATE_ARP
+    var swingPct by remember(trk) { mutableIntStateOf(50) }
+    var gatePct by remember(trk) { mutableIntStateOf(68) }
+    var arpRateVal by remember(trk) { mutableIntStateOf(64) }
+    var mutInt by remember(trk) { mutableIntStateOf(25) }
+
+    fun setUserDspParam(idx: Int, v: Int) {
+        val clamped = v.coerceIn(0, 127)
+        val next = udsp.params.toMutableList().also { if (idx in it.indices) it[idx] = clamped }
+        ui.v100UserDsp = udsp.copy(params = next)
+        feed.userDspSetParam(idx, clamped / 127f)
+        feed.sysexToFirmware(WorkstationSysEx.userDspSetParam(trk, idx, clamped, udsp.mode))
+    }
+
+    val contextKnobs = listOf(
+        DeckContextKnobSpec("MUT INT", mutInt, defaultValue = 25) { mutInt = it },
+        DeckContextKnobSpec("SWING", swingPct, 0f..100f, "$swingPct%", defaultValue = 50) { swingPct = it },
+        DeckContextKnobSpec("GATE", gatePct, 0f..100f, "$gatePct%", defaultValue = 68) { gatePct = it },
+        DeckContextKnobSpec("ARP RATE", arpRateVal, defaultValue = 64) { arpRateVal = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(12, it)) },
+        DeckContextKnobSpec("UDSP P1", udsp.params[0], defaultValue = 64) { v -> setUserDspParam(0, v) },
+        DeckContextKnobSpec("UDSP P2", udsp.params[1], defaultValue = 64) { v -> setUserDspParam(1, v) },
+        DeckContextKnobSpec("UDSP P3", udsp.params[2], defaultValue = 64) { v -> setUserDspParam(2, v) },
+        DeckContextKnobSpec("UDSP P4", udsp.params[3], defaultValue = 64) { v -> setUserDspParam(3, v) },
+    )
+
+    @Composable
+    fun SeqSubBar(inModal: Boolean = false) {
+        val tagSuffix = if (isSubDrawer && !inModal) "-bg" else ""
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(DECK_BAY)
+                .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (sub in StudioDeckSeqSub.entries) {
+                val active = seqSub == sub
+                val tag = (sub.legacyTag ?: "deck-seq-sub-${sub.name.lowercase()}") + tagSuffix
+                DeckMiniBtn(
+                    label = sub.label,
+                    tag = tag,
+                    active = active,
+                    accent = accent,
+                    modifier = Modifier.semantics { role = Role.Tab; selected = active },
+                ) { onSelectSeqSub(sub) }
+            }
+            if (inModal && isSubDrawer) {
+                DeckMiniBtn(
+                    label = "✕ MUT & ARP",
+                    tag = "deck-seq-back-hw",
+                    active = true,
+                    accent = DECK_ACCENT_ENV,
+                ) { onSelectSeqSub(StudioDeckSeqSub.MUTATE_ARP) }
+            }
+        }
+    }
+
+    return DeckGeometryATabSpec(
+        lcdPageLabel = "LCD: SEQ & ARP",
+        bankATitle = "CLOCK, ARP & 1024-STEP",
+        bankAContent = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                DeckHardwareKnob("SWING", swingPct, 0f..100f, "$swingPct%", accent, "seq-wing-swing", defaultValue = 50, knobSize = 31.dp, modifier = Modifier.weight(1f)) { swingPct = it }
+                DeckHardwareKnob("GATE", gatePct, 0f..100f, "$gatePct%", accent, "seq-wing-gate", defaultValue = 68, knobSize = 31.dp, modifier = Modifier.weight(1f)) { gatePct = it }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                DeckHardwareKnob("ARP RATE", arpRateVal, 0f..127f, "$arpRateVal", accent, "seq-wing-arprate", defaultValue = 64, knobSize = 31.dp, modifier = Modifier.weight(1f)) {
+                    arpRateVal = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(12, it))
+                }
+                DeckHardwareKnob("STEPS", ui.arpStepCurrentLen, 1f..1024f, "${ui.arpStepCurrentLen}", DECK_ACCENT_OSC, "seq-wing-steps", defaultValue = 16, knobSize = 31.dp, modifier = Modifier.weight(1f)) { }
+            }
+        },
+        bankB1Title = "MUTATE RADAR · NPU STATUS",
+        bankB1LedOn = isActiveTab,
+        bankB1Content = {
+            DeckMutateSeqVisualizer(ui = ui, accent = accent, isActiveTab = isActiveTab)
+        },
+        bankB2Title = "USERDSP WASM (${udsp.polyVoices}V / ±${udsp.mpeBendRange})",
+        bankB2LedOn = udsp.loadedName.isNotBlank() || isActiveTab,
+        bankB2Content = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                DeckHardwareKnob("P1", udsp.params[0], 0f..127f, "${udsp.params[0]}", DECK_ACCENT_OSC, "seq-wing-p1", defaultValue = 64, knobSize = 42.dp, modifier = Modifier.weight(1f)) { v ->
+                    setUserDspParam(0, v)
+                }
+                DeckHardwareKnob("P2", udsp.params[1], 0f..127f, "${udsp.params[1]}", DECK_ACCENT_OSC, "seq-wing-p2", defaultValue = 64, knobSize = 42.dp, modifier = Modifier.weight(1f)) { v ->
+                    setUserDspParam(1, v)
+                }
+                DeckHardwareKnob("P3", udsp.params[2], 0f..127f, "${udsp.params[2]}", DECK_ACCENT_OSC, "seq-wing-p3", defaultValue = 64, knobSize = 42.dp, modifier = Modifier.weight(1f)) { v ->
+                    setUserDspParam(2, v)
                 }
             }
-
-            when (seqSub) {
-                StudioDeckSeqSub.MUTATE_ARP -> {
-                    if (wide) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DeckRackModule(title = "SMART MUTATE · T${trk + 1}", accent = accent, modifier = Modifier.weight(1.06f)) {
-                                SmartMutateControlsBody(
-                                    ui = ui,
-                                    feed = feed,
-                                    accent = accent,
-                                    tagPrefix = "deck-mut",
-                                )
-                            }
-                            Column(Modifier.weight(0.94f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DeckRackModule(
-                                    title = "MUTATE RADAR · ARP GRID · NPU STATUS",
-                                    accent = accent,
-                                    ledOn = isActiveTab,
-                                ) {
-                                    DeckMutateSeqVisualizer(ui = ui, accent = accent, isActiveTab = isActiveTab)
-                                }
-                                ArpToStepMultiCopyCard(ui = ui, feed = feed, accent = accent)
-                            }
-                        }
-                    } else {
-                        DeckRackModule(title = "MUTATE RADAR · ARP GRID · NPU STATUS", accent = accent, ledOn = isActiveTab) {
-                            DeckMutateSeqVisualizer(ui = ui, accent = accent, isActiveTab = isActiveTab)
-                        }
-                        DeckRackModule(title = "SMART MUTATE · T${trk + 1}", accent = accent) {
-                            SmartMutateControlsBody(ui = ui, feed = feed, accent = accent, tagPrefix = "deck-mut")
-                        }
-                        ArpToStepMultiCopyCard(ui = ui, feed = feed, accent = accent)
-                    }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DeckMiniBtn("OPEN DSP/AI", "seq-wing-open-dsp", active = seqSub == StudioDeckSeqSub.DSP_AI, accent = DECK_ACCENT_OSC, modifier = Modifier.weight(1f)) {
+                    onSelectSeqSub(StudioDeckSeqSub.DSP_AI)
                 }
+                DeckMiniBtn("LINEAR MIDI", "seq-wing-open-lmid", active = seqSub == StudioDeckSeqSub.LINEAR_MIDI, accent = accent, modifier = Modifier.weight(1f)) {
+                    onSelectSeqSub(StudioDeckSeqSub.LINEAR_MIDI)
+                }
+            }
+        },
+        contextTitle = "LIVE SEQUENCER & USERDSP WASM P1–P4 ENCODER STRIP (6 · SEQ / AI)",
+        contextKnobs = contextKnobs,
+        isLowerReplaced = isSubDrawer,
+        lowerReplacementContent = {
+            SeqSubBar(inModal = true)
+            when (seqSub) {
                 StudioDeckSeqSub.LINEAR_MIDI -> LinearMidiPlayerCard(ui = ui, feed = feed, accent = accent)
                 StudioDeckSeqSub.SCENES -> SceneMatrixPanel(ui = ui, feed = feed)
                 StudioDeckSeqSub.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)
                 StudioDeckSeqSub.AUDIO_MIDI -> AudioToMidiPanel(ui = ui, feed = feed, accent = accent)
                 StudioDeckSeqSub.AI_SEQ -> SoundLabAiSeqPanel(ui = ui, feed = feed)
+                StudioDeckSeqSub.MUTATE_ARP -> Unit
             }
-        }
-    }
+        },
+        lowerStripContent = {
+            SeqSubBar(inModal = false)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DeckRackModule(title = "SMART MUTATE · T${trk + 1}", accent = accent, modifier = Modifier.weight(1.06f)) {
+                    SmartMutateControlsBody(ui = ui, feed = feed, accent = accent, tagPrefix = "deck-mut")
+                }
+                Box(Modifier.weight(0.94f)) {
+                    ArpToStepMultiCopyCard(ui = ui, feed = feed, accent = accent)
+                }
+            }
+        },
+    )
 }
 
 /** `ARP -> STEP` Multi-Copy & Undo (`ED_CRV op 70`, `NSTEP = 1024`). */

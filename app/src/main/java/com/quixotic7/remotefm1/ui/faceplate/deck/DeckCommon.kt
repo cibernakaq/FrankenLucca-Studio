@@ -60,6 +60,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -97,6 +100,26 @@ internal enum class StudioDeckTab(val title: String, val shortTitle: String, val
     FX_BUS("5 · FX / BUS", "5 · FX", DECK_ACCENT_FX),
     MUTATE_SEQ("6 · MUT / SEQ", "6 · SEQ", DECK_ACCENT_SEQ),
 }
+
+/** Slot contract for each Studio Deck module under the Geometry A Center-LCD Hardware Cockpit. */
+internal class DeckGeometryATabSpec(
+    val lcdPageLabel: String,
+    val bankATitle: String,
+    val bankAContent: @Composable ColumnScope.() -> Unit,
+    val bankB1Title: String,
+    val bankB1LedOn: Boolean = true,
+    val bankB1HeaderTrailing: @Composable RowScope.() -> Unit = {},
+    val bankB1Content: @Composable ColumnScope.() -> Unit,
+    val bankB2Title: String,
+    val bankB2LedOn: Boolean = true,
+    val bankB2HeaderTrailing: @Composable RowScope.() -> Unit = {},
+    val bankB2Content: @Composable ColumnScope.() -> Unit,
+    val contextTitle: String,
+    val contextKnobs: List<DeckContextKnobSpec>,
+    val isLowerReplaced: Boolean = false,
+    val lowerReplacementContent: @Composable ColumnScope.() -> Unit = {},
+    val lowerStripContent: @Composable ColumnScope.() -> Unit = {},
+)
 
 internal enum class StudioDeckSrcView(val label: String, val legacyTag: String? = null) {
     AUTO("AUTO"),
@@ -148,7 +171,7 @@ internal fun DeckSectionHeader(
         style = TextStyle(
             fontFamily = RfmFonts.hardware,
             fontWeight = FontWeight.Bold,
-            fontSize = dsp(10f),
+            fontSize = dsp(12f),
             letterSpacing = dsp(0.8f),
             color = color,
         ),
@@ -171,7 +194,7 @@ internal fun DeckMiniBtn(
     val bgBot = if (active) Color(0xFF141A24) else Color(0xFF11151D)
     Box(
         modifier
-            .height(28.dp)
+            .height(31.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(Brush.verticalGradient(listOf(bgTop, bgBot)))
             .border(1.dp, if (active) accent.copy(alpha = 0.72f) else DECK_KEY_BORDER, RoundedCornerShape(6.dp))
@@ -196,11 +219,12 @@ internal fun DeckMiniBtn(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(9.5f),
-                letterSpacing = dsp(0.4f),
+                fontSize = dsp(11.5f),
+                letterSpacing = dsp(0.35f),
                 color = if (active) Color(0xFFF1F5F9) else Palette.sheetMuted2,
             ),
             maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(9f), maxFontSize = dsp(11.5f)),
         )
     }
 }
@@ -224,18 +248,18 @@ internal fun DeckSliderRow(
     val currentOnChange by rememberUpdatedState(onChange)
 
     Row(
-        Modifier.fillMaxWidth().height(28.dp),
+        Modifier.fillMaxWidth().height(32.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (title.isNotEmpty()) {
             BasicText(
                 title,
-                Modifier.width(78.dp),
+                Modifier.width(86.dp),
                 style = TextStyle(
                     fontFamily = RfmFonts.hardware,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = dsp(10f),
+                    fontSize = dsp(11.5f),
                     color = Palette.sheetMuted2,
                 ),
                 maxLines = 1,
@@ -437,7 +461,7 @@ internal fun DeckToggleSwitch(
                 style = TextStyle(
                     fontFamily = RfmFonts.hardware,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(9f),
+                    fontSize = dsp(11f),
                     color = if (checked) accent else Palette.sheetMuted2,
                 ),
                 maxLines = 1,
@@ -464,11 +488,11 @@ internal fun DeckSegmentedRow(
     ) {
         BasicText(
             title,
-            Modifier.width(if (compactTitleWidth) 64.dp else 78.dp),
+            Modifier.width(if (compactTitleWidth) 68.dp else 86.dp),
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = dsp(10f),
+                fontSize = dsp(11.5f),
                 color = Palette.sheetMuted2,
             ),
             maxLines = 1,
@@ -477,7 +501,7 @@ internal fun DeckSegmentedRow(
         Row(
             Modifier
                 .weight(1f)
-                .height(30.dp)
+                .height(34.dp)
                 .clip(RoundedCornerShape(7.dp))
                 .background(DECK_OLED)
                 .border(1.dp, DECK_BORDER, RoundedCornerShape(7.dp))
@@ -518,12 +542,12 @@ internal fun DeckSegmentedRow(
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9f),
+                            fontSize = dsp(11f),
                             color = if (active) Color(0xFFF8FAFC) else Palette.sheetMuted,
                             textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(6.5f), maxFontSize = dsp(9.5f)),
+                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(8f), maxFontSize = dsp(11f)),
                     )
                 }
             }
@@ -602,6 +626,7 @@ internal fun DeckMiniKeyboardStrip(
     ui: FaceplateUi,
     accent: Color,
     modifier: Modifier = Modifier,
+    height: Dp = 148.dp,
 ) {
     val activeNotes = remember { mutableStateMapOf<PointerId, Int>() }
     val heldNoteSet = remember { mutableStateMapOf<Int, Int>() }
@@ -630,7 +655,7 @@ internal fun DeckMiniKeyboardStrip(
     Box(
         modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(height)
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFF0A0E14))
             .border(1.dp, Palette.sheetBorder, RoundedCornerShape(10.dp))

@@ -171,12 +171,12 @@ fun ScreenFilm(geo: FilmGeometry, protector: ScreenProtector, w: Float, h: Float
 /** the faceplate's display: forwards direct touchscreen events (`touch1`) when supported; display scale and tone are controlled in Settings */
 @Composable
 fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi, modifier: Modifier = Modifier,
-                     height: Float = size, tone: DisplayTone = ui.displayTone) {
+                     height: Float = size, tone: DisplayTone = ui.displayTone, edgeToEdge: Boolean = false) {
     val touchEnabled = feed.hasTouch1
     val gestureMod = if (!touchEnabled) {
         Modifier
     } else {
-        Modifier.pointerInput(feed) {
+        Modifier.pointerInput(feed, edgeToEdge) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val dw = feed.displayWidth.coerceAtLeast(1)
@@ -184,7 +184,7 @@ fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi
                 val boxW = this.size.width / density
                 val boxH = this.size.height / density
                 var curPos = down.position
-                var curLcd = DisplayGeometry.mapToLcd(curPos.x, curPos.y, boxW, boxH, dw, dh, density)
+                var curLcd = DisplayGeometry.mapToLcd(curPos.x, curPos.y, boxW, boxH, dw, dh, density, edgeToEdge = edgeToEdge)
                 var dragged = false
                 val slopPx = viewConfiguration.touchSlop
                 down.consume()
@@ -204,14 +204,14 @@ fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi
                     }
                     if ((curPos - down.position).getDistance() > slopPx)
                         dragged = true
-                    val nextLcd = DisplayGeometry.mapToLcd(curPos.x, curPos.y, boxW, boxH, dw, dh, density)
+                    val nextLcd = DisplayGeometry.mapToLcd(curPos.x, curPos.y, boxW, boxH, dw, dh, density, edgeToEdge = edgeToEdge)
                     if (nextLcd != curLcd || dragged) {
                         curLcd = nextLcd
                         c.consume()
                         feed.touch(RfmEngine.TOUCH_MOVE, curLcd.x, curLcd.y, 0)
                     }
                 }
-                val endLcd = DisplayGeometry.mapToLcd(curPos.x, curPos.y, boxW, boxH, dw, dh, density)
+                val endLcd = DisplayGeometry.mapToLcd(curPos.x, curPos.y, boxW, boxH, dw, dh, density, edgeToEdge = edgeToEdge)
                 if (canceled) {
                     feed.touch(RfmEngine.TOUCH_CANCEL, endLcd.x, endLcd.y, 0)
                 } else {
@@ -220,5 +220,5 @@ fun ProtectedDisplay(feed: PanelFeed, theme: Theme, size: Float, ui: FaceplateUi
             }
         }
     }
-    DisplayView(feed, theme, size, modifier.testTag("display").then(gestureMod), height = height, tone = tone)
+    DisplayView(feed, theme, size, modifier.testTag("display").then(gestureMod), height = height, tone = tone, edgeToEdge = edgeToEdge)
 }

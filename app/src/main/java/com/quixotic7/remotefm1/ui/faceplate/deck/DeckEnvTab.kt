@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,12 +53,12 @@ private val ENV_TARGETS = listOf(
 private val H8_GRP_DSTS = listOf("NONE", "FLT1", "FLT2", "PTCH", "FM", "FOLD", "PAN")
 
 @Composable
-internal fun DeckEnvTab(
+internal fun rememberDeckEnvTabSpec(
     ui: FaceplateUi,
     feed: PanelFeed,
     accent: Color,
     isActiveTab: Boolean = true,
-) {
+): DeckGeometryATabSpec {
     val envPhaseState = rememberActiveDeckPhase(isActiveTab = isActiveTab, durationMs = 2800)
     val trk = ui.activePart.coerceIn(0, 7)
     val h8 = ui.hyper8V2State
@@ -144,162 +143,52 @@ internal fun DeckEnvTab(
     }
 
     val currentTargetIdx by rememberUpdatedState(targetIdx)
+    val contextKnobs = listOf(
+        DeckContextKnobSpec("DELAY", curDly, defaultValue = 0) { applyStage(dly = it) },
+        DeckContextKnobSpec("ATTACK", curAtk, defaultValue = 12) { applyStage(atk = it) },
+        DeckContextKnobSpec("HOLD", curHold, defaultValue = 8) { applyStage(hold = it) },
+        DeckContextKnobSpec("DECAY", curDec, defaultValue = 48) { applyStage(dec = it) },
+        DeckContextKnobSpec("SUSTAIN", curSus, defaultValue = 96) { applyStage(sus = it) },
+        DeckContextKnobSpec("RELEASE", curRel, defaultValue = 42) { applyStage(rel = it) },
+        DeckContextKnobSpec("MOD ATK", modAtk, defaultValue = 24) { modAtk = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E0, it)) },
+        DeckContextKnobSpec("MOD DEC", modDec, defaultValue = 64) { modDec = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E1, it)) },
+    )
 
-    @Composable
-    fun EnvTargetRibbon() {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            ENV_TARGETS.forEachIndexed { idx, label ->
-                DeckMiniBtn(
-                    label = label,
-                    tag = "env-target-$idx",
-                    active = targetIdx == idx,
-                    accent = accent,
-                ) { targetIdx = idx }
+    return DeckGeometryATabSpec(
+        lcdPageLabel = "LCD: ENV",
+        bankATitle = "DAHDSR ATTACK & DECAY",
+        bankAContent = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                DeckHardwareKnob("DELAY", curDly, 0f..127f, "$curDly", accent, "env-delay", defaultValue = 0, knobSize = 31.dp, modifier = Modifier.weight(1f)) { applyStage(dly = it) }
+                DeckHardwareKnob("ATTACK", curAtk, 0f..127f, "$curAtk", accent, "env-atk", defaultValue = 12, knobSize = 31.dp, modifier = Modifier.weight(1f)) { applyStage(atk = it) }
             }
-        }
-    }
-
-    @Composable
-    fun EnvOledBay(modifier: Modifier = Modifier) {
-        DeckRackModule(
-            title = "${ENV_TARGETS.getOrElse(targetIdx) { "ENV" }} · DAHDSR CURVE (DRAG NODES)",
-            accent = accent,
-            ledOn = isActiveTab,
-            modifier = modifier,
-        ) {
-            Canvas(
-                Modifier
-                    .fillMaxWidth()
-                    .height(196.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(DECK_OLED)
-                    .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
-                    .testTag("deck-env-canvas")
-                    .pointerInput(currentTargetIdx) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            down.consume()
-                            val w = size.width.toFloat().coerceAtLeast(1f)
-                            val h = size.height.toFloat().coerceAtLeast(1f)
-                            val zone = ((down.position.x / w).coerceIn(0f, 0.99f) * 3f).toInt()
-                            var prev = down.position
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!c.pressed) break
-                                c.consume()
-                                val dx = ((c.position.x - prev.x) / (w * 0.35f) * 127f).roundToInt()
-                                val dy = ((prev.y - c.position.y) / h * 127f).roundToInt()
-                                prev = c.position
-                                when (zone) {
-                                    0 -> if (dx != 0) applyStage(atk = (curAtk + dx).coerceIn(0, 127))
-                                    1 -> applyStage(
-                                        dec = (curDec + dx).coerceIn(0, 127),
-                                        sus = (curSus + dy).coerceIn(0, 127),
-                                    )
-                                    else -> if (dx != 0) applyStage(rel = (curRel + dx).coerceIn(0, 127))
-                                }
-                            }
-                        }
-                    },
-            ) {
-                val w = size.width
-                val h = size.height
-                val padX = 14f
-                val padY = 14f
-                val innerW = (w - 2f * padX).coerceAtLeast(1f)
-                val innerH = (h - 2f * padY).coerceAtLeast(1f)
-                val baseY = padY + innerH
-                val topY = padY
-
-                for (g in 1..3) {
-                    val gy = padY + innerH * g / 4f
-                    drawLine(Color.White.copy(alpha = 0.06f), Offset(padX, gy), Offset(w - padX, gy), 1f)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                DeckHardwareKnob("HOLD", curHold, 0f..127f, "$curHold", accent, "env-hold", defaultValue = 8, knobSize = 31.dp, modifier = Modifier.weight(1f)) { applyStage(hold = it) }
+                DeckHardwareKnob("DECAY", curDec, 0f..127f, "$curDec", DECK_ACCENT_FLT, "env-dec", defaultValue = 48, knobSize = 31.dp, modifier = Modifier.weight(1f)) { applyStage(dec = it) }
+            }
+        },
+        bankB1Title = "SUSTAIN, RELEASE & MOD",
+        bankB1LedOn = isActiveTab,
+        bankB1Content = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                DeckHardwareKnob("SUSTAIN", curSus, 0f..127f, "$curSus", DECK_ACCENT_FLT, "env-sus", defaultValue = 96, knobSize = 44.dp, modifier = Modifier.weight(1f)) { applyStage(sus = it) }
+                DeckHardwareKnob("RELEASE", curRel, 0f..127f, "$curRel", DECK_ACCENT_SEQ, "env-rel", defaultValue = 42, knobSize = 44.dp, modifier = Modifier.weight(1f)) { applyStage(rel = it) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DeckMiniBtn("PLUCK", "env-shape-pluck", accent = accent, modifier = Modifier.weight(1f)) {
+                    applyStage(dly = 0, atk = 2, hold = 0, dec = 44, sus = 16, rel = 24)
                 }
-
-                val wDly = (curDly / 127f) * 0.14f
-                val wAtk = 0.04f + (curAtk / 127f) * 0.22f
-                val wHold = (curHold / 127f) * 0.14f
-                val wDec = 0.04f + (curDec / 127f) * 0.22f
-                val wSus = 0.16f
-                val wRel = 0.04f + (curRel / 127f) * 0.24f
-                val totalW = (wDly + wAtk + wHold + wDec + wSus + wRel).coerceAtLeast(0.01f)
-
-                val x0 = padX
-                val x1 = x0 + (wDly / totalW) * innerW
-                val x2 = x1 + (wAtk / totalW) * innerW
-                val x3 = x2 + (wHold / totalW) * innerW
-                val x4 = x3 + (wDec / totalW) * innerW
-                val x5 = x4 + (wSus / totalW) * innerW
-                val x6 = (x5 + (wRel / totalW) * innerW).coerceAtMost(padX + innerW)
-                val susY = baseY - (curSus / 127f) * innerH
-
-                for (vx in listOf(x1, x2, x3, x4, x5)) {
-                    drawLine(Color.White.copy(alpha = 0.05f), Offset(vx, padY), Offset(vx, baseY), 1f)
+                DeckMiniBtn("PAD", "env-shape-pad", accent = accent, modifier = Modifier.weight(1f)) {
+                    applyStage(dly = 4, atk = 58, hold = 12, dec = 72, sus = 98, rel = 74)
                 }
-
-                val fillPath = Path().apply {
-                    moveTo(x0, baseY)
-                    lineTo(x1, baseY)
-                    lineTo(x2, topY)
-                    lineTo(x3, topY)
-                    lineTo(x4, susY)
-                    lineTo(x5, susY)
-                    lineTo(x6, baseY)
-                    close()
-                }
-                drawPath(fillPath, Brush.verticalGradient(listOf(accent.copy(alpha = 0.28f), accent.copy(alpha = 0.02f))))
-
-                val strokePath = Path().apply {
-                    moveTo(x0, baseY)
-                    lineTo(x1, baseY)
-                    lineTo(x2, topY)
-                    lineTo(x3, topY)
-                    lineTo(x4, susY)
-                    lineTo(x5, susY)
-                    lineTo(x6, baseY)
-                }
-                drawPath(strokePath, accent.copy(alpha = 0.30f), style = Stroke(width = 6.0f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                drawPath(strokePath, accent, style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-
-                for ((px, py) in listOf(x1 to baseY, x2 to topY, x3 to topY, x4 to susY, x5 to susY, x6 to baseY)) {
-                    drawCircle(DECK_OLED, radius = 5.0f, center = Offset(px, py))
-                    drawCircle(accent, radius = 5.0f, center = Offset(px, py), style = Stroke(1.8f))
+                DeckMiniBtn("ORGAN", "env-shape-organ", accent = accent, modifier = Modifier.weight(1f)) {
+                    applyStage(dly = 0, atk = 2, hold = 0, dec = 12, sus = 127, rel = 12)
                 }
             }
-        }
-    }
-
-    @Composable
-    fun EnvControlsBay(modifier: Modifier = Modifier) {
-        DeckRackModule(
-            title = "STAGE SHAPER · DLY / ATK / HOLD / DEC / SUS / REL",
-            accent = accent,
-            ledOn = isActiveTab,
-            modifier = modifier,
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DeckHardwareKnob("DELAY", curDly, 0f..127f, "$curDly", accent, "env-delay", defaultValue = 0, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(dly = it) }
-                DeckHardwareKnob("ATTACK", curAtk, 0f..127f, "$curAtk", accent, "env-atk", defaultValue = 12, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(atk = it) }
-                DeckHardwareKnob("HOLD", curHold, 0f..127f, "$curHold", accent, "env-hold", defaultValue = 8, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(hold = it) }
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DeckHardwareKnob("DECAY", curDec, 0f..127f, "$curDec", DECK_ACCENT_FLT, "env-dec", defaultValue = 48, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(dec = it) }
-                DeckHardwareKnob("SUSTAIN", curSus, 0f..127f, "$curSus", DECK_ACCENT_FLT, "env-sus", defaultValue = 96, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(sus = it) }
-                DeckHardwareKnob("RELEASE", curRel, 0f..127f, "$curRel", DECK_ACCENT_SEQ, "env-rel", defaultValue = 42, knobSize = 52.dp, modifier = Modifier.weight(1f)) { applyStage(rel = it) }
-            }
-
+        },
+        bankB2Title = if (targetIdx in 11..15) "HYPER8 GRP ${targetIdx - 10} ROUTING" else "DUAL-LFO TRACE & DYNAMICS",
+        bankB2LedOn = isActiveTab,
+        bankB2Content = {
             if (targetIdx in 11..15) {
                 val gi = targetIdx - 11
                 val grp = h8.grpEnvs.getOrElse(gi) { Hyper8V2GrpEnvUiState() }
@@ -322,7 +211,7 @@ internal fun DeckEnvTab(
                         )
                     )
                 }
-                DeckSegmentedRow("Grp Dest", H8_GRP_DSTS, grp.dst.coerceIn(0, 6), "env-grp-dst", accent) {
+                DeckSegmentedRow("Dest", H8_GRP_DSTS, grp.dst.coerceIn(0, 6), "env-grp-dst", accent, compactTitleWidth = true) {
                     pushGrp(grp.copy(dst = it))
                 }
                 DeckSliderRow(
@@ -336,41 +225,132 @@ internal fun DeckEnvTab(
                 DeckSliderRow("Vel Sens", grp.velSens, 0f..127f, "${grp.velSens}", DECK_ACCENT_OSC, "env-grp-vel") {
                     pushGrp(grp.copy(velSens = it))
                 }
-            }
-        }
-    }
-
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val wide = maxWidth >= 680.dp
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DeckRackModule(
-                title = "ENVELOPE TARGETS · DAHDSR + 13-ENV",
-                accent = accent,
-                ledOn = isActiveTab,
-            ) {
-                EnvTargetRibbon()
-            }
-            if (wide) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EnvOledBay(Modifier.weight(1.08f))
-                    EnvControlsBay(Modifier.weight(0.92f))
-                }
             } else {
-                EnvOledBay(Modifier.fillMaxWidth())
-                EnvControlsBay(Modifier.fillMaxWidth())
+                DeckEnvDualLfoVisualizer(ui = ui, feed = feed, accent = accent, isActiveTab = isActiveTab)
             }
+        },
+        contextTitle = "LIVE ENVELOPE & DYNAMICS ENCODER STRIP (3 · ENV)",
+        contextKnobs = contextKnobs,
+        lowerStripContent = {
             DeckRackModule(
-                title = "DUAL-LFO TRACE & DEPTH MONITOR",
+                title = "16-TARGET ENVELOPE MATRIX & TOUCH DAHDSR CURVE",
                 accent = accent,
                 ledOn = isActiveTab,
             ) {
-                DeckEnvDualLfoVisualizer(
-                    ui = ui,
-                    feed = feed,
-                    accent = accent,
-                    isActiveTab = isActiveTab,
-                )
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    ENV_TARGETS.forEachIndexed { idx, label ->
+                        DeckMiniBtn(
+                            label = label,
+                            tag = "env-target-$idx",
+                            active = targetIdx == idx,
+                            accent = accent,
+                        ) { targetIdx = idx }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Canvas(
+                        Modifier
+                            .weight(1.1f)
+                            .height(106.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DECK_OLED)
+                            .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                            .testTag("deck-env-canvas")
+                            .pointerInput(currentTargetIdx) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val zone = ((down.position.x / w).coerceIn(0f, 0.99f) * 3f).toInt()
+                                    var prev = down.position
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!c.pressed) break
+                                        c.consume()
+                                        val dx = ((c.position.x - prev.x) / (w * 0.35f) * 127f).roundToInt()
+                                        val dy = ((prev.y - c.position.y) / h * 127f).roundToInt()
+                                        prev = c.position
+                                        when (zone) {
+                                            0 -> if (dx != 0) applyStage(atk = (curAtk + dx).coerceIn(0, 127))
+                                            1 -> applyStage(
+                                                dec = (curDec + dx).coerceIn(0, 127),
+                                                sus = (curSus + dy).coerceIn(0, 127),
+                                            )
+                                            else -> if (dx != 0) applyStage(rel = (curRel + dx).coerceIn(0, 127))
+                                        }
+                                    }
+                                }
+                            },
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val padX = 14f
+                        val padY = 12f
+                        val innerW = (w - 2f * padX).coerceAtLeast(1f)
+                        val innerH = (h - 2f * padY).coerceAtLeast(1f)
+                        val baseY = padY + innerH
+                        val topY = padY
+
+                        for (g in 1..3) {
+                            val gy = padY + innerH * g / 4f
+                            drawLine(Color.White.copy(alpha = 0.06f), Offset(padX, gy), Offset(w - padX, gy), 1f)
+                        }
+
+                        val wDly = (curDly / 127f) * 0.14f
+                        val wAtk = 0.04f + (curAtk / 127f) * 0.22f
+                        val wHold = (curHold / 127f) * 0.14f
+                        val wDec = 0.04f + (curDec / 127f) * 0.22f
+                        val wSus = 0.16f
+                        val wRel = 0.04f + (curRel / 127f) * 0.24f
+                        val totalW = (wDly + wAtk + wHold + wDec + wSus + wRel).coerceAtLeast(0.01f)
+
+                        val x0 = padX
+                        val x1 = x0 + (wDly / totalW) * innerW
+                        val x2 = x1 + (wAtk / totalW) * innerW
+                        val x3 = x2 + (wHold / totalW) * innerW
+                        val x4 = x3 + (wDec / totalW) * innerW
+                        val x5 = x4 + (wSus / totalW) * innerW
+                        val x6 = (x5 + (wRel / totalW) * innerW).coerceAtMost(padX + innerW)
+                        val susY = baseY - (curSus / 127f) * innerH
+
+                        for (vx in listOf(x1, x2, x3, x4, x5)) {
+                            drawLine(Color.White.copy(alpha = 0.05f), Offset(vx, padY), Offset(vx, baseY), 1f)
+                        }
+
+                        val fillPath = Path().apply {
+                            moveTo(x0, baseY); lineTo(x1, baseY); lineTo(x2, topY); lineTo(x3, topY)
+                            lineTo(x4, susY); lineTo(x5, susY); lineTo(x6, baseY); close()
+                        }
+                        drawPath(fillPath, Brush.verticalGradient(listOf(accent.copy(alpha = 0.28f), accent.copy(alpha = 0.02f))))
+
+                        val strokePath = Path().apply {
+                            moveTo(x0, baseY); lineTo(x1, baseY); lineTo(x2, topY); lineTo(x3, topY)
+                            lineTo(x4, susY); lineTo(x5, susY); lineTo(x6, baseY)
+                        }
+                        drawPath(strokePath, accent.copy(alpha = 0.30f), style = Stroke(width = 6.0f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        drawPath(strokePath, accent, style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+                        for ((px, py) in listOf(x1 to baseY, x2 to topY, x3 to topY, x4 to susY, x5 to susY, x6 to baseY)) {
+                            drawCircle(DECK_OLED, radius = 4.5f, center = Offset(px, py))
+                            drawCircle(accent, radius = 4.5f, center = Offset(px, py), style = Stroke(1.8f))
+                        }
+                    }
+
+                    Row(Modifier.weight(0.9f), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        DeckVerticalFader("DLY", curDly, 0f..127f, "$curDly", accent, "env-vf-dly", defaultValue = 0, height = 74.dp) { applyStage(dly = it) }
+                        DeckVerticalFader("ATK", curAtk, 0f..127f, "$curAtk", accent, "env-vf-atk", defaultValue = 12, height = 74.dp) { applyStage(atk = it) }
+                        DeckVerticalFader("HLD", curHold, 0f..127f, "$curHold", accent, "env-vf-hld", defaultValue = 8, height = 74.dp) { applyStage(hold = it) }
+                        DeckVerticalFader("DEC", curDec, 0f..127f, "$curDec", DECK_ACCENT_FLT, "env-vf-dec", defaultValue = 48, height = 74.dp) { applyStage(dec = it) }
+                        DeckVerticalFader("SUS", curSus, 0f..127f, "$curSus", DECK_ACCENT_FLT, "env-vf-sus", defaultValue = 96, height = 74.dp) { applyStage(sus = it) }
+                        DeckVerticalFader("REL", curRel, 0f..127f, "$curRel", DECK_ACCENT_SEQ, "env-vf-rel", defaultValue = 42, height = 74.dp) { applyStage(rel = it) }
+                    }
+                }
             }
-        }
-    }
+        },
+    )
 }

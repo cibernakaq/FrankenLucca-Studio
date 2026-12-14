@@ -58,13 +58,13 @@ private val H8_LFO_SHAPES = listOf("SIN", "TRI", "SAW", "SQR", "S&H", "RND", "EX
 private val H8_LFO_DSTS = listOf("OFF", "FLT1", "FLT2", "PTCH", "FM", "MRPH", "PW", "AMP")
 
 @Composable
-internal fun DeckModLfoTab(
+internal fun rememberDeckModLfoTabSpec(
     theme: Theme,
     ui: FaceplateUi,
     feed: PanelFeed,
     accent: Color,
     isActiveTab: Boolean = true,
-) {
+): DeckGeometryATabSpec {
     val trk = ui.activePart.coerceIn(0, 7)
     val h8 = ui.hyper8V2State
     val lfoIdx = h8.selectedLfo.coerceIn(0, 2)
@@ -87,62 +87,23 @@ internal fun DeckModLfoTab(
         )
     }
 
-    @Composable
-    fun XyzBay(modifier: Modifier = Modifier) {
-        DeckRackModule(title = "3D XYZ MORPH PAD", accent = accent, ledOn = isActiveTab, modifier = modifier) {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val padW = maxWidth.value.coerceAtLeast(240f)
-                Xyz3dPadView(
-                    theme = theme,
-                    feed = feed,
-                    ui = ui,
-                    w = padW,
-                    h = 204f,
-                    keybedTheme = KeybedThemeStore.current,
-                    modifier = Modifier.testTag("deck-xyz-pad"),
-                )
-            }
-        }
-    }
+    val activeSlots = ui.modSlots.filter { it.isActive }
+    val contextKnobs = listOf(
+        DeckContextKnobSpec("RATE", lfo.rate, defaultValue = 48) { pushLfo(lfo.copy(rate = it)) },
+        DeckContextKnobSpec("DEPTH", lfo.depth, -64f..63f, lfo.depth.let { if (it > 0) "+$it" else "$it" }, defaultValue = 0) { pushLfo(lfo.copy(depth = it)) },
+        DeckContextKnobSpec("FADE IN", lfo.fadeIn, defaultValue = 0) { pushLfo(lfo.copy(fadeIn = it)) },
+        DeckContextKnobSpec("SHAPE", lfo.shape, 0f..7f, H8_LFO_SHAPES.getOrElse(lfo.shape) { "SIN" }, defaultValue = 0) { pushLfo(lfo.copy(shape = it)) },
+        DeckContextKnobSpec("DEST", lfo.dst, 0f..7f, H8_LFO_DSTS.getOrElse(lfo.dst) { "OFF" }, defaultValue = 0) { pushLfo(lfo.copy(dst = it)) },
+        DeckContextKnobSpec("AT SENS", 64, defaultValue = 64) { feed.sysexToFirmware(WorkstationSysEx.trackParamSet(24, it)) },
+        DeckContextKnobSpec("AT AMT", 64, defaultValue = 64) { feed.sysexToFirmware(WorkstationSysEx.trackParamSet(25, it)) },
+        DeckContextKnobSpec("CHAOS SPD", 42, defaultValue = 42) { feed.sysexToFirmware(WorkstationSysEx.trackParamSet(26, it)) },
+    )
 
-    @Composable
-    fun ModMatrixBay(modifier: Modifier = Modifier) {
-        val activeSlots = ui.modSlots.filter { it.isActive }
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DeckRackModule(title = "MODULATION ROUTING MATRIX & PULSES", accent = accent, ledOn = isActiveTab) {
-                DeckModMatrixVisualizer(ui = ui, accent = accent, isActiveTab = isActiveTab)
-            }
-            DeckRackModule(
-                title = "SMAT 40 PATCH BAY (${activeSlots.size} ACTIVE)",
-                accent = accent,
-                ledOn = activeSlots.isNotEmpty(),
-                headerTrailing = {
-                    DeckMiniBtn("OPEN SMAT 40", "deck-smat-open", active = true, accent = accent) {
-                        ui.openModSlot(0, feed)
-                    }
-                },
-            ) {
-                if (activeSlots.isEmpty()) {
-                    BasicText(
-                        "No active modulation slots on T${trk + 1}. Tap OPEN SMAT 40 to patch.",
-                        style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(10.5f), color = Palette.sheetMuted),
-                    )
-                } else {
-                    for (slot in activeSlots.take(3)) {
-                        BasicText(
-                            "M${slot.slotIndex + 1}: ${smatSourceLabel(slot.src)} → ${smatDestLabel(slot.dst)} (${slot.amt}%)",
-                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = Palette.sheetText),
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun Hyper8LfoBay(modifier: Modifier = Modifier) {
-        DeckRackModule(title = "HYPER8 3-LFO & 8-STEP LFO", accent = accent, ledOn = lfo.dst != 0, modifier = modifier) {
-            DeckSegmentedRow("Slot", listOf("LFO 1", "LFO 2", "LFO 3 / STEP"), lfoIdx, "h8-lfo-slot", accent, compactTitleWidth = true) {
+    return DeckGeometryATabSpec(
+        lcdPageLabel = "LCD: LFO & SMAT",
+        bankATitle = "HYPER8 3-LFO & SHAPE",
+        bankAContent = {
+            DeckSegmentedRow("Slot", listOf("LFO 1", "LFO 2", "LFO 3"), lfoIdx, "h8-lfo-slot", accent, compactTitleWidth = true) {
                 ui.hyper8V2State = h8.copy(selectedLfo = it)
             }
             DeckSegmentedRow("Shape", H8_LFO_SHAPES, lfo.shape.coerceIn(0, 7), "h8-lfo-shape", accent, compactTitleWidth = true) {
@@ -154,12 +115,12 @@ internal fun DeckModLfoTab(
             DeckSegmentedRow("Phase", listOf("FREE", "KEY SYNC"), lfo.phaseMode.coerceIn(0, 1), "h8-lfo-phase", accent, compactTitleWidth = true) {
                 pushLfo(lfo.copy(phaseMode = it))
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DeckHardwareKnob("RATE", lfo.rate, 0f..127f, "${lfo.rate}", accent, "h8-lfo-rate", defaultValue = 48, modifier = Modifier.weight(1f)) {
+        },
+        bankB1Title = "LFO RATE, DEPTH & FADE",
+        bankB1LedOn = lfo.dst != 0,
+        bankB1Content = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                DeckHardwareKnob("RATE", lfo.rate, 0f..127f, "${lfo.rate}", accent, "h8-lfo-rate", defaultValue = 48, knobSize = 44.dp, modifier = Modifier.weight(1f)) {
                     pushLfo(lfo.copy(rate = it))
                 }
                 DeckHardwareKnob(
@@ -171,93 +132,118 @@ internal fun DeckModLfoTab(
                     "h8-lfo-depth",
                     defaultValue = 0,
                     bipolar = true,
+                    knobSize = 44.dp,
                     modifier = Modifier.weight(1f),
                 ) {
                     pushLfo(lfo.copy(depth = it))
                 }
-                DeckHardwareKnob("FADE IN", lfo.fadeIn, 0f..127f, "${lfo.fadeIn}", DECK_ACCENT_ENV, "h8-lfo-fade", defaultValue = 0, modifier = Modifier.weight(1f)) {
+                DeckHardwareKnob("FADE IN", lfo.fadeIn, 0f..127f, "${lfo.fadeIn}", DECK_ACCENT_ENV, "h8-lfo-fade", defaultValue = 0, knobSize = 44.dp, modifier = Modifier.weight(1f)) {
                     pushLfo(lfo.copy(fadeIn = it))
                 }
             }
-
-            BasicText(
-                "8-STEP LFO SHAPE (DRAG BARS)",
-                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9f), color = Palette.sheetMuted2),
-            )
-            Canvas(
-                Modifier
-                    .fillMaxWidth()
-                    .height(92.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(DECK_OLED)
-                    .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
-                    .testTag("hyper8-steplfo-canvas")
-                    .pointerInput(trk) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            down.consume()
-                            fun applyStep(pos: Offset) {
-                                val w = size.width.toFloat().coerceAtLeast(1f)
-                                val h = size.height.toFloat().coerceAtLeast(1f)
-                                val stepIdx = ((pos.x / w).coerceIn(0f, 0.9999f) * 8f).toInt().coerceIn(0, 7)
-                                val bipolar = ((1f - (pos.y / h).coerceIn(0f, 1f)) * 127f - 64f).roundToInt().coerceIn(-64, 63)
-                                val steps = ui.hyper8V2State.lfo3Steps.toMutableList()
-                                steps[stepIdx] = bipolar
-                                ui.hyper8V2State = ui.hyper8V2State.copy(lfo3Steps = steps)
-                                feed.sysexToFirmware(WorkstationSysEx.hyper8V2SetLfo3Steps(trk, steps))
-                            }
-                            applyStep(down.position)
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!c.pressed) break
-                                c.consume()
-                                applyStep(c.position)
-                            }
-                        }
-                    },
-            ) {
-                val w = size.width
-                val h = size.height
-                val midY = h * 0.5f
-                drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, midY), Offset(w, midY), 1.0f)
-                val stepW = w / 8f
-                val barW = stepW * 0.70f
-                for (i in 0 until 8) {
-                    val v = h8.lfo3Steps.getOrElse(i) { 0 }.coerceIn(-64, 63)
-                    val x = i * stepW + (stepW - barW) * 0.5f
-                    val frac = abs(v) / 64f
-                    val bh = (frac * (h * 0.45f)).coerceAtLeast(3f)
-                    val top = if (v >= 0) midY - bh else midY
-                    drawRoundRect(
-                        color = if (v >= 0) accent else DECK_ACCENT_ENV,
-                        topLeft = Offset(x, top),
-                        size = Size(barW, bh),
-                        cornerRadius = CornerRadius(2.5f, 2.5f),
+        },
+        bankB2Title = "SMAT 40 QUICK SUMMARY (${activeSlots.size})",
+        bankB2LedOn = activeSlots.isNotEmpty(),
+        bankB2Content = {
+            if (activeSlots.isEmpty()) {
+                BasicText(
+                    "No active modulation slots on T${trk + 1}. Use Patch Bay below to assign.",
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11.5f), color = Palette.sheetMuted2),
+                )
+            } else {
+                for (slot in activeSlots.take(3)) {
+                    BasicText(
+                        "M${slot.slotIndex + 1}: ${smatSourceLabel(slot.src)} → ${smatDestLabel(slot.dst)} (${slot.amt}%)",
+                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11.5f), color = Palette.sheetText),
                     )
                 }
             }
-        }
-    }
-
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val wide = maxWidth >= 680.dp
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (wide) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    XyzBay(Modifier.weight(1f))
-                    ModMatrixBay(Modifier.weight(1f))
+        },
+        contextTitle = "LIVE MACRO & MODULATION ENCODER STRIP (4 · MOD / XYZ)",
+        contextKnobs = contextKnobs,
+        lowerStripContent = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DeckRackModule(title = "3D XYZ MORPH PAD", accent = accent, ledOn = isActiveTab, modifier = Modifier.weight(1.02f)) {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val padW = maxWidth.value.coerceAtLeast(240f)
+                        Xyz3dPadView(
+                            theme = theme,
+                            feed = feed,
+                            ui = ui,
+                            w = padW,
+                            h = 152f,
+                            keybedTheme = KeybedThemeStore.current,
+                            modifier = Modifier.testTag("deck-xyz-pad"),
+                        )
+                    }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.weight(1f)) { LfoChaosCard(ui = ui, feed = feed) }
-                    Hyper8LfoBay(Modifier.weight(1f))
+                DeckRackModule(
+                    title = "8-STEP LFO & SMAT 40 PATCH BAY",
+                    accent = accent,
+                    ledOn = isActiveTab,
+                    modifier = Modifier.weight(0.98f),
+                    headerTrailing = {
+                        DeckMiniBtn("OPEN SMAT 40", "deck-smat-open", active = true, accent = accent) {
+                            ui.openModSlot(0, feed)
+                        }
+                    },
+                ) {
+                    Canvas(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(106.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DECK_OLED)
+                            .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                            .testTag("hyper8-steplfo-canvas")
+                            .pointerInput(trk) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    fun applyStep(pos: Offset) {
+                                        val w = size.width.toFloat().coerceAtLeast(1f)
+                                        val h = size.height.toFloat().coerceAtLeast(1f)
+                                        val stepIdx = ((pos.x / w).coerceIn(0f, 0.9999f) * 8f).toInt().coerceIn(0, 7)
+                                        val bipolar = ((1f - (pos.y / h).coerceIn(0f, 1f)) * 127f - 64f).roundToInt().coerceIn(-64, 63)
+                                        val steps = ui.hyper8V2State.lfo3Steps.toMutableList()
+                                        steps[stepIdx] = bipolar
+                                        ui.hyper8V2State = ui.hyper8V2State.copy(lfo3Steps = steps)
+                                        feed.sysexToFirmware(WorkstationSysEx.hyper8V2SetLfo3Steps(trk, steps))
+                                    }
+                                    applyStep(down.position)
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!c.pressed) break
+                                        c.consume()
+                                        applyStep(c.position)
+                                    }
+                                }
+                            },
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val midY = h * 0.5f
+                        drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, midY), Offset(w, midY), 1.0f)
+                        val stepW = w / 8f
+                        val barW = stepW * 0.70f
+                        for (i in 0 until 8) {
+                            val v = h8.lfo3Steps.getOrElse(i) { 0 }.coerceIn(-64, 63)
+                            val x = i * stepW + (stepW - barW) * 0.5f
+                            val frac = abs(v) / 64f
+                            val bh = (frac * (h * 0.45f)).coerceAtLeast(3f)
+                            val top = if (v >= 0) midY - bh else midY
+                            drawRoundRect(
+                                color = if (v >= 0) accent else DECK_ACCENT_ENV,
+                                topLeft = Offset(x, top),
+                                size = Size(barW, bh),
+                                cornerRadius = CornerRadius(2.5f, 2.5f),
+                            )
+                        }
+                    }
+                    LfoChaosCard(ui = ui, feed = feed)
                 }
-            } else {
-                XyzBay(Modifier.fillMaxWidth())
-                ModMatrixBay(Modifier.fillMaxWidth())
-                LfoChaosCard(ui = ui, feed = feed)
-                Hyper8LfoBay(Modifier.fillMaxWidth())
             }
-        }
-    }
+        },
+    )
 }

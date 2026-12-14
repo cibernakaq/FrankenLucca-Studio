@@ -164,18 +164,25 @@ object DisplayGeometry {
     }
 
     /** bezel geometry for [boxW] x [boxH] dp containing [srcW] x [srcH] px, integer-snapped when >= 92% fills inner box */
-    fun layout(boxW: Float, boxH: Float, srcW: Int, srcH: Int, density: Float): BoxLayout {
+    fun layout(
+        boxW: Float,
+        boxH: Float,
+        srcW: Int,
+        srcH: Int,
+        density: Float,
+        edgeToEdge: Boolean = false,
+    ): BoxLayout {
         val ref = min(boxW, boxH)
-        val pad = max(6f, rndPx(ref * 0.045f))
-        val br = max(10f, rndPx(ref * 0.09f))
-        val lr = max(4f, rndPx(ref * 0.035f))
+        val pad = if (edgeToEdge) 1.5f else max(6f, rndPx(ref * 0.045f))
+        val br = if (edgeToEdge) 8f else max(10f, rndPx(ref * 0.09f))
+        val lr = if (edgeToEdge) 6f else max(4f, rndPx(ref * 0.035f))
         val innerW = max(1f, boxW - 2 * pad)
         val innerH = max(1f, boxH - 2 * pad)
         val dw = max(1, srcW)
         val dh = max(1, srcH)
         val fitted = fitAspect(innerW, innerH, dw, dh)
         val k = floor(min(innerW * density / dw, innerH * density / dh))
-        val useSnap = k >= 1f && k * dw / density >= fitted.w * 0.92f && k * dh / density >= fitted.h * 0.92f
+        val useSnap = !edgeToEdge && k >= 1f && k * dw / density >= fitted.w * 0.92f && k * dh / density >= fitted.h * 0.92f
         val lw = if (useSnap) k * dw / density else fitted.w
         val lh = if (useSnap) k * dh / density else fitted.h
         val rScale = min(lw / innerW, lh / innerH)
@@ -183,11 +190,20 @@ object DisplayGeometry {
     }
 
     /** maps a pointer coordinate in compositor pixels inside a [boxW]x[boxH] dp DisplayView to core framebuffer [srcW]x[srcH] */
-    fun mapToLcd(xPx: Float, yPx: Float, boxW: Float, boxH: Float, srcW: Int, srcH: Int, density: Float): IntOffset {
+    fun mapToLcd(
+        xPx: Float,
+        yPx: Float,
+        boxW: Float,
+        boxH: Float,
+        srcW: Int,
+        srcH: Int,
+        density: Float,
+        edgeToEdge: Boolean = false,
+    ): IntOffset {
         val dw = max(1, srcW)
         val dh = max(1, srcH)
         val d = max(0.5f, density)
-        val geo = layout(boxW, boxH, dw, dh, d)
+        val geo = layout(boxW, boxH, dw, dh, d, edgeToEdge = edgeToEdge)
         val ox = geo.lcd.x * d
         val oy = geo.lcd.y * d
         val lw = max(1f, geo.lcd.w * d)
@@ -208,6 +224,7 @@ fun DisplayView(
     modifier: Modifier = Modifier,
     height: Float = size,
     tone: DisplayTone = DisplayTone.DEFAULT,
+    edgeToEdge: Boolean = false,
 ) {
     val density = LocalDensity.current.density
     val colorFilter = remember(tone) { tone.colorFilter() }
@@ -219,7 +236,7 @@ fun DisplayView(
         val dh = max(1, feed.displayHeight)
         val layoutW = if (feed.frames == 0 && dw == 240 && dh == 240) 800 else dw
         val layoutH = if (feed.frames == 0 && dw == 240 && dh == 240) 600 else dh
-        val geo = DisplayGeometry.layout(size, height, layoutW, layoutH, density)
+        val geo = DisplayGeometry.layout(size, height, layoutW, layoutH, density, edgeToEdge = edgeToEdge)
         drawRoundRect(Color.Black.copy(alpha = 0.25f), Offset(0f, 4 * u), Size(pxW, pxH),
                       CornerRadius(geo.bezelRadius * u))
         drawRoundRect(theme.bezel.color, Offset.Zero, Size(pxW, pxH), CornerRadius(geo.bezelRadius * u))
