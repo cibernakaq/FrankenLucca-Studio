@@ -3923,6 +3923,8 @@ class FaceplateUi {
     var mutateConfigOpen by mutableStateOf(false)
     var linearMidi by mutableStateOf(LinearMidiUiState())
     var arpStepLastCap by mutableIntStateOf(0)
+    var availableUpdate by mutableStateOf<com.quixotic7.remotefm1.firmware.UpdateNotice?>(null)
+    var updateDialogOpen by mutableStateOf(false)
     var arpStepUndoValid by mutableStateOf(false)
     var arpStepMaxLen by mutableIntStateOf(1024)
     var arpStepCurrentLen by mutableIntStateOf(16)

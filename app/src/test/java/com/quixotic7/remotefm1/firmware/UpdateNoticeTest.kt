@@ -42,7 +42,29 @@ class UpdateNoticeTest {
         val f = listOf(File("../release/android.json"), File("release/android.json")).first { it.isFile }
         val l = LatestBuild.parse(f.readBytes())
         assertNotNull(l)
+        assertEquals(40, l?.build)
+        assertEquals("5.1.1", l?.version)
         assertEquals("https://github.com/cibernakaq/FrankenLucca-Studio/releases/latest", l?.url)
         assertNull(LatestBuild.parse("<html>".toByteArray()))
+    }
+
+    @Test fun githubReleaseAndSemverComparison() {
+        assertTrue(UpdateNotice.compareSemver("v5.1.1", "5.1.0") > 0)
+        assertEquals(0, UpdateNotice.compareSemver("5.1.1", "v5.1.1"))
+        assertTrue(UpdateNotice.compareSemver("5.1.0", "5.1.1") < 0)
+        assertTrue(UpdateNotice.compareSemver("5.10.0", "5.2.0") > 0)
+
+        val ghJson = """{"tag_name":"v5.2.0","html_url":"https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v5.2.0"}""".toByteArray()
+        val parsed = LatestBuild.parseGitHubRelease(ghJson)
+        assertNotNull(parsed)
+        assertEquals("5.2.0", parsed?.version)
+        assertEquals("https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v5.2.0", parsed?.url)
+
+        val newer = UpdateNotice.makeForApp(40, "5.1.1", parsed, emptyList())
+        assertNotNull(newer)
+        assertEquals("5.2.0", newer?.newVersion)
+        assertTrue(newer?.messageForVersion(40, "5.1.1")?.contains("5.2.0") == true)
+
+        assertNull(UpdateNotice.makeForApp(40, "5.1.1", LatestBuild(40, "5.1.1"), emptyList()))
     }
 }

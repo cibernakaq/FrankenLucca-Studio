@@ -649,6 +649,22 @@ class UiControlsExhaustiveTest {
         )
         val (e, _) = showWorkstation(ui, poll = false)
 
+        // Verify WS top-bar update pill visibility & click triggers updateDialogOpen
+        ui.availableUpdate = com.quixotic7.remotefm1.firmware.UpdateNotice(
+            newBuild = 41,
+            newVersion = "5.2.0",
+            url = "https://github.com/cibernakaq/FrankenLucca-Studio/releases/latest",
+            firmware = emptyList(),
+            signature = "b41|v5.2.0|",
+        )
+        tick()
+        rule.onNodeWithTag("ws-update-pill", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        assertTrue(ui.updateDialogOpen)
+        ui.updateDialogOpen = false
+        ui.availableUpdate = null
+        tick()
+
         // Open LAB Studio Deck (Geometry A Center-LCD Cockpit)
         rule.onNodeWithTag("quick-lab", useUnmergedTree = true).assertIsDisplayed().performClick()
         tick()
@@ -678,9 +694,12 @@ class UiControlsExhaustiveTest {
         tick()
         assertTrue(rule.onAllNodesWithTag("deck-mini-kbd", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
 
-        // Tab 0 (1 · SRC / OSC) — PARAM 8 opens in spacious Floating Popup Drawer; close reveals Center LCD again
+        // Tab 0 (1 · SRC / OSC) — open Drawers via permanent DRAWERS ↗ launcher, switch to PARAM 8, close reveals Center LCD again
         rule.onNodeWithTag("studio-deck-tab-0", useUnmergedTree = true).performClick()
         tick()
+        rule.onNodeWithTag("deck-drawers-open", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        rule.onNodeWithTag("deck-floating-drawer", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("deck-src-view-param8", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.OnClick)
         tick()
@@ -696,9 +715,15 @@ class UiControlsExhaustiveTest {
         rule.onNodeWithTag("deck-enc-mode-0", useUnmergedTree = true).assertIsDisplayed().performClick()
         tick()
 
-        // Tab 1 (2 · FLT / EQ)
+        // Tab 1 (2 · FLT / EQ) — confirm DRAWERS ↗ is also accessible from Filter tab
         rule.onNodeWithTag("studio-deck-tab-1", useUnmergedTree = true).performClick()
         tick()
+        rule.onNodeWithTag("deck-drawers-open", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        rule.onNodeWithTag("deck-floating-drawer", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("deck-drawer-close", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        assertTrue(rule.onAllNodesWithTag("deck-floating-drawer", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         e.sysexEvents.clear()
         rule.onNodeWithTag("flt1-mode-next", useUnmergedTree = true).assertIsDisplayed().performClick()
         tick()
@@ -793,7 +818,9 @@ class UiControlsExhaustiveTest {
         tick()
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.arpUndoCapture(0)) })
 
-        // LINEAR MIDI floating drawer
+        // LINEAR MIDI floating drawer (opened via DRAWERS ↗ on Tab 5)
+        rule.onNodeWithTag("deck-drawers-open", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
         rule.onNodeWithTag("deck-seq-sub-linear_midi", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.OnClick)
         tick()

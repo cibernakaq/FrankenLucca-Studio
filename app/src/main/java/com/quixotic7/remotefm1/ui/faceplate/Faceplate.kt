@@ -290,6 +290,13 @@ private fun StatusRow(theme: Theme, chip: PanelChip, chipText: () -> String, spe
             Chip(theme, chip, chipText, spec.chipHeight * s, spec.chipPad * s, spec.chipFont * s)
             Spacer(Modifier.width((6f * s).dp))
             VuHealthPill(theme, feed, spec.chipHeight * s, spec.chipFont * s, compact = rw < 500f)
+            val upd = ui?.availableUpdate
+            if (upd != null) {
+                Spacer(Modifier.width((6f * s).dp))
+                UpdateAvailablePill(theme, upd, spec.chipHeight * s, spec.chipFont * s) {
+                    ui.updateDialogOpen = true
+                }
+            }
             Spacer(Modifier.weight(1f))
             Spacer(Modifier.width(((spec.barWidth + 12f) * s).dp))
             Spacer(Modifier.weight(1f))
@@ -399,6 +406,43 @@ private fun VuHealthPill(theme: Theme, feed: PanelFeed, height: Float, font: Flo
                 maxLines = 1,
             )
         }
+    }
+}
+
+@Composable
+private fun UpdateAvailablePill(
+    theme: Theme,
+    notice: com.quixotic7.remotefm1.firmware.UpdateNotice,
+    height: Float,
+    font: Float,
+    onClick: () -> Unit,
+) {
+    val label = "⬆ v${notice.newVersion ?: notice.newBuild}"
+    Row(
+        Modifier
+            .height(height.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Palette.orange)
+            .border(1.dp, theme.label.color.copy(alpha = 0.25f), RoundedCornerShape(50))
+            .clickable(remember { MutableInteractionSource() }, null) { onClick() }
+            .padding(horizontal = 8.dp)
+            .testTag("ws-update-pill")
+            .semantics {
+                contentDescription = "New FrankenLucca Studio update available"
+                role = Role.Button
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            label,
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(font * 0.85f),
+                color = Color(0xFF11151C),
+            ),
+            maxLines = 1,
+        )
     }
 }
 

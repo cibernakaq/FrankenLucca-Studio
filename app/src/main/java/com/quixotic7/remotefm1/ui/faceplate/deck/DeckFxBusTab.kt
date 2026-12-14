@@ -115,7 +115,7 @@ internal fun rememberDeckFxBusTabSpec(
                     2 -> "DRY: raw oscillator/filter audition with bypassed preset FX."
                     else -> "AUTHENTIC: preserves original dry/wet fidelity on classic engines."
                 },
-                style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11f), color = Palette.sheetMuted2),
+                style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11f), color = LocalDeckTheme.current.textMuted),
             )
         },
         bankB2Title = "DELAY TAPS · LUFS BUS",

@@ -25,6 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -70,19 +73,206 @@ import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.dsp
 import com.quixotic7.remotefm1.ui.theme.Palette
+import com.quixotic7.remotefm1.ui.theme.Rgb
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
+import com.quixotic7.remotefm1.ui.theme.Theme
+import com.quixotic7.remotefm1.ui.theme.color
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// Matte Obsidian hardware chassis & subtle section-coded LED accents (Iridium MK2 / Leviasynth / MiniFreak aesthetic)
-internal val DECK_CHASSIS = Color(0xFF0B0E13)
-internal val DECK_BAY = Color(0xFF11151C)
-internal val DECK_OLED = Color(0xFF05070A)
-internal val DECK_BORDER = Color(0xFF222A37)
-internal val DECK_KEYCAP = Color(0xFF171C26)
-internal val DECK_KEY_BORDER = Color(0xFF2A3444)
+/** Dynamic hardware cockpit palette derived from the active workstation [Theme]. */
+internal data class DeckThemePalette(
+    val chassis: Color,
+    val bay: Color,
+    val rackTop: Color,
+    val rackMid: Color,
+    val rackBot: Color,
+    val rackHeader: Color,
+    val oled: Color,
+    val border: Color,
+    val keycapTop: Color,
+    val keycapBot: Color,
+    val keycapActiveTop: Color,
+    val keycapActiveBot: Color,
+    val keycapBorder: Color,
+    val textPrimary: Color,
+    val textMuted: Color,
+    val keycapText: Color,
+    val keycapActiveText: Color,
+    val sliderCapTop: Color,
+    val sliderCapMid: Color,
+    val sliderCapBot: Color,
+    val knobRim: Color,
+    val knobTop: Color,
+    val knobMid: Color,
+    val knobBot: Color,
+    val knobMark: Color,
+    val ledOff: Color,
+    val oledOffSeg: Color,
+    val tickColor: Color,
+    val kbdShell: Color,
+    val isLight: Boolean,
+    val headerBgRgb: Rgb,
+    val bayBgRgb: Rgb,
+) {
+    /**
+     * Opción A (Hardware Silkscreen + Color LEDs):
+     * On light / metallic themes (`L* > 44`), section headers & chassis labels use high-contrast silkscreen ink
+     * (`textPrimary` = `theme.label`) while the section color shines in the LED dot, hairline bar, encoder ring,
+     * and dark OLED readouts. On dark themes, verifies WCAG contrast >= 5.5 against header/bay backgrounds.
+     */
+    fun textAccent(accent: Color): Color {
+        if (isLight) return textPrimary
+        val accentRgb = Rgb(accent.red.toDouble(), accent.green.toDouble(), accent.blue.toDouble())
+        if (accentRgb.contrast(headerBgRgb) >= 5.5 && accentRgb.contrast(bayBgRgb) >= 5.5) {
+            return accent
+        }
+        val lab = accentRgb.lab
+        var l = lab.l
+        while (l < 90.0) {
+            l += 6.0
+            val lifted = Rgb.fromLab(l.coerceAtMost(90.0), lab.a * 0.92, lab.b * 0.92)
+            if (lifted.contrast(headerBgRgb) >= 5.5 && lifted.contrast(bayBgRgb) >= 5.5) {
+                return lifted.color
+            }
+        }
+        return textPrimary
+    }
+
+    companion object {
+        private fun makeDefault(): DeckThemePalette {
+            val hRgb = Rgb.hex("#090C11")!!
+            val bRgb = Rgb.hex("#11151C")!!
+            return DeckThemePalette(
+                chassis = Color(0xFF0B0E13),
+                bay = bRgb.color,
+                rackTop = Color(0xFF141922),
+                rackMid = Color(0xFF10141C),
+                rackBot = Color(0xFF0B0E14),
+                rackHeader = hRgb.color,
+                oled = Color(0xFF05070A),
+                border = Color(0xFF222A37),
+                keycapTop = Color(0xFF181E28),
+                keycapBot = Color(0xFF11151D),
+                keycapActiveTop = Color(0xFF212937),
+                keycapActiveBot = Color(0xFF141A24),
+                keycapBorder = Color(0xFF2A3444),
+                textPrimary = Color(0xFFF1F5F9),
+                textMuted = Color(0xFF94A3B8),
+                keycapText = Color(0xFF94A3B8),
+                keycapActiveText = Color(0xFFF8FAFC),
+                sliderCapTop = Color(0xFF4A5668),
+                sliderCapMid = Color(0xFF28303D),
+                sliderCapBot = Color(0xFF1A2029),
+                knobRim = Color(0xFF1F2733),
+                knobTop = Color(0xFF323C4B),
+                knobMid = Color(0xFF1D232D),
+                knobBot = Color(0xFF11151B),
+                knobMark = Color(0xFFF8FAFC),
+                ledOff = Color(0xFF2B3442),
+                oledOffSeg = Color(0xFF19202B),
+                tickColor = Color.White.copy(alpha = 0.14f),
+                kbdShell = Color(0xFF0A0E14),
+                isLight = false,
+                headerBgRgb = hRgb,
+                bayBgRgb = bRgb,
+            )
+        }
+
+        fun default(): DeckThemePalette = makeDefault()
+
+        fun fromTheme(theme: Theme): DeckThemePalette {
+            val bodyRgb = theme.body
+            val bodyL = bodyRgb.lab.l
+            val isLight = bodyL > 44.0
+            val bayRgb = when {
+                isLight && bodyL < 68.0 -> bodyRgb.lightness(3.0)
+                isLight -> bodyRgb.lightness(-4.0)
+                else -> theme.bed
+            }
+            val rackHeaderRgb = when {
+                isLight && bodyL < 68.0 -> bodyRgb.lightness(6.0)
+                isLight -> bodyRgb.lightness(-9.0)
+                else -> bayRgb.lightness(-5.0)
+            }
+            val rackTopRgb = bayRgb.lightness(if (isLight) 2.5 else 3.0)
+            val rackBotRgb = bayRgb.lightness(if (isLight) -4.5 else -4.0)
+            val borderRgb = when {
+                isLight && bodyL < 68.0 -> bodyRgb.lightness(-20.0)
+                isLight -> bodyRgb.lightness(-18.0)
+                else -> bodyRgb.lightness(12.0)
+            }
+            val keyRgb = theme.key
+            val keyTopRgb = keyRgb.lightness(if (isLight) 4.0 else 4.0)
+            val keyBotRgb = keyRgb.lightness(if (isLight) -4.0 else -3.0)
+            val keyActiveTopRgb = if (isLight) keyRgb.lightness(-11.0) else keyRgb.lightness(10.0)
+            val keyActiveBotRgb = if (isLight) keyRgb.lightness(-17.0) else keyRgb.lightness(3.0)
+            val activeTextRgb = if (keyActiveTopRgb.contrast(Theme.NEAR_WHITE) >= keyActiveTopRgb.contrast(Theme.NEAR_BLACK)) {
+                Theme.NEAR_WHITE
+            } else {
+                Theme.NEAR_BLACK
+            }
+            val rawMutedRgb = if (isLight) bodyRgb.lightness(-44.0) else bodyRgb.lightness(44.0)
+            val mutedRgb = if (rawMutedRgb.contrast(bayRgb) >= 4.5 && rawMutedRgb.contrast(bodyRgb) >= 4.2) {
+                rawMutedRgb
+            } else {
+                theme.label
+            }
+            val oledRgb = if (theme.bezel.lab.l > 22.0) {
+                Rgb.fromLab(7.0, theme.bezel.lab.a * 0.2, theme.bezel.lab.b * 0.2)
+            } else {
+                theme.bezel.lightness(-3.0)
+            }
+            val knobRgb = theme.knob
+            val capBase = if (isLight) bodyRgb.lightness(-32.0) else Rgb.hex("#28303D")!!
+            return DeckThemePalette(
+                chassis = bodyRgb.color,
+                bay = bayRgb.color,
+                rackTop = rackTopRgb.color,
+                rackMid = bayRgb.color,
+                rackBot = rackBotRgb.color,
+                rackHeader = rackHeaderRgb.color,
+                oled = oledRgb.color,
+                border = borderRgb.color,
+                keycapTop = keyTopRgb.color,
+                keycapBot = keyBotRgb.color,
+                keycapActiveTop = keyActiveTopRgb.color,
+                keycapActiveBot = keyActiveBotRgb.color,
+                keycapBorder = theme.lo.color,
+                textPrimary = theme.label.color,
+                textMuted = mutedRgb.color,
+                keycapText = theme.keyText.color,
+                keycapActiveText = activeTextRgb.color,
+                sliderCapTop = capBase.lightness(12.0).color,
+                sliderCapMid = capBase.color,
+                sliderCapBot = capBase.lightness(-9.0).color,
+                knobRim = knobRgb.lightness(if (isLight) -12.0 else 6.0).color,
+                knobTop = knobRgb.lightness(10.0).color,
+                knobMid = knobRgb.color,
+                knobBot = knobRgb.lightness(-9.0).color,
+                knobMark = theme.mark.color,
+                ledOff = theme.ledOff.color,
+                oledOffSeg = oledRgb.lightness(9.0).color,
+                tickColor = if (isLight) Color.Black.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.14f),
+                kbdShell = if (isLight) bodyRgb.lightness(-14.0).color else Color(0xFF0A0E14),
+                isLight = isLight,
+                headerBgRgb = rackHeaderRgb,
+                bayBgRgb = bayRgb,
+            )
+        }
+    }
+}
+
+internal val LocalDeckTheme = compositionLocalOf { DeckThemePalette.default() }
+
+internal val DECK_CHASSIS: Color @Composable @ReadOnlyComposable get() = LocalDeckTheme.current.chassis
+internal val DECK_BAY: Color @Composable @ReadOnlyComposable get() = LocalDeckTheme.current.bay
+internal val DECK_OLED: Color @Composable @ReadOnlyComposable get() = LocalDeckTheme.current.oled
+internal val DECK_BORDER: Color @Composable @ReadOnlyComposable get() = LocalDeckTheme.current.border
+internal val DECK_KEYCAP: Color @Composable @ReadOnlyComposable get() = LocalDeckTheme.current.keycapTop
+internal val DECK_KEY_BORDER: Color @Composable @ReadOnlyComposable get() = LocalDeckTheme.current.keycapBorder
 
 internal val DECK_ACCENT_OSC = Color(0xFF35E3C7)
 internal val DECK_ACCENT_FLT = Color(0xFF4AA8FF)
@@ -141,6 +331,26 @@ internal enum class StudioDeckSeqSub(val label: String, val legacyTag: String? =
     AI_SEQ("AI SEQ", "soundlab-tab-aiseq"),
 }
 
+internal enum class StudioDeckFloatingDrawer(
+    val label: String,
+    val tab: StudioDeckTab,
+    val btnTag: String,
+    val legacyTag: String? = null,
+) {
+    VOX_PRO("VOX PRO", StudioDeckTab.SRC_OSC, "deck-src-view-vox_pro"),
+    HYPER8("HYPER8", StudioDeckTab.SRC_OSC, "deck-src-view-hyper8"),
+    SEEDS("SEEDS", StudioDeckTab.SRC_OSC, "deck-src-view-seeds"),
+    VITALIS("VITALIS", StudioDeckTab.SRC_OSC, "deck-src-view-vitalis", "soundlab-tab-vitalis"),
+    SURGE("SURGE XT", StudioDeckTab.SRC_OSC, "deck-src-view-surge", "soundlab-tab-surge"),
+    VOICE_JN80("VA / JN-80", StudioDeckTab.SRC_OSC, "deck-src-view-voice_jn80", "soundlab-tab-voice"),
+    PARAM8("PARAM 8", StudioDeckTab.SRC_OSC, "deck-src-view-param8"),
+    LINEAR_MIDI("LINEAR MIDI", StudioDeckTab.MUTATE_SEQ, "deck-seq-sub-linear_midi"),
+    SCENES("SCENES", StudioDeckTab.MUTATE_SEQ, "deck-seq-sub-scenes", "soundlab-tab-scenes"),
+    DSP_AI("DSP / AI", StudioDeckTab.MUTATE_SEQ, "deck-seq-sub-dsp_ai", "soundlab-tab-dspai"),
+    AUDIO_MIDI("AUDIO→MIDI", StudioDeckTab.MUTATE_SEQ, "deck-seq-sub-audio_midi", "soundlab-tab-audio-midi"),
+    AI_SEQ("AI SEQ", StudioDeckTab.MUTATE_SEQ, "deck-seq-sub-ai_seq", "soundlab-tab-aiseq"),
+}
+
 @Composable
 internal fun DeckCard(
     modifier: Modifier = Modifier,
@@ -165,6 +375,7 @@ internal fun DeckSectionHeader(
     color: Color = DECK_CYAN,
     modifier: Modifier = Modifier,
 ) {
+    val pal = LocalDeckTheme.current
     BasicText(
         title,
         modifier = modifier,
@@ -173,14 +384,14 @@ internal fun DeckSectionHeader(
             fontWeight = FontWeight.Bold,
             fontSize = dsp(12f),
             letterSpacing = dsp(0.8f),
-            color = color,
+            color = pal.textAccent(color),
         ),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
 }
 
-/** Anodized dark hardware keycap with razor-sharp top LED strip when active. */
+/** Anodized hardware keycap with razor-sharp top LED strip when active. */
 @Composable
 internal fun DeckMiniBtn(
     label: String,
@@ -190,14 +401,15 @@ internal fun DeckMiniBtn(
     accent: Color = DECK_CYAN,
     onClick: () -> Unit,
 ) {
-    val bgTop = if (active) Color(0xFF1F2734) else Color(0xFF181E28)
-    val bgBot = if (active) Color(0xFF141A24) else Color(0xFF11151D)
+    val pal = LocalDeckTheme.current
+    val bgTop = if (active) pal.keycapActiveTop else pal.keycapTop
+    val bgBot = if (active) pal.keycapActiveBot else pal.keycapBot
     Box(
         modifier
             .height(31.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(Brush.verticalGradient(listOf(bgTop, bgBot)))
-            .border(1.dp, if (active) accent.copy(alpha = 0.72f) else DECK_KEY_BORDER, RoundedCornerShape(6.dp))
+            .border(1.dp, if (active) accent.copy(alpha = 0.78f) else pal.keycapBorder, RoundedCornerShape(6.dp))
             .drawBehind {
                 if (active) {
                     drawLine(
@@ -221,7 +433,7 @@ internal fun DeckMiniBtn(
                 fontWeight = FontWeight.Bold,
                 fontSize = dsp(11.5f),
                 letterSpacing = dsp(0.35f),
-                color = if (active) Color(0xFFF1F5F9) else Palette.sheetMuted2,
+                color = if (active) pal.keycapActiveText else pal.keycapText,
             ),
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = dsp(9f), maxFontSize = dsp(11.5f)),
@@ -246,6 +458,7 @@ internal fun DeckSliderRow(
     val bipolar = range.start < 0f
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onChange)
+    val pal = LocalDeckTheme.current
 
     Row(
         Modifier.fillMaxWidth().height(32.dp),
@@ -260,7 +473,7 @@ internal fun DeckSliderRow(
                     fontFamily = RfmFonts.hardware,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = dsp(11.5f),
-                    color = Palette.sheetMuted2,
+                    color = pal.textMuted,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -320,18 +533,18 @@ internal fun DeckSliderRow(
             for (t in 0..8) {
                 val tx = padX + trackW * (t / 8f)
                 val tickH = if (t % 4 == 0) 4.5f else 2.5f
-                drawLine(Color.White.copy(alpha = 0.14f), Offset(tx, cy + 5.5f), Offset(tx, cy + 5.5f + tickH), 1f)
+                drawLine(pal.tickColor, Offset(tx, cy + 5.5f), Offset(tx, cy + 5.5f + tickH), 1f)
             }
 
             // Recessed pitch-black channel slot
             drawRoundRect(
-                color = DECK_OLED,
+                color = pal.oled,
                 topLeft = Offset(padX, cy - 3.5f),
                 size = Size(trackW, 7f),
                 cornerRadius = CornerRadius(3.5f, 3.5f),
             )
             drawRoundRect(
-                color = DECK_BORDER,
+                color = pal.border,
                 topLeft = Offset(padX, cy - 3.5f),
                 size = Size(trackW, 7f),
                 cornerRadius = CornerRadius(3.5f, 3.5f),
@@ -356,7 +569,7 @@ internal fun DeckSliderRow(
             val capH = 16f
             drawRoundRect(
                 brush = Brush.verticalGradient(
-                    listOf(Color(0xFF434E5E), Color(0xFF1F252F)),
+                    listOf(pal.sliderCapTop, pal.sliderCapBot),
                     startY = cy - capH * 0.5f,
                     endY = cy + capH * 0.5f,
                 ),
@@ -415,14 +628,20 @@ internal fun DeckToggleSwitch(
     labelOff: String = "OFF",
     contentDesc: String = "Toggle",
 ) {
-    val led = if (checked) accent else DECK_KEY_BORDER
+    val pal = LocalDeckTheme.current
+    val led = if (checked) accent else pal.ledOff
+    val toggleBg = if (checked) {
+        androidx.compose.ui.graphics.lerp(pal.oled, accent, 0.16f)
+    } else {
+        pal.oled
+    }
     Box(
         modifier
             .width(56.dp)
             .height(26.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (checked) accent.copy(alpha = 0.16f) else DECK_OLED)
-            .border(1.dp, if (checked) accent.copy(alpha = 0.72f) else DECK_BORDER, RoundedCornerShape(6.dp))
+            .background(toggleBg)
+            .border(1.dp, if (checked) accent.copy(alpha = 0.72f) else pal.border, RoundedCornerShape(6.dp))
             .drawBehind {
                 val barW = size.width * 0.48f
                 drawLine(
@@ -454,7 +673,7 @@ internal fun DeckToggleSwitch(
                     .width(7.dp)
                     .height(12.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(if (checked) accent else Color(0xFF28313F)),
+                    .background(if (checked) accent else pal.oledOffSeg),
             )
             BasicText(
                 if (checked) labelOn else labelOff,
@@ -462,7 +681,7 @@ internal fun DeckToggleSwitch(
                     fontFamily = RfmFonts.hardware,
                     fontWeight = FontWeight.Bold,
                     fontSize = dsp(11f),
-                    color = if (checked) accent else Palette.sheetMuted2,
+                    color = if (checked) accent else Color(0xFF94A3B8),
                 ),
                 maxLines = 1,
             )
@@ -481,6 +700,7 @@ internal fun DeckSegmentedRow(
     compactTitleWidth: Boolean = false,
     onSelect: (Int) -> Unit,
 ) {
+    val pal = LocalDeckTheme.current
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -493,7 +713,7 @@ internal fun DeckSegmentedRow(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = dsp(11.5f),
-                color = Palette.sheetMuted2,
+                color = pal.textMuted,
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -503,8 +723,8 @@ internal fun DeckSegmentedRow(
                 .weight(1f)
                 .height(34.dp)
                 .clip(RoundedCornerShape(7.dp))
-                .background(DECK_OLED)
-                .border(1.dp, DECK_BORDER, RoundedCornerShape(7.dp))
+                .background(pal.bay)
+                .border(1.dp, pal.border, RoundedCornerShape(7.dp))
                 .padding(2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -516,8 +736,8 @@ internal fun DeckSegmentedRow(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(5.dp))
                         .background(
-                            if (active) Brush.verticalGradient(listOf(Color(0xFF212937), Color(0xFF141A23)))
-                            else Brush.verticalGradient(listOf(Color(0xFF12161E), Color(0xFF0E1218))),
+                            if (active) Brush.verticalGradient(listOf(pal.keycapActiveTop, pal.keycapActiveBot))
+                            else Brush.verticalGradient(listOf(pal.keycapTop, pal.keycapBot)),
                         )
                         .border(1.dp, if (active) accent.copy(alpha = 0.65f) else Color.Transparent, RoundedCornerShape(5.dp))
                         .drawBehind {
@@ -543,7 +763,7 @@ internal fun DeckSegmentedRow(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
                             fontSize = dsp(11f),
-                            color = if (active) Color(0xFFF8FAFC) else Palette.sheetMuted,
+                            color = if (active) pal.keycapActiveText else pal.keycapText,
                             textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
@@ -657,8 +877,8 @@ internal fun DeckMiniKeyboardStrip(
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF0A0E14))
-            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(10.dp))
+            .background(DECK_CHASSIS)
+            .border(1.dp, DECK_BORDER, RoundedCornerShape(10.dp))
             .padding(3.dp)
             .testTag("deck-mini-kbd")
             .pointerInput(ch) {

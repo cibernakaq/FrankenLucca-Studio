@@ -226,7 +226,7 @@ fun SoundLabOverlayDialog(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0B0E13))
+                .background(theme.body.color)
                 .clickable(remember { MutableInteractionSource() }, null) {}
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .testTag("sound-lab-overlay"),

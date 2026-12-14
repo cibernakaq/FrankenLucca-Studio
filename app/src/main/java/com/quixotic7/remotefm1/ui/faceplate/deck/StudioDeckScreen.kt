@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,32 +62,39 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quixotic7.remotefm1.preset.PresetCatalog
+import com.quixotic7.remotefm1.ui.faceplate.AudioToMidiPanel
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
 import com.quixotic7.remotefm1.ui.faceplate.ProtectedDisplay
+import com.quixotic7.remotefm1.ui.faceplate.SceneMatrixPanel
+import com.quixotic7.remotefm1.ui.faceplate.SoundLabAiSeqPanel
+import com.quixotic7.remotefm1.ui.faceplate.SurgeXtScenePanel
+import com.quixotic7.remotefm1.ui.faceplate.UserDspAndAiPanel
+import com.quixotic7.remotefm1.ui.faceplate.VitalisWavetablePanel
+import com.quixotic7.remotefm1.ui.faceplate.VoiceAndJunoPanel
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.dsp
 import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
+import com.quixotic7.remotefm1.ui.faceplate.resolveFrankenLuccaEngineAlias
 import com.quixotic7.remotefm1.ui.faceplate.triggerManualSnapshot
 import com.quixotic7.remotefm1.ui.faceplate.triggerQuickRecall
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.ThemeTokens
-import com.quixotic7.remotefm1.ui.theme.color
 
-private fun resolveStartTab(startTab: Int): Triple<StudioDeckTab, StudioDeckSrcView, StudioDeckSeqSub> = when (startTab) {
-    1 -> Triple(StudioDeckTab.SRC_OSC, StudioDeckSrcView.VITALIS, StudioDeckSeqSub.MUTATE_ARP)
-    2 -> Triple(StudioDeckTab.MUTATE_SEQ, StudioDeckSrcView.AUTO, StudioDeckSeqSub.SCENES)
-    3 -> Triple(StudioDeckTab.FLT_EQ, StudioDeckSrcView.AUTO, StudioDeckSeqSub.MUTATE_ARP)
-    4 -> Triple(StudioDeckTab.FX_BUS, StudioDeckSrcView.AUTO, StudioDeckSeqSub.MUTATE_ARP)
-    5 -> Triple(StudioDeckTab.MUTATE_SEQ, StudioDeckSrcView.AUTO, StudioDeckSeqSub.DSP_AI)
-    6 -> Triple(StudioDeckTab.FX_BUS, StudioDeckSrcView.AUTO, StudioDeckSeqSub.MUTATE_ARP)
-    7 -> Triple(StudioDeckTab.SRC_OSC, StudioDeckSrcView.SURGE, StudioDeckSeqSub.MUTATE_ARP)
-    8 -> Triple(StudioDeckTab.MUTATE_SEQ, StudioDeckSrcView.AUTO, StudioDeckSeqSub.AUDIO_MIDI)
-    9 -> Triple(StudioDeckTab.MUTATE_SEQ, StudioDeckSrcView.AUTO, StudioDeckSeqSub.AI_SEQ)
-    else -> Triple(StudioDeckTab.SRC_OSC, StudioDeckSrcView.AUTO, StudioDeckSeqSub.MUTATE_ARP)
+private fun resolveStartTab(startTab: Int): Pair<StudioDeckTab, StudioDeckFloatingDrawer?> = when (startTab) {
+    1 -> StudioDeckTab.SRC_OSC to StudioDeckFloatingDrawer.VITALIS
+    2 -> StudioDeckTab.MUTATE_SEQ to StudioDeckFloatingDrawer.SCENES
+    3 -> StudioDeckTab.FLT_EQ to null
+    4 -> StudioDeckTab.FX_BUS to null
+    5 -> StudioDeckTab.MUTATE_SEQ to StudioDeckFloatingDrawer.DSP_AI
+    6 -> StudioDeckTab.FX_BUS to null
+    7 -> StudioDeckTab.SRC_OSC to StudioDeckFloatingDrawer.SURGE
+    8 -> StudioDeckTab.MUTATE_SEQ to StudioDeckFloatingDrawer.AUDIO_MIDI
+    9 -> StudioDeckTab.MUTATE_SEQ to StudioDeckFloatingDrawer.AI_SEQ
+    else -> StudioDeckTab.SRC_OSC to null
 }
 
 /**
@@ -111,14 +119,17 @@ fun StudioDeckScreen(
 
     val initial = remember(ui.soundLabStartTab) { resolveStartTab(ui.soundLabStartTab) }
     var activeTab by remember { mutableStateOf(initial.first) }
-    var srcView by remember { mutableStateOf(initial.second) }
-    var seqSub by remember { mutableStateOf(initial.third) }
+    var openDrawer by remember { mutableStateOf(initial.second) }
     var qrSaveMode by remember { mutableStateOf(false) }
     var miniKbdOpen by remember { mutableStateOf(false) }
     var lcdSync by remember { mutableStateOf(true) }
     var encoderBankMode by remember { mutableIntStateOf(0) }
 
     val resolvedTheme = theme ?: remember { ThemeTokens(ThemeTokens.FALLBACK).presets.first() }
+    val deckPalette = remember(resolvedTheme) { DeckThemePalette.fromTheme(resolvedTheme) }
+
+    CompositionLocalProvider(LocalDeckTheme provides deckPalette) {
+    val pal = LocalDeckTheme.current
 
     fun syncFirmwarePageForTab(tab: StudioDeckTab) {
         val btn = when (tab) {
@@ -136,8 +147,7 @@ fun StudioDeckScreen(
     LaunchedEffect(ui.soundLabStartTab) {
         val next = resolveStartTab(ui.soundLabStartTab)
         activeTab = next.first
-        srcView = next.second
-        seqSub = next.third
+        openDrawer = next.second
     }
 
     LaunchedEffect(feed, ui.activePart) {
@@ -167,8 +177,8 @@ fun StudioDeckScreen(
 
     val activeSpec = when (activeTab) {
         StudioDeckTab.SRC_OSC -> rememberDeckSrcOscTabSpec(
-            ui = ui, feed = feed, prefs = prefs, accent = StudioDeckTab.SRC_OSC.accent,
-            srcView = srcView, onSelectSrcView = { srcView = it },
+            ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent,
+            onOpenDrawer = { openDrawer = it },
             isActiveTab = activeTab == StudioDeckTab.SRC_OSC,
         )
         StudioDeckTab.FLT_EQ -> rememberDeckFilterEqTabSpec(
@@ -189,9 +199,70 @@ fun StudioDeckScreen(
         )
         StudioDeckTab.MUTATE_SEQ -> rememberDeckMutateSeqMidiTabSpec(
             ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent,
-            seqSub = seqSub, onSelectSeqSub = { seqSub = it },
+            onOpenDrawer = { openDrawer = it },
             isActiveTab = activeTab == StudioDeckTab.MUTATE_SEQ,
         )
+    }
+
+    fun defaultDrawerForContext(): StudioDeckFloatingDrawer = when (activeTab) {
+        StudioDeckTab.SRC_OSC -> when (resolveFrankenLuccaEngineAlias(engId)) {
+            52 -> StudioDeckFloatingDrawer.VOX_PRO
+            55 -> StudioDeckFloatingDrawer.HYPER8
+            57 -> StudioDeckFloatingDrawer.SEEDS
+            61 -> StudioDeckFloatingDrawer.VITALIS
+            53 -> StudioDeckFloatingDrawer.SURGE
+            else -> StudioDeckFloatingDrawer.VOICE_JN80
+        }
+        StudioDeckTab.MUTATE_SEQ -> StudioDeckFloatingDrawer.LINEAR_MIDI
+        else -> StudioDeckFloatingDrawer.PARAM8
+    }
+
+    @Composable
+    fun DrawerSwitcherBar(drawer: StudioDeckFloatingDrawer?) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(pal.bay)
+                .border(1.dp, pal.border, RoundedCornerShape(8.dp))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (item in StudioDeckFloatingDrawer.entries) {
+                val selectedItem = drawer == item
+                val itemTag = item.legacyTag ?: item.btnTag
+                DeckMiniBtn(
+                    label = item.label,
+                    tag = itemTag,
+                    active = selectedItem,
+                    accent = item.tab.accent,
+                    modifier = Modifier.semantics { role = Role.Tab; selected = selectedItem },
+                ) {
+                    openDrawer = item
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun FloatingDrawerBody(drawer: StudioDeckFloatingDrawer) {
+        when (drawer) {
+            StudioDeckFloatingDrawer.VOX_PRO -> VoxPro2DeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
+            StudioDeckFloatingDrawer.HYPER8 -> Hyper8V2OscDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
+            StudioDeckFloatingDrawer.SEEDS -> SeedsDeepDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
+            StudioDeckFloatingDrawer.VITALIS -> VitalisWavetablePanel(ui = ui, feed = feed, state = ui.v090State)
+            StudioDeckFloatingDrawer.SURGE -> SurgeXtScenePanel(ui = ui, feed = feed)
+            StudioDeckFloatingDrawer.VOICE_JN80 -> VoiceAndJunoPanel(ui = ui, feed = feed, prefs = prefs, state = ui.v090State)
+            StudioDeckFloatingDrawer.PARAM8 -> Param8UniversalDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
+            StudioDeckFloatingDrawer.LINEAR_MIDI -> LinearMidiPlayerCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
+            StudioDeckFloatingDrawer.SCENES -> SceneMatrixPanel(ui = ui, feed = feed)
+            StudioDeckFloatingDrawer.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)
+            StudioDeckFloatingDrawer.AUDIO_MIDI -> AudioToMidiPanel(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
+            StudioDeckFloatingDrawer.AI_SEQ -> SoundLabAiSeqPanel(ui = ui, feed = feed)
+        }
     }
 
     @Composable
@@ -199,8 +270,8 @@ fun StudioDeckScreen(
         Row(
             modifier
                 .clip(RoundedCornerShape(8.dp))
-                .background(DECK_OLED)
-                .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                .background(pal.bay)
+                .border(1.dp, pal.border, RoundedCornerShape(8.dp))
                 .then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 3.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -215,8 +286,8 @@ fun StudioDeckScreen(
                         .height(34.dp)
                         .clip(RoundedCornerShape(5.dp))
                         .background(
-                            if (active) Brush.verticalGradient(listOf(Color(0xFF212937), Color(0xFF141A24)))
-                            else Brush.verticalGradient(listOf(Color(0xFF12161E), Color(0xFF0E1218))),
+                            if (active) Brush.verticalGradient(listOf(pal.keycapActiveTop, pal.keycapActiveBot))
+                            else Brush.verticalGradient(listOf(pal.keycapTop, pal.keycapBot)),
                         )
                         .border(1.dp, if (active) tabCol.copy(alpha = 0.72f) else Color.Transparent, RoundedCornerShape(5.dp))
                         .drawBehind {
@@ -245,7 +316,7 @@ fun StudioDeckScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = dsp(11.5f),
                             letterSpacing = dsp(0.3f),
-                            color = if (active) Color(0xFFF8FAFC) else Palette.sheetMuted2,
+                            color = if (active) pal.keycapActiveText else pal.keycapText,
                             textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
@@ -257,7 +328,7 @@ fun StudioDeckScreen(
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontSize = dsp(10f),
-                            color = if (activeTab.ordinal >= idx) tab.accent.copy(alpha = 0.75f) else Color(0xFF334155),
+                            color = if (activeTab.ordinal >= idx) pal.textAccent(tab.accent).copy(alpha = 0.78f) else pal.ledOff,
                         ),
                     )
                 }
@@ -286,14 +357,14 @@ fun StudioDeckScreen(
             for (slot in 0 until 4) {
                 val populated = (v090.quickRecallMask and (1 shl slot)) != 0
                 val bg = when {
-                    qrSaveMode -> DECK_ACCENT_ENV.copy(alpha = 0.20f)
-                    populated -> Color(0xFF1B2330)
-                    else -> DECK_OLED
+                    qrSaveMode -> DECK_ACCENT_ENV.copy(alpha = 0.22f)
+                    populated -> pal.keycapActiveTop
+                    else -> pal.keycapTop
                 }
                 val brd = when {
                     qrSaveMode -> DECK_ACCENT_ENV.copy(alpha = 0.75f)
                     populated -> sectionAccent.copy(alpha = 0.75f)
-                    else -> DECK_BORDER
+                    else -> pal.keycapBorder
                 }
                 Row(
                     Modifier
@@ -326,7 +397,7 @@ fun StudioDeckScreen(
                         Modifier
                             .size(5.dp)
                             .clip(CircleShape)
-                            .background(if (populated) sectionAccent else Color(0xFF2B3442)),
+                            .background(if (populated) sectionAccent else pal.ledOff),
                     )
                     Spacer(Modifier.width(3.dp))
                     BasicText(
@@ -335,7 +406,7 @@ fun StudioDeckScreen(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
                             fontSize = dsp(11f),
-                            color = if (populated || qrSaveMode) Color(0xFFF1F5F9) else Palette.sheetMuted,
+                            color = if (populated || qrSaveMode) pal.keycapActiveText else pal.keycapText,
                         ),
                         maxLines = 1,
                     )
@@ -392,19 +463,13 @@ fun StudioDeckScreen(
         val wideHeader = outerMaxWidth >= 760.dp
         val deckScrollState = rememberScrollState()
         val drawerScrollState = rememberScrollState()
-        LaunchedEffect(activeTab, srcView, seqSub, miniKbdOpen) {
+        LaunchedEffect(activeTab, openDrawer, miniKbdOpen) {
             deckScrollState.scrollTo(0)
         }
-        LaunchedEffect(srcView, seqSub, activeTab) {
+        LaunchedEffect(openDrawer, activeTab) {
             drawerScrollState.scrollTo(0)
         }
-        val dismissDrawer: () -> Unit = {
-            when (activeTab) {
-                StudioDeckTab.SRC_OSC -> srcView = StudioDeckSrcView.AUTO
-                StudioDeckTab.MUTATE_SEQ -> seqSub = StudioDeckSeqSub.MUTATE_ARP
-                else -> Unit
-            }
-        }
+        val dismissDrawer: () -> Unit = { openDrawer = null }
 
         Column(
             Modifier
@@ -431,7 +496,7 @@ fun StudioDeckScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = dsp(12f),
                             letterSpacing = dsp(0.6f),
-                            color = Color(0xFFE2E8F0),
+                            color = pal.textPrimary,
                         ),
                         maxLines = 1,
                     )
@@ -441,7 +506,7 @@ fun StudioDeckScreen(
                             fontFamily = RfmFonts.mono,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = dsp(10.5f),
-                            color = sectionAccent,
+                            color = pal.textAccent(sectionAccent),
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -523,6 +588,15 @@ fun StudioDeckScreen(
                 ) {
                     if (!wideHeader) SignalChainRibbon(Modifier.weight(1f), scrollable = true)
                     TrackBankRow(if (wideHeader) Modifier.weight(1f) else Modifier)
+                    DeckMiniBtn(
+                        label = if (openDrawer != null) "DRAWERS ✓" else "DRAWERS ↗",
+                        tag = "deck-drawers-open",
+                        active = openDrawer != null,
+                        accent = sectionAccent,
+                    ) {
+                        openDrawer = if (openDrawer != null) null else defaultDrawerForContext()
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
                     if (embeddedInSheet) QuickRecallRow()
                 }
             }
@@ -609,13 +683,27 @@ fun StudioDeckScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    DeckMiniBtn(
-                        label = activeSpec.lcdPageLabel,
-                        tag = "deck-lcd-badge",
-                        active = lcdSync,
-                        accent = sectionAccent,
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        syncFirmwarePageForTab(activeTab)
+                        DeckMiniBtn(
+                            label = activeSpec.lcdPageLabel,
+                            tag = "deck-lcd-badge",
+                            active = lcdSync,
+                            accent = sectionAccent,
+                        ) {
+                            syncFirmwarePageForTab(activeTab)
+                        }
+                        DeckMiniBtn(
+                            label = if (openDrawer != null) "DRAWERS ✓" else "DRAWERS ↗",
+                            tag = "deck-drawers-open",
+                            active = openDrawer != null,
+                            accent = sectionAccent,
+                        ) {
+                            openDrawer = if (openDrawer != null) null else defaultDrawerForContext()
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
                     }
                     QuickRecallRow()
                     DeckMiniBtn(
@@ -657,7 +745,11 @@ fun StudioDeckScreen(
                 // ---- COMPACT / EMBEDDED SHEET FALLBACK (Stacked Hardware Layout)
                 val bodyMod = if (embeddedInSheet) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f).verticalScroll(deckScrollState)
                 Column(bodyMod, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!activeSpec.isLowerReplaced) {
+                    val activeCompactDrawer = openDrawer
+                    if (activeCompactDrawer != null) {
+                        DrawerSwitcherBar(activeCompactDrawer)
+                        FloatingDrawerBody(activeCompactDrawer)
+                    } else {
                         DeckRackModule(title = activeSpec.bankATitle, accent = sectionAccent, content = activeSpec.bankAContent)
                         DeckRackModule(
                             title = activeSpec.bankB1Title, accent = sectionAccent,
@@ -679,8 +771,6 @@ fun StudioDeckScreen(
                             feed = feed,
                         )
                         activeSpec.lowerStripContent(this)
-                    } else {
-                        activeSpec.lowerReplacementContent(this)
                     }
                 }
                 if (miniKbdOpen) {
@@ -689,12 +779,13 @@ fun StudioDeckScreen(
             }
         }
 
-        // ---- FLOATING POPUP DEEP STUDIO DRAWER MODAL (Spacious 90% x 86% Overlay above Cockpit)
-        if (!embeddedInSheet && wideHeader && activeSpec.isLowerReplaced) {
+        // ---- FLOATING POPUP DEEP STUDIO DRAWER MODAL (Spacious 90% x 86% Overlay across ALL 6 Tabs)
+        val modalDrawer = openDrawer
+        if (!embeddedInSheet && wideHeader && modalDrawer != null) {
             Box(
                 Modifier
                     .matchParentSize()
-                    .background(Color(0xC405070B))
+                    .background(Color(0xB805070B))
                     .clickable(remember { MutableInteractionSource() }, null) { dismissDrawer() },
                 contentAlignment = Alignment.Center,
             ) {
@@ -703,7 +794,7 @@ fun StudioDeckScreen(
                         .fillMaxWidth(0.90f)
                         .fillMaxHeight(0.86f)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(DECK_CHASSIS)
+                        .background(pal.chassis)
                         .border(1.5.dp, sectionAccent.copy(alpha = 0.82f), RoundedCornerShape(14.dp))
                         .clickable(remember { MutableInteractionSource() }, null) {}
                         .testTag("deck-floating-drawer"),
@@ -711,31 +802,40 @@ fun StudioDeckScreen(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(DECK_BAY)
-                            .border(1.dp, DECK_BORDER, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                            .background(pal.bay)
+                            .border(1.dp, pal.border, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                             .padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Box(
                             Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(sectionAccent),
+                                .background(modalDrawer.tab.accent),
                         )
                         BasicText(
-                            "DEEP STUDIO DRAWER · ${activeTab.shortTitle} · $engLabel",
+                            "DEEP STUDIO DRAWER · ${modalDrawer.label} · $engLabel",
                             Modifier.weight(1f),
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = dsp(12.5f),
                                 letterSpacing = dsp(0.75f),
-                                color = sectionAccent,
+                                color = pal.textAccent(modalDrawer.tab.accent),
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        DeckMiniBtn(
+                            label = "✕ HARDWARE",
+                            tag = "deck-src-back-hw",
+                            active = false,
+                            accent = DECK_ACCENT_ENV,
+                        ) {
+                            dismissDrawer()
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
                         DeckMiniBtn(
                             label = "✕ CLOSE",
                             tag = "deck-drawer-close",
@@ -754,10 +854,12 @@ fun StudioDeckScreen(
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        activeSpec.lowerReplacementContent(this)
+                        DrawerSwitcherBar(modalDrawer)
+                        FloatingDrawerBody(modalDrawer)
                     }
                 }
             }
         }
+    }
     }
 }

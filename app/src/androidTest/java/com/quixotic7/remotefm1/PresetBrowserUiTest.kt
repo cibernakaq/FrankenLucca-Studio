@@ -195,6 +195,9 @@ class PresetBrowserUiTest {
 
         rule.onNodeWithTag("quick-lab", useUnmergedTree = true).performClick()
         tick()
+        rule.onNodeWithTag("deck-drawers-open", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        tick()
         rule.onNodeWithTag("soundlab-tab-surge", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.OnClick)
         tick()

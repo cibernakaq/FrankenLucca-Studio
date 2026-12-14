@@ -92,8 +92,7 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
     ui: FaceplateUi,
     feed: PanelFeed,
     accent: Color,
-    seqSub: StudioDeckSeqSub,
-    onSelectSeqSub: (StudioDeckSeqSub) -> Unit,
+    onOpenDrawer: (StudioDeckFloatingDrawer) -> Unit,
     isActiveTab: Boolean = true,
 ): DeckGeometryATabSpec {
     val trk = ui.activePart.coerceIn(0, 7)
@@ -105,7 +104,6 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
     }
 
     val udsp = ui.v100UserDsp
-    val isSubDrawer = seqSub != StudioDeckSeqSub.MUTATE_ARP
     var swingPct by remember(trk) { mutableIntStateOf(50) }
     var gatePct by remember(trk) { mutableIntStateOf(68) }
     var arpRateVal by remember(trk) { mutableIntStateOf(64) }
@@ -129,42 +127,6 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
         DeckContextKnobSpec("UDSP P3", udsp.params[2], defaultValue = 64) { v -> setUserDspParam(2, v) },
         DeckContextKnobSpec("UDSP P4", udsp.params[3], defaultValue = 64) { v -> setUserDspParam(3, v) },
     )
-
-    @Composable
-    fun SeqSubBar(inModal: Boolean = false) {
-        val tagSuffix = if (isSubDrawer && !inModal) "-bg" else ""
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(DECK_BAY)
-                .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (sub in StudioDeckSeqSub.entries) {
-                val active = seqSub == sub
-                val tag = (sub.legacyTag ?: "deck-seq-sub-${sub.name.lowercase()}") + tagSuffix
-                DeckMiniBtn(
-                    label = sub.label,
-                    tag = tag,
-                    active = active,
-                    accent = accent,
-                    modifier = Modifier.semantics { role = Role.Tab; selected = active },
-                ) { onSelectSeqSub(sub) }
-            }
-            if (inModal && isSubDrawer) {
-                DeckMiniBtn(
-                    label = "✕ MUT & ARP",
-                    tag = "deck-seq-back-hw",
-                    active = true,
-                    accent = DECK_ACCENT_ENV,
-                ) { onSelectSeqSub(StudioDeckSeqSub.MUTATE_ARP) }
-            }
-        }
-    }
 
     return DeckGeometryATabSpec(
         lcdPageLabel = "LCD: SEQ & ARP",
@@ -201,30 +163,17 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                DeckMiniBtn("OPEN DSP/AI", "seq-wing-open-dsp", active = seqSub == StudioDeckSeqSub.DSP_AI, accent = DECK_ACCENT_OSC, modifier = Modifier.weight(1f)) {
-                    onSelectSeqSub(StudioDeckSeqSub.DSP_AI)
+                DeckMiniBtn("OPEN DSP/AI", "seq-wing-open-dsp", active = false, accent = DECK_ACCENT_OSC, modifier = Modifier.weight(1f)) {
+                    onOpenDrawer(StudioDeckFloatingDrawer.DSP_AI)
                 }
-                DeckMiniBtn("LINEAR MIDI", "seq-wing-open-lmid", active = seqSub == StudioDeckSeqSub.LINEAR_MIDI, accent = accent, modifier = Modifier.weight(1f)) {
-                    onSelectSeqSub(StudioDeckSeqSub.LINEAR_MIDI)
+                DeckMiniBtn("LINEAR MIDI", "seq-wing-open-lmid", active = false, accent = accent, modifier = Modifier.weight(1f)) {
+                    onOpenDrawer(StudioDeckFloatingDrawer.LINEAR_MIDI)
                 }
             }
         },
         contextTitle = "LIVE SEQUENCER & USERDSP WASM P1–P4 ENCODER STRIP (6 · SEQ / AI)",
         contextKnobs = contextKnobs,
-        isLowerReplaced = isSubDrawer,
-        lowerReplacementContent = {
-            SeqSubBar(inModal = true)
-            when (seqSub) {
-                StudioDeckSeqSub.LINEAR_MIDI -> LinearMidiPlayerCard(ui = ui, feed = feed, accent = accent)
-                StudioDeckSeqSub.SCENES -> SceneMatrixPanel(ui = ui, feed = feed)
-                StudioDeckSeqSub.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)
-                StudioDeckSeqSub.AUDIO_MIDI -> AudioToMidiPanel(ui = ui, feed = feed, accent = accent)
-                StudioDeckSeqSub.AI_SEQ -> SoundLabAiSeqPanel(ui = ui, feed = feed)
-                StudioDeckSeqSub.MUTATE_ARP -> Unit
-            }
-        },
         lowerStripContent = {
-            SeqSubBar(inModal = false)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DeckRackModule(title = "SMART MUTATE · T${trk + 1}", accent = accent, modifier = Modifier.weight(1.06f)) {
                     SmartMutateControlsBody(ui = ui, feed = feed, accent = accent, tagPrefix = "deck-mut")
@@ -256,8 +205,8 @@ private fun ArpToStepMultiCopyCard(
             Box(
                 Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Palette.sheetRaised)
-                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(6.dp))
+                    .background(DECK_OLED)
+                    .border(1.dp, DECK_BORDER, RoundedCornerShape(6.dp))
                     .padding(horizontal = 7.dp, vertical = 2.dp)
                     .testTag("deck-arp-capacity"),
             ) {
@@ -331,7 +280,7 @@ private fun ArpToStepMultiCopyCard(
 
 /** `LINEAR MIDI TRACK PLAYER` (`ED_CRV op 92`). */
 @Composable
-private fun LinearMidiPlayerCard(
+internal fun LinearMidiPlayerCard(
     ui: FaceplateUi,
     feed: PanelFeed,
     accent: Color,
@@ -342,6 +291,7 @@ private fun LinearMidiPlayerCard(
     val st = ui.linearMidi
     val trk = ui.activePart.coerceIn(0, 7)
     var uploadBusy by remember { mutableStateOf(false) }
+    val pal = LocalDeckTheme.current
 
     fun resolveName(uri: Uri): String {
         runCatching {
@@ -469,7 +419,7 @@ private fun LinearMidiPlayerCard(
         }
         BasicText(
             statusLine,
-            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = if (st.loaded) DECK_CYAN else Palette.sheetMuted2),
+            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = if (st.loaded) pal.textAccent(DECK_CYAN) else pal.textMuted),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -503,7 +453,7 @@ private fun LinearMidiPlayerCard(
                 feed.sysexToFirmware(WorkstationSysEx.lmidTransport(2))
                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
             }
-            DeckMiniBtn("⏹ STOP", "lmid-stop", Modifier.weight(1f), active = st.state == 0, accent = Palette.sheetAccent) {
+            DeckMiniBtn("⏹ STOP", "lmid-stop", Modifier.weight(1f), active = st.state == 0, accent = DECK_ACCENT_SEQ) {
                 ui.linearMidi = st.copy(state = 0, curBar = 0)
                 feed.sysexToFirmware(WorkstationSysEx.lmidTransport(0))
                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -534,7 +484,7 @@ private fun LinearMidiPlayerCard(
             BasicText(
                 "A:${st.loopStartBar + 1}",
                 Modifier.testTag("lmid-loop-a"),
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = Palette.sheetText),
+                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = pal.textPrimary),
             )
             DeckMiniBtn("+", "lmid-loop-a-next") {
                 val nextA = (st.loopStartBar + 1).coerceAtMost(st.loopEndBar.coerceAtLeast(1))
@@ -550,7 +500,7 @@ private fun LinearMidiPlayerCard(
             BasicText(
                 "B:${st.loopEndBar + 1}",
                 Modifier.testTag("lmid-loop-b"),
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = Palette.sheetText),
+                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = pal.textPrimary),
             )
             DeckMiniBtn("+", "lmid-loop-b-next") {
                 val nextB = st.loopEndBar + 1
@@ -566,8 +516,8 @@ private fun LinearMidiPlayerCard(
                 .fillMaxWidth()
                 .heightIn(max = 200.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF0B0E14))
-                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(10.dp))
+                .background(pal.oled)
+                .border(1.dp, pal.border, RoundedCornerShape(10.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(6.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -584,7 +534,7 @@ private fun LinearMidiPlayerCard(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(7.dp))
-                        .background(if (selected) Palette.sheetRaised else Color.Transparent)
+                        .background(if (selected) pal.keycapActiveTop else Color.Transparent)
                         .clickable(remember { MutableInteractionSource() }, null) {
                             ui.linearMidi = st.copy(selectedSourceIdx = i)
                         }
@@ -600,7 +550,7 @@ private fun LinearMidiPlayerCard(
                             fontFamily = RfmFonts.ui,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             fontSize = dsp(11f),
-                            color = if (selected) DECK_CYAN else Palette.sheetText,
+                            color = if (selected) DECK_CYAN else Color(0xFFF1F5F9),
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -618,7 +568,7 @@ private fun LinearMidiPlayerCard(
                         Modifier
                             .size(26.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (src.mute) Palette.recGlyph else Palette.sheetRaised)
+                            .background(if (src.mute) Palette.recGlyph else pal.keycapTop)
                             .clickable(remember { MutableInteractionSource() }, null) {
                                 updateSourceRoute(src.copy(mute = !src.mute))
                             }
@@ -631,7 +581,7 @@ private fun LinearMidiPlayerCard(
                         Modifier
                             .size(26.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (src.solo) Color(0xFFF5B731) else Palette.sheetRaised)
+                            .background(if (src.solo) Color(0xFFF5B731) else pal.keycapTop)
                             .clickable(remember { MutableInteractionSource() }, null) {
                                 updateSourceRoute(src.copy(solo = !src.solo))
                             }
@@ -644,7 +594,7 @@ private fun LinearMidiPlayerCard(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = dsp(9f),
-                                color = if (src.solo) Color(0xFF0A1014) else Palette.sheetMuted2,
+                                color = if (src.solo) Color(0xFF0A1014) else pal.keycapText,
                             ),
                         )
                     }
@@ -654,7 +604,7 @@ private fun LinearMidiPlayerCard(
                     BasicText(
                         "${if (src.transpose > 0) "+" else ""}${src.transpose}",
                         Modifier.width(24.dp),
-                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = Palette.sheetMuted2, textAlign = TextAlign.Center),
+                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = Color(0xFFCBD5E1), textAlign = TextAlign.Center),
                     )
                     DeckMiniBtn("+", "lmid-src-tr-inc-$i") {
                         updateSourceRoute(src.copy(transpose = (src.transpose + 1).coerceIn(-24, 24)))

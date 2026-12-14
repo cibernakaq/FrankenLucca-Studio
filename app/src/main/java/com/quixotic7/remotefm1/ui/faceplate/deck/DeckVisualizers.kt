@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -59,8 +60,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val OLED_BG = DECK_OLED
-private val OLED_BORDER = DECK_BORDER
+private val OLED_BG: Color @Composable @ReadOnlyComposable get() = LocalDeckTheme.current.oled
+private val OLED_BORDER: Color @Composable @ReadOnlyComposable get() = LocalDeckTheme.current.border
 
 /**
  * Tab 1 (`1 · OSC`): Precision phase oscilloscope + 24-bin harmonic analyzer on pitch-black OLED.
@@ -82,6 +83,7 @@ internal fun DeckSrcOscVisualizer(
     val kn1 = (ui.slotTelem.getOrNull(1)?.normVal?.takeIf { it in 0..127 } ?: 64) / 127f
     val kn2 = (ui.slotTelem.getOrNull(2)?.normVal?.takeIf { it in 0..127 } ?: 64) / 127f
     val kn3 = (ui.slotTelem.getOrNull(3)?.normVal?.takeIf { it in 0..127 } ?: 64) / 127f
+    val oledBorder = OLED_BORDER
 
     Canvas(
         modifier
@@ -89,7 +91,7 @@ internal fun DeckSrcOscVisualizer(
             .height(height)
             .clip(RoundedCornerShape(8.dp))
             .background(OLED_BG)
-            .border(1.dp, OLED_BORDER, RoundedCornerShape(8.dp))
+            .border(1.dp, oledBorder, RoundedCornerShape(8.dp))
             .testTag("deck-vis-src-osc"),
     ) {
         val phase = phaseState.value
@@ -109,7 +111,7 @@ internal fun DeckSrcOscVisualizer(
             val gx = pad + (splitX - pad * 2f) * (vx / 4f)
             drawLine(Color.White.copy(alpha = 0.05f), Offset(gx, pad), Offset(gx, h - pad), 1f)
         }
-        drawLine(OLED_BORDER, Offset(splitX, 8f), Offset(splitX, h - 8f), 1.2f)
+        drawLine(oledBorder, Offset(splitX, 8f), Offset(splitX, h - 8f), 1.2f)
 
         // Left: Multi-oscillator phase oscilloscope with gradient under-fill
         val scopeW = (splitX - pad * 2f).coerceAtLeast(1f)
@@ -220,6 +222,7 @@ internal fun DeckFilterBodeVisualizer(
     val drawFlt = ui.v100DrawFlt
     val currentH8 by rememberUpdatedState(h8)
     val currentDragCb by rememberUpdatedState(onDragFilter)
+    val oledBg = OLED_BG
 
     Canvas(
         modifier
@@ -374,7 +377,7 @@ internal fun DeckFilterBodeVisualizer(
         val res1Y = padY + (1f - h8.fltRes.coerceIn(0, 127) / 127f) * innerH
         drawLine(accent.copy(alpha = 0.35f), Offset(cut1X, padY), Offset(cut1X, h - padY), 1.2f)
         drawCircle(accent.copy(alpha = 0.25f), radius = 10f, center = Offset(cut1X, res1Y))
-        drawCircle(DECK_OLED, radius = 5.5f, center = Offset(cut1X, res1Y))
+        drawCircle(oledBg, radius = 5.5f, center = Offset(cut1X, res1Y))
         drawCircle(accent, radius = 5.5f, center = Offset(cut1X, res1Y), style = Stroke(2.0f))
 
         if (h8.flt2Mode != 0) {
@@ -382,7 +385,7 @@ internal fun DeckFilterBodeVisualizer(
             val res2Y = padY + (1f - h8.flt2Res.coerceIn(0, 127) / 127f) * innerH
             drawLine(DECK_ACCENT_ENV.copy(alpha = 0.35f), Offset(cut2X, padY), Offset(cut2X, h - padY), 1.2f)
             drawCircle(DECK_ACCENT_ENV.copy(alpha = 0.25f), radius = 9f, center = Offset(cut2X, res2Y))
-            drawCircle(DECK_OLED, radius = 5.0f, center = Offset(cut2X, res2Y))
+            drawCircle(oledBg, radius = 5.0f, center = Offset(cut2X, res2Y))
             drawCircle(DECK_ACCENT_ENV, radius = 5.0f, center = Offset(cut2X, res2Y), style = Stroke(1.8f))
         }
     }
@@ -512,7 +515,7 @@ internal fun DeckModMatrixVisualizer(
             )
             BasicText(
                 "SRC → SPLINE → DST",
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(8.5f), color = Palette.sheetMuted2),
+                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(8.5f), color = Color(0xFF94A3B8)),
             )
         }
         Canvas(Modifier.fillMaxWidth().height(112.dp)) {
@@ -572,7 +575,7 @@ internal fun DeckModMatrixVisualizer(
                 BasicText(
                     "$src→$dst (${amt}%)",
                     Modifier.weight(1f),
-                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(8.5f), color = Palette.sheetMuted2),
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(8.5f), color = Color(0xFF94A3B8)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -598,6 +601,7 @@ internal fun DeckFxBusVisualizer(
 ) {
     val telem = feed.telemetry
     val isDry = ui.presetFxMode == 2
+    val oledBorder = OLED_BORDER
 
     Canvas(
         modifier
@@ -605,7 +609,7 @@ internal fun DeckFxBusVisualizer(
             .height(142.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(OLED_BG)
-            .border(1.dp, OLED_BORDER, RoundedCornerShape(8.dp))
+            .border(1.dp, oledBorder, RoundedCornerShape(8.dp))
             .testTag("deck-vis-fx-bus"),
     ) {
         val w = size.width
@@ -615,8 +619,8 @@ internal fun DeckFxBusVisualizer(
         val z2End = w * 0.72f
         val vu = max(telem.vuL, telem.vuR).coerceIn(0f, 1f)
 
-        drawLine(OLED_BORDER, Offset(z1End, 8f), Offset(z1End, h - 8f), 1.2f)
-        drawLine(OLED_BORDER, Offset(z2End, 8f), Offset(z2End, h - 8f), 1.2f)
+        drawLine(oledBorder, Offset(z1End, 8f), Offset(z1End, h - 8f), 1.2f)
+        drawLine(oledBorder, Offset(z2End, 8f), Offset(z2End, h - 8f), 1.2f)
         for (g in 1..3) {
             val gy = pad + (h - 2f * pad) * (g / 4f)
             drawLine(Color.White.copy(alpha = 0.05f), Offset(pad, gy), Offset(w - pad, gy), 1f)
@@ -707,13 +711,14 @@ internal fun DeckMutateSeqVisualizer(
     val lmid = ui.linearMidi
     val userDsp = ui.v100UserDsp
     val aiActive = userDsp.loadedName.isNotBlank() && !userDsp.bypass
+    val oledBorder = OLED_BORDER
 
     Column(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(OLED_BG)
-            .border(1.dp, OLED_BORDER, RoundedCornerShape(8.dp))
+            .border(1.dp, oledBorder, RoundedCornerShape(8.dp))
             .padding(8.dp)
             .testTag("deck-vis-mut-seq"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -722,7 +727,7 @@ internal fun DeckMutateSeqVisualizer(
             val w = size.width
             val h = size.height
             val splitX = w * 0.34f
-            drawLine(OLED_BORDER, Offset(splitX, 4f), Offset(splitX, h - 4f), 1.2f)
+            drawLine(oledBorder, Offset(splitX, 4f), Offset(splitX, h - 4f), 1.2f)
 
             // Left: 8-Axis Smart Mutate Polygon
             val cx = splitX * 0.5f
@@ -794,11 +799,12 @@ private fun DeckStatusLedBadge(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
+    val pal = LocalDeckTheme.current
     Row(
         modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF0E131B))
-            .border(1.dp, OLED_BORDER, RoundedCornerShape(6.dp))
+            .background(pal.oled)
+            .border(1.dp, pal.border, RoundedCornerShape(6.dp))
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -807,7 +813,7 @@ private fun DeckStatusLedBadge(
             Modifier
                 .size(6.dp)
                 .clip(CircleShape)
-                .background(if (lit) color else Palette.sheetDim),
+                .background(if (lit) color else Color(0xFF334155)),
         )
         BasicText(
             label,
@@ -815,7 +821,7 @@ private fun DeckStatusLedBadge(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
                 fontSize = dsp(8.5f),
-                color = if (lit) Palette.sheetText else Palette.sheetMuted,
+                color = if (lit) Color(0xFFF1F5F9) else Color(0xFF94A3B8),
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

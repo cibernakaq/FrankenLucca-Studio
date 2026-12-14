@@ -90,10 +90,8 @@ private val SEEDS_PARAM_LABELS = listOf(
 internal fun rememberDeckSrcOscTabSpec(
     ui: FaceplateUi,
     feed: PanelFeed,
-    prefs: SharedPreferences,
     accent: Color,
-    srcView: StudioDeckSrcView,
-    onSelectSrcView: (StudioDeckSrcView) -> Unit,
+    onOpenDrawer: (StudioDeckFloatingDrawer) -> Unit,
     isActiveTab: Boolean = true,
 ): DeckGeometryATabSpec {
     val engId = resolveFrankenLuccaEngineAlias(ui.liveEngineId ?: ui.v090State.engineId)
@@ -107,17 +105,13 @@ internal fun rememberDeckSrcOscTabSpec(
         if (engId == 55) feed.sysexToFirmware(WorkstationSysEx.hyper8V2Get(trk))
     }
 
-    val effectiveView = if (srcView == StudioDeckSrcView.AUTO) {
-        when (engId) {
-            52 -> StudioDeckSrcView.VOX_PRO
-            55 -> StudioDeckSrcView.HYPER8
-            57 -> StudioDeckSrcView.SEEDS
-            61 -> StudioDeckSrcView.VITALIS
-            53 -> StudioDeckSrcView.SURGE
-            else -> StudioDeckSrcView.VOICE_JN80
-        }
-    } else {
-        srcView
+    val defaultEngineDrawer = when (engId) {
+        52 -> StudioDeckFloatingDrawer.VOX_PRO
+        55 -> StudioDeckFloatingDrawer.HYPER8
+        57 -> StudioDeckFloatingDrawer.SEEDS
+        61 -> StudioDeckFloatingDrawer.VITALIS
+        53 -> StudioDeckFloatingDrawer.SURGE
+        else -> StudioDeckFloatingDrawer.VOICE_JN80
     }
 
     val row1Knobs = PanelKnob.KN
@@ -139,45 +133,6 @@ internal fun rememberDeckSrcOscTabSpec(
                     ui.slotTelem[i] = SlotTelem(label = lbl, normVal = next)
                     slotBump++
                 }
-            }
-        }
-    }
-
-    val isSubDrawer = srcView != StudioDeckSrcView.AUTO
-
-    @Composable
-    fun SrcViewBar(inModal: Boolean = false) {
-        val tagSuffix = if (isSubDrawer && !inModal) "-bg" else ""
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(DECK_BAY)
-                .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (view in StudioDeckSrcView.entries) {
-                val active = srcView == view
-                val label = if (view == StudioDeckSrcView.AUTO) "AUTO ($engName)" else view.label
-                val tag = (view.legacyTag ?: "deck-src-view-${view.name.lowercase()}") + tagSuffix
-                DeckMiniBtn(
-                    label = label,
-                    tag = tag,
-                    active = active,
-                    accent = accent,
-                    modifier = Modifier.semantics { role = Role.Tab; selected = active },
-                ) { onSelectSrcView(view) }
-            }
-            if (inModal && isSubDrawer) {
-                DeckMiniBtn(
-                    label = "✕ HARDWARE",
-                    tag = "deck-src-back-hw",
-                    active = true,
-                    accent = DECK_ACCENT_ENV,
-                ) { onSelectSrcView(StudioDeckSrcView.AUTO) }
             }
         }
     }
@@ -261,39 +216,25 @@ internal fun rememberDeckSrcOscTabSpec(
         },
         contextTitle = "LIVE PARAMETER & MACRO ENCODER STRIP (1 · SRC / OSC)",
         contextKnobs = contextKnobs,
-        isLowerReplaced = isSubDrawer,
-        lowerReplacementContent = {
-            SrcViewBar(inModal = true)
-            when (srcView) {
-                StudioDeckSrcView.VOX_PRO -> VoxPro2DeckCard(ui = ui, feed = feed, accent = accent)
-                StudioDeckSrcView.HYPER8 -> Hyper8V2OscDeckCard(ui = ui, feed = feed, accent = accent)
-                StudioDeckSrcView.SEEDS -> SeedsDeepDeckCard(ui = ui, feed = feed, accent = accent)
-                StudioDeckSrcView.VITALIS -> VitalisWavetablePanel(ui = ui, feed = feed, state = ui.v090State)
-                StudioDeckSrcView.SURGE -> SurgeXtScenePanel(ui = ui, feed = feed)
-                StudioDeckSrcView.VOICE_JN80 -> VoiceAndJunoPanel(ui = ui, feed = feed, prefs = prefs, state = ui.v090State)
-                StudioDeckSrcView.PARAM8, StudioDeckSrcView.AUTO -> Param8UniversalDeckCard(ui = ui, feed = feed, accent = accent)
-            }
-        },
         lowerStripContent = {
             DeckRackModule(
-                title = "DEEP ENGINE FLOATING DRAWERS & LIVE OSCILLOSCOPE",
+                title = "OSCILLATOR WAVEFORM & HARMONIC SCOPE",
                 accent = accent,
                 ledOn = isActiveTab,
                 headerTrailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (effectiveView != StudioDeckSrcView.VOICE_JN80) {
-                            DeckMiniBtn("OPEN ${effectiveView.label} ↗", "deck-src-open-active", active = true, accent = accent) {
-                                onSelectSrcView(effectiveView)
+                        if (defaultEngineDrawer != StudioDeckFloatingDrawer.VOICE_JN80) {
+                            DeckMiniBtn("OPEN ${defaultEngineDrawer.label} ↗", "deck-src-open-active", active = true, accent = accent) {
+                                onOpenDrawer(defaultEngineDrawer)
                             }
                         }
                         DeckMiniBtn("PARAM 8 ↗", "deck-src-open-param8", active = false, accent = DECK_ACCENT_FLT) {
-                            onSelectSrcView(StudioDeckSrcView.PARAM8)
+                            onOpenDrawer(StudioDeckFloatingDrawer.PARAM8)
                         }
                     }
                 },
             ) {
-                SrcViewBar(inModal = false)
-                DeckSrcOscVisualizer(ui = ui, feed = feed, accent = accent, isActiveTab = isActiveTab, height = 112.dp)
+                DeckSrcOscVisualizer(ui = ui, feed = feed, accent = accent, isActiveTab = isActiveTab, height = 128.dp)
             }
         },
     )
@@ -302,7 +243,7 @@ internal fun rememberDeckSrcOscTabSpec(
 /** `#52 VOX PRO v2` Singing + Auto-SATB Choral Deck (`ED_CRV op 89`). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VoxPro2DeckCard(
+internal fun VoxPro2DeckCard(
     ui: FaceplateUi,
     feed: PanelFeed,
     accent: Color,
@@ -353,7 +294,7 @@ private fun VoxPro2DeckCard(
 
 /** `#55 HYPER8 v2` 8-Operator FM/PM/PW/Sync/PD Deck (`op 90 sub 4` + `op 75`). */
 @Composable
-private fun Hyper8V2OscDeckCard(
+internal fun Hyper8V2OscDeckCard(
     ui: FaceplateUi,
     feed: PanelFeed,
     accent: Color,
@@ -418,7 +359,7 @@ private fun Hyper8V2OscDeckCard(
             BasicText(
                 "WAVE",
                 Modifier.width(46.dp),
-                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Palette.sheetMuted2),
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = LocalDeckTheme.current.textMuted),
             )
             DeckMiniBtn("◀", "hyper8-wave-prev", accent = accent) {
                 val w = (op.wave + 95) % 96
@@ -486,7 +427,7 @@ private fun Hyper8V2OscDeckCard(
 
 /** `#57 SEEDS` Deep Macro / Particle / Resonator / Kernels encoder bank (`E1..E8`). */
 @Composable
-private fun SeedsDeepDeckCard(
+internal fun SeedsDeepDeckCard(
     ui: FaceplateUi,
     feed: PanelFeed,
     accent: Color,

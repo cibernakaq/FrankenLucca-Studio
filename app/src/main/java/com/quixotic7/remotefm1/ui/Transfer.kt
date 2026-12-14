@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import com.quixotic7.remotefm1.BuildConfig
 import com.quixotic7.remotefm1.Mode
 import com.quixotic7.remotefm1.data.DataFiles
 import com.quixotic7.remotefm1.data.Incoming
@@ -206,7 +207,6 @@ fun TransferPage(a: AppUi) {
 @Composable
 fun UpdateNoticeHost(a: AppUi) {
     val ctx = LocalContext.current
-    var notice by remember { mutableStateOf<UpdateNotice?>(null) }
     val force = a.launch.updateNotice
     LaunchedEffect(Unit) {
         if (!force && a.launch != UiLaunch()) return@LaunchedEffect
@@ -217,37 +217,52 @@ fun UpdateNoticeHost(a: AppUi) {
         thread(name = "rfm-update-notice") {
             val latest = UpdateNotice.latest()
             fw.store.refreshIfOlder(FirmwareStore.DAY_MS)
-            // (only RemoteFM1's own firmware: the owner, 2026-11-02; the other firmware's updates stay in Get firmware)
             val ups = fw.store.updates(builtIn).filter { it.id in UpdateNotice.FIRMWARE_IDS }.map { it.displayName to it.version }
-            val n = UpdateNotice.make(build, latest, ups) ?: return@thread
-            if (!force && n.dismissed(prefs.getString(UpdateNotice.DISMISSED_KEY, null))) return@thread
-            Handler(Looper.getMainLooper()).post { notice = n }
+            val n = UpdateNotice.makeForApp(build, BuildConfig.VERSION_NAME, latest, ups) ?: return@thread
+            val shouldOpen = force || !n.dismissed(prefs.getString(UpdateNotice.DISMISSED_KEY, null))
+            Handler(Looper.getMainLooper()).post {
+                a.ui.availableUpdate = n
+                if (shouldOpen) a.ui.updateDialogOpen = true
+            }
         }
     }
-    val n = notice ?: return
+    val n = a.ui.availableUpdate ?: return
+    if (!a.ui.updateDialogOpen) return
     val close = {
         ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE).edit().putString(UpdateNotice.DISMISSED_KEY, n.signature).apply()
-        notice = null
+        a.ui.updateDialogOpen = false
     }
     AlertDialog(
         onDismissRequest = close,
         modifier = Modifier.testTag("update-notice"),
-        title = { Text(n.title) },
-        text = { Text(n.message(Transfers.appBuild(ctx))) },
+        title = { Text("Nueva actualización / New Update${n.newVersion?.let { " v$it" } ?: ""}") },
+        text = { Text(n.messageForVersion(Transfers.appBuild(ctx), BuildConfig.VERSION_NAME)) },
         confirmButton = {
-            if (n.newBuild != null && n.url != null) {
-                TextButton({ close(); runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(n.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) {
-                    Text("Get it")
+            if ((n.newBuild != null || n.newVersion != null) && n.url != null) {
+                TextButton(
+                    modifier = Modifier.testTag("update-notice-get"),
+                    onClick = {
+                        close()
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(n.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    },
+                ) {
+                    Text("Update Now")
                 }
             } else if (n.firmware.isNotEmpty()) {
-                TextButton({ close(); a.openSheet(SheetPageId.GET_FIRMWARE) }) { Text("Get firmware") }
+                TextButton(
+                    modifier = Modifier.testTag("update-notice-get"),
+                    onClick = { close(); a.openSheet(SheetPageId.GET_FIRMWARE) },
+                ) { Text("Get firmware") }
             }
         },
         dismissButton = {
             if (n.newBuild != null && n.firmware.isNotEmpty()) {
                 TextButton({ close(); a.openSheet(SheetPageId.GET_FIRMWARE) }) { Text("Get firmware") }
             }
-            TextButton(close) { Text("Close") }
+            TextButton(
+                modifier = Modifier.testTag("update-notice-dismiss"),
+                onClick = close,
+            ) { Text("Later") }
         },
     )
 }

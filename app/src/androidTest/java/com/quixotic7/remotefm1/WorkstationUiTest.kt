@@ -485,7 +485,13 @@ class WorkstationFaceplateUiTest {
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.quickRecall(1, 0)) })
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.quickRecall(0, 1)) })
 
-        // JN-80 / Voice toggle
+        // Open Drawers modal -> VA / JN-80 toggle
+        rule.onNodeWithTag("deck-drawers-open", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        rule.onNodeWithTag("soundlab-tab-voice", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        tick()
         rule.onNodeWithTag("v090-juno-chorus-3").performClick()
         tick()
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.setV090Config(6, 3)) })

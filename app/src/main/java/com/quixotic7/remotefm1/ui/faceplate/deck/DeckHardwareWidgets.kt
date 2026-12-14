@@ -94,20 +94,19 @@ internal fun DeckRackModule(
     headerTrailing: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val pal = LocalDeckTheme.current
     val shape = RoundedCornerShape(10.dp)
-    val bgBrush = remember {
-        Brush.verticalGradient(listOf(RACK_CHASSIS_TOP, RACK_CHASSIS_MID, RACK_CHASSIS_BOT))
-    }
+    val bgBrush = Brush.verticalGradient(listOf(pal.rackTop, pal.rackMid, pal.rackBot))
     Column(
         modifier
             .fillMaxWidth()
             .clip(shape)
             .background(bgBrush)
-            .border(1.dp, RACK_BORDER, shape)
+            .border(1.dp, pal.border, shape)
             .drawBehind {
                 // Crisp subtle top hairline accent bar (zero cartoon screws)
                 drawLine(
-                    color = accent.copy(alpha = if (ledOn) 0.70f else 0.18f),
+                    color = accent.copy(alpha = if (ledOn) 0.75f else 0.22f),
                     start = Offset(10f, 1.0f),
                     end = Offset(size.width - 10f, 1.0f),
                     strokeWidth = 1.8f,
@@ -115,11 +114,11 @@ internal fun DeckRackModule(
                 )
             },
     ) {
-        // Dark machined title bar with crisp status LED
+        // Machined title bar with crisp status LED
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(RACK_HEADER_BG)
+                .background(pal.rackHeader)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -128,7 +127,7 @@ internal fun DeckRackModule(
                 Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(if (ledOn) accent else Color(0xFF2B3442)),
+                    .background(if (ledOn) accent else pal.ledOff),
             )
             BasicText(
                 title,
@@ -138,14 +137,14 @@ internal fun DeckRackModule(
                     fontWeight = FontWeight.Bold,
                     fontSize = dsp(11.5f),
                     letterSpacing = dsp(0.75f),
-                    color = if (ledOn) accent else Palette.sheetMuted2,
+                    color = if (ledOn) pal.textAccent(accent) else pal.textMuted,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             headerTrailing()
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(RACK_BORDER.copy(alpha = 0.7f)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(pal.border.copy(alpha = 0.7f)))
         Column(
             Modifier
                 .fillMaxWidth()
@@ -179,6 +178,7 @@ internal fun DeckHardwareKnob(
     val norm = ((value.toFloat() - range.start) / span).coerceIn(0f, 1f)
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onChange)
+    val pal = LocalDeckTheme.current
     val isDragging = remember { mutableStateOf(false) }
 
     Column(
@@ -193,7 +193,7 @@ internal fun DeckHardwareKnob(
                 fontWeight = FontWeight.Bold,
                 fontSize = dsp(11f),
                 letterSpacing = dsp(0.35f),
-                color = Palette.sheetMuted2,
+                color = pal.textMuted,
                 textAlign = TextAlign.Center,
             ),
             maxLines = 1,
@@ -274,8 +274,8 @@ internal fun DeckHardwareKnob(
                 val isCenter = bipolar && i == centerIdx
                 val col = when {
                     lit -> accent
-                    isCenter -> Color.White.copy(alpha = 0.25f)
-                    else -> Color(0xFF1F2733)
+                    isCenter -> pal.tickColor.copy(alpha = 0.45f)
+                    else -> pal.knobRim
                 }
                 val p0 = Offset(cx + cos(rad) * ringInner, cy + sin(rad) * ringInner)
                 val p1 = Offset(cx + cos(rad) * ringOuter, cy + sin(rad) * ringOuter)
@@ -289,10 +289,10 @@ internal fun DeckHardwareKnob(
             val capR = rOuter * 0.72f
             drawCircle(Color.Black.copy(alpha = 0.60f), radius = capR + 2.2f, center = Offset(cx, cy + 1.5f))
 
-            // Machined dark aluminum body with subtle top-lit radial gradient
+            // Machined metal body with subtle top-lit radial gradient
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF323C4B), Color(0xFF1D232D), Color(0xFF11151B)),
+                    colors = listOf(pal.knobTop, pal.knobMid, pal.knobBot),
                     center = Offset(cx - capR * 0.22f, cy - capR * 0.25f),
                     radius = capR * 1.4f,
                 ),
@@ -301,7 +301,7 @@ internal fun DeckHardwareKnob(
             )
             // Specular metallic bezel rim
             drawCircle(
-                color = if (isDragging.value) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f),
+                color = if (isDragging.value) accent.copy(alpha = 0.65f) else pal.border,
                 radius = capR,
                 center = Offset(cx, cy),
                 style = Stroke(width = 1.1f),
@@ -365,6 +365,8 @@ internal fun DeckVerticalFader(
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onChange)
 
+    val pal = LocalDeckTheme.current
+
     Column(
         modifier.padding(horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -377,7 +379,7 @@ internal fun DeckVerticalFader(
                 fontWeight = FontWeight.Bold,
                 fontSize = dsp(11f),
                 letterSpacing = dsp(0.35f),
-                color = Palette.sheetMuted2,
+                color = pal.textMuted,
                 textAlign = TextAlign.Center,
             ),
             maxLines = 1,
@@ -434,7 +436,7 @@ internal fun DeckVerticalFader(
                 val ty = padY + trackH * (t / 8f)
                 val tickLen = if (t % 2 == 0) 6.5f else 3.5f
                 drawLine(
-                    color = Color.White.copy(alpha = if (t % 4 == 0) 0.24f else 0.12f),
+                    color = pal.tickColor.copy(alpha = if (t % 4 == 0) 0.45f else 0.22f),
                     start = Offset(trackX - 9f - tickLen, ty),
                     end = Offset(trackX - 7f, ty),
                     strokeWidth = 1f,
@@ -443,7 +445,7 @@ internal fun DeckVerticalFader(
 
             // Recessed track slot
             drawRoundRect(
-                color = DECK_OLED,
+                color = pal.oled,
                 topLeft = Offset(trackX - 3.5f, padY),
                 size = Size(7f, trackH),
                 cornerRadius = CornerRadius(3.5f, 3.5f),
@@ -474,7 +476,7 @@ internal fun DeckVerticalFader(
                     else -> accent
                 }
                 drawRoundRect(
-                    color = if (lit) ledCol else Color(0xFF19202B),
+                    color = if (lit) ledCol else pal.oledOffSeg,
                     topLeft = Offset(ledX, sy),
                     size = Size(ledW, segH),
                     cornerRadius = CornerRadius(1.2f, 1.2f),
@@ -492,7 +494,7 @@ internal fun DeckVerticalFader(
             )
             drawRoundRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF4A5668), Color(0xFF28303D), Color(0xFF1A2029)),
+                    colors = listOf(pal.sliderCapTop, pal.sliderCapMid, pal.sliderCapBot),
                     startY = thumbY - capH * 0.5f,
                     endY = thumbY + capH * 0.5f,
                 ),

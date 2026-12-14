@@ -251,6 +251,7 @@ internal fun rememberDeckEnvTabSpec(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val oledBg = DECK_OLED
                     Canvas(
                         Modifier
                             .weight(1.1f)
@@ -336,7 +337,7 @@ internal fun rememberDeckEnvTabSpec(
                         drawPath(strokePath, accent, style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 
                         for ((px, py) in listOf(x1 to baseY, x2 to topY, x3 to topY, x4 to susY, x5 to susY, x6 to baseY)) {
-                            drawCircle(DECK_OLED, radius = 4.5f, center = Offset(px, py))
+                            drawCircle(oledBg, radius = 4.5f, center = Offset(px, py))
                             drawCircle(accent, radius = 4.5f, center = Offset(px, py), style = Stroke(1.8f))
                         }
                     }

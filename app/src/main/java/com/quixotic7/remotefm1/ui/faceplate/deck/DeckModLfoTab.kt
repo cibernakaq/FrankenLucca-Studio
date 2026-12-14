@@ -148,13 +148,13 @@ internal fun rememberDeckModLfoTabSpec(
             if (activeSlots.isEmpty()) {
                 BasicText(
                     "No active modulation slots on T${trk + 1}. Use Patch Bay below to assign.",
-                    style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11.5f), color = Palette.sheetMuted2),
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11.5f), color = LocalDeckTheme.current.textMuted),
                 )
             } else {
                 for (slot in activeSlots.take(3)) {
                     BasicText(
                         "M${slot.slotIndex + 1}: ${smatSourceLabel(slot.src)} → ${smatDestLabel(slot.dst)} (${slot.amt}%)",
-                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11.5f), color = Palette.sheetText),
+                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11.5f), color = LocalDeckTheme.current.textPrimary),
                     )
                 }
             }
