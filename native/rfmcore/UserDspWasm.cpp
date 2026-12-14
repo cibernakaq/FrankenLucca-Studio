@@ -831,6 +831,7 @@ UserDspWasm::UserDspWasm()
     for (int i = 0; i < kNumParams; i++) {
         params_[i].store(i == 2 ? 1.0f : 0.5f, std::memory_order_relaxed);
         paramDirty_[i].store(false, std::memory_order_relaxed);
+        paramCcOverride_[i].store(-2, std::memory_order_relaxed);
     }
 }
 
@@ -1277,6 +1278,7 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
 
     // Seed normalized params from metadata defaults when provided
     for (int i = 0; i < kNumParams; i++) {
+        paramCcOverride_[i].store(-2, std::memory_order_relaxed);
         if (next->paramMeta[i].hasMeta) {
             const auto &pm = next->paramMeta[i];
             float v01 = (pm.max > pm.min) ? (pm.def - pm.min) / (pm.max - pm.min) : pm.def;
@@ -1661,7 +1663,7 @@ void UserDspWasm::setActiveChannel(int ch1)
 
 void UserDspWasm::setPolyVoices(int voices)
 {
-    const int clamped = voices <= 1 ? 1 : (voices <= 2 ? 2 : 4);
+    const int clamped = std::clamp(voices, 1, kMaxPolyVoices);
     if (polyVoices_.exchange(clamped, std::memory_order_relaxed) != clamped) {
         polyDirty_.store(true, std::memory_order_release);
     }
@@ -1675,6 +1677,22 @@ void UserDspWasm::setPolyVoices(int voices)
 void UserDspWasm::setDryWet(float mix01)
 {
     dryWet_.store(std::clamp(mix01, 0.0f, 1.0f), std::memory_order_relaxed);
+}
+
+void UserDspWasm::setMpeBendRange(int semis)
+{
+    mpeBendRange_.store(std::clamp(semis, 2, 48), std::memory_order_relaxed);
+}
+
+void UserDspWasm::setParamCc(int idx, int cc)
+{
+    if (idx < 0 || idx >= kNumParams) return;
+    const int normCc = (cc >= 0 && cc <= 127) ? cc : -1;
+    paramCcOverride_[idx].store(normCc, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lk(mu_);
+    if (inst_) {
+        inst_->paramMeta[idx].cc = normCc;
+    }
 }
 
 void UserDspWasm::setTransportState(float bpm, bool playing, float beatPos)
@@ -1765,7 +1783,7 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
         if (isFaustMpe && ch0 != 0) {
             inst.channelCc01[ch0][d1] = v01;
             for (int i = 0; i < kNumParams; i++) {
-                if (inst.paramMeta[i].hasMeta && inst.paramMeta[i].cc == (int)d1) {
+                if (inst.paramMeta[i].cc >= 0 && inst.paramMeta[i].cc == (int)d1) {
                     for (int v = 0; v < inst.effectiveVoices; v++) {
                         auto &vc = inst.voices[v];
                         if (vc.channel == ch0 && (vc.active || vc.sustained)) {
@@ -1780,7 +1798,7 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
                 inst.channelCc01[0][d1] = v01;
             }
             for (int i = 0; i < kNumParams; i++) {
-                if (inst.paramMeta[i].hasMeta && inst.paramMeta[i].cc == (int)d1) {
+                if (inst.paramMeta[i].cc >= 0 && inst.paramMeta[i].cc == (int)d1) {
                     params_[i].store(v01, std::memory_order_relaxed);
                     (void)setParamLocked(inst, i, v01);
                 }
@@ -1994,7 +2012,7 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
             if (isMpe) {
                 for (int i = 0; i < kNumParams; i++) {
                     const auto &pm = inst.paramMeta[i];
-                    if (!pm.hasMeta || pm.cc < 0 || pm.cc > 127) continue;
+                    if (pm.cc < 0 || pm.cc > 127) continue;
                     float v01 = inst.channelCc01[ch0][pm.cc];
                     if (v01 < 0.0f) v01 = params_[i].load(std::memory_order_relaxed);
                     if (pm.cc == 74) vc.slide01 = v01;
@@ -2035,7 +2053,7 @@ void UserDspWasm::dispatchMidiLocked(Instance &inst, const MidiEvent &ev)
             const float norm = ((float)((int)d1 | ((int)d2 << 7)) - 8192.0f) / 8192.0f;
             const float rangeSemis = inst.rpnBendRangeSet[ch0]
                 ? inst.channelBendRangeSemis[ch0]
-                : ((isMpe && ch0 != 0) ? 48.0f : 2.0f);
+                : ((isMpe && ch0 != 0) ? (float)mpeBendRange_.load(std::memory_order_relaxed) : 2.0f);
             const float semis = norm * rangeSemis;
             inst.channelBendSemis[ch0] = semis;
             for (int v = 0; v < nV; v++) {
@@ -2421,23 +2439,39 @@ std::string UserDspWasm::statusJson() const
     const char *lbl = inst_ ? inst_->label.c_str() : "";
     const char *nm = inst_ ? (!inst_->metaName.empty() ? inst_->metaName.c_str() : inst_->label.c_str()) : "";
     std::string pNames = "[";
+    std::string pCcs = "[";
     for (int i = 0; i < kNumParams; i++) {
-        if (i > 0) pNames.push_back(',');
+        if (i > 0) {
+            pNames.push_back(',');
+            pCcs.push_back(',');
+        }
         pNames.push_back('"');
         if (inst_ && inst_->paramMeta[i].hasMeta) {
             pNames += jsonEscape(inst_->paramMeta[i].name);
         }
         pNames.push_back('"');
+        const int cc = inst_ ? inst_->paramMeta[i].cc : -1;
+        pCcs += std::to_string(cc);
     }
     pNames.push_back(']');
+    pCcs.push_back(']');
+
+    int activeVoices = 0;
+    if (inst_) {
+        for (int v = 0; v < inst_->effectiveVoices; v++) {
+            if (inst_->voices[v].active || inst_->voices[v].sustained) {
+                activeVoices++;
+            }
+        }
+    }
 
     char buf[1536];
     std::snprintf(
         buf, sizeof(buf),
         "{\"loaded\":%s,\"bypassed\":%s,\"mode\":%d,\"abi\":%d,\"trapped\":%s,\"trap_count\":%u,"
         "\"hash\":%u,\"label\":\"%s\",\"name\":\"%s\",\"error\":\"%s\","
-        "\"last_us\":%u,\"max_us\":%u,\"midi_rx\":%u,\"poly_voices\":%d,\"channel_mode\":%d,"
-        "\"dry_wet\":%.3f,\"param_names\":%s}",
+        "\"last_us\":%u,\"max_us\":%u,\"midi_rx\":%u,\"poly_voices\":%d,\"active_voices\":%d,"
+        "\"channel_mode\":%d,\"mpe_bend_range\":%d,\"dry_wet\":%.3f,\"param_names\":%s,\"param_ccs\":%s}",
         inst_ ? "true" : "false",
         bypassed_.load(std::memory_order_relaxed) ? "true" : "false",
         mode_.load(std::memory_order_relaxed),
@@ -2452,9 +2486,12 @@ std::string UserDspWasm::statusJson() const
         maxBlockUs_.load(std::memory_order_relaxed),
         midiRxCount_.load(std::memory_order_relaxed),
         inst_ ? inst_->effectiveVoices : polyVoices_.load(std::memory_order_relaxed),
+        activeVoices,
         channelFilter_.load(std::memory_order_relaxed),
+        mpeBendRange_.load(std::memory_order_relaxed),
         dryWet_.load(std::memory_order_relaxed),
-        pNames.c_str()
+        pNames.c_str(),
+        pCcs.c_str()
     );
     return std::string(buf);
 }

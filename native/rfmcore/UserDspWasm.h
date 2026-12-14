@@ -24,7 +24,7 @@ class UserDspWasm {
 public:
     static constexpr uint32_t kMaxBlockFrames = 512;
     static constexpr int kNumParams = 8;
-    static constexpr int kMaxPolyVoices = 4;
+    static constexpr int kMaxPolyVoices = 32;
     static constexpr uint32_t kMidiQueueSize = 512;
 
     static constexpr int kModeSynth = 0;
@@ -82,6 +82,9 @@ public:
     int activeChannel() const { return activeChannel_.load(std::memory_order_relaxed); }
     void setPolyVoices(int voices);
     int polyVoices() const { return polyVoices_.load(std::memory_order_relaxed); }
+    void setMpeBendRange(int semis);
+    int mpeBendRange() const { return mpeBendRange_.load(std::memory_order_relaxed); }
+    void setParamCc(int idx, int cc);
     void setDryWet(float mix01);
     float dryWet() const { return dryWet_.load(std::memory_order_relaxed); }
     void setTransportState(float bpm, bool playing, float beatPos);
@@ -252,6 +255,7 @@ private:
     std::atomic<int> channelFilter_{kChannelAll};
     std::atomic<int> activeChannel_{1};
     std::atomic<int> polyVoices_{kMaxPolyVoices};
+    std::atomic<int> mpeBendRange_{48};
     std::atomic<bool> polyDirty_{false};
     std::atomic<float> dryWet_{1.0f};
     std::atomic<float> transportBpm_{120.0f};
@@ -260,6 +264,7 @@ private:
     std::atomic<bool> transportDirty_{false};
     std::atomic<float> params_[kNumParams];
     std::atomic<bool> paramDirty_[kNumParams];
+    std::atomic<int> paramCcOverride_[kNumParams];
     std::atomic<bool> trapped_{false};
     std::atomic<uint32_t> trapCount_{0};
     std::atomic<uint32_t> moduleHash_{0};

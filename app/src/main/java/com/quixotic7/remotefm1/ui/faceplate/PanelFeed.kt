@@ -85,6 +85,8 @@ interface PanelEngine {
     fun userDspSetBypass(bypass: Boolean) {}
     fun userDspSetMode(mode: Int) {}
     fun userDspSetMidiConfig(channelMode: Int, polyVoices: Int, dryWet: Float) {}
+    fun userDspSetMpeBendRange(semis: Int) {}
+    fun userDspSetParamCc(idx: Int, cc: Int) {}
     fun userDspPushMidi(status: Int, d1: Int, d2: Int) {}
     fun userDspStatusJson(): JSONObject? = null
     fun neuralSet(model: Int, drive01: Float, bias01: Float) {}
@@ -127,6 +129,8 @@ class EnginePanel(
     override fun userDspSetMode(mode: Int) = e.userDspSetMode(mode)
     override fun userDspSetMidiConfig(channelMode: Int, polyVoices: Int, dryWet: Float) =
         e.userDspSetMidiConfig(channelMode, polyVoices, dryWet)
+    override fun userDspSetMpeBendRange(semis: Int) = e.userDspSetMpeBendRange(semis)
+    override fun userDspSetParamCc(idx: Int, cc: Int) = e.userDspSetParamCc(idx, cc)
     override fun userDspPushMidi(status: Int, d1: Int, d2: Int) = e.userDspPushMidi(status, d1, d2)
     override fun userDspStatusJson(): JSONObject? = e.userDspStatusJson()
     override fun neuralSet(model: Int, drive01: Float, bias01: Float) = e.neuralSet(model, drive01, bias01)
@@ -671,6 +675,8 @@ class PanelFeed(
     fun userDspSetMidiConfig(channelMode: Int, polyVoices: Int, dryWet: Float) {
         host?.userDspSetMidiConfig(channelMode, polyVoices, dryWet)
     }
+    fun userDspSetMpeBendRange(semis: Int) { host?.userDspSetMpeBendRange(semis) }
+    fun userDspSetParamCc(idx: Int, cc: Int) { host?.userDspSetParamCc(idx, cc) }
     fun userDspPushMidi(status: Int, d1: Int, d2: Int) { host?.userDspPushMidi(status, d1, d2) }
     fun userDspStatusJson(): JSONObject? = host?.userDspStatusJson()
     fun userDspStatus(): JSONObject? = userDspStatusJson()

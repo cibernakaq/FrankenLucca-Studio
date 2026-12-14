@@ -29,8 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import com.quixotic7.remotefm1.ui.faceplate.deck.DeckSliderRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -661,33 +660,18 @@ private fun GeneticBreederSection(
 
     // Rating slider for selected individual (sub=5, act=2)
     val curRating = controller.geneticRatings[controller.selectedGeneticIdx]
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        BasicText(
-            "Rating #${controller.selectedGeneticIdx + 1}",
-            Modifier.width(70.dp),
-            style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(11f), color = Palette.sheetText),
-        )
-        Slider(
-            value = curRating.toFloat(),
-            onValueChange = { raw ->
-                val next = raw.roundToInt().coerceIn(0, 100)
-                if (next != curRating) {
-                    controller.setGeneticRating(controller.selectedGeneticIdx, next, trk) { feed.sysexToFirmware(it) }
-                }
-            },
-            valueRange = 0f..100f,
-            modifier = Modifier.weight(1f).testTag("genlab-genetic-rating"),
-            colors = SliderDefaults.colors(thumbColor = cyan, activeTrackColor = cyan, inactiveTrackColor = Palette.sheetRaised),
-        )
-        BasicText(
-            "$curRating%",
-            Modifier.width(38.dp),
-            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-        )
+    DeckSliderRow(
+        title = "Rating #${controller.selectedGeneticIdx + 1}",
+        value = curRating.coerceIn(0, 100),
+        range = 0f..100f,
+        display = "$curRating%",
+        accent = cyan,
+        tag = "genlab-genetic-rating",
+        defaultValue = 50,
+    ) { next ->
+        if (next != curRating) {
+            controller.setGeneticRating(controller.selectedGeneticIdx, next, trk) { feed.sysexToFirmware(it) }
+        }
     }
 
     // 16 Step-Lock toggle pills (sub=5, act=1)
@@ -761,34 +745,16 @@ private fun GenLabParamSlider(
     min: Int = 0,
     onChange: (Int) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        BasicText(
-            label,
-            Modifier.width(72.dp),
-            style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(11f), color = Palette.sheetText),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Slider(
-            value = value.coerceIn(min, max).toFloat(),
-            onValueChange = { raw ->
-                val next = raw.roundToInt().coerceIn(min, max)
-                if (next != value) onChange(next)
-            },
-            valueRange = min.toFloat()..max.coerceAtLeast(min + 1).toFloat(),
-            modifier = Modifier.weight(1f).testTag(tag),
-            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = Palette.sheetRaised),
-        )
-        BasicText(
-            "$value",
-            Modifier.width(34.dp),
-            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-        )
-    }
+    val hi = max.coerceAtLeast(min + 1)
+    DeckSliderRow(
+        title = label,
+        value = value.coerceIn(min, hi),
+        range = min.toFloat()..hi.toFloat(),
+        display = "$value",
+        accent = accent,
+        tag = tag,
+        onChange = onChange,
+    )
 }
 
 @Composable

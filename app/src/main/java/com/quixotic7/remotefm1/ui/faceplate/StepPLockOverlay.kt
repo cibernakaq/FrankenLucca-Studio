@@ -27,8 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import com.quixotic7.remotefm1.ui.faceplate.deck.DeckSliderRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -299,12 +298,6 @@ fun StepPLockOverlay(
         ) { feed.sysexToFirmware(it) }
     }
 
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = cyan,
-        activeTrackColor = cyan,
-        inactiveTrackColor = Palette.sheetRaised,
-    )
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -403,7 +396,6 @@ fun StepPLockOverlay(
                                 StepParamsCard(
                                     stepState = stepState,
                                     accent = accent,
-                                    sliderColors = sliderColors,
                                     onUpdate = ::updateStep,
                                 )
                             }
@@ -418,7 +410,6 @@ fun StepPLockOverlay(
                                     bindToStepNote = bindToStepNote,
                                     cyan = cyan,
                                     accent = accent,
-                                    sliderColors = sliderColors,
                                     onSelectVar = { vi ->
                                         selectedVar = vi
                                         varState = varState.copy(varIndex = vi, synced = false)
@@ -450,7 +441,6 @@ fun StepPLockOverlay(
                         StepParamsCard(
                             stepState = stepState,
                             accent = accent,
-                            sliderColors = sliderColors,
                             onUpdate = ::updateStep,
                         )
                         NoteLockV2Card(
@@ -463,7 +453,6 @@ fun StepPLockOverlay(
                             bindToStepNote = bindToStepNote,
                             cyan = cyan,
                             accent = accent,
-                            sliderColors = sliderColors,
                             onSelectVar = { vi ->
                                 selectedVar = vi
                                 varState = varState.copy(varIndex = vi, synced = false)
@@ -500,7 +489,6 @@ fun StepPLockOverlay(
 private fun StepParamsCard(
     stepState: StepPLockUiState,
     accent: Color,
-    sliderColors: androidx.compose.material3.SliderColors,
     onUpdate: (StepPLockUiState) -> Unit,
 ) {
     Column(
@@ -630,7 +618,7 @@ private fun StepParamsCard(
             value = stepState.vel.toFloat(),
             range = 1f..127f,
             display = "${stepState.vel}",
-            sliderColors = sliderColors,
+            accent = accent,
             tag = "plock-vel",
         ) { next ->
             if (next != stepState.vel) onUpdate(stepState.copy(vel = next))
@@ -642,7 +630,7 @@ private fun StepParamsCard(
             value = stepState.probability.toFloat(),
             range = 0f..100f,
             display = "${stepState.probability}%",
-            sliderColors = sliderColors,
+            accent = accent,
             tag = "plock-prob",
         ) { next ->
             if (next != stepState.probability) onUpdate(stepState.copy(probability = next))
@@ -654,7 +642,7 @@ private fun StepParamsCard(
             value = stepState.nudge.toFloat(),
             range = -8f..7f,
             display = if (stepState.nudge > 0) "+${stepState.nudge}" else "${stepState.nudge}",
-            sliderColors = sliderColors,
+            accent = accent,
             tag = "plock-nudge",
         ) { next ->
             if (next != stepState.nudge) onUpdate(stepState.copy(nudge = next))
@@ -673,7 +661,6 @@ private fun NoteLockV2Card(
     bindToStepNote: Boolean,
     cyan: Color,
     accent: Color,
-    sliderColors: androidx.compose.material3.SliderColors,
     onSelectVar: (Int) -> Unit,
     onToggleBind: (Boolean) -> Unit,
     onUpdateVar: (NlockVarUiState) -> Unit,
@@ -777,7 +764,7 @@ private fun NoteLockV2Card(
             value = varState.cutOff.toFloat(),
             range = -64f..63f,
             display = signedLabel(varState.cutOff),
-            sliderColors = sliderColors,
+            accent = cyan,
             tag = "plock-nlock-cut",
         ) { next ->
             if (next != varState.cutOff) onUpdateVar(varState.copy(cutOff = next))
@@ -787,7 +774,7 @@ private fun NoteLockV2Card(
             value = varState.resOff.toFloat(),
             range = -64f..63f,
             display = signedLabel(varState.resOff),
-            sliderColors = sliderColors,
+            accent = cyan,
             tag = "plock-nlock-res",
         ) { next ->
             if (next != varState.resOff) onUpdateVar(varState.copy(resOff = next))
@@ -797,7 +784,7 @@ private fun NoteLockV2Card(
             value = varState.panOff.toFloat(),
             range = -64f..63f,
             display = signedLabel(varState.panOff),
-            sliderColors = sliderColors,
+            accent = cyan,
             tag = "plock-nlock-pan",
         ) { next ->
             if (next != varState.panOff) onUpdateVar(varState.copy(panOff = next))
@@ -807,7 +794,7 @@ private fun NoteLockV2Card(
             value = varState.tuneSt.toFloat(),
             range = -24f..24f,
             display = "${signedLabel(varState.tuneSt)}st",
-            sliderColors = sliderColors,
+            accent = cyan,
             tag = "plock-nlock-tune",
         ) { next ->
             if (next != varState.tuneSt) onUpdateVar(varState.copy(tuneSt = next))
@@ -837,31 +824,23 @@ private fun NoteLockV2Card(
                     val nextMask = if (enabled) (varState.eMask and bit.inv()) else (varState.eMask or bit)
                     onUpdateVar(varState.copy(eMask = nextMask))
                 }
-                Slider(
-                    value = curVal.toFloat(),
-                    onValueChange = { raw ->
-                        val nextVal = raw.roundToInt().coerceIn(-8192, 8191)
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    DeckSliderRow(
+                        title = "",
+                        value = curVal.coerceIn(-8192, 8191),
+                        range = -8192f..8191f,
+                        display = if (enabled) signedLabel(curVal) else "OFF",
+                        accent = cyan,
+                        tag = "plock-nlock-e${ei + 1}",
+                        defaultValue = 0,
+                    ) { nextVal ->
                         val nextList = varState.eValues.toMutableList().apply {
                             while (size <= ei) add(0)
                             set(ei, nextVal)
                         }
                         onUpdateVar(varState.copy(eMask = varState.eMask or bit, eValues = nextList))
-                    },
-                    valueRange = -8192f..8191f,
-                    modifier = Modifier.weight(1f).testTag("plock-nlock-e${ei + 1}"),
-                    colors = sliderColors,
-                )
-                BasicText(
-                    if (enabled) signedLabel(curVal) else "OFF",
-                    Modifier.width(44.dp),
-                    style = TextStyle(
-                        fontFamily = RfmFonts.mono,
-                        fontSize = dsp(10.5f),
-                        color = if (enabled) cyan else Palette.sheetMuted,
-                        textAlign = TextAlign.End,
-                    ),
-                    maxLines = 1,
-                )
+                    }
+                }
             }
         }
     }
@@ -873,35 +852,21 @@ private fun PLockSliderRow(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     display: String,
-    sliderColors: androidx.compose.material3.SliderColors,
+    accent: Color = Palette.sheetAccent,
     tag: String,
     onValueChangeInt: (Int) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        BasicText(
-            title,
-            Modifier.width(56.dp),
-            style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(11.5f), color = Palette.sheetText),
-            maxLines = 1,
-        )
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = { onValueChangeInt(it.roundToInt()) },
-            valueRange = range,
-            modifier = Modifier.weight(1f).testTag(tag),
-            colors = sliderColors,
-        )
-        BasicText(
-            display,
-            Modifier.width(42.dp),
-            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-            maxLines = 1,
-        )
-    }
+    val lo = range.start.roundToInt()
+    val hi = range.endInclusive.roundToInt().coerceAtLeast(lo + 1)
+    DeckSliderRow(
+        title = title,
+        value = value.roundToInt().coerceIn(lo, hi),
+        range = range,
+        display = display,
+        accent = accent,
+        tag = tag,
+        onChange = onValueChangeInt,
+    )
 }
 
 @Composable

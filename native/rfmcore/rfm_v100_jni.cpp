@@ -116,6 +116,22 @@ JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspSetMi
     }
 }
 
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspSetMpeBendRange(
+    JNIEnv *, jclass, jlong p, jint semis)
+{
+    if (rfme_t *e = engineFromHandle(p)) {
+        rfme_user_dsp_set_mpe_bend_range(e, semis);
+    }
+}
+
+JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspSetParamCc(
+    JNIEnv *, jclass, jlong p, jint idx, jint cc)
+{
+    if (rfme_t *e = engineFromHandle(p)) {
+        rfme_user_dsp_set_param_cc(e, idx, cc);
+    }
+}
+
 JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeUserDspPushMidi(
     JNIEnv *, jclass, jlong p, jint status, jint d1, jint d2)
 {

@@ -44,10 +44,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -96,7 +92,10 @@ import com.quixotic7.remotefm1.ai.RaveArchetype
 import com.quixotic7.remotefm1.ai.RaveControlParams
 import com.quixotic7.remotefm1.ai.RaveNeuralBridge
 import com.quixotic7.remotefm1.dsp.UserDspNative
+import com.quixotic7.remotefm1.dsp.UserDspSafScanner
 import com.quixotic7.remotefm1.preset.PresetCatalog
+import com.quixotic7.remotefm1.ui.faceplate.deck.DeckSliderRow
+import com.quixotic7.remotefm1.ui.faceplate.deck.DeckToggleSwitch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,11 +137,6 @@ fun VitalisDualWarpCard(
     val st = ui.v100VitalisDual
     val trk = ui.activePart.coerceIn(0, 7)
     val cyan = Color(0xFF3EE8C8)
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = cyan,
-        activeTrackColor = cyan,
-        inactiveTrackColor = Palette.sheetRaised,
-    )
 
     fun push(next: VitalisDualUiState) {
         ui.v100VitalisDual = next
@@ -192,31 +186,15 @@ fun VitalisDualWarpCard(
             }
         }
 
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BasicText(
-                "Warp B Amt",
-                Modifier.width(86.dp),
-                style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12f), color = Palette.sheetText),
-            )
-            Slider(
-                value = st.warpBAmt.toFloat(),
-                onValueChange = { raw ->
-                    val next = raw.roundToInt().coerceIn(0, 100)
-                    if (next != st.warpBAmt) push(st.copy(warpBAmt = next))
-                },
-                valueRange = 0f..100f,
-                modifier = Modifier.weight(1f).testTag("vitalis-warpb-amt"),
-                colors = sliderColors,
-            )
-            BasicText(
-                "${st.warpBAmt}%",
-                Modifier.width(38.dp),
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11.5f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-            )
+        V100SliderRow(
+            title = "Warp B Amt",
+            value = st.warpBAmt.coerceIn(0, 100),
+            range = 0f..100f,
+            display = "${st.warpBAmt}%",
+            accent = cyan,
+            tag = "vitalis-warpb-amt",
+        ) { next ->
+            if (next != st.warpBAmt) push(st.copy(warpBAmt = next))
         }
 
         Row(
@@ -228,17 +206,12 @@ fun VitalisDualWarpCard(
                 "Cubic Interpolation",
                 style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12.5f), color = Palette.sheetText),
             )
-            Switch(
+            DeckToggleSwitch(
                 checked = st.smoothCubic,
                 onCheckedChange = { on -> push(st.copy(smoothCubic = on)) },
                 modifier = Modifier.testTag("vitalis-cubic-smooth"),
-                colors = SwitchDefaults.colors(
-                    checkedTrackColor = cyan,
-                    checkedThumbColor = Color(0xFF0A1014),
-                    uncheckedTrackColor = Palette.sheetRaised,
-                    uncheckedBorderColor = Palette.sheetBorder,
-                    uncheckedThumbColor = Palette.sheetMuted2,
-                ),
+                accent = cyan,
+                contentDesc = "Cubic Interpolation",
             )
         }
 
@@ -335,17 +308,12 @@ fun VaproTriVcoCard(
                     "Link VCO2 to SHAPE",
                     style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12.5f), color = Palette.sheetText),
                 )
-                Switch(
+                DeckToggleSwitch(
                     checked = st.vco2Link,
                     onCheckedChange = { on -> push(st.copy(vco2Link = on)) },
                     modifier = Modifier.testTag("vapro-vco2-link"),
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = cyan,
-                        checkedThumbColor = Color(0xFF0A1014),
-                        uncheckedTrackColor = Palette.sheetRaised,
-                        uncheckedBorderColor = Palette.sheetBorder,
-                        uncheckedThumbColor = Palette.sheetMuted2,
-                    ),
+                    accent = cyan,
+                    contentDesc = "Link VCO2 to SHAPE",
                 )
             }
 
@@ -718,22 +686,18 @@ internal fun LfoChaosCard(
                 }
             }
 
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BasicText("Chaos Rate", Modifier.width(82.dp), style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(12f), color = Palette.sheetText))
-                Slider(
-                    value = lfoState.rate.toFloat(),
-                    onValueChange = { raw ->
-                        val next = raw.roundToInt().coerceIn(0, 100)
-                        if (next != lfoState.rate) {
-                            ui.v100LfoPaths[lfoIdx] = lfoState.copy(rate = next)
-                            feed.sysexToFirmware(WorkstationSysEx.lfoChaosSetRate(trk, lfoIdx, next))
-                        }
-                    },
-                    valueRange = 0f..100f,
-                    modifier = Modifier.weight(1f).testTag("lfo-chaos-rate"),
-                    colors = SliderDefaults.colors(thumbColor = cyan, activeTrackColor = cyan, inactiveTrackColor = Palette.sheetRaised),
-                )
-                BasicText("${lfoState.rate}%", Modifier.width(36.dp), style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11.5f), color = Palette.sheetMuted2, textAlign = TextAlign.End))
+            V100SliderRow(
+                title = "Chaos Rate",
+                value = lfoState.rate.coerceIn(0, 100),
+                range = 0f..100f,
+                display = "${lfoState.rate}%",
+                accent = cyan,
+                tag = "lfo-chaos-rate",
+            ) { next ->
+                if (next != lfoState.rate) {
+                    ui.v100LfoPaths[lfoIdx] = lfoState.copy(rate = next)
+                    feed.sysexToFirmware(WorkstationSysEx.lfoChaosSetRate(trk, lfoIdx, next))
+                }
             }
 
             // Interactive 16-node PATH 2D XY Canvas
@@ -826,20 +790,15 @@ internal fun DrawFilterCard(
     V100Card {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 V100SectionHeader("DRAW FLT 16-BAND EQ", orange)
-                Switch(
+                DeckToggleSwitch(
                     checked = drawState.enabled,
                     onCheckedChange = { on ->
                         ui.v100DrawFlt = drawState.copy(enabled = on)
                         feed.sysexToFirmware(WorkstationSysEx.drawFltToggleOn(trk, on, drawState.q))
                     },
                     modifier = Modifier.testTag("draw-flt-toggle"),
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = orange,
-                        checkedThumbColor = Color.White,
-                        uncheckedTrackColor = Palette.sheetRaised,
-                        uncheckedBorderColor = Palette.sheetBorder,
-                        uncheckedThumbColor = Palette.sheetMuted2,
-                    ),
+                    accent = orange,
+                    contentDesc = "DRAW FLT 16-Band EQ",
                 )
             }
 
@@ -914,22 +873,18 @@ internal fun DrawFilterCard(
                 }
             }
 
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BasicText("Filter Q", Modifier.width(68.dp), style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(12f), color = Palette.sheetText))
-                Slider(
-                    value = drawState.q.toFloat(),
-                    onValueChange = { raw ->
-                        val nextQ = raw.roundToInt().coerceIn(0, 100)
-                        if (nextQ != drawState.q) {
-                            ui.v100DrawFlt = drawState.copy(q = nextQ)
-                            feed.sysexToFirmware(WorkstationSysEx.drawFltSetBand(trk, 0, drawState.bandsP50[0], nextQ))
-                        }
-                    },
-                    valueRange = 0f..100f,
-                    modifier = Modifier.weight(1f).testTag("draw-flt-q"),
-                    colors = SliderDefaults.colors(thumbColor = orange, activeTrackColor = orange, inactiveTrackColor = Palette.sheetRaised),
-                )
-                BasicText("${drawState.q}%", Modifier.width(36.dp), style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11.5f), color = Palette.sheetMuted2, textAlign = TextAlign.End))
+            V100SliderRow(
+                title = "Filter Q",
+                value = drawState.q.coerceIn(0, 100),
+                range = 0f..100f,
+                display = "${drawState.q}%",
+                accent = orange,
+                tag = "draw-flt-q",
+            ) { nextQ ->
+                if (nextQ != drawState.q) {
+                    ui.v100DrawFlt = drawState.copy(q = nextQ)
+                    feed.sysexToFirmware(WorkstationSysEx.drawFltSetBand(trk, 0, drawState.bandsP50[0], nextQ))
+                }
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1050,11 +1005,12 @@ fun MbSplitterNeuralPanel(
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 BasicText("Low Band Bypass", style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12.5f), color = Palette.sheetText))
-                Switch(
+                DeckToggleSwitch(
                     checked = st.loByp,
                     onCheckedChange = { commit(st.copy(loByp = it)) },
                     modifier = Modifier.testTag("mbsplt-lobyp"),
-                    colors = SwitchDefaults.colors(checkedTrackColor = cyan, checkedThumbColor = Color(0xFF0A1014)),
+                    accent = cyan,
+                    contentDesc = "Low Band Bypass",
                 )
             }
 
@@ -1258,25 +1214,45 @@ fun UserDspAndAiPanel(
     val cyan = Color(0xFF3EE8C8)
     val accent = Palette.sheetAccent
 
-    var wasmFiles by remember { mutableStateOf(UserDspNative.listAllUserWasmFiles(ctx.filesDir)) }
+    var scanEntries by remember { mutableStateOf<List<UserDspSafScanner.ScannedWasmEntry>>(emptyList()) }
+    var safScanning by remember { mutableStateOf(false) }
+    var sourceFilter by remember { mutableIntStateOf(0) } // 0=ALL, 1=CURATED, 2=SAF, 3=LOCAL
     var lastWasmBytes by remember { mutableStateOf<ByteArray?>(null) }
     var lastWasmName by remember { mutableStateOf("") }
+    var lastSidecarJson by remember { mutableStateOf<String?>(null) }
     var pendingSidecarJson by remember { mutableStateOf<String?>(null) }
 
-    // Poll real-time UserDspWasm status (ABI tag, MIDI RX count, block latency, trap state)
+    fun triggerSafScan() {
+        if (safScanning) return
+        safScanning = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                UserDspSafScanner.scanAll(ctx, ctx.filesDir)
+            }
+            scanEntries = res.entries
+            ui.v100UserDsp = ui.v100UserDsp.copy(
+                safFolderLabel = res.safFolderLabel,
+                error = if (res.safError.isNotEmpty() && ui.v100UserDsp.error.isEmpty()) res.safError else ui.v100UserDsp.error,
+            )
+            safScanning = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        triggerSafScan()
+    }
+
+    // Poll real-time UserDspWasm status (ABI tag, MIDI RX, voices, MPE bend, CCs, CPU latency, trap state)
     LaunchedEffect(feed) {
         while (true) {
             val st = feed.userDspStatus()
             if (st != null) {
                 val cur = ui.v100UserDsp
                 val isLoaded = st.optBoolean("loaded", false)
-                val trapped = st.optBoolean("trapped", false)
-                val lastUs = st.optInt("last_us", 0)
-                val maxUs = st.optInt("max_us", 0)
-                val midiRx = st.optInt("midi_rx", 0)
+                val tele = UserDspSafScanner.parseStatusTelemetry(st, cur.paramCcs)
                 val abiId = st.optInt("abi", -1)
                 val abiBadge = UserDspNative.WasmDspAbi.fromId(abiId)?.badge ?: cur.abiTag
-                val errMsg = if (trapped) st.optString("error", "WASM trapped").ifBlank { "WASM trapped" } else cur.error
+                val errMsg = if (tele.trapped) tele.error.ifBlank { "WASM trapped" } else cur.error
                 val pNamesArr = st.optJSONArray("param_names")
                 val updatedNames = if (isLoaded && pNamesArr != null && pNamesArr.length() > 0) {
                     List(8) { idx ->
@@ -1286,22 +1262,28 @@ fun UserDspAndAiPanel(
                 } else {
                     cur.paramNames
                 }
-                if (lastUs != cur.lastUs ||
-                    maxUs != cur.maxUs ||
-                    midiRx != cur.midiRx ||
-                    trapped != cur.trapped ||
+                if (tele.lastUs != cur.lastUs ||
+                    tele.maxUs != cur.maxUs ||
+                    tele.midiRx != cur.midiRx ||
+                    tele.activeVoices != cur.activeVoices ||
+                    tele.mpeBendRange != cur.mpeBendRange ||
+                    tele.trapped != cur.trapped ||
                     (isLoaded && abiBadge != cur.abiTag) ||
                     errMsg != cur.error ||
-                    updatedNames != cur.paramNames
+                    updatedNames != cur.paramNames ||
+                    (isLoaded && tele.paramCcs != cur.paramCcs)
                 ) {
                     ui.v100UserDsp = cur.copy(
                         abiTag = if (isLoaded) abiBadge else cur.abiTag,
-                        lastUs = lastUs,
-                        maxUs = maxUs,
-                        midiRx = midiRx,
-                        trapped = trapped,
+                        lastUs = tele.lastUs,
+                        maxUs = tele.maxUs,
+                        midiRx = tele.midiRx,
+                        activeVoices = tele.activeVoices,
+                        mpeBendRange = tele.mpeBendRange,
+                        trapped = tele.trapped,
                         error = errMsg,
                         paramNames = updatedNames,
+                        paramCcs = if (isLoaded) tele.paramCcs else cur.paramCcs,
                     )
                 }
             }
@@ -1415,6 +1397,9 @@ fun UserDspAndAiPanel(
         val nextNames = List(8) { idx ->
             report.meta.params.getOrNull(idx)?.name?.takeIf { it.isNotBlank() } ?: "Param P${idx + 1}"
         }
+        val nextCcs = List(8) { idx ->
+            report.meta.params.getOrNull(idx)?.cc ?: -1
+        }
         val nextCount = report.meta.params.size.coerceIn(4, 8)
         val nextParams = List(8) { idx ->
             val metaP = report.meta.params.getOrNull(idx)
@@ -1428,10 +1413,12 @@ fun UserDspAndAiPanel(
         feed.userDspSetMode(nextMode)
         feed.userDspSetBypass(cur.bypass)
         feed.userDspSetMidiConfig(cur.channelMode, cur.polyVoices, cur.dryWet / 127f)
+        feed.userDspSetMpeBendRange(cur.mpeBendRange)
         for (i in 0 until 8) feed.userDspSetParam(i, nextParams[i] / 127f)
 
         lastWasmBytes = bytes
         lastWasmName = name
+        lastSidecarJson = sidecarJson
         val abiTag = report.abi?.badge ?: "WASM"
         ui.v100UserDsp = cur.copy(
             loadedName = name,
@@ -1441,16 +1428,28 @@ fun UserDspAndAiPanel(
             abiTag = abiTag,
             hasMidi = report.hasMidi,
             paramNames = nextNames,
+            paramCcs = nextCcs,
             paramCountVisible = nextCount,
             params = nextParams,
             lastUs = 0,
             maxUs = 0,
             midiRx = 0,
+            activeVoices = 0,
             trapped = false,
         )
         feed.sysexToFirmware(WorkstationSysEx.userDspSetHash(trk, report.hash7, nextMode))
         val dispName = report.meta.name.ifBlank { name }
         feed.toast.show("User DSP loaded: $dispName ($abiTag)", ToastCenter.Tone.OK, 1.8)
+    }
+
+    val safTreeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        if (UserDspSafScanner.setFolder(ctx, treeUri)) {
+            feed.toast.show("SAF .wasm library mounted", ToastCenter.Tone.OK, 1.5)
+            triggerSafScan()
+        } else {
+            feed.toast.show("Could not persist SAF folder permission", ToastCenter.Tone.BAD, 2.0)
+        }
     }
 
     val wasmPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1464,7 +1463,7 @@ fun UserDspAndAiPanel(
             val companion = pendingSidecarJson ?: existingSidecar
             val saved = UserDspNative.importWasmToDspDir(ctx.filesDir, fileName, bytes, companion)
             pendingSidecarJson = null
-            wasmFiles = UserDspNative.listAllUserWasmFiles(ctx.filesDir)
+            triggerSafScan()
             loadWasmFile(bytes, saved.name, companion)
         }.onFailure { ex ->
             val msg = ex.message ?: "Import failed"
@@ -1543,20 +1542,72 @@ fun UserDspAndAiPanel(
                 }
             }
 
-            if (dspSt.loadedName.isNotEmpty() && (dspSt.hasMidi || dspSt.midiRx > 0)) {
+            if (dspSt.loadedName.isNotEmpty() && (dspSt.hasMidi || dspSt.midiRx > 0 || dspSt.trapped)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     BasicText(
-                        if (dspSt.hasMidi) "MIDI/MPE IN: ACTIVE" else "MIDI IN",
+                        "VOICES ${dspSt.activeVoices}/${dspSt.polyVoices} · ${if (dspSt.hasMidi) "MIDI/MPE ACTIVE" else "MIDI IN"}",
                         style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9f), color = cyan),
                     )
-                    BasicText(
-                        "MIDI RX: ${dspSt.midiRx} · PEAK ${dspSt.maxUs}us",
-                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = Palette.sheetMuted2),
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicText(
+                            "RX ${dspSt.midiRx} · PEAK ${dspSt.maxUs}us",
+                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = Palette.sheetMuted2),
+                        )
+                        if (dspSt.trapped && lastWasmBytes != null) {
+                            V100MiniBtn("RESET TRAP", "userdsp-reset-trap") {
+                                loadWasmFile(lastWasmBytes!!, lastWasmName.ifBlank { "user.wasm" }, lastSidecarJson)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // SAF Library Toolbar (MOUNT SAF / RESCAN / Filter)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                V100MiniBtn(
+                    if (dspSt.safFolderLabel.isNotBlank()) "SAF: ${dspSt.safFolderLabel.take(12)}" else "MOUNT SAF",
+                    "userdsp-mount-saf",
+                ) {
+                    safTreeLauncher.launch(null)
+                }
+                V100MiniBtn(if (safScanning) "SCAN…" else "RESCAN SAF", "userdsp-rescan-saf") {
+                    triggerSafScan()
+                }
+                val filters = listOf("ALL", "CUR", "SAF", "LOC")
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    filters.forEachIndexed { idx, flbl ->
+                        val fSel = sourceFilter == idx
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (fSel) cyan.copy(alpha = 0.22f) else Palette.sheetRaised)
+                                .border(1.dp, if (fSel) cyan else Palette.sheetBorder, RoundedCornerShape(6.dp))
+                                .clickable(remember { MutableInteractionSource() }, null) { sourceFilter = idx }
+                                .testTag("userdsp-filter-$idx"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BasicText(
+                                flbl,
+                                style = TextStyle(
+                                    fontFamily = RfmFonts.hardware,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = dsp(8.5f),
+                                    color = if (fSel) cyan else Palette.sheetMuted2,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1680,7 +1731,7 @@ fun UserDspAndAiPanel(
                                 }.onFailure { ex ->
                                     if (entry.fileName == "demo_sine.wasm") {
                                         val f = UserDspNative.ensureDemoWasm(ctx.filesDir)
-                                        wasmFiles = UserDspNative.listAllUserWasmFiles(ctx.filesDir)
+                                        triggerSafScan()
                                         loadWasmFile(f.readBytes(), f.name, preferredMode = 0)
                                     } else {
                                         ui.v100UserDsp = dspSt.copy(error = ex.message ?: "Missing asset ${entry.fileName}")
@@ -1705,27 +1756,48 @@ fun UserDspAndAiPanel(
                 }
             }
 
-            if (wasmFiles.isNotEmpty()) {
+            val filteredEntries = scanEntries.filter { entry ->
+                when (sourceFilter) {
+                    1 -> false
+                    2 -> entry.source == UserDspSafScanner.WasmSource.SAF
+                    3 -> entry.source == UserDspSafScanner.WasmSource.LOCAL || entry.source == UserDspSafScanner.WasmSource.SHARED_FS
+                    else -> true
+                }
+            }
+            if (filteredEntries.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    for (wf in wasmFiles) {
-                        val active = dspSt.loadedName == wf.name
+                    for (entry in filteredEntries) {
+                        val active = dspSt.loadedName == entry.fileName
+                        val midiMark = if (entry.hasMidi) " · MIDI" else ""
                         Box(
                             Modifier
-                                .height(26.dp)
+                                .height(28.dp)
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(if (active) cyan.copy(alpha = 0.22f) else Palette.sheetRaised)
                                 .border(1.dp, if (active) cyan else Palette.sheetBorder, RoundedCornerShape(7.dp))
                                 .clickable(remember { MutableInteractionSource() }, null) {
-                                    val sidecar = UserDspNative.readSidecarJson(wf)
-                                    loadWasmFile(wf.readBytes(), wf.name, sidecar)
+                                    scope.launch {
+                                        val pair = withContext(Dispatchers.IO) {
+                                            UserDspSafScanner.readWasmAndSidecar(ctx, entry)
+                                        }
+                                        if (pair != null) {
+                                            loadWasmFile(pair.first, entry.fileName, pair.second)
+                                        } else {
+                                            ui.v100UserDsp = dspSt.copy(error = "Cannot open ${entry.fileName}")
+                                        }
+                                    }
                                 }
                                 .padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            BasicText(wf.name, style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = if (active) cyan else Palette.sheetText))
+                            BasicText(
+                                "${entry.source.badge}: ${entry.displayName} [${entry.abiTag}$midiMark]",
+                                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9f), color = if (active) cyan else Palette.sheetText),
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
@@ -1823,18 +1895,22 @@ fun UserDspAndAiPanel(
             }
 
             val polyIdx = when (dspSt.polyVoices) {
+                16 -> 4
+                8 -> 3
                 4 -> 2
                 2 -> 1
                 else -> 0
             }
             V100SegmentedRow(
                 title = "Polyphony",
-                options = listOf("1V", "2V", "4V"),
+                options = listOf("1V", "2V", "4V", "8V", "16V"),
                 selected = polyIdx,
                 tagPrefix = "userdsp-poly",
                 accent = cyan,
             ) { idx ->
                 val voices = when (idx) {
+                    4 -> 16
+                    3 -> 8
                     2 -> 4
                     1 -> 2
                     else -> 1
@@ -1843,9 +1919,32 @@ fun UserDspAndAiPanel(
                 feed.userDspSetMidiConfig(dspSt.channelMode, voices, dspSt.dryWet / 127f)
             }
 
+            val mpeBendIdx = when (dspSt.mpeBendRange) {
+                2 -> 0
+                12 -> 1
+                24 -> 2
+                else -> 3
+            }
+            V100SegmentedRow(
+                title = "MPE Bend",
+                options = listOf("±2", "±12", "±24", "±48"),
+                selected = mpeBendIdx,
+                tagPrefix = "userdsp-mpe-bend",
+                accent = cyan,
+            ) { idx ->
+                val semis = when (idx) {
+                    0 -> 2
+                    1 -> 12
+                    2 -> 24
+                    else -> 48
+                }
+                ui.v100UserDsp = dspSt.copy(mpeBendRange = semis)
+                feed.userDspSetMpeBendRange(semis)
+            }
+
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 BasicText("Bypass User DSP", style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12.5f), color = Palette.sheetText))
-                Switch(
+                DeckToggleSwitch(
                     checked = dspSt.bypass,
                     onCheckedChange = { b ->
                         ui.v100UserDsp = dspSt.copy(bypass = b)
@@ -1853,7 +1952,8 @@ fun UserDspAndAiPanel(
                         feed.sysexToFirmware(WorkstationSysEx.userDspSetBypass(trk, b, dspSt.mode))
                     },
                     modifier = Modifier.testTag("userdsp-bypass"),
-                    colors = SwitchDefaults.colors(checkedTrackColor = Palette.orange, checkedThumbColor = Color.White),
+                    accent = Palette.orange,
+                    contentDesc = "Bypass User DSP",
                 )
             }
 
@@ -1863,17 +1963,79 @@ fun UserDspAndAiPanel(
             }
 
             val visibleParams = dspSt.paramCountVisible.coerceIn(4, 8)
+            val quickCcCycle = listOf(-1, 74, 71, 1, 11)
             for (pIdx in 0 until visibleParams) {
                 val valNow = dspSt.params.getOrElse(pIdx) { 64 }
                 val pLabel = dspSt.paramNames.getOrElse(pIdx) { "Param P${pIdx + 1}" }
-                V100SliderRow(pLabel, valNow, 0f..127f, "$valNow", cyan, "userdsp-p-$pIdx") { next ->
-                    if (feed.learnActive) {
-                        feed.learn.pick(WorkstationMidiTargets.userDspTargetId(pIdx))
-                    } else {
-                        val nextList = dspSt.params.toMutableList().apply { set(pIdx, next) }
-                        ui.v100UserDsp = dspSt.copy(params = nextList)
-                        feed.userDspSetParam(pIdx, next / 127f)
-                        feed.sysexToFirmware(WorkstationSysEx.userDspSetParam(trk, pIdx, next, dspSt.mode))
+                val targetId = WorkstationMidiTargets.userDspTargetId(pIdx)
+                val directCc = dspSt.paramCcs.getOrElse(pIdx) { -1 }
+                val learnedCc = feed.learn.boundCcFor(targetId)
+                val learningThis = feed.learnActive && feed.learn.selected == targetId
+                val ccBadgeText = when {
+                    directCc in 0..127 -> "CC $directCc"
+                    learnedCc != null -> "CC $learnedCc"
+                    targetId in feed.learn.bound -> "MIDI"
+                    else -> "CC —"
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        V100SliderRow(pLabel, valNow, 0f..127f, "$valNow", cyan, "userdsp-p-$pIdx") { next ->
+                            if (feed.learnActive) {
+                                feed.learn.pick(targetId)
+                            } else {
+                                val nextList = dspSt.params.toMutableList().apply { set(pIdx, next) }
+                                ui.v100UserDsp = dspSt.copy(params = nextList)
+                                feed.userDspSetParam(pIdx, next / 127f)
+                                feed.sysexToFirmware(WorkstationSysEx.userDspSetParam(trk, pIdx, next, dspSt.mode))
+                            }
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (directCc >= 0 || learnedCc != null) cyan.copy(alpha = 0.16f) else Palette.sheetRaised)
+                            .border(1.dp, if (directCc >= 0 || learnedCc != null) cyan.copy(alpha = 0.55f) else Palette.sheetBorder, RoundedCornerShape(6.dp))
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                val curPos = quickCcCycle.indexOf(directCc)
+                                val nextCc = if (curPos >= 0) quickCcCycle[(curPos + 1) % quickCcCycle.size] else -1
+                                val nextCcs = dspSt.paramCcs.toMutableList().apply { set(pIdx, nextCc) }
+                                ui.v100UserDsp = dspSt.copy(paramCcs = nextCcs)
+                                feed.userDspSetParamCc(pIdx, nextCc)
+                            }
+                            .padding(horizontal = 6.dp)
+                            .testTag("userdsp-cc-p-$pIdx"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            ccBadgeText,
+                            style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = if (directCc >= 0) cyan else Palette.sheetMuted2),
+                            maxLines = 1,
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (learningThis) Color(0xFFF5A623).copy(alpha = 0.25f) else Palette.sheetRaised)
+                            .border(1.dp, if (learningThis) Color(0xFFF5A623) else Palette.sheetBorder, RoundedCornerShape(6.dp))
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                feed.learn.startAndPick(targetId)
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                            .padding(horizontal = 6.dp)
+                            .testTag("userdsp-learn-p-$pIdx"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            if (learningThis) "WAIT" else "LRN",
+                            style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = if (learningThis) Color(0xFFF5A623) else Palette.sheetText),
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -2940,10 +3102,16 @@ fun MixerBusPanel(
                         )
                     }
 
-                    Slider(
-                        value = level.toFloat(),
-                        onValueChange = { raw ->
-                            val nextVal = raw.roundToInt().coerceIn(0, 127)
+                    Box(Modifier.weight(1f)) {
+                        DeckSliderRow(
+                            title = "",
+                            value = level.coerceIn(0, 127),
+                            range = 0f..127f,
+                            display = "$level",
+                            accent = if (isMuted || isOff) Palette.sheetMuted else accent,
+                            tag = "mixer-t${t + 1}-vol",
+                            defaultValue = 100,
+                        ) { nextVal ->
                             if (nextVal != level) {
                                 val updatedLevels = List(8) { idx ->
                                     if (idx == t) nextVal else mix.levels.getOrElse(idx) { 100 }
@@ -2952,22 +3120,8 @@ fun MixerBusPanel(
                                 ui.mixerState = next
                                 pushTrackMix(t, next)
                             }
-                        },
-                        valueRange = 0f..127f,
-                        modifier = Modifier.weight(1f).testTag("mixer-t${t + 1}-vol"),
-                        colors = SliderDefaults.colors(
-                            thumbColor = if (isMuted || isOff) Palette.sheetMuted else accent,
-                            activeTrackColor = if (isMuted || isOff) Palette.sheetMuted else accent,
-                            inactiveTrackColor = Palette.sheetRaised,
-                        ),
-                    )
-
-                    BasicText(
-                        level.toString(),
-                        Modifier.width(28.dp),
-                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-                        maxLines = 1,
-                    )
+                        }
+                    }
                 }
             }
         }
@@ -2997,14 +3151,15 @@ fun MixerBusPanel(
                     V100MiniBtn("PANIC", "mixer-gm-panic") {
                         feed.sysexToFirmware(WorkstationSysEx.midiGmAllNotesOff())
                     }
-                    Switch(
+                    DeckToggleSwitch(
                         checked = gm.enabled,
                         onCheckedChange = { en ->
                             ui.gmBusState = gm.copy(enabled = en)
                             feed.sysexToFirmware(WorkstationSysEx.midiGmSetBus(en, gm.masterVol))
                         },
                         modifier = Modifier.testTag("mixer-gm-enable"),
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = cyan),
+                        accent = cyan,
+                        contentDesc = "Enable GM Bus",
                     )
                 }
             }
@@ -3086,26 +3241,23 @@ fun MixerBusPanel(
                     ui.gmBusState = gm.copy(soloMask = nextSolo)
                     feed.sysexToFirmware(WorkstationSysEx.midiGmSetMuteSolo(gm.muteMask, nextSolo))
                 }
-                Slider(
-                    value = selVol.toFloat(),
-                    onValueChange = { raw ->
-                        val nextVal = raw.roundToInt().coerceIn(0, 127)
+                Box(Modifier.weight(1f)) {
+                    DeckSliderRow(
+                        title = "",
+                        value = selVol.coerceIn(0, 127),
+                        range = 0f..127f,
+                        display = "$selVol",
+                        accent = cyan,
+                        tag = "mixer-gm-ch-vol",
+                        defaultValue = 100,
+                    ) { nextVal ->
                         if (nextVal != selVol) {
                             val updated = gm.channelVols.toMutableList().apply { this[selCh] = nextVal }
                             ui.gmBusState = gm.copy(channelVols = updated)
                             feed.sysexToFirmware(WorkstationSysEx.midiGmSetChannel(ch = selCh, mode = 0, vol = nextVal))
                         }
-                    },
-                    valueRange = 0f..127f,
-                    modifier = Modifier.weight(1f).testTag("mixer-gm-ch-vol"),
-                    colors = SliderDefaults.colors(thumbColor = cyan, activeTrackColor = cyan, inactiveTrackColor = Palette.sheetRaised),
-                )
-                BasicText(
-                    selVol.toString(),
-                    Modifier.width(30.dp),
-                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-                    maxLines = 1,
-                )
+                    }
+                }
             }
         }
     }

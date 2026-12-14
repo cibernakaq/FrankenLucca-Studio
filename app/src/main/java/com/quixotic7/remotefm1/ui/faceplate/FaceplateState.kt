@@ -1060,10 +1060,14 @@ data class UserDspUiState(
         "Param P1", "Param P2", "Param P3", "Param P4",
         "Param P5", "Param P6", "Param P7", "Param P8",
     ),
+    val paramCcs: List<Int> = List(8) { -1 },
     val paramCountVisible: Int = 4,
     val lastUs: Int = 0,
     val maxUs: Int = 0,
     val midiRx: Int = 0,
+    val activeVoices: Int = 0,
+    val mpeBendRange: Int = 48,
+    val safFolderLabel: String = "",
     val trapped: Boolean = false,
 ) {
     companion object {

@@ -36,8 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.quixotic7.remotefm1.ui.faceplate.deck.DeckToggleSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -755,11 +754,12 @@ fun AudioToMidiPanel(
                             style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(10.5f), color = Palette.sheetMuted),
                         )
                     }
-                    Switch(
+                    DeckToggleSwitch(
                         checked = pitchBendEnabled,
                         onCheckedChange = { pitchBendEnabled = it },
                         modifier = Modifier.testTag("a2m-pitch-bend-toggle"),
-                        colors = SwitchDefaults.colors(checkedTrackColor = cyan, checkedThumbColor = Color(0xFF0A1014)),
+                        accent = cyan,
+                        contentDesc = "Pitch Bend ±2 st",
                     )
                 }
             }

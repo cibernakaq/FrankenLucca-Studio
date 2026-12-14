@@ -317,6 +317,10 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     fun userDspSetMode(mode: Int) = nativeUserDspSetMode(handle, mode)
     fun userDspSetMidiConfig(channelMode: Int, polyVoices: Int, dryWet: Float) =
         nativeUserDspSetMidiConfig(handle, channelMode, polyVoices, dryWet.coerceIn(0f, 1f))
+    fun userDspSetMpeBendRange(semis: Int) =
+        nativeUserDspSetMpeBendRange(handle, semis.coerceIn(2, 48))
+    fun userDspSetParamCc(idx: Int, cc: Int) =
+        nativeUserDspSetParamCc(handle, idx, cc)
     fun userDspPushMidi(status: Int, d1: Int, d2: Int) =
         nativeUserDspPushMidi(handle, status and 0xFF, d1 and 0x7F, d2 and 0x7F)
     fun userDspStatus(): JSONObject = JSONObject(nativeUserDspStatus(handle))
@@ -460,6 +464,8 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeUserDspSetBypass(h: Long, bypass: Boolean)
         @JvmStatic private external fun nativeUserDspSetMode(h: Long, mode: Int)
         @JvmStatic private external fun nativeUserDspSetMidiConfig(h: Long, channelMode: Int, polyVoices: Int, dryWet: Float)
+        @JvmStatic private external fun nativeUserDspSetMpeBendRange(h: Long, semis: Int)
+        @JvmStatic private external fun nativeUserDspSetParamCc(h: Long, idx: Int, cc: Int)
         @JvmStatic private external fun nativeUserDspPushMidi(h: Long, status: Int, d1: Int, d2: Int)
         @JvmStatic private external fun nativeUserDspStatus(h: Long): String
         @JvmStatic private external fun nativeNeuralSet(h: Long, model: Int, drive01: Float, bias01: Float)

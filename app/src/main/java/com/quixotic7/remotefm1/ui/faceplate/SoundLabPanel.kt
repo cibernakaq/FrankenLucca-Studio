@@ -39,10 +39,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.quixotic7.remotefm1.ui.faceplate.deck.DECK_CYAN
+import com.quixotic7.remotefm1.ui.faceplate.deck.DeckSliderRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -333,11 +331,6 @@ internal fun VoiceAndJunoPanel(
     state: V090WorkstationState,
 ) {
     val isVaProActive = (ui.liveEngineId ?: state.engineId) == 56
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = Palette.sheetAccent,
-        activeTrackColor = Palette.sheetAccent,
-        inactiveTrackColor = Palette.sheetRaised,
-    )
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (isVaProActive) {
@@ -458,11 +451,6 @@ internal fun VitalisWavetablePanel(
     var editorMode by remember { mutableStateOf(VitalisEditorMode.WAVE_LINES) }
     val slot = ui.vitalisEditSlot.coerceIn(0, 3)
     val frameIdx = ui.vitalisEditFrame.coerceIn(0, 7)
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = Palette.sheetAccent,
-        activeTrackColor = Palette.sheetAccent,
-        inactiveTrackColor = Palette.sheetRaised,
-    )
 
     Column(
         Modifier
@@ -544,33 +532,18 @@ internal fun VitalisWavetablePanel(
             commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_VITALIS_OSC_MOD, mode)
         }
 
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            BasicText(
-                "Osc Mod Amt",
-                Modifier.width(96.dp),
-                style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12f), color = Palette.sheetText),
-            )
-            Slider(
-                value = state.vitalisOscModAmt.toFloat(),
-                onValueChange = { raw ->
-                    val next = raw.roundToInt().coerceIn(0, 127)
-                    if (next != ui.v090State.vitalisOscModAmt) {
-                        commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_VITALIS_OSC_MOD_AMT, next)
-                    }
-                },
-                valueRange = 0f..127f,
-                modifier = Modifier.weight(1f).testTag("vitalis-osc-mod-amt"),
-                colors = sliderColors,
-            )
-            BasicText(
-                "${state.vitalisOscModAmt}",
-                Modifier.width(36.dp),
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(12f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-            )
+        DeckSliderRow(
+            title = "Osc Mod Amt",
+            value = state.vitalisOscModAmt.coerceIn(0, 127),
+            range = 0f..127f,
+            display = "${state.vitalisOscModAmt}",
+            accent = DECK_CYAN,
+            tag = "vitalis-osc-mod-amt",
+            defaultValue = 0,
+        ) { next ->
+            if (next != ui.v090State.vitalisOscModAmt) {
+                commitV090Config(ui, feed, WorkstationSysEx.V090_CFG_VITALIS_OSC_MOD_AMT, next)
+            }
         }
 
         // Sub-editor switcher: Wave Lines | Harmonics

@@ -54,6 +54,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -226,18 +228,20 @@ internal fun DeckSliderRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        BasicText(
-            title,
-            Modifier.width(78.dp),
-            style = TextStyle(
-                fontFamily = RfmFonts.hardware,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = dsp(10f),
-                color = Palette.sheetMuted2,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (title.isNotEmpty()) {
+            BasicText(
+                title,
+                Modifier.width(78.dp),
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = dsp(10f),
+                    color = Palette.sheetMuted2,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Canvas(
             Modifier
                 .weight(1f)
@@ -369,6 +373,72 @@ internal fun DeckSliderRow(
                     fontSize = dsp(9.5f),
                     color = accent,
                     textAlign = TextAlign.End,
+                ),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Anodized Obsidian hardware toggle rocker with top LED indicator & Switch semantics. */
+@Composable
+internal fun DeckToggleSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = DECK_CYAN,
+    labelOn: String = "ON",
+    labelOff: String = "OFF",
+    contentDesc: String = "Toggle",
+) {
+    val led = if (checked) accent else DECK_KEY_BORDER
+    Box(
+        modifier
+            .width(56.dp)
+            .height(26.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (checked) accent.copy(alpha = 0.16f) else DECK_OLED)
+            .border(1.dp, if (checked) accent.copy(alpha = 0.72f) else DECK_BORDER, RoundedCornerShape(6.dp))
+            .drawBehind {
+                val barW = size.width * 0.48f
+                drawLine(
+                    color = led,
+                    start = Offset(4f, 1.5f),
+                    end = Offset(4f + barW, 1.5f),
+                    strokeWidth = 2.2f,
+                    cap = StrokeCap.Round,
+                )
+            }
+            .semantics(mergeDescendants = true) {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+                contentDescription = contentDesc
+            }
+            .clickable(remember { MutableInteractionSource() }, null) {
+                onCheckedChange(!checked)
+            }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box(
+                Modifier
+                    .width(7.dp)
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (checked) accent else Color(0xFF28313F)),
+            )
+            BasicText(
+                if (checked) labelOn else labelOff,
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = dsp(9f),
+                    color = if (checked) accent else Palette.sheetMuted2,
                 ),
                 maxLines = 1,
             )

@@ -19,6 +19,8 @@ void rfme_user_dsp_set_param(rfme_t *e, int idx, float v01);
 void rfme_user_dsp_set_bypass(rfme_t *e, int bypass);
 void rfme_user_dsp_set_mode(rfme_t *e, int mode);
 void rfme_user_dsp_set_midi_config(rfme_t *e, int channel_mode, int poly_voices, float dry_wet);
+void rfme_user_dsp_set_mpe_bend_range(rfme_t *e, int semis);
+void rfme_user_dsp_set_param_cc(rfme_t *e, int idx, int cc);
 void rfme_user_dsp_push_midi(rfme_t *e, int status, int d1, int d2);
 int rfme_user_dsp_status(rfme_t *e, char *json_out, uint32_t cap);
 

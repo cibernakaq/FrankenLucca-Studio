@@ -25,8 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import com.quixotic7.remotefm1.ui.faceplate.deck.DeckSliderRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -786,49 +785,15 @@ private fun AiSeqSliderRow(
     tag: String,
     onChange: (Int) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        BasicText(
-            title,
-            Modifier.width(78.dp),
-            style = TextStyle(
-                fontFamily = RfmFonts.ui,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = dsp(12f),
-                color = Palette.sheetText,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { raw ->
-                val next = raw.roundToInt().coerceIn(range.start.roundToInt(), range.endInclusive.roundToInt())
-                if (next != value) onChange(next)
-            },
-            valueRange = range,
-            modifier = Modifier.weight(1f).testTag(tag),
-            colors = SliderDefaults.colors(
-                thumbColor = accent,
-                activeTrackColor = accent,
-                inactiveTrackColor = Palette.sheetRaised,
-            ),
-        )
-        BasicText(
-            display,
-            Modifier.width(46.dp),
-            style = TextStyle(
-                fontFamily = RfmFonts.mono,
-                fontSize = dsp(11.5f),
-                color = Palette.sheetMuted2,
-                textAlign = TextAlign.End,
-            ),
-            maxLines = 1,
-        )
-    }
+    DeckSliderRow(
+        title = title,
+        value = value.coerceIn(range.start.roundToInt(), range.endInclusive.roundToInt()),
+        range = range,
+        display = display,
+        accent = accent,
+        tag = tag,
+        onChange = onChange,
+    )
 }
 
 @Composable

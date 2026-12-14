@@ -2212,6 +2212,16 @@ void rfme_user_dsp_set_midi_config(rfme_t *e, int channel_mode, int poly_voices,
     e->userDsp.setDryWet(dry_wet);
 }
 
+void rfme_user_dsp_set_mpe_bend_range(rfme_t *e, int semis)
+{
+    if (e) e->userDsp.setMpeBendRange(semis);
+}
+
+void rfme_user_dsp_set_param_cc(rfme_t *e, int idx, int cc)
+{
+    if (e) e->userDsp.setParamCc(idx, cc);
+}
+
 void rfme_user_dsp_push_midi(rfme_t *e, int status, int d1, int d2)
 {
     if (e && e->userDsp.isLoaded()) {

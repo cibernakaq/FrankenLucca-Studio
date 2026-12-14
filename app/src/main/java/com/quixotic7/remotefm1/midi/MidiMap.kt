@@ -107,6 +107,9 @@ data class MidiTarget(
                 } +
                 (1..16).mapIndexed { idx, p ->
                     MidiTarget("PAD_$p", isNative = false, isExtendedButton = true, extIndex = idx)
+                } +
+                (1..8).mapIndexed { idx, u ->
+                    MidiTarget("UDSP$u", isNative = false, isExtendedEncoder = true, extIndex = idx)
                 }
 
         /** All native + extended workstation targets supported by Universal MIDI Learn */

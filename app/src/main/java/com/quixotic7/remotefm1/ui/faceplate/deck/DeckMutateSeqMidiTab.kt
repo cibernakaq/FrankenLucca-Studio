@@ -32,8 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -416,26 +414,19 @@ private fun LinearMidiPlayerCard(
 
         // Seek timeline slider
         val maxBar = (st.totalBars - 1).coerceAtLeast(1)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BasicText("Seek", Modifier.width(42.dp), style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11.5f), color = Palette.sheetText))
-            Slider(
-                value = st.curBar.coerceIn(0, maxBar).toFloat(),
-                onValueChange = { raw ->
-                    val b = raw.roundToInt().coerceIn(0, maxBar)
-                    if (b != st.curBar) {
-                        ui.linearMidi = st.copy(curBar = b)
-                        feed.sysexToFirmware(WorkstationSysEx.lmidSeekBar(b))
-                    }
-                },
-                valueRange = 0f..maxBar.toFloat(),
-                modifier = Modifier.weight(1f).testTag("lmid-seek"),
-                colors = SliderDefaults.colors(thumbColor = DECK_CYAN, activeTrackColor = DECK_CYAN, inactiveTrackColor = Palette.sheetRaised),
-            )
-            BasicText(
-                "B${st.curBar + 1}",
-                Modifier.width(38.dp),
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = Palette.sheetMuted2, textAlign = TextAlign.End),
-            )
+        DeckSliderRow(
+            title = "Seek",
+            value = st.curBar.coerceIn(0, maxBar),
+            range = 0f..maxBar.toFloat(),
+            display = "B${st.curBar + 1}",
+            accent = DECK_CYAN,
+            tag = "lmid-seek",
+            defaultValue = 0,
+        ) { b ->
+            if (b != st.curBar) {
+                ui.linearMidi = st.copy(curBar = b)
+                feed.sysexToFirmware(WorkstationSysEx.lmidSeekBar(b))
+            }
         }
 
         // Transport row: PLAY / PAUSE / STOP

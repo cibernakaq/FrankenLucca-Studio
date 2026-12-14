@@ -45,6 +45,20 @@ class LearnFeed {
 
     /** a control tapped while learning (its MidiTarget id) */
     fun pick(target: String) { mode?.pick(target) }
+    fun startAndPick(target: String) {
+        val m = mode ?: return
+        if (active && selected == target) {
+            m.stop()
+        } else {
+            if (!active) m.start(null)
+            m.pick(target)
+        }
+    }
+    fun boundCcFor(target: String): Int? {
+        val src = mode?.store?.map?.sourcesOf(target)?.firstOrNull()?.src ?: return null
+        val parsed = MidiSource.parse(src) ?: return null
+        return if (!parsed.note) parsed.number else null
+    }
     fun forget() { mode?.forget() }
     fun done() { mode?.stop() }
 }
