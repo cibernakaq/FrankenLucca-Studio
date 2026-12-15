@@ -124,7 +124,7 @@ private val BROWSER_SOURCES: List<Pair<SourceFilter, String>> = listOf(
     SourceFilter.ALL to "ALL",
     SourceFilter.FAVORITES to "FAVORITES ★",
     SourceFilter.META_PRESETS to "META (.F12)",
-    SourceFilter.FACTORY to "FACTORY (69)",
+    SourceFilter.FACTORY to "FACTORY",
     SourceFilter.SURGE_BASE to "SURGE XT BASE",
     SourceFilter.SURGE_FULL to "SURGE XT FULL",
     SourceFilter.SURGE_LOCAL to "MOUNTED (.FXP)",
@@ -337,7 +337,7 @@ fun PresetBrowserOverlay(
 
     fun togglePresetFavorite(preset: CatalogPreset) {
         val added = catalog.toggleFavorite(preset.id)
-        if (preset.source == PresetSource.FACTORY && preset.engineId in 0..79 && preset.factoryIndex >= 0) {
+        if (preset.source == PresetSource.FACTORY && preset.engineId in 0..127 && preset.factoryIndex >= 0) {
             feed.sysexToFirmware(WorkstationSysEx.favoriteSet(preset.engineId, preset.factoryIndex, added))
         } else {
             feed.sysexToFirmware(WorkstationSysEx.favoriteSetExternal(preset.name, added))
@@ -752,6 +752,7 @@ fun PresetBrowserOverlay(
                         SourceFilterColumn(
                             selectedSource = selectedSource,
                             counts = sourceCounts,
+                            engineCount = engineRoster.size,
                             accent = accent,
                             modifier = Modifier.width(164.dp).fillMaxHeight(),
                             onSelect = { selectedSource = it },
@@ -806,7 +807,7 @@ fun PresetBrowserOverlay(
                             .weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        CompactSourceStrip(selectedSource, sourceCounts, accent) { selectedSource = it }
+                        CompactSourceStrip(selectedSource, sourceCounts, engineRoster.size, accent) { selectedSource = it }
                         CompactCat2Strip(selectedCat2, cat2Counts, cyan) { selectedCat2 = it }
                         Row(
                             Modifier
@@ -859,7 +860,7 @@ fun PresetBrowserOverlay(
                             .weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        CompactSourceStrip(selectedSource, sourceCounts, accent) { selectedSource = it }
+                        CompactSourceStrip(selectedSource, sourceCounts, engineRoster.size, accent) { selectedSource = it }
                         CompactCat2Strip(selectedCat2, cat2Counts, cyan) { selectedCat2 = it }
                         CompactEngineStrip(
                             engines = engineRoster,
@@ -1425,6 +1426,7 @@ private fun PackProgressRow(
 private fun SourceFilterColumn(
     selectedSource: SourceFilter,
     counts: Map<SourceFilter, Int>,
+    engineCount: Int,
     accent: Color,
     modifier: Modifier = Modifier,
     onSelect: (SourceFilter) -> Unit,
@@ -1439,8 +1441,9 @@ private fun SourceFilterColumn(
             for ((sf, label) in BROWSER_SOURCES) {
                 val count = counts[sf] ?: 0
                 val active = selectedSource == sf
+                val rowLabel = if (sf == SourceFilter.FACTORY) "FACTORY ($engineCount)" else label
                 BrowserSidebarRow(
-                    label = label,
+                    label = rowLabel,
                     count = count,
                     active = active,
                     accent = accent,
@@ -1940,6 +1943,7 @@ private fun BrowserSidebarRow(
 private fun CompactSourceStrip(
     selectedSource: SourceFilter,
     counts: Map<SourceFilter, Int>,
+    engineCount: Int,
     accent: Color,
     onSelect: (SourceFilter) -> Unit,
 ) {
@@ -1950,7 +1954,8 @@ private fun CompactSourceStrip(
         for ((sf, label) in BROWSER_SOURCES) {
             val active = selectedSource == sf
             val count = counts[sf] ?: 0
-            CompactChip("$label ($count)", active, accent, "preset-source-${sf.name.lowercase()}") { onSelect(sf) }
+            val chipLabel = if (sf == SourceFilter.FACTORY) "FACTORY ($engineCount)" else label
+            CompactChip("$chipLabel ($count)", active, accent, "preset-source-${sf.name.lowercase()}") { onSelect(sf) }
         }
     }
 }

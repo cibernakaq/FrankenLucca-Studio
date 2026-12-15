@@ -233,9 +233,9 @@ class PresetCatalogTest {
         val surgeCount = catalog.loadSurgeCatalogJson(packAssetFile("surge_catalog.json").readText(Charsets.UTF_8))
 
         assertEquals(72, catalog.engines.value.size)
-        assertEquals(3063, factoryCount)
+        assertEquals(3197, factoryCount)
         assertEquals(641, surgeCount)
-        assertEquals(3063 + 641, catalog.presets.value.size)
+        assertEquals(3197 + 641, catalog.presets.value.size)
 
         // All 8 Workstation families are supported and Wave 7..8 #74..#87 map cleanly
         assertEquals(8, WorkstationEngineFamily.entries.size)
@@ -537,7 +537,7 @@ class PresetCatalogTest {
             assertTrue(firstSummary.syncedToRemoteFolder)
             assertTrue(firstSummary.coreRescanSent)
             assertEquals(1, remoteChangedCount)
-            assertEquals(3063 + 641, catalog.presets.value.size)
+            assertEquals(3197 + 641, catalog.presets.value.size)
             assertEquals(221, catalog.wavetableResolver.size)
             assertTrue(File(internalDir, "presets/SX_BASSES.u2p").isFile)
             assertTrue(File(internalDir, "wavetables/Sawtooth_Window.wt").isFile)
