@@ -512,16 +512,8 @@ fun DualKeybedView(
                 ) { v, _ -> panOffset = v }
             }
         } else {
-            val baseNat = MidiNoteUtil.HW_BASE_NATURAL_INDEX
-            val shiftNat = natIdx - (baseNat + MidiNoteUtil.HW_NATURALS_COUNT / 2)
-            val targetOct = (shiftNat / 7f).roundToInt().coerceIn(-2, 2)
-            if (targetOct != compactOctShift) {
-                compactOctShift = targetOct
-            }
-            val shiftedBase = (baseNat + targetOct * 7)
-                .coerceIn(0, MidiNoteUtil.TOTAL_NATURALS_8OCT - MidiNoteUtil.HW_NATURALS_COUNT)
             if (curGeo.maxPanOffset > 0f) {
-                val relNat = natIdx - shiftedBase
+                val relNat = natIdx - MidiNoteUtil.HW_BASE_NATURAL_INDEX
                 val targetPan = KeybedGeometry.clamp(relNat - curGeo.visibleNaturals / 2f, 0f, curGeo.maxPanOffset)
                 val startPan = curGeo.effectivePanOffset
                 if (abs(targetPan - startPan) > 0.05f) {

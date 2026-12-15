@@ -212,6 +212,7 @@ struct rfme {
     uint8_t midiVel[FM1P_NKEY] = {};
     uint8_t keyCount[FM1P_NKEY] = {};
     int8_t noteKey[16][128];
+    int8_t midiNoteSent[16][128];
     uint32_t inRing[kInRing] = {};
     uint32_t inR = 0, inW = 0;
     std::atomic<int> keyChannel{RFME_KEYS_ANY}, transpose{0}, keyNotesToFw{0}, velCurve{0}, concertMode{0};
@@ -376,6 +377,7 @@ struct rfme {
     rfme()
     {
         std::memset(noteKey, -1, sizeof noteKey);
+        std::memset(midiNoteSent, -1, sizeof midiNoteSent);
         std::memset(ledCol, -1, sizeof ledCol);
         std::memset(ledLine, -1, sizeof ledLine);
     }
@@ -422,6 +424,7 @@ struct rfme {
     {
         midiKeys = appliedKeys = velDirty = 0;
         std::memset(noteKey, -1, sizeof noteKey);
+        std::memset(midiNoteSent, -1, sizeof midiNoteSent);
         std::memset(keyCount, 0, sizeof keyCount);
         inR = inW = 0;
     }
@@ -589,9 +592,11 @@ struct rfme {
             }
             const int kc = keyChannel.load(std::memory_order_relaxed);
             const bool keysHere = kc == RFME_KEYS_ANY || kc == ch + 1;
+            const bool layerHeld = (labels != 0u || matrixButtons != 0u);
+            const int tr = 12 * transpose.load(std::memory_order_relaxed);
             if (st == 0x90 && n >= 3 && vel > 0) {
-                const int key = (int)note - kNoteBase + 12 * transpose.load(std::memory_order_relaxed);
-                if (keysHere && key >= 0 && key < FM1P_NKEY) {
+                const int key = (int)note - kNoteBase + tr;
+                if (keysHere && layerHeld && key >= 0 && key < FM1P_NKEY) {
                     if (noteKey[ch][note] < 0) {
                         noteKey[ch][note] = (int8_t)key;
                         keyCount[key]++;
@@ -601,6 +606,15 @@ struct rfme {
                     midiKeys |= 1u << key;
                     keyNote = true;
                     midiNotes.fetch_add(1, std::memory_order_relaxed);
+                } else {
+                    const int tnote = keysHere ? std::clamp((int)note + tr, 0, 127) : (int)note;
+                    midiNoteSent[ch][note] = (int8_t)tnote;
+                    scaledMsg[0] = d[0];
+                    scaledMsg[1] = (uint8_t)tnote;
+                    scaledMsg[2] = vel;
+                    fwd = scaledMsg;
+                    if (keysHere)
+                        midiNotes.fetch_add(1, std::memory_order_relaxed);
                 }
             } else if ((st == 0x80 && n >= 2) || (st == 0x90 && n >= 3)) {
                 const int key = noteKey[ch][note];
@@ -609,6 +623,12 @@ struct rfme {
                     if (keyCount[key] && --keyCount[key] == 0)
                         midiKeys &= ~(1u << key);
                     keyNote = true;
+                } else if (midiNoteSent[ch][note] >= 0) {
+                    scaledMsg[0] = d[0];
+                    scaledMsg[1] = (uint8_t)midiNoteSent[ch][note];
+                    scaledMsg[2] = vel;
+                    fwd = scaledMsg;
+                    midiNoteSent[ch][note] = -1;
                 }
             } else if (st == 0xB0 && n >= 3 && (d[1] == 123 || d[1] == 120)) {   // all notes off, all sound off
                 for (int k = 0; k < 128; k++) {
@@ -618,6 +638,7 @@ struct rfme {
                         if (keyCount[key] && --keyCount[key] == 0)
                             midiKeys &= ~(1u << key);
                     }
+                    midiNoteSent[ch][k] = -1;
                 }
             }
             pushKeys();
