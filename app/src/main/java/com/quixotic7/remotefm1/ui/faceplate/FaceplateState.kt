@@ -678,6 +678,13 @@ sealed class WorkstationSysExReply {
         val totalTicks: Long,
     ) : WorkstationSysExReply()
 
+    /** `ED_CRV op 93` (`0x5D`): `#62 FAUNA v2` Bio-Lab deep bioacoustic configuration reply. */
+    data class FaunaV2State(
+        val sub: Int,
+        val ok: Boolean,
+        val state: FaunaV2UiState,
+    ) : WorkstationSysExReply()
+
     /** `ED_CRV op 92 sub 1` (`0x5C 0x01`): Linear MIDI transport ack. */
     data class LinearMidiTransportAck(
         val ok: Boolean,
@@ -864,6 +871,41 @@ data class SmartMutateUiState(
     val origValid: Boolean = false,
     val mutateCount: Int = 0,
 )
+
+/** Live `#62 FAUNA v2` Bio-Lab sculpting configuration (`ED_CRV op 93`). */
+data class FaunaV2UiState(
+    val trk: Int = 0,
+    val active: Boolean = false,
+    val speciesB: Int = 0,       // 0..36
+    val hybridMorph: Int = 0,    // 0..127
+    val subharm: Int = 12,       // 0..127
+    val chaos: Int = 16,         // 0..127
+    val breathFire: Int = 24,    // 0..127
+    val clickRattle: Int = 20,   // 0..127
+    val phraseShape: Int = 64,   // 0..127
+    val tractSize: Int = 64,     // 0..127
+    val formantQ: Int = 64,      // 0..127
+    val stereoW: Int = 36,       // 0..127
+    val synced: Boolean = false,
+) {
+    fun withKey(key: Int, value: Int): FaunaV2UiState {
+        val v = value.coerceIn(0, 127)
+        return when (key) {
+            0 -> copy(active = v != 0)
+            1 -> copy(speciesB = value.coerceIn(0, 36), active = true)
+            2 -> copy(hybridMorph = v, active = true)
+            3 -> copy(subharm = v, active = true)
+            4 -> copy(chaos = v, active = true)
+            5 -> copy(breathFire = v, active = true)
+            6 -> copy(clickRattle = v, active = true)
+            7 -> copy(phraseShape = v, active = true)
+            8 -> copy(tractSize = v, active = true)
+            9 -> copy(formantQ = v, active = true)
+            10 -> copy(stereoW = v, active = true)
+            else -> this
+        }
+    }
+}
 
 /** Live Linear MIDI source routing entry (`ED_CRV op 92 sub 4/5`). */
 data class LinearMidiSourceUiState(
@@ -1189,6 +1231,8 @@ object WorkstationSysEx {
     const val CMD_SMART_MUTATE: Byte = 91.toByte()
     /** ED_CRV op 92 (`0x5C`): Linear MIDI Track Player (`sub 0..8`). */
     const val CMD_LINEAR_MIDI: Byte = 92.toByte()
+    /** ED_CRV op 93 (`0x5D`): `#62 FAUNA v2` Bio-Lab deep bioacoustic state (`sub 0..2`). */
+    const val CMD_FAUNA_V2: Byte = 93.toByte()
     /** ED_CRV op 86 (`0x56`): persistent Favorites query/set/toggle across all NENGINES + external hashes. */
     const val CMD_FAV_SYNC: Byte = 0x56
     /** ED_CRV op 87 (`0x57`): multiplexer (ns=2 GEN LAB, ns=4 track config & per-track enable/disable). */
@@ -2422,6 +2466,31 @@ object WorkstationSysEx {
     /** Op 91 (`0x5B`, sub=0): Query Smart `MUTATE` configuration & history for [trk]. */
     fun smartMutateGet(trk: Int): ByteArray = cmdFrame(CMD_SMART_MUTATE, 0, trk.coerceIn(0, 7))
 
+    /** Op 93 (`0x5D`, sub=0): Query `#62 FAUNA v2` Bio-Lab configuration for [trk] (`0..7`). */
+    fun faunaV2Get(trk: Int): ByteArray = cmdFrame(CMD_FAUNA_V2, 0, trk.coerceIn(0, 7))
+
+    /** Op 93 (`0x5D`, sub=1): Set single `#62 FAUNA v2` key (`0..10`) to [value] (`0..127`). */
+    fun faunaV2SetKey(trk: Int, key: Int, value: Int): ByteArray =
+        cmdFrame(CMD_FAUNA_V2, 1, trk.coerceIn(0, 7), key.coerceIn(0, 10), value.coerceIn(0, 127))
+
+    /** Op 93 (`0x5D`, sub=2): Push complete `#62 FAUNA v2` Bio-Lab state for [trk]. */
+    fun faunaV2SetAll(trk: Int, state: FaunaV2UiState): ByteArray = cmdFrame(
+        CMD_FAUNA_V2,
+        2,
+        trk.coerceIn(0, 7),
+        if (state.active) 1 else 0,
+        state.speciesB.coerceIn(0, 36),
+        state.hybridMorph.coerceIn(0, 127),
+        state.subharm.coerceIn(0, 127),
+        state.chaos.coerceIn(0, 127),
+        state.breathFire.coerceIn(0, 127),
+        state.clickRattle.coerceIn(0, 127),
+        state.phraseShape.coerceIn(0, 127),
+        state.tractSize.coerceIn(0, 127),
+        state.formantQ.coerceIn(0, 127),
+        state.stereoW.coerceIn(0, 127),
+    )
+
     /** Op 91 (`0x5B`, sub=1): Configure Smart `MUTATE` bitmask (`0..255`), intensity (`5..100%`), guardrails (`0..7`). */
     fun smartMutateSet(trk: Int, groupMask: Int, intensityPct: Int, guardFlags: Int): ByteArray {
         val m = groupMask and 0xFF
@@ -2468,6 +2537,21 @@ object WorkstationSysEx {
 
     /** Op 91 (`0x5B`, sub=5): Revert [trk] back to pre-mutation original sound. */
     fun smartMutateRevert(trk: Int): ByteArray = cmdFrame(CMD_SMART_MUTATE, 5, trk.coerceIn(0, 7))
+
+    /** Op 91 (`0x5B`, sub=6): Prototype Genopatch Evolver — target(0..4), atonality(0..100%), branch(0..7). */
+    fun smartMutateGenopatch(
+        trk: Int,
+        targetMode: Int,
+        atonalityPct: Int,
+        branchIdx: Int,
+    ): ByteArray = cmdFrame(
+        CMD_SMART_MUTATE,
+        6,
+        trk.coerceIn(0, 7),
+        targetMode.coerceIn(0, 4),
+        atonalityPct.coerceIn(0, 100),
+        branchIdx.coerceIn(0, 7),
+    )
 
     /** Op 92 (`0x5C`, sub=0): Query Linear MIDI Track Player transport & bar/tick status. */
     fun lmidGetStatus(): ByteArray = cmdFrame(CMD_LINEAR_MIDI, 0)
@@ -3504,6 +3588,51 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 undoValid = (msg[15].toInt() and 0x7F) != 0,
             )
         }
+        WorkstationSysEx.CMD_FAUNA_V2 -> {
+            val sub = msg[6].toInt() and 0x7F
+            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+            when (sub) {
+                0 -> {
+                    if (msg.size < 20) return null
+                    WorkstationSysExReply.FaunaV2State(
+                        sub = sub,
+                        ok = true,
+                        state = FaunaV2UiState(
+                            trk = trk,
+                            active = (msg[8].toInt() and 0x7F) != 0,
+                            speciesB = (msg[9].toInt() and 0x7F).coerceIn(0, 36),
+                            hybridMorph = (msg[10].toInt() and 0x7F).coerceIn(0, 127),
+                            subharm = (msg[11].toInt() and 0x7F).coerceIn(0, 127),
+                            chaos = (msg[12].toInt() and 0x7F).coerceIn(0, 127),
+                            breathFire = (msg[13].toInt() and 0x7F).coerceIn(0, 127),
+                            clickRattle = (msg[14].toInt() and 0x7F).coerceIn(0, 127),
+                            phraseShape = (msg[15].toInt() and 0x7F).coerceIn(0, 127),
+                            tractSize = (msg[16].toInt() and 0x7F).coerceIn(0, 127),
+                            formantQ = (msg[17].toInt() and 0x7F).coerceIn(0, 127),
+                            stereoW = (msg[18].toInt() and 0x7F).coerceIn(0, 127),
+                            synced = true,
+                        ),
+                    )
+                }
+                1 -> {
+                    if (msg.size < 12) return null
+                    WorkstationSysExReply.FaunaV2State(
+                        sub = sub,
+                        ok = (msg[10].toInt() and 0x7F) == 0,
+                        state = FaunaV2UiState(trk = trk),
+                    )
+                }
+                2 -> {
+                    if (msg.size < 10) return null
+                    WorkstationSysExReply.FaunaV2State(
+                        sub = sub,
+                        ok = (msg[8].toInt() and 0x7F) == 0,
+                        state = FaunaV2UiState(trk = trk),
+                    )
+                }
+                else -> null
+            }
+        }
         else -> null
     }
 }
@@ -3665,10 +3794,12 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
         listOf(
             FrankenLuccaEngine(58, "FRODHES", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(7, "TONEWHEEL", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(85, "TAPE-TRON", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(51, "PHYS 2", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(72, "WIND-BOW", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(74, "BRASS-LIP", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(82, "PLATE-2D", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(86, "COLLIDE-NL", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(37, "RINGS", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(36, "ELEM", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(38, "BRAIDS", "Physical Modeling, Winds & Keys"),
@@ -3720,6 +3851,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(80, "BYTEBEAT", "Spectral & Experimental"),
             FrankenLuccaEngine(81, "PHASE-VOC", "Spectral & Experimental"),
             FrankenLuccaEngine(83, "WAVELET", "Spectral & Experimental"),
+            FrankenLuccaEngine(87, "SWARM-3D", "Spectral & Experimental"),
         ),
     ),
 )
@@ -3919,6 +4051,7 @@ class FaceplateUi {
     var presetFxMode by mutableIntStateOf(0) // 0=AUTHENTIC, 1=FULL, 2=DRY
     var voxpro2State by mutableStateOf(VoxPro2UiState())
     var hyper8V2State by mutableStateOf(Hyper8V2UiState())
+    var faunaV2State by mutableStateOf(FaunaV2UiState())
     var smartMutate by mutableStateOf(SmartMutateUiState())
     var mutateConfigOpen by mutableStateOf(false)
     var linearMidi by mutableStateOf(LinearMidiUiState())
@@ -4339,6 +4472,11 @@ class FaceplateUi {
                     voxpro2State = reply.state
                 }
             }
+            is WorkstationSysExReply.FaunaV2State -> {
+                if (reply.ok && reply.sub == 0) {
+                    faunaV2State = reply.state
+                }
+            }
             is WorkstationSysExReply.Hyper8V2State -> {
                 when (reply.sub) {
                     0 -> reply.summary?.let { sum ->
@@ -4588,6 +4726,7 @@ class FaceplateUi {
         presetFxMode = 0
         voxpro2State = VoxPro2UiState()
         hyper8V2State = Hyper8V2UiState()
+        faunaV2State = FaunaV2UiState()
         smartMutate = SmartMutateUiState()
         mutateConfigOpen = false
         linearMidi = LinearMidiUiState()
@@ -4662,7 +4801,7 @@ class FaceplateUi {
     fun verifyEngineRosterCount(nengines: Int) {
         if (nengines <= 0) return
         firmwareEngineCount = nengines
-        val knownMaxId = FRANKENLUCCA_ENGINES.maxOfOrNull { it.id } ?: 84
+        val knownMaxId = FRANKENLUCCA_ENGINES.maxOfOrNull { it.id } ?: 87
         val expectedNengines = knownMaxId + 1
         engineRosterMismatch = nengines != expectedNengines
         dynamicEngines.clear()

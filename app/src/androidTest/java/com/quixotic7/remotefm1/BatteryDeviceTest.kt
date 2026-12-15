@@ -59,8 +59,9 @@ class BatteryDeviceTest {
             val a = (rule.activity as MainActivity).appUi
             rule.runOnUiThread { a.openSheet(SheetPageId.SETTINGS) }
             rule.mainClock.advanceTimeBy(800)
-            for (t in listOf("bg-always", "bg-withFM1", "bg-never", "toggle-idlestop"))
+            for (t in listOf("bg-always", "bg-never", "toggle-idlestop"))
                 assertTrue(t, rule.onAllNodesWithTag(t).fetchSemanticsNodes().isNotEmpty())
+            assertTrue("bg-withFM1 hidden", rule.onAllNodesWithTag("bg-withFM1").fetchSemanticsNodes().isEmpty())
             rule.runOnUiThread { a.closeSheet() }
 
             rule.runOnUiThread { m.battery.use(BackgroundPolicy(BackgroundMode.NEVER, idleStop = true)) }

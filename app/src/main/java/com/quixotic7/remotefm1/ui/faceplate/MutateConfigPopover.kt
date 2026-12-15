@@ -23,13 +23,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -64,6 +69,21 @@ private val SMART_MUTATE_GUARDRAILS = listOf(
     "KEEP PLAYABLE",
     "LOCK PITCH",
     "LOCK FX",
+)
+
+private val GENOPATCH_TARGETS = listOf(
+    "LIVE/SC",
+    "ABYSSAL",
+    "VISCOUS",
+    "GLASS",
+    "GROWL",
+)
+
+private val GENOPATCH_BRANCHES = listOf(
+    "BRANCH A",
+    "BRANCH B",
+    "BRANCH C",
+    "BREED",
 )
 
 /** Triggers Smart Mutate (`op 91 sub 2`) on the active track and requests telemetry refresh. */
@@ -128,6 +148,7 @@ fun MutateConfigPopover(
                             awaitFirstDown(requireUnconsumed = false).consume()
                         }
                     }
+                    .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -202,6 +223,8 @@ fun SmartMutateControlsBody(
     val undoTag = if (isPopover) "mutate-cfg-undo" else "$tagPrefix-undo"
     val abTag = if (isPopover) "mutate-cfg-ab" else "$tagPrefix-ab"
     val revertTag = if (isPopover) "mutate-cfg-revert" else "$tagPrefix-revert"
+    var targetMode by remember { mutableIntStateOf(0) }
+    var atonalityPct by remember { mutableIntStateOf(62) }
 
     fun pushCfg(next: SmartMutateUiState) {
         ui.smartMutate = next
@@ -342,6 +365,74 @@ fun SmartMutateControlsBody(
                 feed.sysexToFirmware(WorkstationSysEx.smartMutateRevert(trk))
                 feed.requestTelemRefresh(immediate = true)
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+        }
+
+        Spacer(Modifier.height(2.dp))
+
+        BasicText(
+            "GENOPATCH EVOLVER (PROTOTYPE)",
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(10f),
+                letterSpacing = dsp(0.7f),
+                color = cyan,
+            ),
+        )
+
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            GENOPATCH_TARGETS.forEachIndexed { idx, label ->
+                val on = targetMode == idx
+                com.quixotic7.remotefm1.ui.faceplate.deck.DeckMiniBtn(
+                    label = label,
+                    tag = "$tagPrefix-geno-tgt-$idx",
+                    active = on,
+                    accent = cyan,
+                    modifier = Modifier.semantics { selected = on; role = Role.Tab },
+                ) {
+                    targetMode = idx
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+            }
+        }
+
+        com.quixotic7.remotefm1.ui.faceplate.deck.DeckSliderRow(
+            title = "Atonality",
+            value = atonalityPct.coerceIn(0, 100),
+            range = 0f..100f,
+            display = "${atonalityPct}%",
+            accent = cyan,
+            tag = "$tagPrefix-geno-aton",
+            defaultValue = 62,
+        ) { nextPct ->
+            atonalityPct = nextPct.coerceIn(0, 100)
+        }
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            GENOPATCH_BRANCHES.forEachIndexed { idx, label ->
+                com.quixotic7.remotefm1.ui.faceplate.deck.DeckMiniBtn(
+                    label = label,
+                    tag = "$tagPrefix-geno-br-$idx",
+                    active = idx == 3,
+                    accent = if (idx == 3) accent else cyan,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { contentDescription = label; role = Role.Button },
+                ) {
+                    feed.sysexToFirmware(
+                        WorkstationSysEx.smartMutateGenopatch(trk, targetMode, atonalityPct, idx),
+                    )
+                    feed.requestTelemRefresh(immediate = true)
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
             }
         }
     }

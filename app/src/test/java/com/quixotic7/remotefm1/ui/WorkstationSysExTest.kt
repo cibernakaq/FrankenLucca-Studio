@@ -168,11 +168,11 @@ class WorkstationSysExTest {
     @Test
     fun frankenLucca69ConsolidatedEnginesIn8FamiliesCompleteAndUnique() {
         assertEquals(8, FRANKENLUCCA_ENGINE_FAMILIES.size)
-        assertEquals(69, FRANKENLUCCA_ENGINES.size)
+        assertEquals(72, FRANKENLUCCA_ENGINES.size)
         val ids = FRANKENLUCCA_ENGINES.map { it.id }.toSet()
-        assertEquals(69, ids.size)
+        assertEquals(72, ids.size)
         val retiredIds = setOf(1, 2, 5, 6, 8, 9, 11, 14, 20, 24, 25, 28, 30, 33, 43, 49)
-        val expected = ((0..84).toSet() - retiredIds)
+        val expected = ((0..87).toSet() - retiredIds)
         assertEquals(expected, ids)
         assertNull(frankenLuccaEngineById(1))
         assertEquals("ANALOG", frankenLuccaEngineById(0)?.name)
@@ -208,11 +208,17 @@ class WorkstationSysExTest {
         assertEquals("Modular, AI & User WASM", frankenLuccaEngineById(84)?.family)
         assertEquals("WAVELET", frankenLuccaEngineById(83)?.name)
         assertEquals("Spectral & Experimental", frankenLuccaEngineById(83)?.family)
+        assertEquals("TAPE-TRON", frankenLuccaEngineById(85)?.name)
+        assertEquals("Physical Modeling, Winds & Keys", frankenLuccaEngineById(85)?.family)
+        assertEquals("COLLIDE-NL", frankenLuccaEngineById(86)?.name)
+        assertEquals("Physical Modeling, Winds & Keys", frankenLuccaEngineById(86)?.family)
+        assertEquals("SWARM-3D", frankenLuccaEngineById(87)?.name)
+        assertEquals("Spectral & Experimental", frankenLuccaEngineById(87)?.family)
 
-        // Stepping from first flagship engine (SURGE=53) advances to VITALIS=61, wrapping cleanly at WAVELET=83
+        // Stepping from first flagship engine (SURGE=53) advances to VITALIS=61, wrapping cleanly at SWARM-3D=87
         assertEquals(61, stepFrankenLuccaEngineId(53, 1))
-        assertEquals(83, stepFrankenLuccaEngineId(53, -1))
-        assertEquals(53, stepFrankenLuccaEngineId(83, 1))
+        assertEquals(87, stepFrankenLuccaEngineId(53, -1))
+        assertEquals(53, stepFrankenLuccaEngineId(87, 1))
         // Retired aliases step smoothly from consolidated parent
         assertEquals(32, com.quixotic7.remotefm1.ui.faceplate.resolveFrankenLuccaEngineAlias(24))
         assertEquals(48, stepFrankenLuccaEngineId(24, 1))
@@ -325,9 +331,9 @@ class WorkstationSysExTest {
     }
 
     @Test
-    fun buildConfigMatchesHostV511VersionMetadata() {
-        assertEquals(40, BuildConfig.VERSION_CODE)
-        assertEquals("5.1.1", BuildConfig.VERSION_NAME)
+    fun buildConfigMatchesHostV520VersionMetadata() {
+        assertEquals(41, BuildConfig.VERSION_CODE)
+        assertEquals("5.2.0", BuildConfig.VERSION_NAME)
     }
 
     @Test
@@ -546,5 +552,19 @@ class WorkstationSysExTest {
         gmReply[81] = 0xF7.toByte()
         val parsedGm = parseWorkstationSysExReply(gmReply) as WorkstationSysExReply.MidiFileGmConfigAck
         assertEquals(listOf(6, 7, 8, 9, 5), parsedGm.channelModes.take(5))
+    }
+
+    @Test
+    fun op91Sub6GenopatchEvolverFramingAndClampingStay7BitSafe() {
+        val frame = WorkstationSysEx.smartMutateGenopatch(trk = 2, targetMode = 3, atonalityPct = 65, branchIdx = 4)
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_SMART_MUTATE, 6, 2, 3, 65, 4, 0xF7.toByte()),
+            frame,
+        )
+        val clamped = WorkstationSysEx.smartMutateGenopatch(trk = 99, targetMode = 12, atonalityPct = 200, branchIdx = 99)
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_SMART_MUTATE, 6, 7, 4, 100, 7, 0xF7.toByte()),
+            clamped,
+        )
     }
 }

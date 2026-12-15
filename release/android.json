@@ -1,6 +1,6 @@
 {
   "about": "The newest FrankenLucca Studio Android release. The app reads this at launch (firmware/UpdateNotice.kt) and tells testers on an older build. Set build to the new APK's versionCode when a release is out.",
-  "build": 40,
-  "version": "5.1.1",
+  "build": 41,
+  "version": "5.2.0",
   "url": "https://github.com/cibernakaq/FrankenLucca-Studio/releases/latest"
 }

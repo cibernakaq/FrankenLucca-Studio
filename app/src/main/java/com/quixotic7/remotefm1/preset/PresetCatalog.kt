@@ -27,7 +27,7 @@ import java.util.zip.CRC32
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Eight Flagship-First Workstation Engine Families grouping all 69 consolidated FrankenLucca Unleashed engines. */
+/** Eight Flagship-First Workstation Engine Families grouping all 72 consolidated FrankenLucca Unleashed engines. */
 enum class WorkstationEngineFamily(val label: String) {
     WAVETABLE_HYBRID_ENSEMBLE("Flagship Hybrid & Wavetable"),
     VIRTUAL_ANALOG_CLASSICS("Virtual Analog & Classics"),
@@ -60,11 +60,11 @@ enum class WorkstationEngineFamily(val label: String) {
             53, 61, 29, 55, 57, 70, 17, 22, 15, 21, 68 -> WAVETABLE_HYBRID_ENSEMBLE
             32, 48, 26, 18, 56, 41, 42, 59, 44, 45, 0, 16, 23, 3 -> VIRTUAL_ANALOG_CLASSICS
             46, 12, 1, 31, 27, 77, 71, 69 -> FM_PHASE_CHAOS
-            58, 7, 51, 72, 74, 82, 37, 36, 38, 66, 65 -> PHYSICAL_KEYS_ORGANS
+            58, 7, 85, 51, 72, 74, 82, 86, 37, 36, 38, 66, 65 -> PHYSICAL_KEYS_ORGANS
             50, 39, 4, 13, 60, 52, 54, 79, 19, 47 -> GRANULAR_SAMPLER_VOCODER
             62, 73, 64, 34, 40, 10 -> BIO_ORGANIC_PERCUSSION
             35, 67, 84, 63 -> MODULAR_AI_WASM
-            75, 76, 78, 80, 81, 83 -> SPECTRAL_EXPERIMENTAL
+            75, 76, 78, 80, 81, 83, 87 -> SPECTRAL_EXPERIMENTAL
             else -> WAVETABLE_HYBRID_ENSEMBLE
         }
     }

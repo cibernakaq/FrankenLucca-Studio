@@ -73,6 +73,18 @@ object KeybedZoomPrefs {
     }
 }
 
+/** Expressive Y-slide & touch pressure aftertouch preference persisted under "rfm1.keybedAftertouch". */
+object KeybedAftertouchPrefs {
+    const val KEY = "rfm1.keybedAftertouch"
+
+    fun read(prefs: SharedPreferences?): Boolean =
+        prefs?.getBoolean(KEY, true) ?: true
+
+    fun write(prefs: SharedPreferences?, enabled: Boolean) {
+        prefs?.edit()?.putBoolean(KEY, enabled)?.apply()
+    }
+}
+
 /** Pure-Kotlin color palette for rendering physical-inspired synthesizer keys. */
 data class KeybedPalette(
     val wellBg: Rgb,

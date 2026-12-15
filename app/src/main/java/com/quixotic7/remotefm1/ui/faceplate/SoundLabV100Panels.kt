@@ -1703,9 +1703,9 @@ fun UserDspAndAiPanel(
                 }
             }
 
-            // 12 Procedural FX & Synths + Demo Sine curated chip strip
+            // 12 Procedural FX & Synths + Demo Sine + 8 Faust WASM curated chip strip
             BasicText(
-                "PROCEDURAL FX & SYNTHS (12 + DEMO)",
+                "PROCEDURAL FX, SYNTHS (12 + DEMO) & FAUST WASM (8)",
                 style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = Palette.sheetMuted2),
             )
             FlowRow(

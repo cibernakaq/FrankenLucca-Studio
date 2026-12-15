@@ -576,10 +576,10 @@ fun PresetBrowserOverlay(
 
             Column(
                 Modifier
-                    .widthIn(max = 1140.dp)
+                    .widthIn(max = 1240.dp)
                     .fillMaxWidth()
-                    .heightIn(max = minOf(maxHeight, 780.dp))
-                    .fillMaxHeight(0.95f)
+                    .heightIn(max = minOf(maxHeight, 840.dp))
+                    .fillMaxHeight(0.96f)
                     .clip(RoundedCornerShape(18.dp))
                     .background(Palette.sheetBackground)
                     .border(1.dp, Palette.sheetBorder, RoundedCornerShape(18.dp))
@@ -921,7 +921,7 @@ private fun BrowserTopBar(
                 style = TextStyle(
                     fontFamily = RfmFonts.hardware,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(if (compact) 12f else 13.5f),
+                    fontSize = dsp(if (compact) 15.5f else 18f),
                     letterSpacing = dsp(0.7f),
                     color = Palette.sheetText,
                 ),
@@ -946,7 +946,7 @@ private fun BrowserTopBar(
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (active) accent else Color.Transparent)
                             .clickable(remember { MutableInteractionSource() }, null) { onSelectTrack(t) }
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
                             .testTag("preset-browser-trk-${t + 1}"),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -955,7 +955,7 @@ private fun BrowserTopBar(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(9.5f),
+                                fontSize = dsp(12f),
                                 color = if (active) Palette.sheetBackground else Palette.sheetMuted2,
                             ),
                             maxLines = 1,
@@ -969,7 +969,7 @@ private fun BrowserTopBar(
                     .clip(RoundedCornerShape(50))
                     .background(Color.White.copy(alpha = 0.12f))
                     .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
                     .testTag("preset-browser-close")
                     .semantics { contentDescription = "Close preset browser"; role = Role.Button },
                 contentAlignment = Alignment.Center,
@@ -979,7 +979,7 @@ private fun BrowserTopBar(
                     style = TextStyle(
                         fontFamily = RfmFonts.hardware,
                         fontWeight = FontWeight.Bold,
-                        fontSize = dsp(10.5f),
+                        fontSize = dsp(13f),
                         color = Palette.sheetText,
                     ),
                     maxLines = 1,
@@ -1003,7 +1003,7 @@ private fun BrowserTopBar(
                     if (query.isEmpty()) {
                         BasicText(
                             if (compact) "Search or AUTH= CAT= ENG= TAG=" else "Search presets or AUTH= CAT= ENG= TAG= WT=",
-                            style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11.5f), color = Palette.sheetMuted),
+                            style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(15f), color = Palette.sheetMuted),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1013,7 +1013,7 @@ private fun BrowserTopBar(
                         onValueChange = onQueryChange,
                         singleLine = true,
                         cursorBrush = SolidColor(cyan),
-                        textStyle = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(12f), color = Palette.sheetText),
+                        textStyle = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(15f), color = Palette.sheetText),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = {}),
                         modifier = Modifier.fillMaxWidth().testTag("preset-browser-search"),
@@ -1022,7 +1022,7 @@ private fun BrowserTopBar(
                 if (query.isNotEmpty()) {
                     Box(
                         Modifier
-                            .size(22.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
                             .background(Palette.sheetRaised)
                             .clickable(remember { MutableInteractionSource() }, null) { onQueryChange("") }
@@ -1031,7 +1031,7 @@ private fun BrowserTopBar(
                     ) {
                         BasicText(
                             "X",
-                            style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Palette.sheetText),
+                            style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(12f), color = Palette.sheetText),
                             maxLines = 1,
                         )
                     }
@@ -1206,7 +1206,7 @@ private fun ActionPillButton(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(9.8f),
+                fontSize = dsp(12f),
                 color = if (enabled) fg else fg.copy(alpha = 0.45f),
             ),
             maxLines = 1,
@@ -1557,7 +1557,7 @@ private fun EngineFamilyColumn(
                         .clickable(remember { MutableInteractionSource() }, null) {
                             onSelectFamily(fam)
                         }
-                        .padding(horizontal = 7.dp, vertical = 6.dp)
+                        .padding(horizontal = 7.dp, vertical = 7.dp)
                         .testTag("preset-family-${fam.name.lowercase()}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1569,7 +1569,7 @@ private fun EngineFamilyColumn(
                             .padding(end = 2.dp),
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
-                            fontSize = dsp(10f),
+                            fontSize = dsp(13f),
                             color = if (famActive) Palette.sheetBackground else Palette.sheetMuted2,
                         ),
                     )
@@ -1579,7 +1579,7 @@ private fun EngineFamilyColumn(
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9f),
+                            fontSize = dsp(12.5f),
                             color = if (famActive) Palette.sheetBackground else Palette.sheetText,
                         ),
                         maxLines = 1,
@@ -1589,7 +1589,7 @@ private fun EngineFamilyColumn(
                         "$famCount",
                         style = TextStyle(
                             fontFamily = RfmFonts.mono,
-                            fontSize = dsp(9.5f),
+                            fontSize = dsp(12f),
                             color = if (famActive) Palette.sheetBackground else Palette.sheetMuted2,
                         ),
                         maxLines = 1,
@@ -1615,7 +1615,7 @@ private fun EngineFamilyColumn(
                                     .clickable(remember { MutableInteractionSource() }, null) {
                                         onSelectEngine(eng.id)
                                     }
-                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                                    .padding(horizontal = 7.dp, vertical = 7.dp)
                                     .testTag("preset-engine-${eng.id}"),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1625,7 +1625,7 @@ private fun EngineFamilyColumn(
                                     Modifier.weight(1f),
                                     style = TextStyle(
                                         fontFamily = RfmFonts.hardware,
-                                        fontSize = dsp(9.2f),
+                                        fontSize = dsp(12.5f),
                                         color = if (engActive) accent else Palette.sheetText,
                                     ),
                                     maxLines = 1,
@@ -1635,7 +1635,7 @@ private fun EngineFamilyColumn(
                                     "$cnt",
                                     style = TextStyle(
                                         fontFamily = RfmFonts.mono,
-                                        fontSize = dsp(9f),
+                                        fontSize = dsp(12f),
                                         color = if (engActive) accent else Palette.sheetMuted2,
                                     ),
                                     maxLines = 1,
@@ -1675,7 +1675,7 @@ private fun PatchListColumn(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 BasicText(
                     "No patches match the active filters.",
-                    style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(12.5f), color = Palette.sheetMuted2, textAlign = TextAlign.Center),
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(15f), color = Palette.sheetMuted2, textAlign = TextAlign.Center),
                 )
             }
         } else {
@@ -1736,7 +1736,7 @@ private fun PatchRowCard(
                     style = TextStyle(
                         fontFamily = RfmFonts.ui,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = dsp(13f),
+                        fontSize = dsp(16.5f),
                         color = if (selected) accent else Palette.sheetText,
                     ),
                     maxLines = 1,
@@ -1745,7 +1745,7 @@ private fun PatchRowCard(
                 if (preset.author.isNotBlank()) {
                     BasicText(
                         preset.author,
-                        style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(10.5f), color = Palette.sheetMuted2),
+                        style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(13f), color = Palette.sheetMuted2),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1810,7 +1810,7 @@ private fun PatchRowCard(
 
         Box(
             Modifier
-                .size(34.dp)
+                .size(40.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (isFavorite) Color(0xFFF5B731).copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.22f))
                 .border(
@@ -1830,7 +1830,7 @@ private fun PatchRowCard(
                 if (isFavorite) "★" else "☆",
                 style = TextStyle(
                     fontFamily = RfmFonts.ui,
-                    fontSize = dsp(15f),
+                    fontSize = dsp(19f),
                     color = if (isFavorite) Color(0xFFF5B731) else Palette.sheetMuted2,
                 ),
             )
@@ -1844,11 +1844,11 @@ private fun SmallMetaPill(text: String, bg: Color, fg: Color) {
         Modifier
             .clip(RoundedCornerShape(5.dp))
             .background(bg)
-            .padding(horizontal = 5.dp, vertical = 2.dp),
+            .padding(horizontal = 6.dp, vertical = 3.dp),
     ) {
         BasicText(
             text,
-            style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = fg),
+            style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = fg),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1874,7 +1874,7 @@ private fun BrowserColumnShell(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(9.5f),
+                fontSize = dsp(12f),
                 letterSpacing = dsp(0.7f),
                 color = Palette.sheetMuted2,
             ),
@@ -1902,7 +1902,7 @@ private fun BrowserSidebarRow(
             .background(if (active) accent else Palette.sheetRaised.copy(alpha = 0.65f))
             .border(1.dp, if (active) accent else Palette.sheetBorder, RoundedCornerShape(7.dp))
             .clickable(remember { MutableInteractionSource() }, null) { onClick() }
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag(tag)
             .semantics {
                 this.selected = active
@@ -1917,7 +1917,7 @@ private fun BrowserSidebarRow(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(9.3f),
+                fontSize = dsp(13f),
                 color = if (active) Palette.sheetBackground else Palette.sheetText,
             ),
             maxLines = 1,
@@ -1928,7 +1928,7 @@ private fun BrowserSidebarRow(
             "$count",
             style = TextStyle(
                 fontFamily = RfmFonts.mono,
-                fontSize = dsp(9.5f),
+                fontSize = dsp(12.5f),
                 color = if (active) Palette.sheetBackground else Palette.sheetMuted2,
             ),
             maxLines = 1,
@@ -2026,7 +2026,7 @@ private fun CompactChip(
 ) {
     Box(
         Modifier
-            .height(28.dp)
+            .height(34.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (active) accent else Palette.sheetSurface)
             .border(1.dp, if (active) accent else Palette.sheetBorder, RoundedCornerShape(8.dp))
@@ -2040,7 +2040,7 @@ private fun CompactChip(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(9.5f),
+                fontSize = dsp(12f),
                 color = if (active) Palette.sheetBackground else Palette.sheetText,
             ),
             maxLines = 1,

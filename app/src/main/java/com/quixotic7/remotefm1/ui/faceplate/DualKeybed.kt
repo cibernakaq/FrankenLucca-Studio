@@ -3,6 +3,7 @@
 // Workstation keybed: Compact Test strip (default for external controller use) & Dual-Row 8-Octave (C0..C8) zoomable keyboard.
 package com.quixotic7.remotefm1.ui.faceplate
 
+import android.content.Context
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -456,12 +458,19 @@ fun DualKeybedView(
     ui: FaceplateUi? = LocalFaceplateUi.current,
 ) {
     val ch = activePart.coerceIn(0, 7)
+    val ctx = LocalContext.current
+    val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     var compactOctShift by remember { mutableIntStateOf(0) }
     var holdEnabled by remember { mutableStateOf(false) }
+    var aftertouchEnabled by remember(prefs) { mutableStateOf(KeybedAftertouchPrefs.read(prefs)) }
+    val curAftertouchEnabled by rememberUpdatedState(aftertouchEnabled)
     var panOffset by remember(mode, visibleNaturalsPerRow) { mutableFloatStateOf(-1f) }
     val latchedMidi = remember { mutableStateMapOf<Int, Boolean>() }
     val touchedMidiCounts = remember { mutableStateMapOf<Int, Int>() }
     val pointerKeys = remember { HashMap<PointerId, Pair<Int, Int>>() } // pointerId -> (midiNote, hwKeyIndex)
+    val pointerDownY = remember { HashMap<PointerId, Float>() }
+    val activeAftertouch = remember { mutableStateMapOf<Int, Int>() }
+    var lastChanPressureSent by remember { mutableIntStateOf(-1) }
 
     val g = remember(w, h, mode, visibleNaturalsPerRow, compactOctShift, panOffset, stepNumbers) {
         DualKeybedGeometry(
@@ -538,7 +547,26 @@ fun DualKeybedView(
         }
     }
 
+    fun emitAftertouch(midi: Int, level7: Int) {
+        val clamped = level7.coerceIn(0, 127)
+        val prev = activeAftertouch[midi] ?: 0
+        if (clamped == prev) return
+        if (clamped == 0) activeAftertouch.remove(midi) else activeAftertouch[midi] = clamped
+        val chan = ch and 0x0F
+        feed.midiToFirmware(
+            byteArrayOf((0xA0 or chan).toByte(), (midi and 0x7F).toByte(), clamped.toByte())
+        )
+        val chMax = activeAftertouch.values.maxOrNull() ?: 0
+        if (chMax != lastChanPressureSent) {
+            lastChanPressureSent = chMax
+            feed.midiToFirmware(byteArrayOf((0xD0 or chan).toByte(), chMax.toByte()))
+        }
+    }
+
     fun sendNoteOff(midi: Int, hwIdx: Int) {
+        if (activeAftertouch.containsKey(midi)) {
+            emitAftertouch(midi, 0)
+        }
         val prev = touchedMidiCounts[midi] ?: 0
         if (prev <= 1) {
             touchedMidiCounts.remove(midi)
@@ -557,6 +585,7 @@ fun DualKeybedView(
             sendNoteOff(pair.first, pair.second)
         }
         pointerKeys.clear()
+        pointerDownY.clear()
         for (midi in latchedMidi.keys.toList()) {
             val hwIdx = if (midi in MidiNoteUtil.HW_MIN_MIDI..MidiNoteUtil.HW_MAX_MIDI) midi - MidiNoteUtil.HW_MIN_MIDI else -1
             sendNoteOff(midi, hwIdx)
@@ -567,6 +596,10 @@ fun DualKeybedView(
             touchedMidiCounts[midi] = 1
             sendNoteOff(midi, hwIdx)
         }
+        for (midi in activeAftertouch.keys.toList()) {
+            emitAftertouch(midi, 0)
+        }
+        lastChanPressureSent = -1
     }
 
     DisposableEffect(mode, compactOctShift, ch) {
@@ -677,6 +710,24 @@ fun DualKeybedView(
                         )
                     }
 
+                    // Pass 3: Subtle Polyphonic Aftertouch visual top glow bar per modulated key
+                    if (activeAftertouch.isNotEmpty()) {
+                        for (k in rowKeys) {
+                            val atVal = activeAftertouch[k.midiNote] ?: 0
+                            if (atVal <= 0) continue
+                            val atNorm = (atVal / 127f).coerceIn(0f, 1f)
+                            val inset = if (k.natural) 2f * d else 1.5f * d
+                            val barW = max(2f * d, k.rect.w * d - 2f * inset)
+                            val barH = max(2.2f * d, min(5.5f * d, k.rect.h * d * 0.08f))
+                            drawRoundRect(
+                                color = kp.activeGlow.color.copy(alpha = 0.35f + 0.60f * atNorm),
+                                topLeft = Offset(k.rect.x * d + inset, (k.rect.y + rowInfo.railHeight + 1.5f) * d),
+                                size = Size(barW * (0.25f + 0.75f * atNorm), barH),
+                                cornerRadius = CornerRadius(1.2f * d),
+                            )
+                        }
+                    }
+
                     // Upper keybed rail / felt strip accent along the top edge (keys hinge underneath)
                     val railPx = rowInfo.railHeight * d
                     drawRect(
@@ -710,6 +761,17 @@ fun DualKeybedView(
             }
         }
 
+        fun toggleAftertouch() {
+            val next = !aftertouchEnabled
+            aftertouchEnabled = next
+            KeybedAftertouchPrefs.write(prefs, next)
+            if (!next) {
+                for (midi in activeAftertouch.keys.toList()) {
+                    emitAftertouch(midi, 0)
+                }
+            }
+        }
+
         // Top header bar (Compact audition bar OR Dual-Row 8-Octave range/pan + zoom bar)
         if (mode == HostKeybedMode.COMPACT_TEST) {
             CompactHeaderBar(
@@ -717,6 +779,8 @@ fun DualKeybedView(
                 theme = theme,
                 holdEnabled = holdEnabled,
                 onToggleHold = ::toggleHold,
+                aftertouchEnabled = aftertouchEnabled,
+                onToggleAftertouch = ::toggleAftertouch,
                 onPanStep = { delta ->
                     if (g.maxPanOffset > 0f) {
                         val cur = g.effectivePanOffset
@@ -731,6 +795,8 @@ fun DualKeybedView(
                 visibleNaturalsPerRow = visibleNaturalsPerRow,
                 holdEnabled = holdEnabled,
                 onToggleHold = ::toggleHold,
+                aftertouchEnabled = aftertouchEnabled,
+                onToggleAftertouch = ::toggleAftertouch,
                 onPanOffset = { panOffset = it },
                 onStepPan = { octDelta ->
                     val cur = g.effectivePanOffset
@@ -740,7 +806,7 @@ fun DualKeybedView(
             )
         }
 
-        // Multi-touch glissando key surface
+        // Multi-touch glissando & expressive Y-slide/pressure Aftertouch key surface
         Box(
             Modifier
                 .place(g.touchStage)
@@ -751,6 +817,7 @@ fun DualKeybedView(
                             val ev = awaitPointerEvent()
                             val gg = curGeo
                             val isHold = curHold
+                            val isAt = curAftertouchEnabled
                             for (c in ev.changes) {
                                 val px = c.position.x / density + gg.touchStage.x
                                 val py = c.position.y / density + gg.touchStage.y
@@ -770,6 +837,7 @@ fun DualKeybedView(
                                     } else {
                                         val vel = if (feed.expressiveVelocity) gg.velocityFor(key, py) else 0
                                         pointerKeys[id] = key.midiNote to key.hwKeyIndex
+                                        pointerDownY[id] = py
                                         sendNoteOn(key.midiNote, key.hwKeyIndex, vel)
                                     }
                                     c.consume()
@@ -784,16 +852,28 @@ fun DualKeybedView(
                                         if (old.first != key.midiNote) {
                                             val vel = if (feed.expressiveVelocity) gg.velocityFor(key, py) else 0
                                             pointerKeys[id] = key.midiNote to key.hwKeyIndex
+                                            pointerDownY[id] = py
                                             sendNoteOn(key.midiNote, key.hwKeyIndex, vel)
                                             sendNoteOff(old.first, old.second)
+                                        } else if (isAt) {
+                                            val downY = pointerDownY[id] ?: py
+                                            val slideNorm = ((abs(py - downY) - 10f) / max(18f, key.rect.h * 0.55f)).coerceIn(0f, 1f)
+                                            val pressNorm = ((c.pressure - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                            val at7 = (max(slideNorm, pressNorm) * 127f).roundToInt().coerceIn(0, 127)
+                                            val curAt = activeAftertouch[key.midiNote] ?: 0
+                                            if (abs(at7 - curAt) >= 2 || (at7 == 0 && curAt != 0) || (at7 == 127 && curAt != 127)) {
+                                                emitAftertouch(key.midiNote, at7)
+                                            }
                                         }
                                     } else if (!feed.learnActive) {
                                         val vel = if (feed.expressiveVelocity) gg.velocityFor(key, py) else 0
                                         pointerKeys[id] = key.midiNote to key.hwKeyIndex
+                                        pointerDownY[id] = py
                                         sendNoteOn(key.midiNote, key.hwKeyIndex, vel)
                                     }
                                     c.consume()
                                 } else if (!c.pressed && c.previousPressed) {
+                                    pointerDownY.remove(id)
                                     pointerKeys.remove(id)?.let { (midi, hwIdx) ->
                                         sendNoteOff(midi, hwIdx)
                                     }
@@ -813,6 +893,8 @@ private fun CompactHeaderBar(
     theme: Theme,
     holdEnabled: Boolean,
     onToggleHold: () -> Unit,
+    aftertouchEnabled: Boolean,
+    onToggleAftertouch: () -> Unit,
     onPanStep: (Int) -> Unit,
 ) {
     val hr = g.headerRect
@@ -853,6 +935,14 @@ private fun CompactHeaderBar(
         Spacer(Modifier.weight(1f))
 
         MiniStripButton(
+            text = if (aftertouchEnabled) "AT ●" else "AT",
+            theme = theme,
+            fontSize = f,
+            active = aftertouchEnabled,
+            tag = "keybed-at-toggle",
+        ) { onToggleAftertouch() }
+
+        MiniStripButton(
             text = if (holdEnabled) "HOLD ●" else "HOLD",
             theme = theme,
             fontSize = f,
@@ -869,6 +959,8 @@ private fun DualRangeZoomBar(
     visibleNaturalsPerRow: Int,
     holdEnabled: Boolean,
     onToggleHold: () -> Unit,
+    aftertouchEnabled: Boolean,
+    onToggleAftertouch: () -> Unit,
     onPanOffset: (Float) -> Unit,
     onStepPan: (Int) -> Unit,
     onZoomChange: ((Int) -> Unit)?,
@@ -978,6 +1070,14 @@ private fun DualRangeZoomBar(
             enabled = g.effectivePanOffset < g.maxPanOffset - 0.01f,
             tag = "dual-range-next",
         ) { onStepPan(1) }
+
+        MiniStripButton(
+            text = if (aftertouchEnabled) "AT ●" else "AT",
+            theme = theme,
+            fontSize = f,
+            active = aftertouchEnabled,
+            tag = "keybed-at-toggle",
+        ) { onToggleAftertouch() }
 
         MiniStripButton(
             text = if (holdEnabled) "HOLD ●" else "HOLD",

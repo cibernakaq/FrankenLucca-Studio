@@ -521,3 +521,101 @@ internal fun Param8UniversalDeckCard(
         }
     }
 }
+
+private val FAUNA_V2_SPECIES = listOf(
+    "SONGBIRD", "CICADA", "CRICKET", "TREEFROG", "BULLFROG", "WOLF HWL", "GROWL", "CETACEAN",
+    "AYAYMAMA", "OWL HOOT", "BARN OWL", "LION ROAR", "BELLOW", "BOVINE MOO", "CANID BARK", "BEE BUZZ",
+    "MACAW", "HOWLER", "SIREN", "DOLPHIN", "WHALE", "PRIMATE", "WATERFOWL", "MYTH:DRGN",
+    "MYTH:KRKN", "MYTH:PHNX", "MYTH:BNSH", "MYTH:QZT", "ROOSTER", "DUCK", "GOOSE", "HEN",
+    "CHIMP", "GIBBON", "TITI MONO", "MYTH:GRIF", "MYTH:AMRU",
+)
+
+/** `#62 FAUNA v2` Bio-Lab Deep Bioacoustic & Mythic Hybrid Floating Drawer (`ED_CRV op 93`). */
+@Composable
+internal fun FaunaBioLabDeckCard(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+    accent: Color,
+) {
+    val haptic = LocalHapticFeedback.current
+    val pal = LocalDeckTheme.current
+    val trk = ui.activePart.coerceIn(0, 7)
+    val st = ui.faunaV2State
+
+    LaunchedEffect(trk) {
+        feed.sysexToFirmware(WorkstationSysEx.faunaV2Get(trk))
+    }
+
+    fun setKey(key: Int, value: Int) {
+        ui.faunaV2State = st.withKey(key, value)
+        feed.sysexToFirmware(WorkstationSysEx.faunaV2SetKey(trk, key, value))
+    }
+
+    DeckRackModule(
+        title = "#62 FAUNA v2 · BIO-LAB SCULPTOR",
+        accent = accent,
+        modifier = Modifier.testTag("fauna-biolab-card"),
+        headerTrailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                DeckMiniBtn(
+                    label = if (st.active) "BIO ON" else "BYPASS",
+                    tag = "fauna-active-toggle",
+                    active = st.active,
+                    accent = accent,
+                ) {
+                    setKey(0, if (st.active) 0 else 1)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                DeckMiniBtn("SYNC", "fauna-sync-btn", accent = accent) {
+                    feed.sysexToFirmware(WorkstationSysEx.faunaV2Get(trk))
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+            }
+        },
+    ) {
+        // Species B selector for dual-species bio-morphing
+        val spName = FAUNA_V2_SPECIES.getOrElse(st.speciesB) { "SP ${st.speciesB}" }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BasicText(
+                "SPECIES B (#${st.speciesB} $spName)",
+                Modifier.weight(1f),
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = dsp(10.5f),
+                    color = pal.textAccent(accent),
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            DeckMiniBtn("◀ SP-B", "fauna-spb-prev", accent = accent) {
+                val nextSp = if (st.speciesB <= 0) FAUNA_V2_SPECIES.lastIndex else st.speciesB - 1
+                setKey(1, nextSp)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }
+            DeckMiniBtn("SP-B ▶", "fauna-spb-next", accent = accent) {
+                val nextSp = (st.speciesB + 1) % FAUNA_V2_SPECIES.size
+                setKey(1, nextSp)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            DeckHardwareKnob("MORPH", st.hybridMorph, 0f..127f, "${st.hybridMorph * 100 / 127}%", accent, "fauna-morph", knobSize = 46.dp, modifier = Modifier.weight(1f)) { setKey(2, it) }
+            DeckHardwareKnob("SUBHARM", st.subharm, 0f..127f, "${st.subharm}", DECK_ACCENT_MOD, "fauna-subharm", knobSize = 46.dp, modifier = Modifier.weight(1f)) { setKey(3, it) }
+            DeckHardwareKnob("CHAOS", st.chaos, 0f..127f, "${st.chaos}", DECK_ACCENT_FX, "fauna-chaos", knobSize = 46.dp, modifier = Modifier.weight(1f)) { setKey(4, it) }
+            DeckHardwareKnob("BREATH", st.breathFire, 0f..127f, "${st.breathFire}", DECK_ACCENT_FLT, "fauna-breath", knobSize = 46.dp, modifier = Modifier.weight(1f)) { setKey(5, it) }
+            DeckHardwareKnob("CLICK", st.clickRattle, 0f..127f, "${st.clickRattle}", DECK_ACCENT_ENV, "fauna-click", knobSize = 46.dp, modifier = Modifier.weight(1f)) { setKey(6, it) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            DeckHardwareKnob("PHRASE", st.phraseShape, 0f..127f, "${st.phraseShape}", accent, "fauna-phrase", defaultValue = 64, knobSize = 46.dp, modifier = Modifier.weight(1f)) { setKey(7, it) }
+            DeckHardwareKnob("TRACT", st.tractSize, 0f..127f, "${st.tractSize}", DECK_ACCENT_FLT, "fauna-tract", defaultValue = 64, knobSize = 46.dp, modifier = Modifier.weight(1f)) { setKey(8, it) }
+            DeckHardwareKnob("FORM Q", st.formantQ, 0f..127f, "${st.formantQ}", DECK_ACCENT_FLT, "fauna-formq", defaultValue = 64, knobSize = 46.dp, modifier = Modifier.weight(1f)) { setKey(9, it) }
+            DeckHardwareKnob("STEREO", st.stereoW, 0f..127f, "${st.stereoW}", DECK_ACCENT_FX, "fauna-stereo", defaultValue = 36, knobSize = 46.dp, modifier = Modifier.weight(1f)) { setKey(10, it) }
+        }
+    }
+}

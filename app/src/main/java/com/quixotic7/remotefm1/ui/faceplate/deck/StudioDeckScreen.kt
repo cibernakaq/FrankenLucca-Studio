@@ -165,6 +165,7 @@ fun StudioDeckScreen(
         feed.sysexToFirmware(WorkstationSysEx.presetFxGet())
         feed.sysexToFirmware(WorkstationSysEx.smartMutateGet(trk))
         feed.sysexToFirmware(WorkstationSysEx.arpProGet(trk))
+        feed.sysexToFirmware(WorkstationSysEx.faunaV2Get(trk))
     }
 
     val trk = ui.activePart.coerceIn(0, 7)
@@ -210,6 +211,7 @@ fun StudioDeckScreen(
             55 -> StudioDeckFloatingDrawer.HYPER8
             57 -> StudioDeckFloatingDrawer.SEEDS
             61 -> StudioDeckFloatingDrawer.VITALIS
+            62 -> StudioDeckFloatingDrawer.FAUNA_BIOLAB
             53 -> StudioDeckFloatingDrawer.SURGE
             else -> StudioDeckFloatingDrawer.VOICE_JN80
         }
@@ -257,6 +259,7 @@ fun StudioDeckScreen(
             StudioDeckFloatingDrawer.SURGE -> SurgeXtScenePanel(ui = ui, feed = feed)
             StudioDeckFloatingDrawer.VOICE_JN80 -> VoiceAndJunoPanel(ui = ui, feed = feed, prefs = prefs, state = ui.v090State)
             StudioDeckFloatingDrawer.PARAM8 -> Param8UniversalDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
+            StudioDeckFloatingDrawer.FAUNA_BIOLAB -> FaunaBioLabDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
             StudioDeckFloatingDrawer.LINEAR_MIDI -> LinearMidiPlayerCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
             StudioDeckFloatingDrawer.SCENES -> SceneMatrixPanel(ui = ui, feed = feed)
             StudioDeckFloatingDrawer.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)

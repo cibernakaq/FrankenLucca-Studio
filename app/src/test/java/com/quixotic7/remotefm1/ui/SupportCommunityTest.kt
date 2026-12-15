@@ -144,7 +144,7 @@ class SupportCommunityTest {
 
     @Test
     fun engineTableHas69ConsolidatedEnginesAcross8Families() {
-        assertEquals(69, FRANKENLUCCA_ENGINES.size)
+        assertEquals(72, FRANKENLUCCA_ENGINES.size)
         assertEquals(8, FRANKENLUCCA_ENGINE_FAMILIES.size)
 
         val tzfmLpg = frankenLuccaEngineById(71)
@@ -186,5 +186,17 @@ class SupportCommunityTest {
         val wavelet = frankenLuccaEngineById(83)
         assertEquals("WAVELET", wavelet?.name)
         assertEquals("Spectral & Experimental", wavelet?.family)
+
+        val tapeTron = frankenLuccaEngineById(85)
+        assertEquals("TAPE-TRON", tapeTron?.name)
+        assertEquals("Physical Modeling, Winds & Keys", tapeTron?.family)
+
+        val collideNl = frankenLuccaEngineById(86)
+        assertEquals("COLLIDE-NL", collideNl?.name)
+        assertEquals("Physical Modeling, Winds & Keys", collideNl?.family)
+
+        val swarm3d = frankenLuccaEngineById(87)
+        assertEquals("SWARM-3D", swarm3d?.name)
+        assertEquals("Spectral & Experimental", swarm3d?.family)
     }
 }

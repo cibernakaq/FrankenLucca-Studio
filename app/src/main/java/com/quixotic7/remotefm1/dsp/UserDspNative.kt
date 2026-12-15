@@ -82,9 +82,20 @@ object UserDspNative {
         CuratedDspEntry("bubbling_stream.wasm", "Brook", "Nature"),
     )
 
+    val CURATED_FAUST_DSP: List<CuratedDspEntry> = listOf(
+        CuratedDspEntry("creaking_door_faust.wasm", "[FAUST] Door", "Faust"),
+        CuratedDspEntry("rooster_crow_faust.wasm", "[FAUST] Rooster", "Faust"),
+        CuratedDspEntry("thunder_storm_faust.wasm", "[FAUST] Thunder", "Faust"),
+        CuratedDspEntry("glass_chimes_faust.wasm", "[FAUST] Chimes", "Faust"),
+        CuratedDspEntry("bamboo_wind_faust.wasm", "[FAUST] Bamboo", "Faust"),
+        CuratedDspEntry("rain_tin_roof_faust.wasm", "[FAUST] TinRain", "Faust"),
+        CuratedDspEntry("wood_knock_faust.wasm", "[FAUST] Wood", "Faust"),
+        CuratedDspEntry("bubbling_brook_faust.wasm", "[FAUST] Brook", "Faust"),
+    )
+
     val CURATED_DSP_MODULES: List<CuratedDspEntry> = CURATED_PROCEDURAL_DSP + listOf(
         CuratedDspEntry("demo_sine.wasm", "Demo Sine", "Synth"),
-    )
+    ) + CURATED_FAUST_DSP
 
     data class AbiReport(
         val ok: Boolean,

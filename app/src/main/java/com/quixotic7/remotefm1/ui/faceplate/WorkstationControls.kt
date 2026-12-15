@@ -2764,16 +2764,16 @@ fun WorkstationEnginePickerOverlay(
         contentAlignment = Alignment.Center,
     ) {
         val compact = maxWidth < 520.dp
-        val cols = if (compact) 3 else 5
+        val cols = if (compact) 3 else if (maxWidth >= 820.dp) 5 else 4
         Column(
             Modifier
-                .widthIn(max = 780.dp)
-                .heightIn(max = minOf(maxHeight, 620.dp))
+                .widthIn(max = 960.dp)
+                .heightIn(max = minOf(maxHeight, 740.dp))
                 .clip(RoundedCornerShape(16.dp))
                 .background(Palette.sheetBackground)
                 .border(1.dp, Palette.sheetBorder, RoundedCornerShape(16.dp))
                 .clickable(remember { MutableInteractionSource() }, null) {} // consume taps inside card
-                .padding(14.dp),
+                .padding(16.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -2784,7 +2784,8 @@ fun WorkstationEnginePickerOverlay(
                     "FRANKENLUCCA ENGINES (${ui.allSelectableEngines().size})",
                     style = TextStyle(
                         fontFamily = RfmFonts.hardware,
-                        fontSize = dsp(13f),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = dsp(17f),
                         letterSpacing = dsp(0.8f),
                         color = Palette.sheetText,
                     ),
@@ -2794,14 +2795,14 @@ fun WorkstationEnginePickerOverlay(
                         .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(alpha = 0.12f))
                         .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                         .testTag("engine-picker-close"),
                 ) {
                     BasicText(
                         "CLOSE",
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
-                            fontSize = dsp(10.5f),
+                            fontSize = dsp(13f),
                             color = Palette.sheetText,
                         ),
                     )
@@ -2823,7 +2824,8 @@ fun WorkstationEnginePickerOverlay(
                             "${family.title.uppercase()} (${family.engines.size})",
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
-                                fontSize = dsp(10f),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = dsp(13f),
                                 letterSpacing = dsp(0.6f),
                                 color = Palette.sheetAccent,
                             ),
@@ -2838,7 +2840,7 @@ fun WorkstationEnginePickerOverlay(
                                     Box(
                                         Modifier
                                             .weight(1f)
-                                            .height(34.dp)
+                                            .height(44.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(if (selected) Palette.sheetAccent else Color.White.copy(alpha = 0.08f))
                                             .border(
@@ -2861,13 +2863,14 @@ fun WorkstationEnginePickerOverlay(
                                             eng.name,
                                             style = TextStyle(
                                                 fontFamily = RfmFonts.hardware,
-                                                fontSize = dsp(10f),
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = dsp(13.5f),
                                                 color = if (selected) Palette.sheetBackground else Palette.sheetText,
                                                 textAlign = TextAlign.Center,
                                             ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            autoSize = TextAutoSize.StepBased(minFontSize = dsp(7f), maxFontSize = dsp(10.5f)),
+                                            autoSize = TextAutoSize.StepBased(minFontSize = dsp(10f), maxFontSize = dsp(14f)),
                                         )
                                     }
                                 }

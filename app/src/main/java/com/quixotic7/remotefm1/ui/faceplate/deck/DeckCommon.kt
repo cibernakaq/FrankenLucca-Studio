@@ -344,6 +344,7 @@ internal enum class StudioDeckFloatingDrawer(
     SURGE("SURGE XT", StudioDeckTab.SRC_OSC, "deck-src-view-surge", "soundlab-tab-surge"),
     VOICE_JN80("VA / JN-80", StudioDeckTab.SRC_OSC, "deck-src-view-voice_jn80", "soundlab-tab-voice"),
     PARAM8("PARAM 8", StudioDeckTab.SRC_OSC, "deck-src-view-param8"),
+    FAUNA_BIOLAB("FAUNA LAB", StudioDeckTab.SRC_OSC, "deck-src-view-fauna"),
     LINEAR_MIDI("LINEAR MIDI", StudioDeckTab.MUTATE_SEQ, "deck-seq-sub-linear_midi"),
     SCENES("SCENES", StudioDeckTab.MUTATE_SEQ, "deck-seq-sub-scenes", "soundlab-tab-scenes"),
     DSP_AI("DSP / AI", StudioDeckTab.MUTATE_SEQ, "deck-seq-sub-dsp_ai", "soundlab-tab-dspai"),

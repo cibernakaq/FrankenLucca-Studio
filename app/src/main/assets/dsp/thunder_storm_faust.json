@@ -1,0 +1,290 @@
+{
+  "name": "Thunder Storm Faust",
+  "filename": "thunder_storm_faust",
+  "version": "2.95.5",
+  "compile_options": "-lang wasm-i -fpga-mem-th 4 -ct 1 -es 1 -mcd 16 -mdd 1024 -mdy 33 -single -ftz 2",
+  "library_list": [
+    "/usr/share/faust/stdfaust.lib",
+    "/usr/share/faust/noises.lib",
+    "/usr/share/faust/filters.lib",
+    "/usr/share/faust/maths.lib",
+    "/usr/share/faust/signals.lib",
+    "/usr/share/faust/platform.lib",
+    "/usr/share/faust/envelopes.lib",
+    "/usr/share/faust/routes.lib",
+    "/usr/share/faust/oscillators.lib",
+    "/usr/share/faust/delays.lib"
+  ],
+  "include_pathnames": [
+    "/share/faust",
+    "/share/faust",
+    "/usr/local/share/faust",
+    "/usr/share/faust",
+    "."
+  ],
+  "size": 4392,
+  "inputs": 0,
+  "outputs": 2,
+  "meta": [
+    {
+      "author": "FrankenLucca DSP Lab"
+    },
+    {
+      "compile_options": "-lang wasm-i -fpga-mem-th 4 -ct 1 -es 1 -mcd 16 -mdd 1024 -mdy 33 -single -ftz 2"
+    },
+    {
+      "delays.lib/name": "Faust Delay Library"
+    },
+    {
+      "delays.lib/version": "1.3.4"
+    },
+    {
+      "envelopes.lib/adsr:author": "Yann Orlarey and Andrey Bundin"
+    },
+    {
+      "envelopes.lib/ar:author": "Yann Orlarey, Stéphane Letz"
+    },
+    {
+      "envelopes.lib/author": "GRAME"
+    },
+    {
+      "envelopes.lib/copyright": "GRAME"
+    },
+    {
+      "envelopes.lib/license": "LicenseRef-LGPL-2.1-or-later-with-Faust-exception"
+    },
+    {
+      "envelopes.lib/name": "Faust Envelope Library"
+    },
+    {
+      "envelopes.lib/version": "1.3.5"
+    },
+    {
+      "filename": "thunder_storm_faust"
+    },
+    {
+      "filters.lib/_tanhalf:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/_tanhalf:license": "MIT"
+    },
+    {
+      "filters.lib/fir:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/fir:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/fir:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/iir:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/iir:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/iir:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/lowpass0_highpass1:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/lowpass0_highpass1:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/lowpass0_highpass1:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/lowpass:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/lowpass:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/lowpass:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/name": "Faust Filters Library"
+    },
+    {
+      "filters.lib/resonbp:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/resonbp:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/resonbp:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/svf:author": "Oleg Nesterov"
+    },
+    {
+      "filters.lib/svf:copyright": "Copyright (C) 2020 Oleg Nesterov <oleg@redhat.com>"
+    },
+    {
+      "filters.lib/svf:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/tf1s:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/tf1s:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/tf1s:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/tf2s:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/tf2s:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/tf2s:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/version": "1.13.7"
+    },
+    {
+      "maths.lib/author": "GRAME"
+    },
+    {
+      "maths.lib/copyright": "GRAME"
+    },
+    {
+      "maths.lib/license": "LicenseRef-LGPL-2.1-or-later-with-Faust-exception"
+    },
+    {
+      "maths.lib/name": "Faust Math Library"
+    },
+    {
+      "maths.lib/version": "2.9.6"
+    },
+    {
+      "name": "Thunder Storm Faust"
+    },
+    {
+      "noises.lib/name": "Faust Noise Generator Library"
+    },
+    {
+      "noises.lib/version": "1.9.3"
+    },
+    {
+      "oscillators.lib/lf_sawpos:author": "Bart Brouns, revised by Stéphane Letz"
+    },
+    {
+      "oscillators.lib/lf_sawpos:licence": "LicenseRef-STK-4.3"
+    },
+    {
+      "oscillators.lib/name": "Faust Oscillator Library"
+    },
+    {
+      "oscillators.lib/version": "1.9.6"
+    },
+    {
+      "platform.lib/name": "Generic Platform Library"
+    },
+    {
+      "platform.lib/version": "1.3.2"
+    },
+    {
+      "routes.lib/name": "Faust Signal Routing Library"
+    },
+    {
+      "routes.lib/version": "1.4.1"
+    },
+    {
+      "signals.lib/name": "Faust Routing Library"
+    },
+    {
+      "signals.lib/version": "1.8.3"
+    }
+  ],
+  "ui": [
+    {
+      "type": "vgroup",
+      "label": "Thunder Storm Faust",
+      "items": [
+        {
+          "type": "hslider",
+          "label": "Lightning Crack",
+          "varname": "fHslider1",
+          "shortname": "Lightning_Crack",
+          "address": "/Thunder_Storm_Faust/Lightning_Crack",
+          "index": 4,
+          "meta": [
+            {
+              "midi": "ctrl 74"
+            }
+          ],
+          "init": 0.6,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "type": "hslider",
+          "label": "Roll Depth",
+          "varname": "fHslider4",
+          "shortname": "Roll_Depth",
+          "address": "/Thunder_Storm_Faust/Roll_Depth",
+          "index": 220,
+          "meta": [
+            {
+              "midi": "ctrl 71"
+            }
+          ],
+          "init": 0.75,
+          "min": 0.1,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "type": "hslider",
+          "label": "Storm Distance",
+          "varname": "fHslider2",
+          "shortname": "Storm_Distance",
+          "address": "/Thunder_Storm_Faust/Storm_Distance",
+          "index": 120,
+          "init": 0.45,
+          "min": 0.05,
+          "max": 0.95,
+          "step": 0.01
+        },
+        {
+          "type": "hslider",
+          "label": "freq",
+          "varname": "fHslider3",
+          "shortname": "freq",
+          "address": "/Thunder_Storm_Faust/freq",
+          "index": 176,
+          "init": 75,
+          "min": 28,
+          "max": 320,
+          "step": 0.1
+        },
+        {
+          "type": "hslider",
+          "label": "gain",
+          "varname": "fHslider0",
+          "shortname": "gain",
+          "address": "/Thunder_Storm_Faust/gain",
+          "index": 0,
+          "init": 0.75,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "type": "button",
+          "label": "gate",
+          "varname": "fButton0",
+          "shortname": "gate",
+          "address": "/Thunder_Storm_Faust/gate",
+          "index": 96
+        }
+      ]
+    }
+  ]
+}

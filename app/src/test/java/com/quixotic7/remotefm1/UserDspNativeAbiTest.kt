@@ -227,10 +227,12 @@ class UserDspNativeAbiTest {
     }
 
     @Test
-    fun all13BundledAssetWasmFilesPassAbiValidationAndExposeNamedParams() {
+    fun allBundledAssetWasmFilesPassAbiValidationAndExposeNamedParams() {
         val dspDir = resolveAssetsDspDir()
-        assertEquals(13, UserDspNative.CURATED_DSP_MODULES.size)
+        assertEquals(21, UserDspNative.CURATED_DSP_MODULES.size)
         assertEquals(12, UserDspNative.CURATED_PROCEDURAL_DSP.size)
+        assertEquals(8, UserDspNative.CURATED_FAUST_DSP.size)
+        val faustFiles = UserDspNative.CURATED_FAUST_DSP.map { it.fileName }.toSet()
 
         for (entry in UserDspNative.CURATED_DSP_MODULES) {
             val file = File(dspDir, entry.fileName)
@@ -238,15 +240,19 @@ class UserDspNativeAbiTest {
             val bytes = file.readBytes()
             val report = UserDspNative.validateWasmAbi(bytes)
             assertTrue("Asset ${entry.fileName} failed validation: ${report.errors}", report.ok)
-            assertEquals("Expected FELUCCA ABI for ${entry.fileName}", WasmDspAbi.FELUCCA, report.abi)
+            val wantAbi = if (entry.fileName in faustFiles) WasmDspAbi.FAUST_WASM else WasmDspAbi.FELUCCA
+            assertEquals("Expected $wantAbi for ${entry.fileName}", wantAbi, report.abi)
             assertTrue(report.memoryExported)
             assertNotNull(UserDspNative.extractCustomSection(bytes, ".felucca_meta"))
             assertTrue(
                 "Expected non-blank param names for ${entry.fileName}",
                 report.meta.params.all { it.name.isNotBlank() },
             )
-            if (entry.fileName == "demo_sine.wasm") {
-                assertTrue("Expected >= 3 params for demo_sine.wasm", report.meta.params.size >= 3)
+            if (entry.fileName == "demo_sine.wasm" || entry.fileName in faustFiles) {
+                assertTrue("Expected >= 3 params for ${entry.fileName}", report.meta.params.size >= 3)
+                if (entry.fileName in faustFiles) {
+                    assertTrue("Expected MIDI support on ${entry.fileName}", report.hasMidi)
+                }
             } else {
                 assertTrue(
                     "Expected >= 4 params for ${entry.fileName}, got ${report.meta.params.size}",

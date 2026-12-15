@@ -89,8 +89,8 @@ class MidiFileSheetUiTest {
         tick()
         assertFalse(bridge.assignGmEngines)
 
-        // 7-track SMF automatically expands planner, strategy chips, and telemetry preview
-        rule.runOnUiThread { bridge.loadSmf("seven_part.mid", makeSmf(7)) }
+        // 9-track SMF (>8 tracks) automatically expands planner, strategy chips, and telemetry preview
+        rule.runOnUiThread { bridge.loadSmf("nine_part.mid", makeSmf(9)) }
         tick()
         tick()
         rule.onNodeWithTag("midi-strategy-${MidiMappingStrategy.MERGE_ROLES}", useUnmergedTree = true)

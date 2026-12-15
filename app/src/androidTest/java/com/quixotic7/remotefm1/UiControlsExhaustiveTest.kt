@@ -310,6 +310,12 @@ class UiControlsExhaustiveTest {
         rule.onNodeWithTag("mod-close").performClick()
         tick()
 
+        // Keybed AT toggle (Poly + Channel Aftertouch)
+        rule.onNodeWithTag("keybed-at-toggle", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        rule.onNodeWithTag("keybed-at-toggle", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+
         // Ribbon mode pill & track drag
         rule.onNodeWithTag("ribbon-strip", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("ribbon-mode-pill", useUnmergedTree = true).performClick()
@@ -706,6 +712,15 @@ class UiControlsExhaustiveTest {
         rule.onNodeWithTag("deck-floating-drawer", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("deck-param8-sync", useUnmergedTree = true).assertIsDisplayed().performClick()
         rule.onNodeWithTag("deck-param8-slider-0", useUnmergedTree = true).assertIsDisplayed()
+        // Switch inside drawer bar to FAUNA LAB floating drawer (`ED_CRV op 93`) and verify control emission
+        e.sysexEvents.clear()
+        rule.onNodeWithTag("deck-src-view-fauna", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        rule.onNodeWithTag("fauna-biolab-card", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("fauna-active-toggle", useUnmergedTree = true).assertIsDisplayed().performClick()
+        tick()
+        assertTrue(e.sysexEvents.any { b -> b.size >= 8 && b[5] == WorkstationSysEx.CMD_FAUNA_V2 && b[6] == 1.toByte() })
         rule.onNodeWithTag("deck-src-back-hw", useUnmergedTree = true).assertIsDisplayed().performClick()
         tick()
         assertTrue(rule.onAllNodesWithTag("deck-floating-drawer", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())

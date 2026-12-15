@@ -325,6 +325,7 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.PresetFxState,
                 is WorkstationSysExReply.VoxPro2State,
                 is WorkstationSysExReply.Hyper8V2State,
+                is WorkstationSysExReply.FaunaV2State,
                 is WorkstationSysExReply.LinearMidiStatus,
                 is WorkstationSysExReply.LinearMidiTransportAck,
                 is WorkstationSysExReply.LinearMidiSeekAck,

@@ -1,0 +1,249 @@
+{
+  "name": "Wood Knock Faust",
+  "filename": "wood_knock_faust",
+  "version": "2.95.5",
+  "compile_options": "-lang wasm-i -fpga-mem-th 4 -ct 1 -es 1 -mcd 16 -mdd 1024 -mdy 33 -single -ftz 2",
+  "library_list": [
+    "/usr/share/faust/stdfaust.lib",
+    "/usr/share/faust/noises.lib",
+    "/usr/share/faust/filters.lib",
+    "/usr/share/faust/signals.lib",
+    "/usr/share/faust/maths.lib",
+    "/usr/share/faust/platform.lib",
+    "/usr/share/faust/oscillators.lib",
+    "/usr/share/faust/envelopes.lib"
+  ],
+  "include_pathnames": [
+    "/share/faust",
+    "/share/faust",
+    "/usr/local/share/faust",
+    "/usr/share/faust",
+    "."
+  ],
+  "size": 252,
+  "inputs": 0,
+  "outputs": 2,
+  "meta": [
+    {
+      "author": "FrankenLucca DSP Lab"
+    },
+    {
+      "compile_options": "-lang wasm-i -fpga-mem-th 4 -ct 1 -es 1 -mcd 16 -mdd 1024 -mdy 33 -single -ftz 2"
+    },
+    {
+      "envelopes.lib/ar:author": "Yann Orlarey, Stéphane Letz"
+    },
+    {
+      "envelopes.lib/asr:author": "Yann Orlarey, Stéphane Letz"
+    },
+    {
+      "envelopes.lib/author": "GRAME"
+    },
+    {
+      "envelopes.lib/copyright": "GRAME"
+    },
+    {
+      "envelopes.lib/license": "LicenseRef-LGPL-2.1-or-later-with-Faust-exception"
+    },
+    {
+      "envelopes.lib/name": "Faust Envelope Library"
+    },
+    {
+      "envelopes.lib/version": "1.3.5"
+    },
+    {
+      "filename": "wood_knock_faust"
+    },
+    {
+      "filters.lib/_tanhalf:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/_tanhalf:license": "MIT"
+    },
+    {
+      "filters.lib/lowpass0_highpass1:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/lowpass0_highpass1:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/lowpass0_highpass1:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/lowpass:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/lowpass:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/lowpass:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/name": "Faust Filters Library"
+    },
+    {
+      "filters.lib/resonbp:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/resonbp:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/resonbp:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/tf1s:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/tf1s:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/tf1s:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/tf2s:author": "Julius O. Smith III"
+    },
+    {
+      "filters.lib/tf2s:copyright": "Copyright (C) 2003-2019 by Julius O. Smith III <jos@ccrma.stanford.edu>"
+    },
+    {
+      "filters.lib/tf2s:license": "LicenseRef-STK-4.3"
+    },
+    {
+      "filters.lib/version": "1.13.7"
+    },
+    {
+      "maths.lib/author": "GRAME"
+    },
+    {
+      "maths.lib/copyright": "GRAME"
+    },
+    {
+      "maths.lib/license": "LicenseRef-LGPL-2.1-or-later-with-Faust-exception"
+    },
+    {
+      "maths.lib/name": "Faust Math Library"
+    },
+    {
+      "maths.lib/version": "2.9.6"
+    },
+    {
+      "name": "Wood Knock Faust"
+    },
+    {
+      "noises.lib/name": "Faust Noise Generator Library"
+    },
+    {
+      "noises.lib/version": "1.9.3"
+    },
+    {
+      "oscillators.lib/lf_sawpos:author": "Bart Brouns, revised by Stéphane Letz"
+    },
+    {
+      "oscillators.lib/lf_sawpos:licence": "LicenseRef-STK-4.3"
+    },
+    {
+      "oscillators.lib/name": "Faust Oscillator Library"
+    },
+    {
+      "oscillators.lib/version": "1.9.6"
+    },
+    {
+      "platform.lib/name": "Generic Platform Library"
+    },
+    {
+      "platform.lib/version": "1.3.2"
+    },
+    {
+      "signals.lib/name": "Faust Routing Library"
+    },
+    {
+      "signals.lib/version": "1.8.3"
+    }
+  ],
+  "ui": [
+    {
+      "type": "vgroup",
+      "label": "Wood Knock Faust",
+      "items": [
+        {
+          "type": "hslider",
+          "label": "Body Cavity",
+          "varname": "fHslider1",
+          "shortname": "Body_Cavity",
+          "address": "/Wood_Knock_Faust/Body_Cavity",
+          "index": 24,
+          "meta": [
+            {
+              "midi": "ctrl 71"
+            }
+          ],
+          "init": 0.6,
+          "min": 0.1,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "type": "hslider",
+          "label": "Knock Rate",
+          "varname": "fHslider4",
+          "shortname": "Knock_Rate",
+          "address": "/Wood_Knock_Faust/Knock_Rate",
+          "index": 124,
+          "init": 4,
+          "min": 0,
+          "max": 14,
+          "step": 0.1
+        },
+        {
+          "type": "hslider",
+          "label": "Mallet Hardness",
+          "varname": "fHslider3",
+          "shortname": "Mallet_Hardness",
+          "address": "/Wood_Knock_Faust/Mallet_Hardness",
+          "index": 52,
+          "meta": [
+            {
+              "midi": "ctrl 74"
+            }
+          ],
+          "init": 0.65,
+          "min": 0.1,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "type": "hslider",
+          "label": "freq",
+          "varname": "fHslider0",
+          "shortname": "freq",
+          "address": "/Wood_Knock_Faust/freq",
+          "index": 20,
+          "init": 415.3,
+          "min": 90,
+          "max": 1800,
+          "step": 0.1
+        },
+        {
+          "type": "hslider",
+          "label": "gain",
+          "varname": "fHslider2",
+          "shortname": "gain",
+          "address": "/Wood_Knock_Faust/gain",
+          "index": 48,
+          "init": 0.8,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "type": "button",
+          "label": "gate",
+          "varname": "fButton0",
+          "shortname": "gate",
+          "address": "/Wood_Knock_Faust/gate",
+          "index": 96
+        }
+      ]
+    }
+  ]
+}
