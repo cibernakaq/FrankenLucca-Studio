@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "path": "C:/Users/leonh/Desktop/Professional/Software Projects/Felucca Unleashed/.agents/plugins",
+      "include_only": ["frankenlucca-devkit"]
+    }
+  ]
+}
