@@ -4,22 +4,22 @@
 
 # FrankenLucca Studio
 
-[![Version: 5.2.8](https://img.shields.io/badge/version-5.2.8-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v5.2.8)
-[![Paired Core: FrankenLucca Unleashed v5.28](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v5.28-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v5.28)
+[![Version: 5.2.9](https://img.shields.io/badge/version-5.2.9-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v5.2.9)
+[![Paired Core: FrankenLucca Unleashed v5.29](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v5.29-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v5.29)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** (`5.2.8`, `versionCode = 49`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v5.28`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` native **`800×600` HD** UI + ARM64 NEON `fl_simd.h` + end-to-end `float32` ARM64 Multi-Core engine + **`67` consolidated Flagship-First engines (`91` total)** including **`#54 TTS-VOX`**, **`#88 MODULAR-X`**, **`#89 PIANO-PM`**, **`#90 ADDITIVE-64`**, **`YAYBAHAR` + 10 `Sizhu` Silk & Bamboo presets on `#51 PHYS 2`**, **`53` insert FX incl. `IT_OTT3B`**, **`30` ARP modes**, **`3,139` ALL-CAPS EN factory presets + `641` Surge Base (`3,780` in-app)**, **`SMAT 40` `VIA` column**, **`DECK · v5.28` `EQ4 + SPECTRUM`**, floating square **`XYZ 1:1` drawer w/ `ORBIT` & scroll cues**, **`ENG | ALL` Preset Browser w/ Named Setlists**, **`BLE MIDI` manager**, **`SMF` track/engine/preset importer**, **`PAUSE/RESUME` + 10 step-seq phrases**, and **`Mod Wheel` range config**). External `.rfm1` firmware cartridges remain retired.
+**FrankenLucca Studio** (`5.2.9`, `versionCode = 50`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v5.29`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` native **`800×600` HD** UI + ARM64 NEON `fl_simd.h` + end-to-end `float32` ARM64 Multi-Core engine + **`67` consolidated Flagship-First engines (`91` total)** including **`#54 TTS-VOX`**, **`#88 MODULAR-X`**, **`#89 PIANO-PM`**, **`#90 ADDITIVE-64`**, **`YAYBAHAR` + 10 `Sizhu` Silk & Bamboo presets on `#51 PHYS 2`**, **`53` insert FX incl. `IT_OTT3B`**, **`30` ARP modes**, **`3,139` ALL-CAPS EN factory presets + `641` Surge Base (`3,780` in-app)**, **`SMAT 40` `VIA` column**, **`DECK · v5.28` `EQ4 + SPECTRUM`**, floating square **`XYZ 1:1` drawer w/ `ORBIT` & scroll cues**, **`ENG | ALL` Preset Browser w/ Named Setlists**, **`BLE MIDI` manager**, **`SMF` track/engine/preset importer**, **`PAUSE/RESUME` + 10 step-seq phrases**, and **`Mod Wheel` range config**). External `.rfm1` firmware cartridges remain retired.
 
 Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning a capable Android 10+ (`arm64-v8a`, recommended `8 GB+` RAM / octa-core `2.4 GHz+` w/ Snapdragon Hexagon NPU / Android 13+ ADPF) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 8-track multi-timbral synthesizer studio. It ships with the **641-preset Surge XT Factory Base Pack pre-embedded** for instant first-boot play, and unlocks all **`3,563` Surge XT presets + `1,097` `.wt` wavetables + `200` Scala tunings** via 1-tap Expansion Pack install or original Surge folder mounting.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-5.2.8.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-5.2.9.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 
 ## Core Architecture & Workstation Capabilities
 
 ### 1. Pure Native ARM64 Multi-Core (`NATIVE MC`, `float32`) + ADPF `PerformanceHintManager`
-- **Adaptive ARM64 Multi-Core (`libfm1core_frankenlucca.so`):** Embeds **FrankenLucca Unleashed `v5.28`** directly as native `arm64-v8a` machine code with end-to-end `float32` audio (`fm1core_audio_f32`), zero-THD master bus linearity (`<= -0.5 dBTP`), adaptive POSIX/futex worker threads (`mc_workers`, `mc_cores`), Big/Prime cluster pinning (`mc_big_cores`, `mc_big_pinned`), and Android **ADPF `PerformanceHintManager`** (`APerformanceHint_createSession` / `APerformanceHint_reportActualWorkDuration` on Android 13+) for sustained low-latency polyphony, alongside 16 KB ELF page alignment, `fs1` storage hooks, **`800×600` (`4:3`) HD** `fb1` framebuffer (`AF_S=16`, `AF_M=21`, `AF_L=38` fonts, simultaneous `T1..T8` HOME console), `touch1` screen input, and `ain1` stereo audio input.
+- **Adaptive ARM64 Multi-Core (`libfm1core_frankenlucca.so`):** Embeds **FrankenLucca Unleashed `v5.29`** directly as native `arm64-v8a` machine code with end-to-end `float32` audio (`fm1core_audio_f32`), zero-THD master bus linearity (`<= -0.5 dBTP`), adaptive POSIX/futex worker threads (`mc_workers`, `mc_cores`), Big/Prime cluster pinning (`mc_big_cores`, `mc_big_pinned`), and Android **ADPF `PerformanceHintManager`** (`APerformanceHint_createSession` / `APerformanceHint_reportActualWorkDuration` on Android 13+) for sustained low-latency polyphony, alongside 16 KB ELF page alignment, `fs1` storage hooks, **`800×600` (`4:3`) HD** `fb1` framebuffer (`AF_S=16`, `AF_M=21`, `AF_L=38` fonts, simultaneous `T1..T8` HOME console), `touch1` screen input, and `ain1` stereo audio input.
 - **Dedicated `UserDspWasm` (`wasm3` v0.5.0) 3-ABI Sandbox:** `wasm3` v0.5.0 (`-O3 -ffast-math -fno-math-errno` + zero-alloc `env.*` ARM64 fast-math imports) auto-detects **Extended Felucca ABI (`fl_dsp_*`)**, **Heavy / Plugdata (`hvcc`)**, and **Official Faust (`faust -lang wasm`)** modules in **`DECK` › `DSP/AI`** with full parity across Core, DAW plugins, and Android, lock-free MIDI/MPE/Bend/CC routing (`ALL | ACTIVE | CH 1 | MPE`, configurable `MPE Bend ±2..±48 st`), **`1V / 2V / 4V / 8V / 16V`** Faust voice allocation, direct `UDSP1..8` **`LRN`/`CC`** mapping, **`UserDspSafScanner`** recursive `.wasm` + `.json` scanning (`MOUNT SAF` / `RESCAN SAF` + `/sdcard/Documents/felucca_unleashed/dsp/`), `3`-stage output safety + `8 ms` watchdog (`RESET TRAP`), and **`12` bundled procedural foley/instrument `.wasm` examples** alongside `demo_sine.wasm`. External `.rfm1` cartridges remain retired.
 
 ### 2. Unified `WS`-Only Ergonomics, `DECK` Toggle, `Display Tone` & Hardware Themes
@@ -67,7 +67,7 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 ### 6. 67 Consolidated Synthesis Engines (`3,139` Calibrated Presets, `32`-Char Names) & 3-Tier Stress Benchmark
 - **67 Flagship-First Engines (`91` total) in 8 Families (`FRANKENLUCCA_ENGINES`):** Includes **`#54 TTS-VOX`** (clear-diction phrases `16..23`), **`#88 MODULAR-X`**, **`#89 PIANO-PM`**, **`#90 ADDITIVE-64`**, **`#51 PHYS 2`** (`YAYBAHAR` + 10 `Sizhu` Silk & Bamboo presets), **`#82 PLATE-2D`**, **`#85 TAPE-TRON`**, **`#86 COLLIDE-NL`**, **`#87 SWARM-3D`**, **`#52 VOX PRO v2` `KHOOMEI`**, **`#55 HYPER8 v2`**, **`#62 FAUNA v2`**, and **`#10 DRUM` `AFROPR`** — **`3,139` ALL-CAPS EN factory presets (`3,200` audited slots; `3,780` in-app w/ 641 Surge Base)** with **`0` sat/clip/NaN** under `Audio QC --strict`.
 - **Audio-to-MIDI (`pYIN` + Embedded Spotify `Basic Pitch`) & `UserDspWasm` (`wasm3` v0.5.0) 3-ABI:** **`STUDIO DECK` › `AUDIO→MIDI`** embeds `basic_pitch.tflite` (`204,448` B, Apache-2.0) via LiteRT `CompiledModel` + C++ `pYIN` HMM tracker; **`DSP/AI`** runs lock-free `.wasm` MIDI/MPE/Clock + `setPolyVoices(1..16)` + `UDSP1..8` MIDI Learn.
-- **Turbo `800×600` Browser Wasm Workstation (`/demo/`):** Audition the paired `v5.28` core cleanly in any desktop or mobile browser at **[`https://cibernakaq.github.io/FrankenLucca/demo/`](https://cibernakaq.github.io/FrankenLucca/demo/)** (`128 MiB` heap, live Mic-In, drag-and-drop `.mid`/`.sf2`/`.wav`/`.wt`, `KEYS | 2ROW | PADS | SKIFF`, `KN1..K8`, and 3 hardware themes).
+- **Turbo `800×600` Browser Wasm Workstation (`/demo/`):** Audition the paired `v5.29` core cleanly in any desktop or mobile browser at **[`https://cibernakaq.github.io/FrankenLucca/demo/`](https://cibernakaq.github.io/FrankenLucca/demo/)** (`128 MiB` heap, live Mic-In, drag-and-drop `.mid`/`.sf2`/`.wav`/`.wt`, `KEYS | 2ROW | PADS | SKIFF`, `KN1..K8`, and 3 hardware themes).
 - **Dedicated 3-Tier Tablet Stress Benchmark (`StressBenchmarkScreen`):** Runs **`Quick`**, **`Detailed`**, and **`Maximum`** 32-voice stress tiers directly inside Core C `ul_stress_bench` (`rfm1_stress_bench_run`), displaying live voice throughput, block p50/p99 latency charts, xruns, and safe headroom verdicts.
 
 ### 7. MIDI Files (`.mid`) Import & Export Studio (`16`-Ch GM Bus + `T1..T4`, `ED_CRV op 125`)
@@ -95,7 +95,7 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 | :---: | :---: | :---: | :---: |
 | ![Grimm engine](docs/images/fw_grimm.png) | ![Noise Pro engine](docs/images/fw_noisepro.png) | ![Fauna engine](docs/images/fw_fauna.png) | ![Vitalis engine](docs/images/fw_vitalis.png) |
 
-See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide, [docs/RELEASE-NOTES-v5.2.8.md](docs/RELEASE-NOTES-v5.2.8.md) for the `5.2.8` release notes, **[Tutorial 11 — Ordered Installation Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, **[Tutorials 19a–24c](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/23a-tapetron-analog-tape-replay.md)**, the **[Turbo `800×600` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, and the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)** for full synthesis tutorials and Cookbook recipes.
+See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide, [docs/RELEASE-NOTES-v5.2.9.md](docs/RELEASE-NOTES-v5.2.9.md) for the `5.2.9` release notes, **[Tutorial 11 — Ordered Installation Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, **[Tutorials 19a–24c](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/23a-tapetron-analog-tape-replay.md)**, the **[Turbo `800×600` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, and the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)** for full synthesis tutorials and Cookbook recipes.
 
 ---
 
@@ -103,10 +103,10 @@ See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete co
 
 FrankenLucca Studio for Android is distributed via GitHub Releases (see **[Tutorial 11](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)** for the full ordered setup including Data Packs 1 & 2):
 
-1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-5.2.8.apk`** from [**cibernakaq/FrankenLucca-Studio Releases**](https://github.com/cibernakaq/FrankenLucca-Studio/releases).
+1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-5.2.9.apk`** from [**cibernakaq/FrankenLucca-Studio Releases**](https://github.com/cibernakaq/FrankenLucca-Studio/releases).
 2. Allow your browser or file manager to install unknown apps if prompted (**Settings › Apps › Special app access › Install unknown apps**).
 3. **Samsung devices:** temporarily turn off **Auto Blocker** while installing (**Settings › Security and privacy › Auto Blocker**), then turn it back on.
-4. Open **`FrankenLuccaStudio-5.2.8.apk`** and tap **Install** — the `v5.28` native `arm64-v8a` engine boots out of the box with no separate `.rfm1` firmware import needed.
+4. Open **`FrankenLuccaStudio-5.2.9.apk`** and tap **Install** — the `v5.29` native `arm64-v8a` engine boots out of the box with no separate `.rfm1` firmware import needed.
 
 > [!IMPORTANT]
 > **Side-by-Side Coexistence with Upstream `Quixotic7/RemoteFM1Android`:**
@@ -114,9 +114,9 @@ FrankenLucca Studio for Android is distributed via GitHub Releases (see **[Tutor
 
 Verify download integrity and release signature (optional):
 
-    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-5.2.8.apk
-    # Windows: certutil -hashfile FrankenLuccaStudio-5.2.8.apk SHA256
-    apksigner verify --print-certs FrankenLuccaStudio-5.2.8.apk
+    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-5.2.9.apk
+    # Windows: certutil -hashfile FrankenLuccaStudio-5.2.9.apk SHA256
+    apksigner verify --print-certs FrankenLuccaStudio-5.2.9.apk
 
 Expected fork release certificate digest:
 `Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`
@@ -211,6 +211,7 @@ For physical FM-1 hardware linking (`1209:0001` USB or BLE-MIDI `03B80E5A-...`),
 - [Open-Source Sustainability & 4 Funding Modes (`#support`)](https://cibernakaq.github.io/FrankenLucca/#support)
 - [Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)
 - [Workstation User Manual (`docs/WORKSTATION-MANUAL.md`)](docs/WORKSTATION-MANUAL.md)
+- [Release Notes `5.2.9` (`docs/RELEASE-NOTES-v5.2.9.md`)](docs/RELEASE-NOTES-v5.2.9.md)
 - [Release Notes `5.2.8` (`docs/RELEASE-NOTES-v5.2.8.md`)](docs/RELEASE-NOTES-v5.2.8.md)
 - [Release Notes `5.2.2` (`docs/RELEASE-NOTES-v5.2.2.md`)](docs/RELEASE-NOTES-v5.2.2.md)
 - [Release Notes `5.2.1` (`docs/RELEASE-NOTES-v5.2.1.md`)](docs/RELEASE-NOTES-v5.2.1.md)

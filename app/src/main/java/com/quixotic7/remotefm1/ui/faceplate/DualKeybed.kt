@@ -1354,23 +1354,34 @@ private fun DrawScope.drawNaturalSynthKey(
                 color = kp.whiteBorder.color.copy(alpha = if (strongBorder) 0.85f else 0.42f),
                 style = Stroke(width = (if (strongBorder) 1.2f else 0.8f) * d),
             )
-            // v5.28 Illuminated scale guide pip (subtle root C glow + major-scale LED dot along lower bevel)
-            val pc = ((k.midiNote % 12) + 12) % 12
-            val isRoot = pc == 0
-            val inMajorScale = pc == 0 || pc == 2 || pc == 4 || pc == 5 || pc == 7 || pc == 9 || pc == 11
-            if (inMajorScale) {
-                val pipR = (if (isRoot) 2.1f else 1.3f) * d
-                val pipColor = if (isRoot) {
-                    if (darkSurface) Color(0xFF3EE8C8) else Color(0xFF0B7A5D)
-                } else {
-                    if (darkSurface) Color(0xFF3EE8C8).copy(alpha = 0.34f) else Color(0xFF0B7A5D).copy(alpha = 0.28f)
-                }
+        }
+
+        // v5.29 High-contrast illuminated scale guide pip (drawn even with idle DIM backlight; hidden only while pressed)
+        val pc = ((k.midiNote % 12) + 12) % 12
+        val isRoot = pc == 0
+        val inMajorScale = pc == 0 || pc == 2 || pc == 4 || pc == 5 || pc == 7 || pc == 9 || pc == 11
+        if (!down && inMajorScale && r.w >= 14f) {
+            val pipY = max(yPx + hPx * 0.68f, lipTop - min(hPx * 0.24f, 17.5f * d))
+            val pipCenter = Offset(xPx + wPx * 0.5f, pipY)
+            val pipR = (if (isRoot) 3.0f else 2.1f) * d
+            val baseColor = if (darkSurface) Color(0xFF3EE8C8) else Color(0xFF058C65)
+            if (isRoot) {
                 drawCircle(
-                    color = pipColor,
-                    radius = pipR,
-                    center = Offset(xPx + wPx * 0.5f, lipTop + lipH * 0.5f),
+                    color = baseColor.copy(alpha = 0.26f),
+                    radius = pipR * 1.9f,
+                    center = pipCenter,
                 )
             }
+            drawCircle(
+                color = Color.Black.copy(alpha = if (darkSurface) 0.45f else 0.25f),
+                radius = pipR + 0.65f * d,
+                center = pipCenter,
+            )
+            drawCircle(
+                color = if (isRoot) baseColor else baseColor.copy(alpha = if (darkSurface) 0.85f else 0.82f),
+                radius = pipR,
+                center = pipCenter,
+            )
         }
     }
 
@@ -1475,14 +1486,6 @@ private fun DrawScope.drawSharpSynthKey(
         )
 
         // Front bevel face
-        val pc = ((k.midiNote % 12) + 12) % 12
-        if (activeStrength <= 0f && (pc == 0 || pc == 2 || pc == 4 || pc == 5 || pc == 7 || pc == 9 || pc == 11)) {
-            drawCircle(
-                color = Color(0xFF3EE8C8).copy(alpha = 0.35f),
-                radius = 1.2f * d,
-                center = Offset(xPx + wPx * 0.5f, bevelTop + bevelH * 0.5f),
-            )
-        }
         drawRect(
             color = kp.blackBevel.color,
             topLeft = Offset(xPx, bevelTop),
