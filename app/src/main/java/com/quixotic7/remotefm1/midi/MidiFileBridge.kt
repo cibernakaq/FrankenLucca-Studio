@@ -97,6 +97,10 @@ class MidiFileBridge {
         private set
     var customAssignments by mutableStateOf<Map<String, MidiTrackTarget>>(emptyMap())
         private set
+    var customEngineOverrides by mutableStateOf<Map<Int, Int>>(emptyMap())
+        private set
+    var customPresetOverrides by mutableStateOf<Map<Int, Int>>(emptyMap())
+        private set
 
     var exportFormat by mutableIntStateOf(1) // 1 = Type 1, 0 = Type 0
     var gmBusEnabled by mutableStateOf(false)
@@ -153,6 +157,8 @@ class MidiFileBridge {
         loadedSmf = smf
         loadedRawBytes = rawBytes
         customAssignments = emptyMap()
+        customEngineOverrides = emptyMap()
+        customPresetOverrides = emptyMap()
         strategy = MidiProjectMapper.suggestedStrategyFor(smf)
         quantizeMode = MidiQuantizeMode.AUTO
         assignGmEngines = true
@@ -233,8 +239,26 @@ class MidiFileBridge {
         gmMuteMask = if (muted) (gmMuteMask or bit) else (gmMuteMask and bit.inv())
     }
 
+    fun updateTrackEngineOverride(trackIndex: Int, engineId: Int?) {
+        if (trackIndex !in 0..7) return
+        val next = LinkedHashMap(customEngineOverrides)
+        if (engineId == null) next.remove(trackIndex) else next[trackIndex] = engineId
+        customEngineOverrides = next
+        recomputePlan()
+    }
+
+    fun updateTrackPresetOverride(trackIndex: Int, presetIndex: Int?) {
+        if (trackIndex !in 0..7) return
+        val next = LinkedHashMap(customPresetOverrides)
+        if (presetIndex == null) next.remove(trackIndex) else next[trackIndex] = presetIndex.coerceIn(0, 127)
+        customPresetOverrides = next
+        recomputePlan()
+    }
+
     fun resetPlan() {
         customAssignments = emptyMap()
+        customEngineOverrides = emptyMap()
+        customPresetOverrides = emptyMap()
         strategy = loadedSmf?.let { MidiProjectMapper.suggestedStrategyFor(it) } ?: MidiMappingStrategy.AUTO_SMART
         quantizeMode = MidiQuantizeMode.AUTO
         assignGmEngines = true
@@ -264,7 +288,12 @@ class MidiFileBridge {
             customAssignments = activeCustom,
         )
         plan = nextPlan
-        preview = MidiProjectMapper.mapToProject(smf, nextPlan)
+        preview = MidiProjectMapper.mapToProject(
+            smf = smf,
+            plan = nextPlan,
+            engineOverrides = customEngineOverrides,
+            presetOverrides = customPresetOverrides,
+        )
         return nextPlan
     }
 
@@ -421,6 +450,20 @@ class MidiFileBridge {
                     throw IllegalStateException(reason)
                 }
 
+                val engOv = LinkedHashMap(customEngineOverrides)
+                val prstOv = LinkedHashMap(customPresetOverrides)
+                val allOverrideTracks = (engOv.keys + prstOv.keys).sorted()
+                for (ti in allOverrideTracks) {
+                    val engId = engOv[ti] ?: preview?.tracks?.firstOrNull { it.trackIndex == ti }?.engineId
+                    sendSysEx(WorkstationSysEx.partSelect(ti))
+                    if (engId != null) {
+                        sendSysEx(WorkstationSysEx.engineSet(engId))
+                    }
+                    val pIdx = prstOv[ti]
+                    if (engId != null && pIdx != null) {
+                        sendSysEx(com.quixotic7.remotefm1.preset.PresetCatalog.buildRomPresetSysEx(engId, pIdx))
+                    }
+                }
                 progress = 1f
                 val chainText = if (ack.chainSections > 0) " · ${ack.chainSections} chain sections" else ""
                 val truncText = if (ack.truncated) " (truncated)" else ""

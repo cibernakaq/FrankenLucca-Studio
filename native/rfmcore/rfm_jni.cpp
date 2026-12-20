@@ -779,6 +779,28 @@ JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativePanel(JNIEnv
     return (jint)seq;
 }
 
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeRtTelem(JNIEnv *env, jclass, jlong p, jfloatArray out)
+{
+    if (!out || env->GetArrayLength(out) < 48)
+        return 0;
+    float v[48] = {};
+    const uint32_t seq = rfme_rt_telem(host(p)->e, v);
+    if (seq != 0u)
+        env->SetFloatArrayRegion(out, 0, 48, v);
+    return (jint)seq;
+}
+
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeRtNotes(JNIEnv *env, jclass, jlong p, jintArray out)
+{
+    if (!out || env->GetArrayLength(out) < 9)
+        return 0;
+    uint32_t w[9] = {};
+    const uint32_t seq = rfme_rt_notes(host(p)->e, w);
+    if (seq != 0u)
+        env->SetIntArrayRegion(out, 0, 9, reinterpret_cast<const jint *>(w));
+    return (jint)seq;
+}
+
 JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeTelemetry(JNIEnv *env, jclass, jlong p, jintArray out)
 {
     uint32_t cpu = 0, und = 0, load = 0;

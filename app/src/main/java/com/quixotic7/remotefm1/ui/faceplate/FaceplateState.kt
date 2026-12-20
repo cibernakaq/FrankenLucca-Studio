@@ -1084,6 +1084,25 @@ data class SceneMatrixUiState(
     val patternSlots: List<Int> = List(32) { it }, // 8x4 grid pat_slot 0..127 (trk * 4 + col)
 )
 
+/** v5.26 Internal Resampling Looper UI state (`ED_CRV op 95`). */
+data class ResampleUiState(
+    val state: Int = 0, // 0=IDLE, 1=ARMED, 2=REC, 3=DONE
+    val bars: Int = 4,
+    val slot: Int = 0, // 0..3 -> RAM1..RAM4
+    val dest: Int = 0, // 0=SLICE #13, 1=GRNSM #50
+    val pct: Int = 0,
+    val peak7: Int = 0,
+)
+
+/** v5.26 Continuous Full-Scene Morphing A<->B state (`ED_CRV op 123 act 6..10`). */
+data class SceneMorphUiState(
+    val validMask: Int = 0,
+    val slotA: Int = 0,
+    val slotB: Int = 1,
+    val pos7: Int = 0,
+    val enabled: Boolean = false,
+)
+
 /** Live `#63 USER DSP` `.wasm` state (`ED_CRV op 124`). */
 data class UserDspUiState(
     val loadedName: String = "",
@@ -1233,6 +1252,16 @@ object WorkstationSysEx {
     const val CMD_LINEAR_MIDI: Byte = 92.toByte()
     /** ED_CRV op 93 (`0x5D`): `#62 FAUNA v2` Bio-Lab deep bioacoustic state (`sub 0..2`). */
     const val CMD_FAUNA_V2: Byte = 93.toByte()
+    /** ED_CRV op 94 sub 15: Set SMAT 40 VIA secondary depth modulator source (`0 = OFF`). */
+    fun smatSetVia(trk: Int, slot: Int, viaSrc: Int): ByteArray =
+        cmdFrame(94, 15, trk.coerceIn(0, 7), slot.coerceIn(0, 39), viaSrc.coerceIn(0, 127))
+
+    /** ED_CRV op 94 sub 16: Set Capture ELASTIC SYNC & LOOP VARY probability. */
+    fun captureSetElasticVary(trk: Int, elastic: Boolean, varyPct: Int): ByteArray =
+        cmdFrame(94, 16, trk.coerceIn(0, 7), if (elastic) 1 else 0, varyPct.coerceIn(0, 100))
+
+    /** ED_CRV op 94 (`0x5E`): v5.24 Control Hub (transport pause/resume, MW range, SMAT key-range, PARTS DIVIDE). */
+    const val CMD_V524_CTRL: Byte = 94.toByte()
     /** ED_CRV op 86 (`0x56`): persistent Favorites query/set/toggle across all NENGINES + external hashes. */
     const val CMD_FAV_SYNC: Byte = 0x56
     /** ED_CRV op 87 (`0x57`): multiplexer (ns=2 GEN LAB, ns=4 track config & per-track enable/disable). */
@@ -2468,6 +2497,129 @@ object WorkstationSysEx {
 
     /** Op 93 (`0x5D`, sub=0): Query `#62 FAUNA v2` Bio-Lab configuration for [trk] (`0..7`). */
     fun faunaV2Get(trk: Int): ByteArray = cmdFrame(CMD_FAUNA_V2, 0, trk.coerceIn(0, 7))
+    /** v5.24: Transport command (1=PLAY, 2=STOP, 3=RESTART, 4=PAUSE, 5=RESUME). */
+    fun encodeV524Transport(cmd: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 0, cmd.coerceIn(1, 5))
+
+    /** v5.24 sub 4: Live Bytebeat math expression push [94, 4, len, ascii...] (<= 95 chars). */
+    fun encodeV524BytebeatExpr(expr: String): ByteArray {
+        val clean = expr.trim().take(95).toByteArray(Charsets.US_ASCII)
+        val out = ByteArray(clean.size + 2)
+        out[0] = 4.toByte()
+        out[1] = clean.size.toByte()
+        for (i in clean.indices) out[2 + i] = (clean[i].toInt() and 0x7F).toByte()
+        return cmdFrame(CMD_V524_CTRL, *out.map { it.toInt() and 0x7F }.toIntArray())
+    }
+    /** v5.26: Load staged neural `tts_slot.wav` into #54 TTS-VOX PSOLA buffer (`ED_CRV op 74 act=2`). */
+    fun encodeV526TtsVoxLoadWav(trk: Int = 0): ByteArray =
+        cmdFrame(74.toByte(), 2, trk.coerceIn(0, 7))
+    /** v5.26: Internal Resampling / Audio Looper (`ED_CRV op 95`): sub 0=get, 1=arm, 2=stop+commit, 3=cancel, 4=route. */
+    fun encodeV526Resample(sub: Int, bars: Int = 4, slot: Int = 0, dest: Int = 0): ByteArray = when (sub) {
+        1 -> cmdFrame(95.toByte(), 1, bars.coerceIn(2, 8), slot.coerceIn(0, 3), dest.coerceIn(0, 1))
+        4 -> cmdFrame(95.toByte(), 4, slot.coerceIn(0, 3), dest.coerceIn(0, 1))
+        else -> cmdFrame(95.toByte(), sub.coerceIn(0, 4))
+    }
+    /** v5.26: Continuous Full-Scene Morphing A<->B (`ED_CRV op 123 act 6..10`). */
+    fun sceneMorphCapture(slot: Int): ByteArray =
+        cmdFrame(CMD_SCENE_MATRIX, 6, slot.coerceIn(0, 3))
+    fun sceneMorphSet(slotA: Int, slotB: Int, pos7: Int, enabled: Boolean): ByteArray =
+        cmdFrame(CMD_SCENE_MATRIX, 7, slotA.coerceIn(0, 3), slotB.coerceIn(0, 3), pos7.coerceIn(0, 127), if (enabled) 1 else 0)
+    fun sceneMorphQuery(): ByteArray =
+        cmdFrame(CMD_SCENE_MATRIX, 8)
+    fun sceneMorphBake(): ByteArray =
+        cmdFrame(CMD_SCENE_MATRIX, 9)
+    fun sceneMorphBindXyz(trk: Int, amt: Int = 100): ByteArray =
+        cmdFrame(CMD_SCENE_MATRIX, 10, trk.coerceIn(0, 7), amt.coerceIn(0, 100))
+    /** v5.24: Global Mod Wheel range (0..200%, encoded as pct/2 in 0..100). */
+    fun encodeV524MwRangeSet(pct: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 1, 1, (pct.coerceIn(0, 200) / 2))
+    /** v5.24: SMAT 40 per-slot key-range gating (6-st semi-octave steps). */
+    fun encodeV524SmatKeyRange(trk: Int, slot: Int, lo: Int, hi: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 2, trk.coerceIn(0, 7), slot.coerceIn(0, 39), lo.coerceIn(0, 127), hi.coerceIn(0, 127))
+    /** v5.24: PARTS DIVIDE zone (3..8 zones). */
+    fun encodeV524PartsDivide(trk: Int, lo: Int, hi: Int, octOffset: Int = 0): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 3, trk.coerceIn(0, 7), lo.coerceIn(0, 127), hi.coerceIn(0, 127), (octOffset + 64).coerceIn(0, 127))
+    /** v5.25 sub 5: Query active Bytebeat expression [94, 5]. */
+    fun encodeV525GetBytebeatExpr(): ByteArray = cmdFrame(CMD_V524_CTRL, 5)
+    /** v5.25 sub 6: Load built-in 32..128-step SEQ phrase [94, 6, trk, phraseIdx] (never touches engine/preset). */
+    fun encodeV525LoadSeqPhrase(trk: Int, phraseIdx: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 6, trk.coerceIn(0, 7), phraseIdx.coerceIn(0, 9))
+    /** v5.25 sub 7: GET ATTRACTOR CHAOS MOD [94, 7, trk]. */
+    fun encodeV525AttrChaosModGet(trk: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 7, trk.coerceIn(0, 7))
+    /** v5.25 sub 7: SET ATTRACTOR CHAOS MOD [94, 7, trk, depth, rate, pit, flt, fld, amp, pan, sub]. */
+    fun encodeV525AttrChaosModSet(
+        trk: Int,
+        depth: Int,
+        rate: Int,
+        pit: Int,
+        flt: Int,
+        fld: Int,
+        amp: Int,
+        pan: Int,
+        sub: Int,
+    ): ByteArray = cmdFrame(
+        CMD_V524_CTRL, 7, trk.coerceIn(0, 7),
+        depth.coerceIn(0, 127), rate.coerceIn(0, 127), pit.coerceIn(0, 127), flt.coerceIn(0, 127),
+        fld.coerceIn(0, 127), amp.coerceIn(0, 127), pan.coerceIn(0, 127), sub.coerceIn(0, 127),
+    )
+    /** v5.27 sub 14: JIANT-BYTE Bytebeat VM get config [94, 14, 0]. */
+    fun encodeV527BytebeatCfgGet(): ByteArray = cmdFrame(CMD_V524_CTRL, 14, 0)
+    /** v5.27 sub 14: JIANT-BYTE Bytebeat VM set config [94, 14, 1, outMode(0..2), clkMode(0..3), chaos(0..127)]. */
+    fun encodeV527BytebeatCfgSet(outMode: Int, clkMode: Int, chaos: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 14, 1, outMode.coerceIn(0, 2), clkMode.coerceIn(0, 3), chaos.coerceIn(0, 127))
+    /** v5.27 sub 14: JIANT-BYTE deterministic expression generator [94, 14, 2, seedLo7, seedHi7]. */
+    fun encodeV527BytebeatGenerate(seed: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 14, 2, seed and 0x7F, (seed ushr 7) and 0x7F)
+    /** v5.27 sub 14: JIANT-BYTE mutate active expression [94, 14, 3, seedLo7, seedHi7]. */
+    fun encodeV527BytebeatMutate(seed: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 14, 3, seed and 0x7F, (seed ushr 7) and 0x7F)
+    /** v5.27 sub 9..13: #88 MODULAR-X Patchbay remote control. */
+    fun encodeV527ModxGetCords(trk: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 9, trk.coerceIn(0, 7))
+    fun encodeV527ModxSetCord(trk: Int, slot: Int, src: Int, dst: Int, amt: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 10, trk.coerceIn(0, 7), slot.coerceIn(0, 15), src.coerceIn(0, 13), dst.coerceIn(0, 13), ((amt.coerceIn(-100, 100) + 100) / 2))
+    fun encodeV527ModxClearCords(trk: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 11, trk.coerceIn(0, 7))
+    fun encodeV527ModxApplyPresetCords(trk: Int, presetIdx: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 12, trk.coerceIn(0, 7), presetIdx.coerceIn(0, 127))
+    fun encodeV527ModxSetCfg(trk: Int, v1o: Int, v2o: Int, v3o: Int, svfMode: Int, shRate: Int, lfo2Rate: Int, env2Dec: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 13, trk.coerceIn(0, 7), v1o.coerceIn(0, 4), v2o.coerceIn(0, 4), v3o.coerceIn(0, 4), svfMode.coerceIn(0, 2), shRate.coerceIn(0, 127), lfo2Rate.coerceIn(0, 127), env2Dec.coerceIn(0, 127))
+    /** v5.27 sub 8: 8-channel Mixer bulk get/set. */
+    fun encodeV527MixerGet(): ByteArray = cmdFrame(CMD_V524_CTRL, 8, 0)
+    fun encodeV527MixerSet(trk: Int, lvl: Int, pan: Int, mute: Boolean, cho: Int, dly: Int, rev: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 8, 1, trk.coerceIn(0, 7), lvl.coerceIn(0, 127), pan.coerceIn(0, 127), if (mute) 1 else 0, cho.coerceIn(0, 127), dly.coerceIn(0, 127), rev.coerceIn(0, 127))
+    /** v5.27 op 58 act=2/3/4: 16-step Motion Lane bulk read/write/clear. */
+    fun encodeV527MotionLaneRead(trk: Int, lane: Int, baseStep: Int = 0): ByteArray =
+        cmdFrame(58, 2, trk.coerceIn(0, 7), lane.coerceIn(0, 3), baseStep and 0x7F, (baseStep ushr 7) and 0x7F)
+    fun encodeV527MotionLaneWrite(trk: Int, lane: Int, values: IntArray): ByteArray {
+        val args = IntArray(19)
+        args[0] = 3; args[1] = trk.coerceIn(0, 7); args[2] = lane.coerceIn(0, 3)
+        for (i in 0 until 16) {
+            val v = if (i < values.size) values[i].coerceIn(-100, 100) else 0
+            args[3 + i] = ((v + 100) / 2).coerceIn(0, 100)
+        }
+        return cmdFrame(58.toByte(), *args)
+    }
+    fun encodeV527MotionLaneClear(trk: Int, lane: Int): ByteArray =
+        cmdFrame(58, 4, trk.coerceIn(0, 7), lane.coerceIn(0, 3))
+    /** v5.27 op 66 act=3/4/5 & op 67 act=2: Sample waveform peaks, SFZ keyzones & 14-bit loop handles. */
+    fun encodeV527SamplePeaksGet(slot: Int): ByteArray = cmdFrame(66, 3, slot.coerceIn(0, 3))
+    fun encodeV527SampleKeyzoneSet(zone: Int, loKey: Int, hiKey: Int, rootKey: Int): ByteArray =
+        cmdFrame(66, 5, zone.coerceIn(0, 15), 0, loKey.coerceIn(0, 127), hiKey.coerceIn(0, 127), rootKey.coerceIn(0, 127))
+    fun encodeV527SampleLoopSet14(slot: Int, loopStart14: Int, loopEnd14: Int): ByteArray {
+        val ls = loopStart14.coerceIn(0, 16383)
+        val le = loopEnd14.coerceIn(0, 16383)
+        return cmdFrame(67, 2, slot.coerceIn(0, 3), ls and 0x7F, (ls ushr 7) and 0x7F, le and 0x7F, (le ushr 7) and 0x7F)
+    }
+    /** v5.27 op 62 act=1: XYZ Touch Matrix destination mapping & slew. */
+    fun encodeV527XyzMap(
+        trk: Int, xOff: Int, yOff: Int, z: Int, hold: Boolean,
+        xDst: Int, xAmt: Int, yDst: Int, yAmt: Int, zDst: Int, zAmt: Int, slew: Int,
+    ): ByteArray = cmdFrame(
+        62, 1, trk.coerceIn(0, 7),
+        (xOff + 64).coerceIn(0, 127), (yOff + 64).coerceIn(0, 127), z.coerceIn(0, 127), if (hold) 1 else 0,
+        xDst.coerceIn(0, 127), kotlin.math.abs(xAmt).coerceIn(0, 100), if (xAmt < 0) 1 else 0,
+        yDst.coerceIn(0, 127), kotlin.math.abs(yAmt).coerceIn(0, 100), if (yAmt < 0) 1 else 0,
+        zDst.coerceIn(0, 127), kotlin.math.abs(zAmt).coerceIn(0, 100), if (zAmt < 0) 1 else 0,
+        slew.coerceIn(0, 100),
+    )
 
     /** Op 93 (`0x5D`, sub=1): Set single `#62 FAUNA v2` key (`0..10`) to [value] (`0..127`). */
     fun faunaV2SetKey(trk: Int, key: Int, value: Int): ByteArray =
@@ -3795,6 +3947,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(58, "FRODHES", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(7, "TONEWHEEL", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(85, "TAPE-TRON", "Physical Modeling, Winds & Keys"),
+            FrankenLuccaEngine(89, "PIANO-PM", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(51, "PHYS 2", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(72, "WIND-BOW", "Physical Modeling, Winds & Keys"),
             FrankenLuccaEngine(74, "BRASS-LIP", "Physical Modeling, Winds & Keys"),
@@ -3816,7 +3969,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(13, "SLICE", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(60, "GRIMM", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(52, "VOX PRO", "Granular, Sampler & Vocoder"),
-            FrankenLuccaEngine(54, "VOX SING", "Granular, Sampler & Vocoder"),
+            FrankenLuccaEngine(54, "TTS-VOX", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(79, "LPC-BEND", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(19, "DRONE", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(47, "HYBRID", "Granular, Sampler & Vocoder"),
@@ -3837,6 +3990,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
         "Modular, AI & User WASM",
         listOf(
             FrankenLuccaEngine(35, "PLAITS", "Modular, AI & User WASM"),
+            FrankenLuccaEngine(88, "MODULAR-X", "Modular, AI & User WASM"),
             FrankenLuccaEngine(67, "NEURAL", "Modular, AI & User WASM"),
             FrankenLuccaEngine(84, "RAVE-AI", "Modular, AI & User WASM"),
             FrankenLuccaEngine(63, "USER DSP", "Modular, AI & User WASM"),
@@ -3852,15 +4006,24 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(81, "PHASE-VOC", "Spectral & Experimental"),
             FrankenLuccaEngine(83, "WAVELET", "Spectral & Experimental"),
             FrankenLuccaEngine(87, "SWARM-3D", "Spectral & Experimental"),
+            FrankenLuccaEngine(90, "ADDITIVE-64", "Spectral & Experimental"),
         ),
     ),
 )
 
-val FRANKENLUCCA_ENGINES: List<FrankenLuccaEngine> = FRANKENLUCCA_ENGINE_FAMILIES.flatMap { it.engines }
+val FRANKENLUCCA_RETIRED_ENGINE_IDS: Set<Int> = setOf(
+    2, 3, 5, 6, 8, 9, 11, 14, 20, 24, 25, 28, 30, 31, 33, 41, 42, 43, 44, 46, 47, 49, 67
+)
 
-/** Maps the 15 retired legacy engine IDs to their consolidated parent engine ID (`core.h ul_engine_resolve_alias`). */
+fun isRetiredFrankenLuccaEngine(id: Int): Boolean = id in FRANKENLUCCA_RETIRED_ENGINE_IDS
+
+val FRANKENLUCCA_ENGINES: List<FrankenLuccaEngine> =
+    FRANKENLUCCA_ENGINE_FAMILIES.flatMap { it.engines }.filterNot { isRetiredFrankenLuccaEngine(it.id) }
+
+/** Maps all 23 retired legacy engine IDs to their consolidated parent engine ID (`core.h ul_engine_resolve_alias`). */
 fun resolveFrankenLuccaEngineAlias(id: Int): Int = when (id) {
     2 -> 27   // PHASE -> CZ
+    3 -> 23   // LOFI -> SID
     5 -> 52   // VOICE -> VOX PRO
     6 -> 56   // TRIO -> VA PRO
     8 -> 50   // GRAIN -> GRNSM
@@ -3872,9 +4035,16 @@ fun resolveFrankenLuccaEngineAlias(id: Int): Int = when (id) {
     25 -> 35  // PL:LIT -> PLAITS
     28 -> 59  // ACID -> BS-MONO
     30 -> 50  // STRETCH -> GRNSM
+    31 -> 55  // TONE -> HYPER8
     33 -> 70  // ADDTV -> SPECTRA
+    41 -> 56  // SVF-ANALOG -> VA PRO
+    42 -> 59  // BASS-DRIVE -> BS-MONO
     43 -> 16  // ENSEMB -> STRINGS
+    44 -> 56  // RODEO -> VA PRO
+    46 -> 55  // FMX -> HYPER8
+    47 -> 53  // HYBRID -> SURGE
     49 -> 29  // DWAVE -> WAVE
+    67 -> 84  // NEURAL -> RAVE-AI
     else -> id
 }
 
@@ -4020,9 +4190,11 @@ class FaceplateUi {
     var presetBrowserPackExpanded by mutableStateOf(false)
     var activePresetId by mutableStateOf<String?>(null)
     var activePresetName by mutableStateOf("")
+    var transportPaused by mutableStateOf(false)
     var surge2State by mutableStateOf(Surge2InspectUiState())
     var modGridOpen by mutableStateOf(false)
     var soundLabOpen by mutableStateOf(false)
+    var xyzDrawerOpen by mutableStateOf(false)
     var soundLabStartTab by mutableIntStateOf(0)
     var genLabOpen by mutableStateOf(false)
     var genLabModeIdx by mutableIntStateOf(7) // default TONNTZ (7)
@@ -4039,6 +4211,8 @@ class FaceplateUi {
     var v100DrawFlt by mutableStateOf(DrawFltUiState())
     var v100MbNeural by mutableStateOf(MbNeuralUiState())
     var v100SceneMatrix by mutableStateOf(SceneMatrixUiState())
+    var v526Resample by mutableStateOf(ResampleUiState())
+    var v526SceneMorph by mutableStateOf(SceneMorphUiState())
     var v100UserDsp by mutableStateOf(UserDspUiState())
     var vaproTriVco by mutableStateOf(VaproTriVcoUiState())
     var oscViewMode by mutableIntStateOf(0) // 0=WAVE, 1=3D-WT, 2=SPEC, 3=XY

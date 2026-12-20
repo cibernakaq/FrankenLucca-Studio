@@ -12,6 +12,7 @@ import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
 import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
 import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
+import com.quixotic7.remotefm1.ui.faceplate.resolveFrankenLuccaEngineAlias
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -248,7 +249,7 @@ class Wave2BV100Test {
             assertEquals(prof.nnDrive, ui.v100MbNeural.nnDrive)
             assertEquals(1, ui.neuralLatentSyncSeq)
         }
-        assertEquals("NEURAL", frankenLuccaEngineById(WorkstationSysEx.NEURAL_ENGINE_ID)?.name)
+        assertEquals("RAVE-AI", frankenLuccaEngineById(resolveFrankenLuccaEngineAlias(WorkstationSysEx.NEURAL_ENGINE_ID))?.name)
     }
 
     @Test

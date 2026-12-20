@@ -254,6 +254,7 @@ object FaceplateLayout {
         HELP("HELP", "Help overlay"),
         PANIC("PANIC", "MIDI panic all notes off"),
         PRESETS("PRST", "Open preset browser"),
+        STOP("STOP", "Stop sequence"),
     }
 
     sealed class ConsoleTarget {
@@ -514,7 +515,8 @@ object FaceplateLayout {
                     }
                     console.add(slot(PanelLabel.HOME, 946f, 268f, 108f, 66f))
                     console.add(actionSlot(ConsoleAction.HELP, 1062f, 268f, 108f, 66f))
-                    console.add(slot(PanelLabel.PLAY, 946f, 344f, 108f, 64f))
+                    console.add(slot(PanelLabel.PLAY, 946f, 344f, 52f, 64f))
+                    console.add(actionSlot(ConsoleAction.STOP, 1002f, 344f, 52f, 64f))
                     console.add(slot(PanelLabel.REC, 1062f, 344f, 108f, 64f))
                     console.add(actionSlot(ConsoleAction.PRESETS, 946f, 418f, 108f, 64f))
                     console.add(actionSlot(ConsoleAction.PANIC, 1062f, 418f, 108f, 64f))
@@ -581,7 +583,8 @@ object FaceplateLayout {
                 }
                 console.add(slot(PanelLabel.HOME, 946f, 254f, 108f, 60f))
                 console.add(actionSlot(ConsoleAction.HELP, 1062f, 254f, 108f, 60f))
-                console.add(slot(PanelLabel.PLAY, 946f, 322f, 108f, 60f))
+                console.add(slot(PanelLabel.PLAY, 946f, 322f, 52f, 60f))
+                console.add(actionSlot(ConsoleAction.STOP, 1002f, 322f, 52f, 60f))
                 console.add(slot(PanelLabel.REC, 1062f, 322f, 108f, 60f))
                 console.add(actionSlot(ConsoleAction.PRESETS, 946f, 390f, 108f, 60f))
                 console.add(actionSlot(ConsoleAction.PANIC, 1062f, 390f, 108f, 60f))
@@ -647,19 +650,20 @@ object FaceplateLayout {
                         ConsoleTarget.Label(PanelLabel.GLO),
                         ConsoleTarget.Label(PanelLabel.HOME),
                         ConsoleTarget.Label(PanelLabel.PLAY),
+                        ConsoleTarget.Action(ConsoleAction.STOP),
                         ConsoleTarget.Label(PanelLabel.REC),
                         ConsoleTarget.Action(ConsoleAction.HELP),
                         ConsoleTarget.Action(ConsoleAction.PRESETS),
                         ConsoleTarget.Action(ConsoleAction.PANIC),
                     )
-                    val console = ArrayList<ConsoleButtonSlot>(15)
+                    val console = ArrayList<ConsoleButtonSlot>(16)
                     val bw0 = 74f
                     val gapX0 = (562f - 7f * bw0) / 6f
                     row0Labels.forEachIndexed { col, lbl ->
                         console.add(slot(lbl, 244f + col * (bw0 + gapX0), 842f, bw0, 56f))
                     }
-                    val bw1 = 64f
-                    val gapX1 = (562f - 8f * bw1) / 7f
+                    val bw1 = 58f
+                    val gapX1 = (562f - 9f * bw1) / 8f
                     row1Targets.forEachIndexed { col, t ->
                         val x = 244f + col * (bw1 + gapX1)
                         console.add(
@@ -723,19 +727,20 @@ object FaceplateLayout {
                     ConsoleTarget.Label(PanelLabel.GLO),
                     ConsoleTarget.Label(PanelLabel.HOME),
                     ConsoleTarget.Label(PanelLabel.PLAY),
+                    ConsoleTarget.Action(ConsoleAction.STOP),
                     ConsoleTarget.Label(PanelLabel.REC),
                     ConsoleTarget.Action(ConsoleAction.HELP),
                     ConsoleTarget.Action(ConsoleAction.PRESETS),
                     ConsoleTarget.Action(ConsoleAction.PANIC),
                 )
-                val console = ArrayList<ConsoleButtonSlot>(15)
+                val console = ArrayList<ConsoleButtonSlot>(16)
                 val bw0 = 74f
                 val gapX0 = (562f - 7f * bw0) / 6f
                 row0Labels.forEachIndexed { col, lbl ->
                     console.add(slot(lbl, 244f + col * (bw0 + gapX0), 678f, bw0, 50f))
                 }
-                val bw1 = 64f
-                val gapX1 = (562f - 8f * bw1) / 7f
+                val bw1 = 58f
+                val gapX1 = (562f - 9f * bw1) / 8f
                 row1Targets.forEachIndexed { col, t ->
                     val x = 244f + col * (bw1 + gapX1)
                     console.add(
@@ -794,7 +799,8 @@ object FaceplateLayout {
                     val navKnobs = row4(12f, 46f, 236f, navCell)
                     val paramKnobs = row4(258f, 218f, 328f, paramCell) + row4(258f, 272f, 328f, paramCell)
                     val console = listOf(
-                        slot(PanelLabel.PLAY, 130f, 140f, 56f, 40f),
+                        slot(PanelLabel.PLAY, 130f, 140f, 27f, 40f),
+                        actionSlot(ConsoleAction.STOP, 159f, 140f, 27f, 40f),
                         slot(PanelLabel.REC, 190f, 140f, 56f, 40f),
                         slot(PanelLabel.HOME, 12f, 186f, 44f, 40f),
                         slot(PanelLabel.SAVE, 60f, 186f, 44f, 40f),
@@ -855,7 +861,8 @@ object FaceplateLayout {
                 val navKnobs = row4(12f, 44f, 236f, navCell)
                 val paramKnobs = row4(258f, 150f, 328f, paramCell) + row4(258f, 197f, 328f, paramCell)
                 val console = listOf(
-                    slot(PanelLabel.PLAY, 130f, 126f, 56f, 36f),
+                    slot(PanelLabel.PLAY, 130f, 126f, 27f, 36f),
+                    actionSlot(ConsoleAction.STOP, 159f, 126f, 27f, 36f),
                     slot(PanelLabel.REC, 190f, 126f, 56f, 36f),
                     slot(PanelLabel.HOME, 12f, 166f, 44f, 36f),
                     slot(PanelLabel.SAVE, 60f, 166f, 44f, 36f),
@@ -931,17 +938,18 @@ object FaceplateLayout {
                         ConsoleTarget.Label(PanelLabel.HOME),
                         ConsoleTarget.Label(PanelLabel.SAVE),
                         ConsoleTarget.Label(PanelLabel.PLAY),
+                        ConsoleTarget.Action(ConsoleAction.STOP),
                         ConsoleTarget.Label(PanelLabel.REC),
                         ConsoleTarget.Action(ConsoleAction.HELP),
                         ConsoleTarget.Action(ConsoleAction.PRESETS),
                         ConsoleTarget.Action(ConsoleAction.PANIC),
                     )
                     row1Targets.forEachIndexed { i, t ->
-                        val x = 12f + i * 40f
+                        val x = 12f + i * 35f
                         console.add(
                             when (t) {
-                                is ConsoleTarget.Label -> slot(t.label, x, 666f, 36f, 34f)
-                                is ConsoleTarget.Action -> actionSlot(t.action, x, 666f, 36f, 34f)
+                                is ConsoleTarget.Label -> slot(t.label, x, 666f, 32f, 34f)
+                                is ConsoleTarget.Action -> actionSlot(t.action, x, 666f, 32f, 34f)
                             }
                         )
                     }
@@ -1002,17 +1010,18 @@ object FaceplateLayout {
                     ConsoleTarget.Label(PanelLabel.HOME),
                     ConsoleTarget.Label(PanelLabel.SAVE),
                     ConsoleTarget.Label(PanelLabel.PLAY),
+                    ConsoleTarget.Action(ConsoleAction.STOP),
                     ConsoleTarget.Label(PanelLabel.REC),
                     ConsoleTarget.Action(ConsoleAction.HELP),
                     ConsoleTarget.Action(ConsoleAction.PRESETS),
                     ConsoleTarget.Action(ConsoleAction.PANIC),
                 )
                 row1Targets.forEachIndexed { i, t ->
-                    val x = 12f + i * 40f
+                    val x = 12f + i * 35f
                     console.add(
                         when (t) {
-                            is ConsoleTarget.Label -> slot(t.label, x, 548f, 36f, 32f)
-                            is ConsoleTarget.Action -> actionSlot(t.action, x, 548f, 36f, 32f)
+                            is ConsoleTarget.Label -> slot(t.label, x, 548f, 32f, 32f)
+                            is ConsoleTarget.Action -> actionSlot(t.action, x, 548f, 32f, 32f)
                         }
                     )
                 }

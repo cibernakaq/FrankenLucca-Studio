@@ -5,6 +5,7 @@ package com.quixotic7.remotefm1.ui
 import com.quixotic7.remotefm1.BuildConfig
 import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINES
 import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINE_FAMILIES
+import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_RETIRED_ENGINE_IDS
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.VaproTriVcoUiState
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
@@ -14,6 +15,7 @@ import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
 import com.quixotic7.remotefm1.ui.faceplate.stepFrankenLuccaEngineId
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -168,11 +170,13 @@ class WorkstationSysExTest {
     @Test
     fun frankenLucca69ConsolidatedEnginesIn8FamiliesCompleteAndUnique() {
         assertEquals(8, FRANKENLUCCA_ENGINE_FAMILIES.size)
-        assertEquals(72, FRANKENLUCCA_ENGINES.size)
+        assertEquals(67, FRANKENLUCCA_ENGINES.size)
         val ids = FRANKENLUCCA_ENGINES.map { it.id }.toSet()
-        assertEquals(72, ids.size)
-        val retiredIds = setOf(1, 2, 5, 6, 8, 9, 11, 14, 20, 24, 25, 28, 30, 33, 43, 49)
-        val expected = ((0..87).toSet() - retiredIds)
+        assertEquals(67, ids.size)
+        val retiredIds = FRANKENLUCCA_RETIRED_ENGINE_IDS
+        assertFalse("Un-retired #54 TTS-VOX must not be in retired set", 54 in retiredIds)
+        assertEquals("TTS-VOX", frankenLuccaEngineById(54)?.name)
+        val expected = ((0..90).toSet() - retiredIds - 1)
         assertEquals(expected, ids)
         assertNull(frankenLuccaEngineById(1))
         assertEquals("ANALOG", frankenLuccaEngineById(0)?.name)
@@ -192,8 +196,7 @@ class WorkstationSysExTest {
         assertEquals("Physical Modeling, Winds & Keys", frankenLuccaEngineById(65)?.family)
         assertEquals("SCANNED", frankenLuccaEngineById(66)?.name)
         assertEquals("Physical Modeling, Winds & Keys", frankenLuccaEngineById(66)?.family)
-        assertEquals("NEURAL", frankenLuccaEngineById(67)?.name)
-        assertEquals("Modular, AI & User WASM", frankenLuccaEngineById(67)?.family)
+        assertNull(frankenLuccaEngineById(67))
         assertEquals("TZFM-LPG", frankenLuccaEngineById(71)?.name)
         assertEquals("FM, Phase & Chaos", frankenLuccaEngineById(71)?.family)
         assertEquals("WIND-BOW", frankenLuccaEngineById(72)?.name)
@@ -214,11 +217,14 @@ class WorkstationSysExTest {
         assertEquals("Physical Modeling, Winds & Keys", frankenLuccaEngineById(86)?.family)
         assertEquals("SWARM-3D", frankenLuccaEngineById(87)?.name)
         assertEquals("Spectral & Experimental", frankenLuccaEngineById(87)?.family)
+        assertEquals("MODULAR-X", frankenLuccaEngineById(88)?.name)
+        assertEquals("Modular, AI & User WASM", frankenLuccaEngineById(88)?.family)
 
-        // Stepping from first flagship engine (SURGE=53) advances to VITALIS=61, wrapping cleanly at SWARM-3D=87
+        // Stepping from first flagship engine (SURGE=53) advances to VITALIS=61, wrapping cleanly at ADDITIVE-64=90; MODULAR-X=88 follows PLAITS=35
         assertEquals(61, stepFrankenLuccaEngineId(53, 1))
-        assertEquals(87, stepFrankenLuccaEngineId(53, -1))
-        assertEquals(53, stepFrankenLuccaEngineId(87, 1))
+        assertEquals(90, stepFrankenLuccaEngineId(53, -1))
+        assertEquals(53, stepFrankenLuccaEngineId(90, 1))
+        assertEquals(88, stepFrankenLuccaEngineId(35, 1))
         // Retired aliases step smoothly from consolidated parent
         assertEquals(32, com.quixotic7.remotefm1.ui.faceplate.resolveFrankenLuccaEngineAlias(24))
         assertEquals(48, stepFrankenLuccaEngineId(24, 1))
@@ -332,8 +338,8 @@ class WorkstationSysExTest {
 
     @Test
     fun buildConfigMatchesHostVersionMetadata() {
-        assertEquals(43, BuildConfig.VERSION_CODE)
-        assertEquals("5.2.2", BuildConfig.VERSION_NAME)
+        assertEquals(49, BuildConfig.VERSION_CODE)
+        assertEquals("5.2.8", BuildConfig.VERSION_NAME)
     }
 
     @Test
@@ -565,6 +571,62 @@ class WorkstationSysExTest {
         assertArrayEquals(
             byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_SMART_MUTATE, 6, 7, 4, 100, 7, 0xF7.toByte()),
             clamped,
+        )
+    }
+
+    @Test
+    fun op94Sub5To7V525FramingAndClamping() {
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_V524_CTRL, 5, 0xF7.toByte()),
+            WorkstationSysEx.encodeV525GetBytebeatExpr(),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_V524_CTRL, 6, 2, 9, 0xF7.toByte()),
+            WorkstationSysEx.encodeV525LoadSeqPhrase(trk = 2, phraseIdx = 99),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_V524_CTRL, 7, 1, 0xF7.toByte()),
+            WorkstationSysEx.encodeV525AttrChaosModGet(trk = 1),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_V524_CTRL, 7, 3, 84, 52, 58, 96, 72, 44, 78, 38, 0xF7.toByte()),
+            WorkstationSysEx.encodeV525AttrChaosModSet(3, 84, 52, 58, 96, 72, 44, 78, 38),
+        )
+    }
+
+    @Test
+    fun v526TtsWavResampleAndSceneMorphFraming() {
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 74, 2, 3, 0xF7.toByte()),
+            WorkstationSysEx.encodeV526TtsVoxLoadWav(trk = 3),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 95, 1, 4, 2, 1, 0xF7.toByte()),
+            WorkstationSysEx.encodeV526Resample(sub = 1, bars = 4, slot = 2, dest = 1),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 95, 2, 0xF7.toByte()),
+            WorkstationSysEx.encodeV526Resample(sub = 2),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 123, 6, 2, 0xF7.toByte()),
+            WorkstationSysEx.sceneMorphCapture(slot = 2),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 123, 7, 0, 1, 96, 1, 0xF7.toByte()),
+            WorkstationSysEx.sceneMorphSet(slotA = 0, slotB = 1, pos7 = 96, enabled = true),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 123, 8, 0xF7.toByte()),
+            WorkstationSysEx.sceneMorphQuery(),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 123, 9, 0xF7.toByte()),
+            WorkstationSysEx.sceneMorphBake(),
+        )
+        assertArrayEquals(
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 123, 10, 1, 80, 0xF7.toByte()),
+            WorkstationSysEx.sceneMorphBindXyz(trk = 1, amt = 80),
         )
     }
 }

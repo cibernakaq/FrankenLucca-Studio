@@ -6,6 +6,7 @@
 // full-screen pages over the faceplate (A1's screens, moved here from MainActivity in A3).
 package com.quixotic7.remotefm1.ui
 
+import com.quixotic7.remotefm1.BleMidiManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -331,12 +333,15 @@ class Pages(val model: AppModel, val done: () -> Unit, val bluetooth: () -> Unit
         }
     }
 
-    // ---------------------------------------------------------------- Bluetooth
+    // ---------------------------------------------------------------- Bluetooth LE MIDI Manager (v5.24)
     @Composable
     internal fun BluetoothPage() {
         val ctx = LocalContext.current
         var found by remember { mutableStateOf<List<BleScanner.Found>>(emptyList()) }
         var tick by remember { mutableStateOf(0) }
+        var autoRecon by remember { mutableStateOf(BleMidiManager.autoReconnect) }
+        var periph by remember { mutableStateOf(BleMidiManager.peripheralModeRequested) }
+        val statuses by BleMidiManager.statuses.collectAsState()
         val scanner = remember { BleScanner(ctx) { found = it; tick++ } }
         var missing by remember { mutableStateOf(scanner.missing()) }
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -344,47 +349,83 @@ class Pages(val model: AppModel, val done: () -> Unit, val bluetooth: () -> Unit
             if (missing.isEmpty()) scanner.start()
         }
         DisposableEffect(Unit) {
+            BleMidiManager.init(ctx)
             if (missing.isEmpty()) scanner.start()
             onDispose { scanner.stop() }
         }
         val m = model
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Bluetooth", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text("BLE MIDI Manager", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("Multi-device IN/OUT · Auto-reconnect · High-priority GATT · CC 123 flush", fontSize = 11.sp, color = DebugTheme.dim)
+                }
                 Button({ done() }) { Text("Done") }
             }
-            Text("An FM-1 running RemoteFM1 advertises as \"FM-1 XXXX\". Connect it here; the app reopens it next time.",
-                 fontSize = 13.sp, color = DebugTheme.dim)
             if (missing.isNotEmpty()) {
                 Button({ ask.launch(missing.toTypedArray()) }) {
-                    Text(if (Build.VERSION.SDK_INT >= 31) "Allow nearby devices" else "Allow location (needed to scan on Android 10 and 11)")
+                    Text(if (Build.VERSION.SDK_INT >= 31) "Allow nearby Bluetooth devices" else "Allow location (required for BLE scan)")
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton({ scanner.start() }, enabled = !scanner.scanning) { Text(if (scanner.scanning) "Scanning…" else "Scan again") }
+                    OutlinedButton({ scanner.start() }, enabled = !scanner.scanning) { Text(if (scanner.scanning) "Scanning…" else "Scan") }
+                    OutlinedButton({ BleMidiManager.attemptAutoReconnect(); tick++ }) { Text("Reconnect saved") }
                     scanner.error?.let { Text(it, color = DebugTheme.accent, fontSize = 13.sp) }
                     if (m.bleConnecting) Text("connecting…", fontSize = 13.sp)
                 }
             }
-            m.reconnect.address?.let { addr ->
-                Card("Remembered unit") {
-                    Mono("$addr · " + if (RfmMidi.bluetoothOpen(addr)) "open" else if (m.reconnect.paused) "disconnected" else "not open")
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton({ m.disconnectBluetooth() }) { Text("Disconnect") }
-                        OutlinedButton({ m.forgetBluetooth() }) { Text("Forget") }
+            Card("Connection Options") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("Auto-reconnect bonded BLE MIDI devices", fontSize = 13.sp)
+                    OutlinedButton({ autoRecon = !autoRecon; BleMidiManager.setAutoReconnect(autoRecon) }) {
+                        Text(if (autoRecon) "ON" else "OFF")
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("Peripheral advertising (expose Studio to DAW)", fontSize = 13.sp)
+                    OutlinedButton({ periph = !periph; BleMidiManager.setPeripheralModeRequested(periph) }) {
+                        Text(if (periph) "ON" else "OFF")
                     }
                 }
             }
-            Card("Bluetooth MIDI devices nearby") {
-                if (found.isEmpty()) Mono(if (scanner.scanning) "Looking…" else "None found.", DebugTheme.dim)
+            if (statuses.isNotEmpty()) {
+                Card("Managed BLE MIDI Devices (${statuses.count { it.connected }}/${statuses.size} active)") {
+                    statuses.forEach { st ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.weight(1f)) {
+                                Text(st.name + if (st.isUmp) " [UMP]" else "", fontWeight = if (st.connected) FontWeight.Bold else FontWeight.Normal)
+                                val meta = buildString {
+                                    append(st.address)
+                                    st.rssiDbm?.let { append(" · ${it} dBm") }
+                                    st.batteryPct?.let { append(" · BAT ${it}%") }
+                                    append(if (st.hasMidiIn && st.hasMidiOut) " · IN+OUT" else if (st.hasMidiIn) " · IN" else "")
+                                    if (st.bonded) append(" · BONDED")
+                                }
+                                Mono(meta, if (st.connected) Color(0xFF34C759) else DebugTheme.dim, 11)
+                            }
+                            if (st.connected) {
+                                OutlinedButton({ BleMidiManager.flushAllNotesOff(st.address) }) { Text("Panic") }
+                                OutlinedButton({ BleMidiManager.disconnect(st.address); m.disconnectBluetooth() }) { Text("Disc") }
+                            } else {
+                                OutlinedButton({ BleMidiManager.forgetAddress(st.address) }) { Text("Forget") }
+                            }
+                        }
+                    }
+                }
+            }
+            Card("Nearby BLE MIDI Devices") {
+                if (found.isEmpty()) Mono(if (scanner.scanning) "Scanning…" else "None found.", DebugTheme.dim)
                 found.sortedByDescending { it.isFm1 }.forEach { f ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text(f.name.ifEmpty { "(no name)" }, fontWeight = if (f.isFm1) FontWeight.Bold else FontWeight.Normal)
-                            Mono("${f.address} · ${f.rssi} dBm" + if (f.isFm1) " · FM-1" else " · not an FM-1: no HELLO goes to it", DebugTheme.dim, 11)
+                            Text(f.name.ifEmpty { "(unnamed BLE MIDI)" }, fontWeight = if (f.isFm1) FontWeight.Bold else FontWeight.Normal)
+                            Mono("${f.address} · ${f.rssi} dBm" + if (f.isFm1) " · FM-1" else " · Standard BLE MIDI", DebugTheme.dim, 11)
                         }
-                        Button({ scanner.stop(); m.connectBluetooth(f.device) }, enabled = !m.bleConnecting) {
+                        Button({
+                            scanner.stop()
+                            BleMidiManager.connect(f.device, isFm1 = f.isFm1, rssiDbm = f.rssi) { }
+                            m.connectBluetooth(f.device)
+                        }, enabled = !m.bleConnecting) {
                             Text(if (RfmMidi.bluetoothOpen(f.address)) "Open" else "Connect")
                         }
                     }

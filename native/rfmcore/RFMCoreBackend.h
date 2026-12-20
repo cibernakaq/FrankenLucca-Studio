@@ -258,6 +258,10 @@ public:
     virtual bool stress_bench_run(int /*tier*/, char * /*json_out*/, int /*max_len*/) { return false; }
     // Lock-free RAVE-AI latent vector injection (fl_rave_inject_latent in native cores)
     virtual bool rave_inject_latent(int /*track*/, const float * /*latent*/, int /*dim*/) { return false; }
+    // v5.27: Lock-free double-buffered 48-float RT modulation telemetry (fl_rt_telem_read)
+    virtual bool read_rt_telem(float * /*out48*/) { return false; }
+    // v5.27: Lock-free 36-byte active notes & HOLD flags snapshot (fl_rt_notes_read)
+    virtual bool read_rt_notes(uint32_t * /*out9*/) { return false; }
 };
 
 // makes a backend (the control thread); nullptr with a message in *err when it can't

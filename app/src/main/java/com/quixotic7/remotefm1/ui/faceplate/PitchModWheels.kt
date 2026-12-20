@@ -179,11 +179,13 @@ fun PitchModWheelsContent(
         }
     }
 
+    val activeCh = (ui?.activePart ?: 0).coerceIn(0, 15)
+
     fun sendPitchIfChanged(v14: Int) {
         val clamped = v14.coerceIn(PitchModSpec.PITCH_MIN, PitchModSpec.PITCH_MAX)
         if (clamped != lastSentPitch) {
             lastSentPitch = clamped
-            feed?.midiToFirmware(PitchModSpec.pitchBendBytes(clamped))
+            feed?.midiToFirmware(PitchModSpec.pitchBendBytes(clamped, activeCh))
         }
     }
 
@@ -191,14 +193,14 @@ fun PitchModWheelsContent(
         val clamped = v7.coerceIn(PitchModSpec.MOD_MIN, PitchModSpec.MOD_MAX)
         if (clamped != lastSentMod) {
             lastSentMod = clamped
-            feed?.midiToFirmware(PitchModSpec.modWheelBytes(clamped))
+            feed?.midiToFirmware(PitchModSpec.modWheelBytes(clamped, activeCh))
         }
     }
 
-    DisposableEffect(feed) {
+    DisposableEffect(feed, activeCh) {
         onDispose {
             if (lastSentPitch != PitchModSpec.PITCH_CENTER) {
-                feed?.midiToFirmware(PitchModSpec.pitchBendBytes(PitchModSpec.PITCH_CENTER))
+                feed?.midiToFirmware(PitchModSpec.pitchBendBytes(PitchModSpec.PITCH_CENTER, activeCh))
                 lastSentPitch = PitchModSpec.PITCH_CENTER
             }
         }

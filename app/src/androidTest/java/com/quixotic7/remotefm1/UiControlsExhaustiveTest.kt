@@ -409,6 +409,9 @@ class UiControlsExhaustiveTest {
         assertTrue(ui.externalModNorm > 0.6f)
         rule.onNodeWithTag("quick-preset-browser", useUnmergedTree = true).performClick()
         tick()
+        // v5.28: Browser defaults to ENG ONLY — toggle ENG|ALL so rom:56:0 (VA PRO) is visible
+        rule.onNodeWithTag("preset-browser-eng-toggle").performClick()
+        tick()
         rule.onNodeWithTag("preset-row-rom:56:0").performClick()
         tick(500)
         assertEquals(0f, ui.externalModNorm, 0.001f)

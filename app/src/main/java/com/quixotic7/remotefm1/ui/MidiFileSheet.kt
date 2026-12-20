@@ -42,6 +42,7 @@ import com.quixotic7.remotefm1.midi.MidiQuantizeMode
 import com.quixotic7.remotefm1.midi.MidiRole
 import com.quixotic7.remotefm1.midi.MidiSourceChannelInfo
 import com.quixotic7.remotefm1.midi.MidiTrackTarget
+import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINES
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.sheet.SheetButton
 import com.quixotic7.remotefm1.ui.sheet.SheetList
@@ -192,8 +193,8 @@ fun MidiFileSheetPage(a: AppUi) {
             }
 
             SheetNote(
-                "Supports Standard MIDI Files (Type 0 & Type 1) with 1, 4, or 7+ tracks. Channel 10 maps to #10 DRUM, " +
-                    "tracks exceeding 4 voices/step fold intelligently, and arrangements over 512 steps split into Song Chain slots.",
+                "Supports Standard MIDI Files (Type 0 & Type 1) with 1, 8, or 9+ tracks. Channel 10 maps to #10 DRUM, " +
+                    "tracks exceeding 4 voices/step fold intelligently, and arrangements over 1024 steps split into Song Chain slots.",
             )
         }
     }
@@ -211,11 +212,11 @@ private fun EmptyMidiImportCard(
             Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Ready for 1, 4, and 7+ track .mid files", style = ui(15, 700))
+            Text("Ready for 1, 8, and 9+ track .mid files", style = ui(15, 700))
             Text(
-                "• 1 track: drops straight into your active or chosen T1–T4 track.\n" +
-                    "• 4 tracks: 1:1 into T1–T4 with GM → Synth Engine matching.\n" +
-                    "• 7+ tracks: Smart 4-Track Fold, Role Merge, or custom T1–T4 Multi-Map.",
+                "• 1 track: drops straight into your active or chosen T1–T8 track.\n" +
+                    "• 2–8 tracks: 1:1 into T1–T8 with GM → Synth Engine & Preset matching.\n" +
+                    "• 9+ tracks: Smart 8-Track Fold, Role Merge, or custom T1–T8 + GM Bus.",
                 style = ui(12, 400, Palette.sheetMuted2),
             )
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -283,7 +284,7 @@ private fun LoadedMidiImportPlanner(
             BadgePill("${summary.bpm.roundToInt()} BPM", Palette.sheetRaised, Palette.sheetText)
             BadgePill("${summary.totalBars} bars · ${summary.totalSixteenthSteps} steps", Palette.sheetRaised, Palette.sheetMuted2)
             if (summary.exceedsSinglePattern) {
-                BadgePill(">512 steps", Palette.orange.copy(alpha = 0.18f), Palette.orange)
+                BadgePill(">1024 steps", Palette.orange.copy(alpha = 0.18f), Palette.orange)
             }
         }
     }
@@ -335,15 +336,14 @@ private fun LoadedMidiImportPlanner(
             }
         }
 
-        // Strategy & Quantize Pickers
-        Text("Mapping Strategy", Modifier.padding(top = 12.dp, bottom = 6.dp), style = ui(12, 600, Palette.sheetMuted))
+            Text("Mapping Strategy", Modifier.padding(top = 12.dp, bottom = 6.dp), style = ui(12, 600, Palette.sheetMuted))
         ChipPicker(
             options = listOf(
-                MidiMappingStrategy.HYBRID_16CH to "4 Synth + GM Bus",
-                MidiMappingStrategy.AUTO_SMART to "Smart 4-Track",
+                MidiMappingStrategy.HYBRID_16CH to "8 Synth + GM Bus",
+                MidiMappingStrategy.AUTO_SMART to "Smart 8-Track",
                 MidiMappingStrategy.CUSTOM_MULTI_MAP to "Multi-Map",
                 MidiMappingStrategy.MERGE_ROLES to "Merge Roles",
-                MidiMappingStrategy.LONG_SONG_SPLIT to "Long Song (>512)",
+                MidiMappingStrategy.LONG_SONG_SPLIT to "Long Song (>1024)",
             ),
             selected = bridge.strategy,
             tag = "midi-strategy",
@@ -414,14 +414,21 @@ private fun LoadedMidiImportPlanner(
                 val target = plan.assignments[src.sourceId] ?: MidiTrackTarget.SKIP
                 val mergedCount = plan.mergedCountFor(target)
                 val isGmMuted = (bridge.gmMuteMask and (1 shl src.channel.coerceIn(0, 15))) != 0
+                val trkIdx = target.trackIndex
+                val engOverride = if (trkIdx in 0..7) bridge.customEngineOverrides[trkIdx] else null
+                val prstOverride = if (trkIdx in 0..7) bridge.customPresetOverrides[trkIdx] else null
                 SourceTrackMappingRow(
                     src = src,
                     target = target,
                     mergedCount = mergedCount,
                     assignGm = bridge.assignGmEngines,
                     gmMuted = isGmMuted,
+                    engineOverride = engOverride,
+                    presetOverride = prstOverride,
                     divider = idx < sources.size - 1,
                     onPickTarget = { nextTarget -> bridge.updateSourceTarget(src.sourceId, nextTarget) },
+                    onPickEngine = { engId -> if (trkIdx in 0..7) bridge.updateTrackEngineOverride(trkIdx, engId) },
+                    onPickPreset = { prstIdx -> if (trkIdx in 0..7) bridge.updateTrackPresetOverride(trkIdx, prstIdx) },
                     onToggleGmMute = {
                         val nextMuted = !isGmMuted
                         bridge.updateGmChannelMuteLocal(src.channel, nextMuted)
@@ -540,8 +547,12 @@ private fun SourceTrackMappingRow(
     mergedCount: Int,
     assignGm: Boolean,
     gmMuted: Boolean,
+    engineOverride: Int?,
+    presetOverride: Int?,
     divider: Boolean,
     onPickTarget: (MidiTrackTarget) -> Unit,
+    onPickEngine: (Int?) -> Unit,
+    onPickPreset: (Int?) -> Unit,
     onToggleGmMute: () -> Unit,
 ) {
     Column(
@@ -575,9 +586,13 @@ private fun SourceTrackMappingRow(
                 BadgePill("Merged ×$mergedCount", Palette.sheetAccent.copy(alpha = 0.16f), Palette.sheetAccent)
             }
         }
+        val resolvedEngObj = engineOverride?.let { id -> FRANKENLUCCA_ENGINES.firstOrNull { it.id == id } }
         val engineLabel = when {
             target == MidiTrackTarget.GM_BUS -> "GM SoundFont #${(src.program.coerceAtLeast(0))}"
-            assignGm -> "#${src.suggestedEngine.engineId} ${src.suggestedEngine.engineName}"
+            resolvedEngObj != null -> "#${resolvedEngObj.id} ${resolvedEngObj.name}" +
+                (presetOverride?.let { " · P$it" } ?: "")
+            assignGm -> "#${src.suggestedEngine.engineId} ${src.suggestedEngine.engineName}" +
+                (presetOverride?.let { " · P$it" } ?: "")
             else -> "Keep track sound"
         }
         Text(
@@ -626,6 +641,102 @@ private fun SourceTrackMappingRow(
                 }
             }
         }
+        if (target.trackIndex in 0..7) {
+            var showEngChips by remember(src.sourceId) { mutableStateOf(false) }
+            val activeEngId = engineOverride ?: src.suggestedEngine.engineId
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (engineOverride != null) Palette.sheetAccent.copy(alpha = 0.22f) else Palette.sheetRaised)
+                        .border(1.dp, Palette.sheetBorder.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .clickable { showEngChips = !showEngChips }
+                        .testTag("midi-src-${src.sourceId}-engine-btn")
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "ENG: ${FRANKENLUCCA_ENGINES.firstOrNull { it.id == activeEngId }?.name ?: "#$activeEngId"} ▾",
+                        style = ui(11, 700, if (engineOverride != null) Palette.sheetAccent else Palette.sheetText),
+                    )
+                }
+                val pVal = presetOverride ?: 0
+                Box(
+                    Modifier
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Palette.sheetRaised)
+                        .clickable { onPickPreset((pVal - 1).coerceAtLeast(0)) }
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("P-", style = ui(11, 700, Palette.sheetText))
+                }
+                Text(
+                    if (presetOverride != null) "P$presetOverride" else "Auto",
+                    style = ui(11, 600, if (presetOverride != null) Palette.linkedDot else Palette.sheetMuted),
+                )
+                Box(
+                    Modifier
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Palette.sheetRaised)
+                        .clickable { onPickPreset((pVal + 1).coerceAtMost(127)) }
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("P+", style = ui(11, 700, Palette.sheetText))
+                }
+                if (engineOverride != null || presetOverride != null) {
+                    Box(
+                        Modifier
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Palette.sheetRaised)
+                            .clickable {
+                                onPickEngine(null)
+                                onPickPreset(null)
+                            }
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Reset", style = ui(11, 600, Palette.sheetMuted2))
+                    }
+                }
+            }
+            if (showEngChips) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    for (eng in FRANKENLUCCA_ENGINES) {
+                        val isSel = eng.id == activeEngId
+                        Box(
+                            Modifier
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (isSel) Palette.sheetAccent else Palette.sheetRaised)
+                                .clickable {
+                                    onPickEngine(eng.id)
+                                    showEngChips = false
+                                }
+                                .padding(horizontal = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "${eng.id} ${eng.name}",
+                                style = ui(10, 700, if (isSel) Palette.sheetBackground else Palette.sheetText),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -648,7 +759,7 @@ private fun PreviewTelemetryStrip(plan: MidiImportPlan, preview: MidiImportResul
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Resulting T1–T4 Preview", style = ui(12, 700, Palette.sheetAccent))
+            Text("Resulting T1–T8 Preview", style = ui(12, 700, Palette.sheetAccent))
             if (hasDrums) {
                 Text("Ch10 → DRUM", style = ui(11, 700, Palette.linkedDot))
             }

@@ -193,6 +193,10 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
 
     /** rfme_panel into [out] (56 ints, PanelFeed's layout); returns its seq (0: none yet). */
     fun panel(out: IntArray): Int = nativePanel(handle, out)
+    /** v5.27: Lock-free 48-float 60 fps RT modulation telemetry (zero alloc); returns seq. */
+    fun rtTelem(out: FloatArray): Int = if (out.size >= 48 && handle != 0L) nativeRtTelem(handle, out) else 0
+    /** v5.27: Lock-free 9-int active notes & HOLD flags snapshot (zero alloc); returns seq. */
+    fun rtNotes(out: IntArray): Int = if (out.size >= 9 && handle != 0L) nativeRtNotes(handle, out) else 0
 
     /** Lock-free audio/CPU telemetry: returns packed (vuL << 8) | vuR (0..255 each) and fills [out] = [cpuPct, underruns, coreLoadPct]. */
     fun telemetry(out: IntArray): Int = nativeTelemetry(handle, out)
@@ -428,6 +432,8 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeHasTouch1(h: Long): Boolean
         @JvmStatic private external fun nativeTouch(h: Long, kind: Int, x: Int, y: Int, pointerId: Int)
         @JvmStatic private external fun nativePanel(h: Long, out: IntArray): Int
+        @JvmStatic private external fun nativeRtTelem(h: Long, out: FloatArray): Int
+        @JvmStatic private external fun nativeRtNotes(h: Long, out: IntArray): Int
         @JvmStatic private external fun nativeTelemetry(h: Long, out: IntArray): Int
         @JvmStatic private external fun nativeButtonNamesGen(h: Long): Int
         @JvmStatic private external fun nativeButtonNames(h: Long): String

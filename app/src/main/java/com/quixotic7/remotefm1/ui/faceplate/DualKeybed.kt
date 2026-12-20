@@ -703,6 +703,21 @@ fun DualKeybedView(
                     }
 
                     // Pass 3: Subtle Polyphonic Aftertouch visual top glow bar per modulated key
+                    // + v5.27: Live sounding/latched note LED dots from core rtNotes[4..7]
+                    val rnSeq = feed.rtNotesSeq
+                    if (rnSeq >= 0) {
+                        for (k in rowKeys) {
+                            val mn = k.midiNote
+                            if (mn !in 0..127) continue
+                            val wordIdx = 4 + (mn ushr 5)
+                            val bit = (feed.rtNotes[wordIdx] ushr (mn and 31)) and 1
+                            if (bit != 0) {
+                                val cx = (k.rect.x + k.rect.w * 0.5f) * d
+                                val cy = (k.rect.y + rowInfo.railHeight + if (k.natural) k.rect.h * 0.72f else k.rect.h * 0.62f) * d
+                                drawCircle(color = Color(0xFFF5B700).copy(alpha = 0.90f), radius = max(2.2f, 2.6f * d), center = Offset(cx, cy))
+                            }
+                        }
+                    }
                     if (activeAftertouch.isNotEmpty()) {
                         for (k in rowKeys) {
                             val atVal = activeAftertouch[k.midiNote] ?: 0
@@ -770,6 +785,11 @@ fun DualKeybedView(
                 g = g,
                 theme = theme,
                 holdEnabled = holdEnabled,
+                coreHoldActive = feed.rtNotesSeq >= 0 && (feed.rtNotes[8] and 0x3FF) != 0,
+                onReleaseHold = {
+                    if (holdEnabled) toggleHold()
+                    feed.midiToFirmware(byteArrayOf((0xB0 or (activePart.coerceIn(0, 7))).toByte(), 123.toByte(), 0.toByte()))
+                },
                 onToggleHold = ::toggleHold,
                 aftertouchEnabled = aftertouchEnabled,
                 onToggleAftertouch = ::toggleAftertouch,
@@ -786,6 +806,11 @@ fun DualKeybedView(
                 theme = theme,
                 visibleNaturalsPerRow = visibleNaturalsPerRow,
                 holdEnabled = holdEnabled,
+                coreHoldActive = feed.rtNotesSeq >= 0 && (feed.rtNotes[8] and 0x3FF) != 0,
+                onReleaseHold = {
+                    if (holdEnabled) toggleHold()
+                    feed.midiToFirmware(byteArrayOf((0xB0 or (activePart.coerceIn(0, 7))).toByte(), 123.toByte(), 0.toByte()))
+                },
                 onToggleHold = ::toggleHold,
                 aftertouchEnabled = aftertouchEnabled,
                 onToggleAftertouch = ::toggleAftertouch,
@@ -849,8 +874,15 @@ fun DualKeybedView(
                                             sendNoteOff(old.first, old.second)
                                         } else if (isAt) {
                                             val downY = pointerDownY[id] ?: py
-                                            val slideNorm = ((abs(py - downY) - 10f) / max(18f, key.rect.h * 0.55f)).coerceIn(0f, 1f)
-                                            val pressNorm = ((c.pressure - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                            val rawSlide = ((abs(py - downY) - 14f) / max(22f, key.rect.h * 0.55f)).coerceIn(0f, 1f)
+                                            val slideNorm = rawSlide * rawSlide
+                                            // Standard capacitive touchscreens report constant pressure == 1.0f.
+                                            val isDynamicPressure = c.pressure > 0.001f && c.pressure < 0.99f && c.pressure != 1.0f
+                                            val pressNorm = if (isDynamicPressure) {
+                                                ((c.pressure - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                            } else {
+                                                0f
+                                            }
                                             val at7 = (max(slideNorm, pressNorm) * 127f).roundToInt().coerceIn(0, 127)
                                             val curAt = activeAftertouch[key.midiNote] ?: 0
                                             if (abs(at7 - curAt) >= 2 || (at7 == 0 && curAt != 0) || (at7 == 127 && curAt != 127)) {
@@ -884,6 +916,8 @@ private fun CompactHeaderBar(
     g: DualKeybedGeometry,
     theme: Theme,
     holdEnabled: Boolean,
+    coreHoldActive: Boolean = false,
+    onReleaseHold: () -> Unit = {},
     onToggleHold: () -> Unit,
     aftertouchEnabled: Boolean,
     onToggleAftertouch: () -> Unit,
@@ -934,6 +968,15 @@ private fun CompactHeaderBar(
             tag = "keybed-at-toggle",
         ) { onToggleAftertouch() }
 
+        if (coreHoldActive || holdEnabled) {
+            MiniStripButton(
+                text = "REL HOLD",
+                theme = theme,
+                fontSize = f,
+                active = true,
+                tag = "keybed-rel-hold",
+            ) { onReleaseHold() }
+        }
         MiniStripButton(
             text = if (holdEnabled) "HOLD ●" else "HOLD",
             theme = theme,
@@ -950,6 +993,8 @@ private fun DualRangeZoomBar(
     theme: Theme,
     visibleNaturalsPerRow: Int,
     holdEnabled: Boolean,
+    coreHoldActive: Boolean = false,
+    onReleaseHold: () -> Unit = {},
     onToggleHold: () -> Unit,
     aftertouchEnabled: Boolean,
     onToggleAftertouch: () -> Unit,
@@ -1309,6 +1354,23 @@ private fun DrawScope.drawNaturalSynthKey(
                 color = kp.whiteBorder.color.copy(alpha = if (strongBorder) 0.85f else 0.42f),
                 style = Stroke(width = (if (strongBorder) 1.2f else 0.8f) * d),
             )
+            // v5.28 Illuminated scale guide pip (subtle root C glow + major-scale LED dot along lower bevel)
+            val pc = ((k.midiNote % 12) + 12) % 12
+            val isRoot = pc == 0
+            val inMajorScale = pc == 0 || pc == 2 || pc == 4 || pc == 5 || pc == 7 || pc == 9 || pc == 11
+            if (inMajorScale) {
+                val pipR = (if (isRoot) 2.1f else 1.3f) * d
+                val pipColor = if (isRoot) {
+                    if (darkSurface) Color(0xFF3EE8C8) else Color(0xFF0B7A5D)
+                } else {
+                    if (darkSurface) Color(0xFF3EE8C8).copy(alpha = 0.34f) else Color(0xFF0B7A5D).copy(alpha = 0.28f)
+                }
+                drawCircle(
+                    color = pipColor,
+                    radius = pipR,
+                    center = Offset(xPx + wPx * 0.5f, lipTop + lipH * 0.5f),
+                )
+            }
         }
     }
 
@@ -1413,6 +1475,14 @@ private fun DrawScope.drawSharpSynthKey(
         )
 
         // Front bevel face
+        val pc = ((k.midiNote % 12) + 12) % 12
+        if (activeStrength <= 0f && (pc == 0 || pc == 2 || pc == 4 || pc == 5 || pc == 7 || pc == 9 || pc == 11)) {
+            drawCircle(
+                color = Color(0xFF3EE8C8).copy(alpha = 0.35f),
+                radius = 1.2f * d,
+                center = Offset(xPx + wPx * 0.5f, bevelTop + bevelH * 0.5f),
+            )
+        }
         drawRect(
             color = kp.blackBevel.color,
             topLeft = Offset(xPx, bevelTop),

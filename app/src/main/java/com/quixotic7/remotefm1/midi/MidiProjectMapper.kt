@@ -153,7 +153,7 @@ data class FeluccaTrackData(
     val droppedNotes: Int = 0,
 )
 
-/** One pattern slot (`0..7`) holding 4 tracks (`T1..T4`) up to 512 steps each. */
+/** One pattern slot (`0..7`) holding 8 tracks (`T1..T8`) up to 1024 steps each. */
 data class FeluccaPatternSlot(
     val slotIndex: Int,
     val tracks: List<FeluccaTrackData>,
@@ -191,11 +191,11 @@ data class MidiImportResult(
 
 /**
  * Analyzes Standard MIDI Files (1, 4, 8, or 9+ tracks, Type 0 or Type 1) and maps them deterministically
- * onto Felucca Unleashed's 8-track × 512-step × 4-voice + 8-lane DRUM architecture, plus bidirectional export.
+ * onto Felucca Unleashed's 8-track × 1024-step × 4-voice + 8-lane DRUM architecture, plus bidirectional export.
  */
 object MidiProjectMapper {
     const val NTRK = 8
-    const val MAX_STEPS_PER_SLOT = 512
+    const val MAX_STEPS_PER_SLOT = 1024
     const val MAX_SLOTS = 8
     const val CHAIN_SILENT = 8
     const val MAX_POLY_PER_STEP = 4
@@ -383,6 +383,8 @@ object MidiProjectMapper {
         smf: SmfFile,
         plan: MidiImportPlan = analyze(smf),
         existingTrackEngines: List<Int> = List(NTRK) { ENG_ANALOG },
+        engineOverrides: Map<Int, Int> = emptyMap(),
+        presetOverrides: Map<Int, Int> = emptyMap(),
     ): MidiImportResult {
         val slices = extractSourceSlices(smf)
         val sliceById = slices.associateBy { it.info.sourceId }
@@ -444,12 +446,18 @@ object MidiProjectMapper {
             val isDrumTrack = assigned.isNotEmpty() && assigned.all { it.info.role == MidiRole.DRUM }
             val primarySource = assigned.maxByOrNull { it.notes.size }
             val engineHint = primarySource?.info?.suggestedEngine
-            val resolvedEngineId = if (plan.assignGmEngines) {
-                if (isDrumTrack) ENG_DRUM else engineHint?.engineId
-            } else {
-                existingTrackEngines.getOrNull(ti)
+            val customEng = engineOverrides[ti]
+            val resolvedEngineId = when {
+                customEng != null -> customEng
+                plan.assignGmEngines -> if (isDrumTrack) ENG_DRUM else engineHint?.engineId
+                else -> existingTrackEngines.getOrNull(ti)
             }
-            val resolvedPresetHint = if (plan.assignGmEngines) engineHint?.presetHint else null
+            val customPrst = presetOverrides[ti]
+            val resolvedPresetHint: Int? = when {
+                customPrst != null -> customPrst
+                plan.assignGmEngines -> engineHint?.presetHint
+                else -> null
+            }
             val trackName = when {
                 assigned.isEmpty() -> "T${ti + 1}"
                 assigned.size == 1 -> assigned[0].info.name.ifBlank { "T${ti + 1}" }

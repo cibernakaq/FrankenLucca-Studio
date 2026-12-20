@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -198,6 +199,7 @@ private fun ModMatrixOverlayContent(
     var activeOnly by remember { mutableStateOf(false) }
     var pickerSlot by remember { mutableStateOf<Int?>(null) }
     var pickerTarget by remember { mutableStateOf(PickerTarget.SOURCE) }
+    var gridMode by remember { mutableStateOf(false) }
 
     val sendSysEx: (ByteArray) -> Boolean = { feed.sysexToFirmware(it) }
     val allSlots = ui.modSlots.toList()
@@ -393,6 +395,30 @@ private fun ModMatrixOverlayContent(
 
                 Spacer(Modifier.weight(1f))
 
+                // v5.27: LIST | GRID toggle pill (8 x 13 tactile modulation grid with live 60 fps glow)
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (gridMode) secondaryAccent.copy(alpha = 0.22f) else rowBg)
+                        .border(1.dp, if (gridMode) secondaryAccent else Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            gridMode = !gridMode
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                        .padding(horizontal = if (compact) 7.dp else 10.dp, vertical = 6.dp)
+                        .testTag("mod-grid-toggle"),
+                ) {
+                    BasicText(
+                        if (gridMode) "GRID" else "LIST",
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontSize = dsp(9.5f),
+                            color = if (gridMode) secondaryAccent else Palette.sheetText,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+
                 // Refresh button
                 Box(
                     Modifier
@@ -446,8 +472,84 @@ private fun ModMatrixOverlayContent(
 
             Spacer(Modifier.height(8.dp))
 
-            // Slot list (or empty state when ACTIVE ONLY has 0 routed slots)
-            if (visibleSlots.isEmpty()) {
+            // v5.27: Tactile 8 x 13 Modulation Grid (with live 60 fps rtTelem[28..35] glow) or classic List
+            if (gridMode) {
+                val rtSeq = feed.rtTelemSeq
+                val srcNames = listOf("LFO1", "LFO2", "ENV1", "MSEG", "XYZ-X", "XYZ-Y", "XYZ-Z", "MORPH")
+                val dstIds = listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
+                val dstLabels = listOf("CUT", "RES", "SHP", "PIT", "AMP", "PAN", "DLY", "REV", "FM", "E1", "E2", "E3", "E4")
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(rowBg)
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                        .padding(8.dp)
+                        .testTag("mod-matrix-grid"),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(Modifier.weight(1.2f))
+                        for (dl in dstLabels) {
+                            BasicText(
+                                dl,
+                                Modifier.weight(1f),
+                                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(8f), color = Palette.sheetMuted2, textAlign = TextAlign.Center),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    srcNames.forEachIndexed { sr, sname ->
+                        val glow = if (rtSeq >= 0) kotlin.math.abs(feed.rtTelem[28 + sr]).coerceIn(0f, 1f) else 0f
+                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BasicText(
+                                sname,
+                                Modifier.weight(1.2f),
+                                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = accent.copy(alpha = 0.55f + 0.45f * glow)),
+                                maxLines = 1,
+                            )
+                            dstIds.forEachIndexed { di, dstId ->
+                                val srcId = sr + 1
+                                val matched = allSlots.firstOrNull { it.src == srcId && it.dst == dstId && it.isActive }
+                                val cellCol = if (matched != null) {
+                                    if (matched.amt >= 0) secondaryAccent.copy(alpha = 0.35f + 0.55f * glow)
+                                    else Color(0xFFFF7070).copy(alpha = 0.35f + 0.55f * glow)
+                                } else Color(0xFF1A2029)
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(cellCol)
+                                        .border(1.dp, if (matched != null) secondaryAccent else Color.White.copy(alpha = 0.06f), RoundedCornerShape(4.dp))
+                                        .clickable(remember { MutableInteractionSource() }, null) {
+                                            if (matched != null) {
+                                                commitModMatrixSlot(ui, matched.copy(src = 0, dst = 0, amt = 0), sendSysEx)
+                                            } else {
+                                                val free = allSlots.firstOrNull { !it.isConfigured } ?: allSlots.lastOrNull()
+                                                if (free != null) {
+                                                    commitModMatrixSlot(ui, free.copy(src = srcId, dst = dstId, amt = 50, bypass = false), sendSysEx)
+                                                }
+                                            }
+                                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        }
+                                        .testTag("mod-grid-$sr-$di"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (matched != null) {
+                                        BasicText(
+                                            "${matched.amt}",
+                                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(7.5f), color = Color.White),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (visibleSlots.isEmpty()) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -490,6 +592,9 @@ private fun ModMatrixOverlayContent(
                     }
                 }
             } else {
+                val viaQuickIds = remember { intArrayOf(0, 6, 7, 3, 2, 1, 11, 49) }
+                val viaQuickLabels = remember { arrayOf("VIA:-", "MODW", "AFTT", "VEL", "ENV1", "LFO1", "LFO2", "PADZ") }
+                val viaStateMap = remember(ui.activePart) { androidx.compose.runtime.mutableStateMapOf<Int, Int>() }
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()
@@ -499,6 +604,7 @@ private fun ModMatrixOverlayContent(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(visibleSlots, key = { it.slotIndex }) { slot ->
+                        val viaIdx = viaStateMap[slot.slotIndex] ?: 0
                         ModMatrixSlotCard(
                             slot = slot,
                             focused = slot.slotIndex == ui.focusedModSlot,
@@ -506,6 +612,13 @@ private fun ModMatrixOverlayContent(
                             accent = accent,
                             secondaryAccent = secondaryAccent,
                             rowBg = rowBg,
+                            viaLabel = viaQuickLabels[viaIdx],
+                            viaActive = viaIdx != 0,
+                            onCycleVia = {
+                                val nextIdx = (viaIdx + 1) % viaQuickIds.size
+                                viaStateMap[slot.slotIndex] = nextIdx
+                                sendSysEx(WorkstationSysEx.smatSetVia(ui.activePart, slot.slotIndex, viaQuickIds[nextIdx]))
+                            },
                             onPickSource = {
                                 pickerSlot = slot.slotIndex
                                 pickerTarget = PickerTarget.SOURCE
@@ -518,6 +631,8 @@ private fun ModMatrixOverlayContent(
                                 commitModMatrixSlot(ui, updated, sendSysEx)
                             },
                             onClear = {
+                                viaStateMap.remove(slot.slotIndex)
+                                sendSysEx(WorkstationSysEx.smatSetVia(ui.activePart, slot.slotIndex, 0))
                                 clearModMatrixSlot(ui, slot.slotIndex, sendSysEx)
                             },
                         )
@@ -564,6 +679,9 @@ private fun ModMatrixSlotCard(
     accent: Color,
     secondaryAccent: Color,
     rowBg: Color,
+    viaLabel: String,
+    viaActive: Boolean,
+    onCycleVia: () -> Unit,
     onPickSource: () -> Unit,
     onPickDest: () -> Unit,
     onCommit: (ModMatrixSlot) -> Unit,
@@ -821,6 +939,37 @@ private fun ModMatrixSlotCard(
                         fontFamily = RfmFonts.hardware,
                         fontSize = dsp(8.5f),
                         color = Palette.sheetMuted2,
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                )
+            }
+
+            // v5.28 VIA secondary depth modulator pill (ED_CRV op 94 sub 15)
+            Box(
+                Modifier
+                    .width(if (compact) 46.dp else 54.dp)
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (viaActive) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                    .border(
+                        1.dp,
+                        if (viaActive) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.12f),
+                        RoundedCornerShape(6.dp),
+                    )
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        onCycleVia()
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                    .testTag("mod-via-$idx"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    viaLabel,
+                    style = TextStyle(
+                        fontFamily = RfmFonts.hardware,
+                        fontSize = dsp(8.0f),
+                        color = if (viaActive) accent else Palette.sheetMuted2,
                         textAlign = TextAlign.Center,
                     ),
                     maxLines = 1,

@@ -13,6 +13,7 @@ import com.quixotic7.remotefm1.ui.faceplate.Xyz3dControllerState
 import com.quixotic7.remotefm1.ui.faceplate.Xyz3dPadGeometry
 import com.quixotic7.remotefm1.ui.faceplate.Xyz3dPadSpec
 import com.quixotic7.remotefm1.ui.faceplate.Xyz3dTarget
+import com.quixotic7.remotefm1.ui.faceplate.XyzDrawerSpec
 import com.quixotic7.remotefm1.ui.faceplate.XyzZSource
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -118,7 +119,7 @@ class Xyz3dSurfaceTest {
         val midi = mutableListOf<ByteArray>()
         val sysex = mutableListOf<ByteArray>()
         val ctrl = Xyz3dControllerState()
-        assertEquals(9, Xyz3dTarget.entries.size)
+        assertEquals(10, Xyz3dTarget.entries.size)
 
         // 1. VECTOR on track T3 (channel index 2): CC 85, 86, 87
         ctrl.selectTarget(Xyz3dTarget.VECTOR)
@@ -163,9 +164,11 @@ class Xyz3dSurfaceTest {
         ctrl.applyPoint(0.70f, 0.95f, 0.50f, activePart = 3, nowMs = 216L, sendMidi = { midi.add(it) }, sendSysEx = { sysex.add(it); true })
         assertEquals(2, sysex.size)
         ctrl.releaseTouch(activePart = 3, nowMs = 230L, sendMidi = { midi.add(it) }, sendSysEx = { sysex.add(it); true })
-        assertEquals(3, sysex.size)
+        assertEquals(4, sysex.size)
         assertEquals(89.toByte(), sysex[2][8])
         assertEquals(121.toByte(), sysex[2][9])
+        assertEquals(64.toByte(), sysex[3][8])
+        assertEquals(64.toByte(), sysex[3][9])
 
         // 4. MOSAIC on track T1 (channel index 0): CC 85, 86, 87
         midi.clear()
@@ -247,6 +250,55 @@ class Xyz3dSurfaceTest {
         assertEquals(WorkstationSysEx.P_E0.toByte(), sysex[0][6])
         assertEquals(WorkstationSysEx.P_E1.toByte(), sysex[1][6])
         assertEquals(WorkstationSysEx.P_E2.toByte(), sysex[2][6])
+
+        // 10. SUPER_MORPH on track T2 (channel index 1): CC 85, CC 74, CC 87
+        midi.clear()
+        ctrl.selectTarget(Xyz3dTarget.SUPER_MORPH)
+        ctrl.applyPoint(0.25f, 0.75f, 1.0f, activePart = 1, nowMs = 640L, sendMidi = { midi.add(it) }, sendSysEx = { sysex.add(it); true })
+        assertEquals(3, midi.size)
+        assertArrayEquals(byteArrayOf(0xB1.toByte(), 85, 32), midi[0])
+        assertArrayEquals(byteArrayOf(0xB1.toByte(), 74, 95), midi[1])
+        assertArrayEquals(byteArrayOf(0xB1.toByte(), 87, 127), midi[2])
+    }
+
+    @Test
+    fun floatingSquareXyzDrawerSizingClampingAndSafeLcdSnap() {
+        assertEquals(275f, XyzDrawerSpec.padSizeDp(0, 1280f, 800f), 0.01f)
+        assertEquals(350f, XyzDrawerSpec.padSizeDp(1, 1280f, 800f), 0.01f)
+        assertEquals(425f, XyzDrawerSpec.padSizeDp(2, 1280f, 800f), 0.01f)
+        val tiny = XyzDrawerSpec.padSizeDp(2, 260f, 260f)
+        assertTrue("Drawer clamps to fit tiny containers", tiny <= 228f && tiny >= 140f)
+
+        val lcd = PRect(300f, 40f, 600f, 450f)
+        val pad = XyzDrawerSpec.padSizeDp(1, 1280f, 800f)
+        val dw = XyzDrawerSpec.drawerWidthDp(pad)
+        val dh = XyzDrawerSpec.drawerHeightDp(pad)
+        val (snx, sny) = XyzDrawerSpec.snapOutsideLcd(0.5f, 0.2f, dw, dh, 1280f, 800f, lcd)
+        val (sx, sy) = XyzDrawerSpec.resolveTopLeftDp(snx, sny, dw, dh, 1280f, 800f)
+        assertFalse("Initial drawer position must stay outside 4:3 LCD", XyzDrawerSpec.overlapsRect(sx, sy, dw, dh, lcd))
+
+        val (nx, ny) = XyzDrawerSpec.normFromTopLeftDp(sx, sy, dw, dh, 1280f, 800f)
+        val (rx, ry) = XyzDrawerSpec.resolveTopLeftDp(nx, ny, dw, dh, 1280f, 800f)
+        assertEquals(sx, rx, 0.5f)
+        assertEquals(sy, ry, 0.5f)
+    }
+
+    @Test
+    fun v526NeutralCenterAutoReturnWhenUnheld() {
+        val midi = mutableListOf<ByteArray>()
+        val sysex = mutableListOf<ByteArray>()
+        val ctrl = Xyz3dControllerState(Xyz3dTarget.PLATE_2D)
+        ctrl.holdEnabled = false
+        ctrl.applyPoint(0.9f, 0.1f, 0.8f, activePart = 0, nowMs = 100L, sendMidi = { midi.add(it) }, sendSysEx = { sysex.add(it); true })
+        midi.clear()
+        ctrl.releaseTouch(activePart = 0, nowMs = 150L, sendMidi = { midi.add(it) }, sendSysEx = { sysex.add(it); true })
+        assertEquals(0.5f, ctrl.xNorm, 0.001f)
+        assertEquals(0.5f, ctrl.yNorm, 0.001f)
+        assertEquals(0.0f, ctrl.zNorm, 0.001f)
+        assertEquals("X+00 Y+00 Z000 · T1", ctrl.readoutText(0))
+        assertArrayEquals(byteArrayOf(0xB0.toByte(), 85, 64), midi[0])
+        assertArrayEquals(byteArrayOf(0xB0.toByte(), 86, 64), midi[1])
+        assertArrayEquals(byteArrayOf(0xB0.toByte(), 87, 0), midi[2])
     }
 
     @Test

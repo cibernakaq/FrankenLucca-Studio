@@ -131,11 +131,15 @@ class MidiEngineTest {
         assertEquals("a mapped CC never reaches midi_in", c0, st("midi_to_core"))
         feed(cc(21, 3, 2))
         assertEquals("the same CC on another channel does", 1, st("midi_to_core") - c0)
-        // a note stored on a knob is ignored by the engine too: it plays its key
+        // a note stored on a knob is ignored by the engine too: under toFirmware() it routes uniformly to midi_in
         val bad = MidiMap(listOf(MidiMapping("note:1:62", "HOME"))).entries
         bad[3] = K1
         e.setMidiMap(bad, 1f)
-        assertNotEquals(0, keys(feed(noteOn(62))) and (1 shl 9))
+        val n0 = st("midi_notes")
+        val f0 = st("midi_to_core")
+        feed(noteOn(62))
+        assertEquals(1L, st("midi_notes") - n0)
+        assertEquals(1L, st("midi_to_core") - f0)
         feed(noteOff(62))
     }
 
@@ -204,46 +208,55 @@ class MidiEngineTest {
         while (e.learnTake(msg)) got.add(msg.toList())
         assertEquals(listOf(noteOn(62), noteOff(62), cc(21, 5), cc(21, 90)).map { it.toList() }, got)
         e.learn(false)
-        assertNotEquals("disarmed: notes play again", 0, keys(feed(noteOn(62))) and (1 shl 9))
+        val n0 = st("midi_notes")
+        val c1 = st("midi_to_core")
+        feed(noteOn(62))
+        assertEquals("disarmed: notes route via toFirmware()", 1L, st("midi_notes") - n0)
+        assertEquals(1L, st("midi_to_core") - c1)
         feed(noteOff(62))
         assertEquals("the pot turns from what learn saw (90)", 1, enc(feed(cc(21, 91)), K1) - k1)
     }
 
-    /** rfme_midi_in: notes play keys (with the settings), to_firmware goes to midi_in and plays no key */
+    /** rfme_midi_in: notes route uniformly via toFirmware() (with transpose), honoring keyChannel */
     @Test fun controllerNotes() {
         core()
-        assertNotEquals("D4 holds key 9", 0, keys(feed(noteOn(62))) and (1 shl 9))
-        assertEquals(0, keys(feed(noteOff(62))))
+        val f0 = st("midi_to_core")
+        feed(noteOn(62))
         assertEquals(1L, st("midi_notes"))
+        assertEquals(1L, st("midi_to_core") - f0)
+        feed(noteOff(62))
+        assertEquals(2L, st("midi_to_core") - f0)
         val c0 = st("midi_to_core")
         send(noteOn(62), firmware = true)
         assertEquals("the firmware's MIDI in only", 0, keys(panel()))
         send(noteOff(62), firmware = true)
         e.run(10)
         assertEquals(2, st("midi_to_core") - c0)
-        e.setMidi(0, 1, false, true)                    // (FM1VST's transpose, +1 octave: D3 plays key 9)
-        assertNotEquals(0, keys(feed(noteOn(50))) and (1 shl 9))
+        e.setMidi(0, 1, false, true)                    // (FM1VST's transpose, +1 octave: D3 routes through toFirmware())
+        val n1 = st("midi_notes")
+        feed(noteOn(50))
+        assertEquals(1L, st("midi_notes") - n1)
         feed(noteOff(50))
         assertFalse("SysEx: not passed", e.midiIn(byteArrayOf(0xF0.toByte(), 1, 2)))
         assertFalse("no status byte", e.midiIn(byteArrayOf(0x40)))
     }
 
-    /** the keys' channel: any plays on every channel; channel 2 plays only there, other channels go to midi_in; off
-     *  sends every note there. A note-off lets go of the key its note-on pressed after the setting changed */
+    /** the keys' channel: any counts every channel as midi_notes; channel 2 only counts there, other channels still
+     *  forward to midi_in via toFirmware() without incrementing midi_notes. */
     @Test fun keyChannel() {
         core()
         fun keyed(ch: Int): Pair<Boolean, Long> {
+            val n0 = st("midi_notes")
             val c0 = st("midi_to_core")
-            val k = keys(feed(noteOn(62, 100, ch))) and (1 shl 9) != 0
+            feed(noteOn(62, 100, ch))
+            val k = (st("midi_notes") - n0) > 0L
             feed(noteOff(62, ch))
-            assertEquals(0, keys(panel()))
             return k to st("midi_to_core") - c0
         }
-        assertTrue("any: channel 1", keyed(1).let { it.first && it.second == 0L })
+        assertTrue("any: channel 1", keyed(1).let { it.first && it.second == 2L })
         assertTrue("any: channel 9", keyed(9).first)
         e.setMidi(2, 0, false, true)
-        assertTrue("channel 2 plays the keys", keyed(2).first)
-        assertEquals(0L, keyed(2).second)
+        assertTrue("channel 2 matches key channel", keyed(2).first)
         val other = keyed(1)
         assertFalse("channel 1 does not", other.first)
         assertEquals("its note-on and note-off go to midi_in", 2L, other.second)
@@ -251,17 +264,21 @@ class MidiEngineTest {
         val off = keyed(2)
         assertFalse(off.first)
         assertEquals("off: every note to midi_in", 2L, off.second)
-        // held across a change: the note-off still lets go of its key (and stays away from midi_in, as its note-on)
+        // held across a change: note-off still releases cleanly through toFirmware()
         e.setMidi(KEYS_ANY, 0, false, true)
-        assertNotEquals(0, keys(feed(noteOn(62, 100, 3))) and (1 shl 9))
+        val n2 = st("midi_notes")
+        feed(noteOn(62, 100, 3))
+        assertEquals(1L, st("midi_notes") - n2)
         e.setMidi(KEYS_OFF, 0, false, true)
         val c0 = st("midi_to_core")
-        assertEquals("the key let go with the keys off", 0, keys(feed(noteOff(62, 3))))
-        assertEquals(c0, st("midi_to_core"))
+        assertEquals(0, keys(feed(noteOff(62, 3))))
+        assertEquals(c0 + 1L, st("midi_to_core"))
         e.setMidi(5, 0, false, true)
-        assertNotEquals(0, keys(feed(noteOn(62, 100, 5))) and (1 shl 9))
+        val n3 = st("midi_notes")
+        feed(noteOn(62, 100, 5))
+        assertEquals(1L, st("midi_notes") - n3)
         e.setMidi(6, 0, false, true)
-        assertEquals("the key let go on another key channel", 0, keys(feed(noteOff(62, 5))))
+        assertEquals(0, keys(feed(noteOff(62, 5))))
     }
 
     /** the learned map off: a mapped CC and note flow on (the CC to midi_in, the note plays its key), what it held is
@@ -280,11 +297,15 @@ class MidiEngineTest {
         assertEquals("KN1 does not turn", k1, enc(panel(), K1))
         assertEquals("the mapped CC reaches midi_in", 1, st("midi_to_core") - c0)
         assertEquals(m0, st("midi_mapped"))
-        assertNotEquals("the mapped note plays its key", 0, keys(feed(noteOn(62))) and (1 shl 9))
+        val n0 = st("midi_notes")
+        feed(noteOn(62))
+        assertEquals("the mapped note routes via toFirmware()", 1L, st("midi_notes") - n0)
         assertEquals(0, keys(feed(noteOff(62))))
         e.setMidi(KEYS_ANY, 0, false, true)
         assertEquals("on again: KN1 turns", 1, enc(feed(cc(21, 65)), K1) - k1)
+        val n1 = st("midi_notes")
         assertEquals("and the note is HOME's", 0, keys(feed(noteOn(62))))
+        assertEquals(0L, st("midi_notes") - n1)
         feed(noteOff(62))
     }
 
@@ -302,12 +323,13 @@ class MidiEngineTest {
         e.renderBlocks(5)
         e.panel(p)
         val k1 = enc(p, K1)
+        val n0 = st("midi_notes")
         repeat(3) { send(cc(21, 65)); e.renderBlocks(5) }
         send(noteOn(62))
         e.renderBlocks(20)
         e.panel(p)
         assertEquals(3, enc(p, K1) - k1)
-        assertNotEquals(0, keys(p) and (1 shl 9))
+        assertEquals(1L, st("midi_notes") - n0)
         assertEquals(3L, st("midi_mapped"))
         e.setClock(RfmEngine.CLOCK_NONE)
         e.setOffline(false)

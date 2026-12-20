@@ -290,10 +290,11 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         enableVirtual(options.virtual)                      // (listed to other apps only when asked for)
         RfmMidi.initContext(ctx)
         val src = if (options.source == "fm1" && BuildConfig.DEBUG) Source.FM1 else Source.TABLET
-        if (src == Source.FM1 || options.virtual || options.fake || options.fakeBle) {
-            RfmMidi.start(ctx, link.let { if (options.virtual) Fm1Candidate.VIRTUAL_NAME else "" })
-            RfmMidi.addListener { main.post { if (!linkPaused) link.rescan(); refreshMidi() } }
-        }
+        // Always start RfmMidi + BleMidiManager in Release/TABLET mode so Bluetooth LE MIDI MidiManager is never null.
+        RfmMidi.start(ctx, link.let { if (options.virtual) Fm1Candidate.VIRTUAL_NAME else "" })
+        RfmMidi.addListener { main.post { if (!linkPaused) link.rescan(); refreshMidi() } }
+        BleMidiManager.init(ctx)
+        com.quixotic7.remotefm1.preset.NamedSetlistStore.init(ctx)
         Log.i(TAG, "backend $backend, source $src, cores ${cores.map { it.getString("id") }}")
         useSource(src)
         val m = when (options.mode) {

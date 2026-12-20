@@ -82,6 +82,7 @@ data class MidiSettings(
     val mpeEnabled: Boolean = false,               // Enable MPE lower-zone routing (ROUTE_MPE) + 48st default when toggled
     val pitchBendSemitones: Int = 2,               // Pitch Bend sensitivity in semitones (±2 default, ±7, ±12, ±24, ±48)
     val liveConcertMode: Boolean = false,          // WakeLock + keep screen on + SustainedPerformance + ADPF + AudioFocus
+    val modWheelRangePct: Int = 100,               // Mod Wheel Range 0..200% (default 100%)
 ) {
     /** rfmc_set_key_touch's flags (RFMC_TOUCH_VEL | RFMC_TOUCH_PRESS) */
     val keyTouchFlags: Int get() = if (keyTouch) 3 else 0
@@ -102,11 +103,13 @@ data class MidiSettings(
         .put("mpeEnabled", mpeEnabled)
         .put("pitchBendSemitones", sanitizePitchBendSemitones(pitchBendSemitones))
         .put("liveConcertMode", liveConcertMode)
+        .put("modWheelRangePct", modWheelRangePct.coerceIn(0, 200))
         .toString()
 
     companion object {
         const val PREFS_KEY = "rfm1.midiSettings"
         val PITCH_BEND_OPTIONS = listOf(2, 7, 12, 24, 48)
+        val MOD_WHEEL_RANGE_OPTIONS = listOf(0, 50, 100, 150, 200)
 
         fun sanitizePitchBendSemitones(semi: Int): Int =
             if (semi in PITCH_BEND_OPTIONS) semi else semi.coerceIn(1, 48)
@@ -136,6 +139,7 @@ data class MidiSettings(
                 d.optBoolean("mpeEnabled", false),
                 sanitizePitchBendSemitones(d.optInt("pitchBendSemitones", 2)),
                 d.optBoolean("liveConcertMode", false),
+                d.optInt("modWheelRangePct", 100).coerceIn(0, 200),
             )
         }
     }

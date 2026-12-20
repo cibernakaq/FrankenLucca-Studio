@@ -87,6 +87,19 @@ private val ARP_REP_OPTIONS = listOf(
 
 private val LMID_QDIV_NAMES = listOf("1/4", "1/8", "1/16", "1/32")
 
+private val FACTORY_SEQ_PHRASES = listOf(
+    "ARP 32",
+    "ACID 32",
+    "HOUSE 32",
+    "BASS 64",
+    "CHORD 64",
+    "FUNK 64",
+    "LEAD 64",
+    "OSTIN 96",
+    "AMB 128",
+    "POLY 128",
+)
+
 @Composable
 internal fun rememberDeckMutateSeqMidiTabSpec(
     ui: FaceplateUi,
@@ -174,16 +187,163 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
         contextTitle = "LIVE SEQUENCER & USERDSP WASM P1–P4 ENCODER STRIP (6 · SEQ / AI)",
         contextKnobs = contextKnobs,
         lowerStripContent = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DeckRackModule(title = "SMART MUTATE · T${trk + 1}", accent = accent, modifier = Modifier.weight(1.06f)) {
-                    SmartMutateControlsBody(ui = ui, feed = feed, accent = accent, tagPrefix = "deck-mut")
+            val hapticStrip = LocalHapticFeedback.current
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DeckRackModule(title = "SMART MUTATE · T${trk + 1}", accent = accent, modifier = Modifier.weight(1.06f)) {
+                        SmartMutateControlsBody(ui = ui, feed = feed, accent = accent, tagPrefix = "deck-mut")
+                    }
+                    Box(Modifier.weight(0.94f)) {
+                        ArpToStepMultiCopyCard(ui = ui, feed = feed, accent = accent)
+                    }
                 }
-                Box(Modifier.weight(0.94f)) {
-                    ArpToStepMultiCopyCard(ui = ui, feed = feed, accent = accent)
+                DeckRackModule(title = "FACTORY SEQUENCES (32–128) · T${trk + 1}", accent = DECK_CYAN, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FACTORY_SEQ_PHRASES.forEachIndexed { idx, name ->
+                            DeckMiniBtn(
+                                label = name,
+                                tag = "deck-seq-phrase-$idx",
+                                active = false,
+                                accent = DECK_CYAN,
+                            ) {
+                                feed.sysexToFirmware(WorkstationSysEx.encodeV525LoadSeqPhrase(trk, idx))
+                                feed.requestTelemRefresh(immediate = true)
+                                hapticStrip.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                feed.toast.show("Loaded $name -> T${trk + 1}", ToastCenter.Tone.OK, 1.5)
+                            }
+                        }
+                    }
+                }
+                // v5.26: Internal Resampling / Audio Looper (2-8 bars -> SLICE #13 / GRNSM #50) + compact Scene Morph A<->B strip
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DeckResampleLooperCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.weight(1.1f))
+                    DeckSceneMorphCompactCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.weight(0.9f))
                 }
             }
         },
     )
+}
+
+@Composable
+private fun DeckResampleLooperCard(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val rs = ui.v526Resample
+    val recActive = rs.state == 1 || rs.state == 2
+    val stateTxt = when (rs.state) {
+        1 -> "ARMED"
+        2 -> "REC ${rs.pct}%"
+        3 -> "DONE"
+        else -> "IDLE"
+    }
+    val pct = feed.rtTelem[37].toInt().coerceIn(0, 100)
+    val rtState = feed.rtTelem[38].toInt()
+    val shownPct = if (rtState == 2) pct else rs.pct
+    DeckRackModule(
+        title = "RESAMPLE LOOPER (2–8 BARS)",
+        accent = Color(0xFFFF6B6B),
+        modifier = modifier.testTag("deck-resample-card"),
+        headerTrailing = {
+            BasicText(
+                if (rtState == 2) "REC $shownPct%" else stateTxt,
+                style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = if (recActive || rtState == 2) Color(0xFFFF6B6B) else DECK_CYAN),
+            )
+        },
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (b in listOf(2, 4, 8)) {
+                DeckMiniBtn("${b}B", "deck-resamp-bar-$b", active = rs.bars == b, accent = DECK_CYAN, modifier = Modifier.weight(1f)) {
+                    ui.v526Resample = rs.copy(bars = b)
+                }
+            }
+            for (s in 0 until 4) {
+                DeckMiniBtn("R${s + 1}", "deck-resamp-slot-$s", active = rs.slot == s, accent = accent, modifier = Modifier.weight(0.85f)) {
+                    ui.v526Resample = rs.copy(slot = s)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            DeckMiniBtn("SLICE #13", "deck-resamp-dest-slice", active = rs.dest == 0, accent = DECK_CYAN, modifier = Modifier.weight(1f)) {
+                ui.v526Resample = rs.copy(dest = 0)
+            }
+            DeckMiniBtn("GRNSM #50", "deck-resamp-dest-grnsm", active = rs.dest == 1, accent = DECK_CYAN, modifier = Modifier.weight(1f)) {
+                ui.v526Resample = rs.copy(dest = 1)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            DeckMiniBtn("ARM / REC", "deck-resamp-arm", active = true, accent = Color(0xFFFF6B6B), modifier = Modifier.weight(1f)) {
+                feed.sysexToFirmware(WorkstationSysEx.encodeV526Resample(1, rs.bars, rs.slot, rs.dest))
+                ui.v526Resample = rs.copy(state = 1, pct = 0)
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+            DeckMiniBtn("STOP & LOAD", "deck-resamp-stop", active = false, accent = DECK_CYAN, modifier = Modifier.weight(1f)) {
+                feed.sysexToFirmware(WorkstationSysEx.encodeV526Resample(2))
+                ui.v526Resample = rs.copy(state = 3, pct = 100)
+                feed.toast.show("Loaded RAM${rs.slot + 1} → ${if (rs.dest == 0) "SLICE #13" else "GRNSM #50"}", ToastCenter.Tone.OK, 1.8)
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }
+            DeckMiniBtn("CLR", "deck-resamp-cancel", active = false, accent = accent) {
+                feed.sysexToFirmware(WorkstationSysEx.encodeV526Resample(3))
+                ui.v526Resample = rs.copy(state = 0, pct = 0)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeckSceneMorphCompactCard(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val ms = ui.v526SceneMorph
+    val cyan = Color(0xFF3EE8C8)
+    DeckRackModule(
+        title = "SCENE MORPH A↔B",
+        accent = cyan,
+        modifier = modifier.testTag("deck-scene-morph-strip"),
+        headerTrailing = {
+            BasicText("${ms.pos7 * 100 / 127}%", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = cyan))
+        },
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            DeckMiniBtn("CAP A", "deck-sm-cap-a", active = (ms.validMask and (1 shl ms.slotA)) != 0, accent = accent, modifier = Modifier.weight(1f)) {
+                feed.sysexToFirmware(WorkstationSysEx.sceneMorphCapture(ms.slotA))
+                ui.v526SceneMorph = ms.copy(validMask = ms.validMask or (1 shl ms.slotA))
+            }
+            DeckMiniBtn("CAP B", "deck-sm-cap-b", active = (ms.validMask and (1 shl ms.slotB)) != 0, accent = cyan, modifier = Modifier.weight(1f)) {
+                feed.sysexToFirmware(WorkstationSysEx.sceneMorphCapture(ms.slotB))
+                ui.v526SceneMorph = ms.copy(validMask = ms.validMask or (1 shl ms.slotB))
+            }
+            DeckMiniBtn("BAKE", "deck-sm-bake", active = false, accent = accent) {
+                feed.sysexToFirmware(WorkstationSysEx.sceneMorphBake())
+                ui.v526SceneMorph = ms.copy(enabled = false)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (p in listOf(0, 32, 64, 96, 127)) {
+                DeckMiniBtn(
+                    label = if (p == 0) "A" else if (p == 127) "B" else "$p",
+                    tag = "deck-sm-pos-$p",
+                    active = ms.enabled && ms.pos7 == p,
+                    accent = cyan,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    ui.v526SceneMorph = ms.copy(pos7 = p, enabled = true)
+                    feed.sysexToFirmware(WorkstationSysEx.sceneMorphSet(ms.slotA, ms.slotB, p, true))
+                }
+            }
+        }
+    }
 }
 
 /** `ARP -> STEP` Multi-Copy & Undo (`ED_CRV op 70`, `NSTEP = 1024`). */

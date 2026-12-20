@@ -88,6 +88,8 @@ public:
         if (!stressBenchFn_)
             stressBenchFn_ = reinterpret_cast<int32_t (*)(int32_t, char *, int32_t)>(s->symbol("fl_stress_bench_run"));
         raveInjectLatentFn_ = reinterpret_cast<int32_t (*)(uint32_t, const float *, uint32_t)>(s->symbol("fl_rave_inject_latent"));
+        rtTelemReadFn_ = reinterpret_cast<void (*)(float *)>(s->symbol("fl_rt_telem_read"));
+        rtNotesReadFn_ = reinterpret_cast<void (*)(uint32_t *)>(s->symbol("fl_rt_notes_read"));
         d_.id = str(c_->id);
         d_.name = str(c_->name);
         d_.version = str(c_->version);
@@ -342,6 +344,18 @@ public:
         return raveInjectLatentFn_ && track >= 0 && dim >= 0 &&
                raveInjectLatentFn_(static_cast<uint32_t>(track), latent, static_cast<uint32_t>(dim)) == 0;
     }
+    bool read_rt_telem(float *out48) override
+    {
+        if (!rtTelemReadFn_ || !out48) return false;
+        rtTelemReadFn_(out48);
+        return true;
+    }
+    bool read_rt_notes(uint32_t *out9) override
+    {
+        if (!rtNotesReadFn_ || !out9) return false;
+        rtNotesReadFn_(out9);
+        return true;
+    }
 
 private:
     struct FsSlot {
@@ -527,6 +541,8 @@ private:
     int32_t (*mcAdpfFn_)(void) = nullptr;
     int32_t (*stressBenchFn_)(int32_t, char *, int32_t) = nullptr;
     int32_t (*raveInjectLatentFn_)(uint32_t, const float *, uint32_t) = nullptr;
+    void (*rtTelemReadFn_)(float *) = nullptr;
+    void (*rtNotesReadFn_)(uint32_t *) = nullptr;
     bool hasFb1_ = false;
     uint16_t fbMaxW_ = 0, fbMaxH_ = 0;
     AudioIn *audioIn_ = nullptr;
@@ -604,6 +620,10 @@ public:
     bool rave_inject_latent(int track, const float *latent, int dim) override
     {
         return in_->rave_inject_latent(track, latent, dim);
+    }
+    bool read_rt_telem(float *out40) override
+    {
+        return in_->read_rt_telem(out40);
     }
 
 private:

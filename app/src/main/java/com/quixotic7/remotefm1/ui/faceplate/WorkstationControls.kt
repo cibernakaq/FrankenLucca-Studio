@@ -7,6 +7,7 @@
 //   - Left-side Pitch/Mod wheel bay reservation for Lote 4
 package com.quixotic7.remotefm1.ui.faceplate
 
+import com.quixotic7.remotefm1.midi.MidiTarget
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -2907,17 +2908,31 @@ fun WorkstationConsoleStrip(
         val font = slot.font * m.s
         when (val target = slot.target) {
             is FaceplateLayout.ConsoleTarget.Label -> {
-                PanelButton(
-                    label = target.label,
-                    theme = theme,
-                    feed = feed,
-                    w = r.w,
-                    h = r.h,
-                    radius = radius,
-                    font = font,
-                    drop = 3.5f * m.s,
-                    modifier = Modifier.place(r),
-                )
+                if (target.label == PanelLabel.PLAY) {
+                    WorkstationPlayPauseButton(
+                        theme = theme,
+                        feed = feed,
+                        ui = ui,
+                        w = r.w,
+                        h = r.h,
+                        radius = radius,
+                        font = font,
+                        drop = 3.5f * m.s,
+                        modifier = Modifier.place(r),
+                    )
+                } else {
+                    PanelButton(
+                        label = target.label,
+                        theme = theme,
+                        feed = feed,
+                        w = r.w,
+                        h = r.h,
+                        radius = radius,
+                        font = font,
+                        drop = 3.5f * m.s,
+                        modifier = Modifier.place(r),
+                    )
+                }
             }
             is FaceplateLayout.ConsoleTarget.Action -> {
                 WorkstationActionButton(
@@ -2929,6 +2944,7 @@ fun WorkstationConsoleStrip(
                     radius = radius,
                     font = font,
                     drop = 3.5f * m.s,
+                    ui = ui,
                     onOpenPresetBrowser = onOpenPresetBrowser,
                     modifier = Modifier.place(r),
                 )
@@ -2937,7 +2953,107 @@ fun WorkstationConsoleStrip(
     }
 }
 
-/** Dedicated 1-tap Workstation Action Button (HELP [GLO+EDIT], PANIC CC 123, PRST browser). */
+/** Dedicated PLAY/PAUSE toggle button paired with separate STOP button in Workstation mode. */
+@Composable
+private fun WorkstationPlayPauseButton(
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi?,
+    w: Float,
+    h: Float,
+    radius: Float,
+    font: Float,
+    drop: Float = 3.5f,
+    modifier: Modifier = Modifier,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    feed.lights.version
+    val playing = LedLevel.lit(feed.lights.playGreen)
+    val paused = ui?.transportPaused == true
+    val faceColor = when {
+        paused -> lerp(theme.key.color, Palette.orange, if (pressed) 0.45f else 0.24f)
+        playing -> lerp(theme.key.color, Palette.playGlyph, if (pressed) 0.45f else 0.20f)
+        else -> if (pressed) theme.hi.color else theme.key.color
+    }
+    Box(
+        modifier
+            .size(w.dp, h.dp)
+            .testTag("button-PLAY")
+            .semantics {
+                contentDescription = when {
+                    paused -> "Resume sequence"
+                    playing -> "Pause sequence"
+                    else -> "Play sequence"
+                }
+                role = Role.Button
+            }
+            .pointerInput(feed, ui) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    if (feed.learnActive) {
+                        feed.learn.pick(MidiTarget.button(PanelLabel.PLAY).id)
+                        return@awaitEachGesture
+                    }
+                    pressed = true
+                    var inside = true
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Main)
+                        val c = ev.changes.firstOrNull { it.id == down.id }
+                        if (c == null || !c.pressed) break
+                        inside = c.position.x in 0f..this.size.width.toFloat() && c.position.y in 0f..this.size.height.toFloat()
+                        c.consume()
+                    }
+                    pressed = false
+                    if (inside) {
+                        val nowPlaying = LedLevel.lit(feed.lights.playGreen)
+                        val nowPaused = ui?.transportPaused == true
+                        when {
+                            nowPaused -> {
+                                ui?.transportPaused = false
+                                feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(5))
+                            }
+                            nowPlaying -> {
+                                ui?.transportPaused = true
+                                feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(4))
+                            }
+                            else -> {
+                                ui?.transportPaused = false
+                                feed.button(PanelLabel.PLAY, true)
+                                feed.button(PanelLabel.PLAY, false)
+                            }
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            capFace(
+                face = faceColor,
+                hi = theme.hi.color,
+                lo = theme.lo.color,
+                radius = radius * density,
+                drop = drop * density,
+                dy = if (pressed) density else 0f,
+            )
+        }
+        BasicText(
+            if (playing && !paused) "❚❚" else "▶",
+            Modifier.offset(y = if (pressed) 1.dp else 0.dp),
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontSize = dsp(max(10f, font * 1.15f)),
+                color = if (paused) Palette.orange else Palette.playGlyph,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+        )
+        LearnOutline(MidiTarget.button(PanelLabel.PLAY).id, radius, theme, feed.learn)
+    }
+}
+
+/** Dedicated 1-tap Workstation Action Button (HELP [GLO+EDIT], PANIC CC 123, PRST browser, STOP). */
 @Composable
 fun WorkstationActionButton(
     action: FaceplateLayout.ConsoleAction,
@@ -2948,6 +3064,7 @@ fun WorkstationActionButton(
     radius: Float,
     font: Float,
     drop: Float = 3.5f,
+    ui: FaceplateUi? = null,
     modifier: Modifier = Modifier,
     onOpenPresetBrowser: () -> Unit = {},
 ) {
@@ -2957,13 +3074,14 @@ fun WorkstationActionButton(
         FaceplateLayout.ConsoleAction.PANIC -> lerp(theme.key.color, Palette.recGlyph, if (pressed) 0.42f else 0.16f)
         FaceplateLayout.ConsoleAction.HELP -> lerp(theme.key.color, theme.hi.color, if (pressed) 0.8f else 0.25f)
         FaceplateLayout.ConsoleAction.PRESETS -> lerp(theme.key.color, theme.led.color, if (pressed) 0.40f else 0.18f)
+        FaceplateLayout.ConsoleAction.STOP -> lerp(theme.key.color, Palette.orange, if (pressed) 0.42f else 0.14f)
     }
     Box(
         modifier
             .size(w.dp, h.dp)
             .testTag("button-${action.legend}")
             .semantics { contentDescription = action.spoken; role = Role.Button }
-            .pointerInput(action, feed, onOpenPresetBrowser) {
+            .pointerInput(action, feed, ui, onOpenPresetBrowser) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
@@ -2986,6 +3104,10 @@ fun WorkstationActionButton(
                             FaceplateLayout.ConsoleAction.HELP -> scope.launch { triggerHelpChord(feed) }
                             FaceplateLayout.ConsoleAction.PANIC -> triggerMidiPanic(feed)
                             FaceplateLayout.ConsoleAction.PRESETS -> onOpenPresetBrowser()
+                            FaceplateLayout.ConsoleAction.STOP -> {
+                                ui?.transportPaused = false
+                                feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(2))
+                            }
                         }
                     }
                 }
@@ -3013,15 +3135,15 @@ fun WorkstationActionButton(
                 }
             }
             BasicText(
-                action.legend,
+                if (action == FaceplateLayout.ConsoleAction.STOP) "■" else action.legend,
                 style = TextStyle(
                     fontFamily = RfmFonts.hardware,
-                    fontSize = dsp(font),
+                    fontSize = dsp(if (action == FaceplateLayout.ConsoleAction.STOP) max(9f, font * 1.05f) else font),
                     letterSpacing = dsp(font * 0.06f),
-                    color = if (action == FaceplateLayout.ConsoleAction.HELP || action == FaceplateLayout.ConsoleAction.PRESETS) {
-                        theme.led.color
-                    } else {
-                        theme.keyText.color
+                    color = when (action) {
+                        FaceplateLayout.ConsoleAction.HELP, FaceplateLayout.ConsoleAction.PRESETS -> theme.led.color
+                        FaceplateLayout.ConsoleAction.STOP -> Palette.orange
+                        else -> theme.keyText.color
                     },
                     textAlign = TextAlign.Center,
                 ),

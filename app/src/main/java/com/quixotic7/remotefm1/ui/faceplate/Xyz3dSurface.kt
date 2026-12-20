@@ -6,22 +6,29 @@
 //   - Capacitive Z-axis calibration (AUTO pressure-or-area fallback, AREA, PRESSURE, PINCH 2-finger spread) + Hold latch
 package com.quixotic7.remotefm1.ui.faceplate
 
+import android.content.SharedPreferences
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -45,7 +52,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -55,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -78,7 +88,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Nine selectable performance targets for [Xyz3dPadView]. */
+/** Ten selectable performance targets for [Xyz3dPadView]. */
 enum class Xyz3dTarget(
     val raw: String,
     val pillLabel: String,
@@ -96,7 +106,8 @@ enum class Xyz3dTarget(
     MPE_AT("mpe_at", "MPE / AT", "MPE / Aftertouch", "PITCH PB", "TIMB CC74", "AT 0xD0", "#EC4899"),
     TONNETZ("tonnetz", "TONNETZ", "Tonnetz Lattice", "ROOT PC", "RULE 0-5", "VOIC Z", "#F43F5E"),
     BOIDS("boids", "BOIDS", "Boids 3D Flock", "ATTR X", "ATTR Y", "ATTR Z", "#06B6D4"),
-    PLATE_2D("plate_2d", "PLATE-2D", "Plate-2D Membrane", "STIFF P_E1", "DAMP P_E2", "MAT P_E0", "#EAB308");
+    PLATE_2D("plate_2d", "PLATE-2D", "Plate-2D Membrane", "STIFF P_E1", "DAMP P_E2", "MAT P_E0", "#EAB308"),
+    SUPER_MORPH("super", "SUPER", "Super Knob Morph", "VEC X CC85", "CUT Y CC74", "DRV Z CC87", "#FB7185");
 
     val accentRgb: Rgb get() = Rgb.hex(accentHex)!!
 
@@ -340,6 +351,8 @@ class Xyz3dControllerState(
     var target by mutableStateOf(initialTarget)
     var zSource by mutableStateOf(initialZSource)
     var holdEnabled by mutableStateOf(false)
+    var orbitEnabled by mutableStateOf(false)
+    var orbitAngleRad by mutableFloatStateOf(0f)
     var xNorm by mutableFloatStateOf(0.5f)
     var yNorm by mutableFloatStateOf(0.5f)
     var zNorm by mutableFloatStateOf(0.0f)
@@ -404,12 +417,13 @@ class Xyz3dControllerState(
         nowMs: Long,
         sendMidi: (ByteArray) -> Unit,
         sendSysEx: (ByteArray) -> Boolean,
+        fromOrbit: Boolean = false,
     ) {
         val ch = activePart.coerceIn(0, 7)
         val cx = nextX.coerceIn(0f, 1f)
         val cy = nextY.coerceIn(0f, 1f)
         val cz = nextZ.coerceIn(0f, 1f)
-        isDragging = true
+        if (!fromOrbit) isDragging = true
         xNorm = cx
         yNorm = cy
         zNorm = cz
@@ -427,6 +441,20 @@ class Xyz3dControllerState(
                 if (y7 != lastSentY7) {
                     lastSentY7 = y7
                     sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_Y, y7, ch))
+                }
+                if (z7 != lastSentZ7) {
+                    lastSentZ7 = z7
+                    sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_Z, z7, ch))
+                }
+            }
+            Xyz3dTarget.SUPER_MORPH -> {
+                if (x7 != lastSentX7) {
+                    lastSentX7 = x7
+                    sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_X, x7, ch))
+                }
+                if (y7 != lastSentY7) {
+                    lastSentY7 = y7
+                    sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_MPE_TIMBRE, y7, ch))
                 }
                 if (z7 != lastSentZ7) {
                     lastSentZ7 = z7
@@ -634,26 +662,94 @@ class Xyz3dControllerState(
                 }
             }
         }
-        if (!holdEnabled && target == Xyz3dTarget.MPE_AT) {
+        if (!holdEnabled) {
             xNorm = 0.5f
+            yNorm = 0.5f
             zNorm = 0f
-            if (lastSentPitch14 != RibbonStripSpec.PITCH_14_CENTER) {
-                lastSentPitch14 = RibbonStripSpec.PITCH_14_CENTER
-                sendMidi(Xyz3dPadSpec.pitchBendBytes(0.5f, ch))
-            }
-            if (lastSentZ7 != 0) {
-                lastSentZ7 = 0
-                sendMidi(Xyz3dPadSpec.channelAftertouchBytes(0, ch))
+            when (target) {
+                Xyz3dTarget.VECTOR, Xyz3dTarget.MOSAIC, Xyz3dTarget.CC_MATRIX, Xyz3dTarget.PLATE_2D -> {
+                    if (lastSentX7 != 64) {
+                        lastSentX7 = 64
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_X, 64, ch))
+                    }
+                    if (lastSentY7 != 64) {
+                        lastSentY7 = 64
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_Y, 64, ch))
+                    }
+                    if (lastSentZ7 != 0) {
+                        lastSentZ7 = 0
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_Z, 0, ch))
+                    }
+                }
+                Xyz3dTarget.SUPER_MORPH -> {
+                    if (lastSentX7 != 64) {
+                        lastSentX7 = 64
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_X, 64, ch))
+                    }
+                    if (lastSentY7 != 64) {
+                        lastSentY7 = 64
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_MPE_TIMBRE, 64, ch))
+                    }
+                    if (lastSentZ7 != 0) {
+                        lastSentZ7 = 0
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_Z, 0, ch))
+                    }
+                }
+                Xyz3dTarget.GRIDS -> {
+                    if (lastSentX7 != 64) {
+                        lastSentX7 = 64
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_GRIDS_X, 64, ch))
+                    }
+                    if (lastSentY7 != 64) {
+                        lastSentY7 = 64
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_GRIDS_Y, 64, ch))
+                    }
+                    if (lastSentZ7 != 0) {
+                        lastSentZ7 = 0
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_GRIDS_Z, 0, ch))
+                    }
+                }
+                Xyz3dTarget.WAYPNTS -> {
+                    lastSentWpX7 = 64
+                    lastSentWpY7 = 64
+                    sendSysEx(Xyz3dPadSpec.waypointsSetXySysEx(ch, 64, 64))
+                    if (lastSentZ7 != 0) {
+                        lastSentZ7 = 0
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_Z, 0, ch))
+                    }
+                }
+                Xyz3dTarget.MPE_AT -> {
+                    if (lastSentPitch14 != RibbonStripSpec.PITCH_14_CENTER) {
+                        lastSentPitch14 = RibbonStripSpec.PITCH_14_CENTER
+                        sendMidi(Xyz3dPadSpec.pitchBendBytes(0.5f, ch))
+                    }
+                    if (lastSentY7 != 64) {
+                        lastSentY7 = 64
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_MPE_TIMBRE, 64, ch))
+                    }
+                    if (lastSentZ7 != 0) {
+                        lastSentZ7 = 0
+                        sendMidi(Xyz3dPadSpec.channelAftertouchBytes(0, ch))
+                    }
+                }
+                Xyz3dTarget.TONNETZ, Xyz3dTarget.BOIDS -> {
+                    if (lastSentZ7 != 0) {
+                        lastSentZ7 = 0
+                        sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_Z, 0, ch))
+                    }
+                }
             }
         }
     }
 
     fun readoutText(activePart: Int): String {
-        val x7 = Xyz3dPadSpec.normalizedToCc7(xNorm)
-        val y7 = Xyz3dPadSpec.normalizedToCc7(yNorm)
+        val dx = Xyz3dPadSpec.normalizedToCc7(xNorm) - 64
+        val dy = Xyz3dPadSpec.normalizedToCc7(yNorm) - 64
         val z7 = Xyz3dPadSpec.normalizedToCc7(zNorm)
+        val xs = if (dx >= 0) "+${dx.toString().padStart(2, '0')}" else "-${(-dx).toString().padStart(2, '0')}"
+        val ys = if (dy >= 0) "+${dy.toString().padStart(2, '0')}" else "-${(-dy).toString().padStart(2, '0')}"
         val trk = activePart.coerceIn(0, 7) + 1
-        return "X${x7.toString().padStart(3, '0')} Y${y7.toString().padStart(3, '0')} Z${z7.toString().padStart(3, '0')} · T$trk"
+        return "X$xs Y$ys Z${z7.toString().padStart(3, '0')} · T$trk"
     }
 
     private fun resetDedupCache() {
@@ -724,6 +820,34 @@ fun Xyz3dPadView(
         }
     }
 
+    // v5.28 MAGNETIC ORBIT physics mode: gentle elliptical drift around center when enabled and idle
+    LaunchedEffect(controller.orbitEnabled, controller.isDragging) {
+        if (!controller.orbitEnabled || controller.isDragging) return@LaunchedEffect
+        var lastNs = 0L
+        while (controller.orbitEnabled && !controller.isDragging) {
+            withFrameNanos { ns ->
+                if (lastNs != 0L) {
+                    val dt = ((ns - lastNs) * 1e-9f).coerceIn(0f, 0.05f)
+                    controller.orbitAngleRad = (controller.orbitAngleRad + dt * 1.15f) % (kotlin.math.PI.toFloat() * 2f)
+                    val ox = 0.5f + 0.30f * kotlin.math.cos(controller.orbitAngleRad)
+                    val oy = 0.5f + 0.26f * kotlin.math.sin(controller.orbitAngleRad * 1.5f)
+                    val oz = 0.35f + 0.25f * kotlin.math.sin(controller.orbitAngleRad * 0.7f)
+                    controller.applyPoint(
+                        nextX = ox,
+                        nextY = oy,
+                        nextZ = oz,
+                        activePart = activePartState,
+                        nowMs = SystemClock.uptimeMillis(),
+                        sendMidi = { feed.midiToFirmware(it) },
+                        sendSysEx = { feed.sysexToFirmware(it) },
+                        fromOrbit = true,
+                    )
+                }
+                lastNs = ns
+            }
+        }
+    }
+
     // Ensure MPE/AT bends return to center on dispose unless HOLD is latched
     DisposableEffect(feed, controller) {
         onDispose {
@@ -747,9 +871,10 @@ fun Xyz3dPadView(
             .border(1.2.dp, theme.hi.color.copy(alpha = 0.24f), outerCorner)
             .testTag("xyz3d-surface"),
     ) {
-        // 1. Header bar: 6 Target Preset pills + Z-source selector + HOLD latch
+        // 1. Header bar: Target Preset pills (with edge fade scroll cues) + Z-source selector + ORBIT + HOLD latch
         val headerFont = if (compact) 8.5f else 10.5f
-        val pillGap = if (compact) 3.dp else 5.dp
+        val pillGap = if (compact) 2.5.dp else 5.dp
+        val targetScroll = rememberScrollState()
         Row(
             Modifier
                 .offset(geo.headerRect.x.dp, geo.headerRect.y.dp)
@@ -758,53 +883,88 @@ fun Xyz3dPadView(
             horizontalArrangement = Arrangement.spacedBy(pillGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
+            Box(
                 Modifier
                     .weight(1f)
-                    .fillMaxHeight()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(pillGap),
-                verticalAlignment = Alignment.CenterVertically,
+                    .fillMaxHeight(),
             ) {
-                for (t in Xyz3dTarget.entries) {
-                    val selected = controller.target == t
-                    val tColor = t.accentRgb.color
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .horizontalScroll(targetScroll),
+                    horizontalArrangement = Arrangement.spacedBy(pillGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (t in Xyz3dTarget.entries) {
+                        val selected = controller.target == t
+                        val tColor = t.accentRgb.color
+                        Box(
+                            Modifier
+                                .fillMaxHeight()
+                                .widthIn(min = if (compact) 40.dp else 56.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) lerp(theme.key.color, tColor, 0.32f) else Color.Black.copy(alpha = 0.34f))
+                                .border(
+                                    1.1.dp,
+                                    if (selected) tColor.copy(alpha = 0.90f) else theme.label.color.copy(alpha = 0.16f),
+                                    RoundedCornerShape(50),
+                                )
+                                .clickable(remember { MutableInteractionSource() }, null) {
+                                    controller.selectTarget(t)
+                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    feed.toast.show("XYZ: ${t.title}", ToastCenter.Tone.NEUTRAL, 1.4)
+                                }
+                                .padding(horizontal = if (compact) 4.dp else 8.dp)
+                                .testTag("xyz-target-${t.raw}")
+                                .semantics {
+                                    contentDescription = "XYZ target ${t.title}"
+                                    role = Role.Tab
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BasicText(
+                                t.pillLabel,
+                                style = TextStyle(
+                                    fontFamily = RfmFonts.hardware,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = dsp(headerFont),
+                                    letterSpacing = dsp(headerFont * 0.04f),
+                                    color = if (selected) Color.White else theme.label.color.copy(alpha = 0.78f),
+                                    textAlign = TextAlign.Center,
+                                ),
+                                maxLines = 1,
+                                autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(headerFont)),
+                            )
+                        }
+                    }
+                }
+                if (targetScroll.canScrollBackward) {
                     Box(
                         Modifier
+                            .align(Alignment.CenterStart)
+                            .width(12.dp)
                             .fillMaxHeight()
-                            .widthIn(min = if (compact) 46.dp else 58.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(if (selected) lerp(theme.key.color, tColor, 0.32f) else Color.Black.copy(alpha = 0.34f))
-                            .border(
-                                1.1.dp,
-                                if (selected) tColor.copy(alpha = 0.90f) else theme.label.color.copy(alpha = 0.16f),
-                                RoundedCornerShape(50),
-                            )
-                            .clickable(remember { MutableInteractionSource() }, null) {
-                                controller.selectTarget(t)
-                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                feed.toast.show("XYZ: ${t.title}", ToastCenter.Tone.NEUTRAL, 1.4)
-                            }
-                            .padding(horizontal = if (compact) 6.dp else 9.dp)
-                            .testTag("xyz-target-${t.raw}")
-                            .semantics {
-                                contentDescription = "XYZ target ${t.title}"
-                                role = Role.Tab
-                            },
-                        contentAlignment = Alignment.Center,
+                            .background(Brush.horizontalGradient(listOf(wellBg.copy(alpha = 0.92f), Color.Transparent))),
+                    )
+                }
+                if (targetScroll.canScrollForward) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(14.dp)
+                            .fillMaxHeight()
+                            .background(Brush.horizontalGradient(listOf(Color.Transparent, wellBg.copy(alpha = 0.94f)))),
+                        contentAlignment = Alignment.CenterEnd,
                     ) {
                         BasicText(
-                            t.pillLabel,
+                            "›",
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(headerFont),
-                                letterSpacing = dsp(headerFont * 0.04f),
-                                color = if (selected) Color.White else theme.label.color.copy(alpha = 0.78f),
-                                textAlign = TextAlign.Center,
+                                fontSize = dsp(if (compact) 8f else 10f),
+                                color = theme.label.color.copy(alpha = 0.65f),
                             ),
                             maxLines = 1,
-                            autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(headerFont)),
                         )
                     }
                 }
@@ -814,7 +974,7 @@ fun Xyz3dPadView(
             Box(
                 Modifier
                     .fillMaxHeight()
-                    .widthIn(min = if (compact) 48.dp else 62.dp)
+                    .widthIn(min = if (compact) 44.dp else 60.dp)
                     .clip(RoundedCornerShape(50))
                     .background(Color.Black.copy(alpha = 0.42f))
                     .border(1.dp, targetAccent.copy(alpha = 0.55f), RoundedCornerShape(50))
@@ -823,7 +983,7 @@ fun Xyz3dPadView(
                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         feed.toast.show("Z-Axis: ${next.label}", ToastCenter.Tone.NEUTRAL, 1.5)
                     }
-                    .padding(horizontal = if (compact) 6.dp else 8.dp)
+                    .padding(horizontal = if (compact) 4.dp else 8.dp)
                     .testTag("xyz-zsource-pill")
                     .semantics {
                         contentDescription = "Z axis source ${controller.zSource.label}"
@@ -845,11 +1005,54 @@ fun Xyz3dPadView(
                 )
             }
 
+            // v5.28 MAGNETIC ORBIT physics toggle pill
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .widthIn(min = if (compact) 38.dp else 54.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (controller.orbitEnabled) targetAccent.copy(alpha = 0.34f) else Color.Black.copy(alpha = 0.38f))
+                    .border(
+                        1.1.dp,
+                        if (controller.orbitEnabled) targetAccent else theme.label.color.copy(alpha = 0.22f),
+                        RoundedCornerShape(50),
+                    )
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        controller.orbitEnabled = !controller.orbitEnabled
+                        if (controller.orbitEnabled) controller.isDragging = false
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        feed.toast.show(
+                            if (controller.orbitEnabled) "XYZ Magnetic Orbit ON" else "XYZ Magnetic Orbit OFF",
+                            ToastCenter.Tone.NEUTRAL,
+                            1.3,
+                        )
+                    }
+                    .padding(horizontal = if (compact) 4.dp else 8.dp)
+                    .testTag("xyz-orbit-pill")
+                    .semantics {
+                        contentDescription = if (controller.orbitEnabled) "XYZ Magnetic Orbit on" else "XYZ Magnetic Orbit off"
+                        role = Role.Switch
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    "ORBIT",
+                    style = TextStyle(
+                        fontFamily = RfmFonts.mono,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = dsp(headerFont * 0.88f),
+                        color = if (controller.orbitEnabled) ledAccent else theme.label.color.copy(alpha = 0.72f),
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                )
+            }
+
             // HOLD latch pill (emits CC 88 in CC 85-88 mode)
             Box(
                 Modifier
                     .fillMaxHeight()
-                    .widthIn(min = if (compact) 42.dp else 54.dp)
+                    .widthIn(min = if (compact) 40.dp else 52.dp)
                     .clip(RoundedCornerShape(50))
                     .background(if (controller.holdEnabled) targetAccent.copy(alpha = 0.34f) else Color.Black.copy(alpha = 0.38f))
                     .border(
@@ -866,7 +1069,7 @@ fun Xyz3dPadView(
                             1.3,
                         )
                     }
-                    .padding(horizontal = if (compact) 6.dp else 8.dp)
+                    .padding(horizontal = if (compact) 4.dp else 8.dp)
                     .testTag("xyz-hold-pill")
                     .semantics {
                         contentDescription = if (controller.holdEnabled) "XYZ Hold latched" else "XYZ Hold off"
@@ -876,7 +1079,7 @@ fun Xyz3dPadView(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 2.5.dp else 4.dp),
                 ) {
                     Box(
                         Modifier
@@ -924,92 +1127,144 @@ fun Xyz3dPadView(
 
                     when (action) {
                         MotionEvent.ACTION_DOWN,
-                        MotionEvent.ACTION_POINTER_DOWN,
+                        MotionEvent.ACTION_POINTER_DOWN -> {
+                            // v5.26: Claim ONLY the pointer that landed inside this pad (ignore held keybed fingers!)
+                            val downPid = event.getPointerId(actionIdx)
+                            val downX = event.getX(actionIdx)
+                            val downY = event.getY(actionIdx)
+                            val inside = downX >= 0f && downX <= padWPx && downY >= 0f && downY <= padHPx
+                            if (!inside) {
+                                return@pointerInteropFilter activeOrbs.isNotEmpty()
+                            }
+                            val nx = geo.xToNorm(downX / density)
+                            val ny = geo.yToNorm(downY / density)
+                            val nextZ = Xyz3dPadSpec.calibrateZ(
+                                source = controller.zSource,
+                                pressure = event.getPressure(actionIdx),
+                                size = event.getSize(actionIdx),
+                                touchMajorPx = event.getTouchMajor(actionIdx),
+                                density = density,
+                                pinchNorm = null,
+                                prevZ = activeOrbs[downPid]?.zNorm ?: controller.zNorm,
+                            )
+                            activeOrbs[downPid] = XyzTouchOrb(downPid, nx, ny, nextZ)
+                            val ownedOrbs = activeOrbs.values.toList()
+                            val leadX: Float
+                            val leadY: Float
+                            val leadZ: Float
+                            if (controller.zSource == XyzZSource.PINCH && ownedOrbs.size >= 2) {
+                                leadX = (ownedOrbs[0].xNorm + ownedOrbs[1].xNorm) * 0.5f
+                                leadY = (ownedOrbs[0].yNorm + ownedOrbs[1].yNorm) * 0.5f
+                                val pinchRaw = Xyz3dPadSpec.normalizePinchSpread(
+                                    ownedOrbs[0].xNorm * padWPx,
+                                    (1f - ownedOrbs[0].yNorm) * padHPx,
+                                    ownedOrbs[1].xNorm * padWPx,
+                                    (1f - ownedOrbs[1].yNorm) * padHPx,
+                                    padWPx,
+                                    padHPx,
+                                )
+                                leadZ = Xyz3dPadSpec.smoothZ(controller.zNorm, pinchRaw)
+                            } else {
+                                val orb = ownedOrbs.first()
+                                leadX = orb.xNorm
+                                leadY = orb.yNorm
+                                leadZ = orb.zNorm
+                            }
+                            controller.applyPoint(
+                                nextX = leadX,
+                                nextY = leadY,
+                                nextZ = leadZ,
+                                activePart = activePartState,
+                                nowMs = now,
+                                sendMidi = { feed.midiToFirmware(it) },
+                                sendSysEx = { feed.sysexToFirmware(it) },
+                            )
+                            lastRippleSpawnMs = now
+                            rippleFrameMs = now
+                            ripples.add(XyzTrailRipple(leadX, leadY, leadZ, now))
+                            if (ripples.size > 18) ripples.removeAt(0)
+                            true
+                        }
                         MotionEvent.ACTION_MOVE -> {
-                            val removedId = -1
+                            if (activeOrbs.isEmpty()) return@pointerInteropFilter false
+                            var updatedAny = false
                             for (i in 0 until event.pointerCount) {
                                 val pid = event.getPointerId(i)
-                                if (pid == removedId) continue
+                                val existing = activeOrbs[pid] ?: continue
+                                updatedAny = true
                                 val pxDp = event.getX(i) / density
                                 val pyDp = event.getY(i) / density
                                 val nx = geo.xToNorm(pxDp)
                                 val ny = geo.yToNorm(pyDp)
-                                val pinchNorm = if (event.pointerCount >= 2) {
-                                    Xyz3dPadSpec.normalizePinchSpread(
-                                        event.getX(0),
-                                        event.getY(0),
-                                        event.getX(1),
-                                        event.getY(1),
-                                        padWPx,
-                                        padHPx,
-                                    )
-                                } else {
-                                    null
-                                }
                                 val nextZ = Xyz3dPadSpec.calibrateZ(
                                     source = controller.zSource,
                                     pressure = event.getPressure(i),
                                     size = event.getSize(i),
                                     touchMajorPx = event.getTouchMajor(i),
                                     density = density,
-                                    pinchNorm = pinchNorm,
-                                    prevZ = activeOrbs[pid]?.zNorm ?: controller.zNorm,
+                                    pinchNorm = null,
+                                    prevZ = existing.zNorm,
                                 )
                                 activeOrbs[pid] = XyzTouchOrb(pid, nx, ny, nextZ)
                             }
-
-                            if (event.pointerCount > 0) {
-                                val leadX: Float
-                                val leadY: Float
-                                val leadZ: Float
-                                if (controller.zSource == XyzZSource.PINCH && event.pointerCount >= 2) {
-                                    val mx = (event.getX(0) + event.getX(1)) * 0.5f / density
-                                    val my = (event.getY(0) + event.getY(1)) * 0.5f / density
-                                    leadX = geo.xToNorm(mx)
-                                    leadY = geo.yToNorm(my)
-                                    val pinchRaw = Xyz3dPadSpec.normalizePinchSpread(
-                                        event.getX(0),
-                                        event.getY(0),
-                                        event.getX(1),
-                                        event.getY(1),
-                                        padWPx,
-                                        padHPx,
-                                    )
-                                    leadZ = Xyz3dPadSpec.smoothZ(controller.zNorm, pinchRaw)
-                                } else {
-                                    val leadPid = event.getPointerId(0)
-                                    val orb = activeOrbs[leadPid]
-                                    leadX = orb?.xNorm ?: geo.xToNorm(event.getX(0) / density)
-                                    leadY = orb?.yNorm ?: geo.yToNorm(event.getY(0) / density)
-                                    leadZ = orb?.zNorm ?: controller.zNorm
-                                }
-
-                                controller.applyPoint(
-                                    nextX = leadX,
-                                    nextY = leadY,
-                                    nextZ = leadZ,
-                                    activePart = activePartState,
-                                    nowMs = now,
-                                    sendMidi = { feed.midiToFirmware(it) },
-                                    sendSysEx = { feed.sysexToFirmware(it) },
+                            if (!updatedAny) return@pointerInteropFilter false
+                            val ownedOrbs = activeOrbs.values.toList()
+                            val leadX: Float
+                            val leadY: Float
+                            val leadZ: Float
+                            if (controller.zSource == XyzZSource.PINCH && ownedOrbs.size >= 2) {
+                                leadX = (ownedOrbs[0].xNorm + ownedOrbs[1].xNorm) * 0.5f
+                                leadY = (ownedOrbs[0].yNorm + ownedOrbs[1].yNorm) * 0.5f
+                                val pinchRaw = Xyz3dPadSpec.normalizePinchSpread(
+                                    ownedOrbs[0].xNorm * padWPx,
+                                    (1f - ownedOrbs[0].yNorm) * padHPx,
+                                    ownedOrbs[1].xNorm * padWPx,
+                                    (1f - ownedOrbs[1].yNorm) * padHPx,
+                                    padWPx,
+                                    padHPx,
                                 )
-
-                                if (action == MotionEvent.ACTION_DOWN ||
-                                    action == MotionEvent.ACTION_POINTER_DOWN ||
-                                    now - lastRippleSpawnMs >= 45L
-                                ) {
-                                    lastRippleSpawnMs = now
-                                    rippleFrameMs = now
-                                    ripples.add(XyzTrailRipple(leadX, leadY, leadZ, now))
-                                    if (ripples.size > 18) ripples.removeAt(0)
-                                }
+                                leadZ = Xyz3dPadSpec.smoothZ(controller.zNorm, pinchRaw)
+                            } else {
+                                val orb = ownedOrbs.first()
+                                leadX = orb.xNorm
+                                leadY = orb.yNorm
+                                leadZ = orb.zNorm
+                            }
+                            controller.applyPoint(
+                                nextX = leadX,
+                                nextY = leadY,
+                                nextZ = leadZ,
+                                activePart = activePartState,
+                                nowMs = now,
+                                sendMidi = { feed.midiToFirmware(it) },
+                                sendSysEx = { feed.sysexToFirmware(it) },
+                            )
+                            if (now - lastRippleSpawnMs >= 45L) {
+                                lastRippleSpawnMs = now
+                                rippleFrameMs = now
+                                ripples.add(XyzTrailRipple(leadX, leadY, leadZ, now))
+                                if (ripples.size > 18) ripples.removeAt(0)
                             }
                             true
                         }
                         MotionEvent.ACTION_POINTER_UP -> {
                             val upPid = event.getPointerId(actionIdx)
-                            activeOrbs.remove(upPid)
-                            if (activeOrbs.isEmpty()) {
+                            if (activeOrbs.remove(upPid) != null && activeOrbs.isEmpty()) {
+                                controller.releaseTouch(
+                                    activePart = activePartState,
+                                    nowMs = now,
+                                    sendMidi = { feed.midiToFirmware(it) },
+                                    sendSysEx = { feed.sysexToFirmware(it) },
+                                )
+                                return@pointerInteropFilter true
+                            }
+                            activeOrbs.isNotEmpty()
+                        }
+                        MotionEvent.ACTION_UP,
+                        MotionEvent.ACTION_CANCEL -> {
+                            val hadAny = activeOrbs.isNotEmpty()
+                            activeOrbs.clear()
+                            if (hadAny) {
                                 controller.releaseTouch(
                                     activePart = activePartState,
                                     nowMs = now,
@@ -1017,18 +1272,7 @@ fun Xyz3dPadView(
                                     sendSysEx = { feed.sysexToFirmware(it) },
                                 )
                             }
-                            true
-                        }
-                        MotionEvent.ACTION_UP,
-                        MotionEvent.ACTION_CANCEL -> {
-                            activeOrbs.clear()
-                            controller.releaseTouch(
-                                activePart = activePartState,
-                                nowMs = now,
-                                sendMidi = { feed.midiToFirmware(it) },
-                                sendSysEx = { feed.sysexToFirmware(it) },
-                            )
-                            true
+                            hadAny
                         }
                         else -> false
                     }
@@ -1301,4 +1545,362 @@ private fun DrawScope.drawZDepthMeter(
         end = Offset(padX + barW + 1f * density, lineY),
         strokeWidth = 1.6f * density,
     )
+}
+
+/** Pure-Kotlin geometry, sizing, safe-region snap, and persistence spec for [FloatingSquareXyzDrawer]. */
+object XyzDrawerSpec {
+    val SIZE_DP = floatArrayOf(275f, 350f, 425f)
+    val SIZE_LABELS = arrayOf("S", "M", "L")
+    const val HEADER_DP = 32f
+    const val PAD_DP = 6f
+    const val EDGE_MARGIN_DP = 10f
+    const val DEFAULT_X_NORM = 0.96f
+    const val DEFAULT_Y_NORM = 0.96f
+    const val DEFAULT_SIZE_IDX = 1
+
+    const val PREF_X = "rfm1.xyzDrawer.x"
+    const val PREF_Y = "rfm1.xyzDrawer.y"
+    const val PREF_SIZE = "rfm1.xyzDrawer.sizeIdx"
+    const val PREF_TRANSLUCENT = "rfm1.xyzDrawer.translucent"
+
+    fun clampSizeIdx(idx: Int): Int = idx.coerceIn(0, SIZE_DP.lastIndex)
+
+    fun padSizeDp(sizeIdx: Int, containerW: Float, containerH: Float): Float {
+        val desired = SIZE_DP[clampSizeIdx(sizeIdx)]
+        val maxFit = min(
+            max(140f, containerW - 2f * EDGE_MARGIN_DP - 2f * PAD_DP),
+            max(140f, containerH - HEADER_DP - 2f * EDGE_MARGIN_DP - 2f * PAD_DP),
+        )
+        return min(desired, maxFit).coerceAtLeast(140f)
+    }
+
+    fun drawerWidthDp(padDp: Float): Float = padDp + 2f * PAD_DP
+    fun drawerHeightDp(padDp: Float): Float = padDp + HEADER_DP + 2f * PAD_DP
+
+    fun resolveTopLeftDp(
+        xNorm: Float,
+        yNorm: Float,
+        drawerW: Float,
+        drawerH: Float,
+        containerW: Float,
+        containerH: Float,
+    ): Pair<Float, Float> {
+        val maxX = max(EDGE_MARGIN_DP, containerW - drawerW - EDGE_MARGIN_DP)
+        val maxY = max(EDGE_MARGIN_DP, containerH - drawerH - EDGE_MARGIN_DP)
+        val x = (EDGE_MARGIN_DP + xNorm.coerceIn(0f, 1f) * max(0f, maxX - EDGE_MARGIN_DP)).coerceIn(EDGE_MARGIN_DP, maxX)
+        val y = (EDGE_MARGIN_DP + yNorm.coerceIn(0f, 1f) * max(0f, maxY - EDGE_MARGIN_DP)).coerceIn(EDGE_MARGIN_DP, maxY)
+        return x to y
+    }
+
+    fun normFromTopLeftDp(
+        xDp: Float,
+        yDp: Float,
+        drawerW: Float,
+        drawerH: Float,
+        containerW: Float,
+        containerH: Float,
+    ): Pair<Float, Float> {
+        val spanX = max(1f, containerW - drawerW - 2f * EDGE_MARGIN_DP)
+        val spanY = max(1f, containerH - drawerH - 2f * EDGE_MARGIN_DP)
+        val xn = ((xDp - EDGE_MARGIN_DP) / spanX).coerceIn(0f, 1f)
+        val yn = ((yDp - EDGE_MARGIN_DP) / spanY).coerceIn(0f, 1f)
+        return xn to yn
+    }
+
+    /** Returns true when `(x, y, w, h)` overlaps the protected 4:3 core framebuffer rect. */
+    fun overlapsRect(x: Float, y: Float, w: Float, h: Float, r: PRect): Boolean =
+        x < r.maxX && x + w > r.x && y < r.maxY && y + h > r.y
+
+    /** Snaps an initial drawer norm outside [lcd] (preferring bottom-right, then bottom-left, then right). */
+    fun snapOutsideLcd(
+        xNorm: Float,
+        yNorm: Float,
+        drawerW: Float,
+        drawerH: Float,
+        containerW: Float,
+        containerH: Float,
+        lcd: PRect?,
+    ): Pair<Float, Float> {
+        if (lcd == null) return xNorm.coerceIn(0f, 1f) to yNorm.coerceIn(0f, 1f)
+        val (cx, cy) = resolveTopLeftDp(xNorm, yNorm, drawerW, drawerH, containerW, containerH)
+        if (!overlapsRect(cx, cy, drawerW, drawerH, lcd)) return xNorm.coerceIn(0f, 1f) to yNorm.coerceIn(0f, 1f)
+        val candidates = listOf(1f to 1f, 0f to 1f, 1f to 0f, 0f to 0f)
+        for ((xn, yn) in candidates) {
+            val (px, py) = resolveTopLeftDp(xn, yn, drawerW, drawerH, containerW, containerH)
+            if (!overlapsRect(px, py, drawerW, drawerH, lcd)) return xn to yn
+        }
+        return 1f to 1f
+    }
+
+    fun loadPosition(prefs: SharedPreferences?): Triple<Float, Float, Int> {
+        val x = prefs?.getFloat(PREF_X, DEFAULT_X_NORM)?.takeIf { it.isFinite() } ?: DEFAULT_X_NORM
+        val y = prefs?.getFloat(PREF_Y, DEFAULT_Y_NORM)?.takeIf { it.isFinite() } ?: DEFAULT_Y_NORM
+        val s = clampSizeIdx(prefs?.getInt(PREF_SIZE, DEFAULT_SIZE_IDX) ?: DEFAULT_SIZE_IDX)
+        return Triple(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f), s)
+    }
+
+    fun savePosition(prefs: SharedPreferences?, xNorm: Float, yNorm: Float, sizeIdx: Int) {
+        prefs?.edit()
+            ?.putFloat(PREF_X, xNorm.coerceIn(0f, 1f))
+            ?.putFloat(PREF_Y, yNorm.coerceIn(0f, 1f))
+            ?.putInt(PREF_SIZE, clampSizeIdx(sizeIdx))
+            ?.apply()
+    }
+}
+
+/**
+ * Floating 1:1 square draggable XYZ 3D morph drawer (`v5.25`).
+ * Renders on top of the active bottom surface so `KEYS`/`2ROW`/`PADS`/`SKIFF` stay playable simultaneously.
+ */
+@Composable
+fun FloatingSquareXyzDrawer(
+    theme: Theme,
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    containerW: Float,
+    containerH: Float,
+    prefs: SharedPreferences?,
+    displayRect: PRect? = null,
+    controller: Xyz3dControllerState = remember { Xyz3dControllerState(initialTarget = Xyz3dTarget.SUPER_MORPH) },
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current.density.coerceAtLeast(1f)
+    val initial = remember(prefs) { XyzDrawerSpec.loadPosition(prefs) }
+    var sizeIdx by remember(prefs) { mutableIntStateOf(initial.third) }
+    var translucent by remember(prefs) { mutableStateOf(prefs?.getBoolean(XyzDrawerSpec.PREF_TRANSLUCENT, false) ?: false) }
+
+    val padDp = XyzDrawerSpec.padSizeDp(sizeIdx, containerW, containerH)
+    val drawerW = XyzDrawerSpec.drawerWidthDp(padDp)
+    val drawerH = XyzDrawerSpec.drawerHeightDp(padDp)
+
+    var xNorm by remember(prefs) {
+        val snapped = XyzDrawerSpec.snapOutsideLcd(initial.first, initial.second, drawerW, drawerH, containerW, containerH, displayRect)
+        mutableFloatStateOf(snapped.first)
+    }
+    var yNorm by remember(prefs) {
+        val snapped = XyzDrawerSpec.snapOutsideLcd(initial.first, initial.second, drawerW, drawerH, containerW, containerH, displayRect)
+        mutableFloatStateOf(snapped.second)
+    }
+
+    val (posX, posY) = XyzDrawerSpec.resolveTopLeftDp(xNorm, yNorm, drawerW, drawerH, containerW, containerH)
+    var dragOriginX by remember { mutableFloatStateOf(posX) }
+    var dragOriginY by remember { mutableFloatStateOf(posY) }
+    val curW by rememberUpdatedState(drawerW)
+    val curH by rememberUpdatedState(drawerH)
+    val curCW by rememberUpdatedState(containerW)
+    val curCH by rememberUpdatedState(containerH)
+    val curPosX by rememberUpdatedState(posX)
+    val curPosY by rememberUpdatedState(posY)
+
+    val accent = controller.target.accentRgb.color
+    val shape = RoundedCornerShape(12.dp)
+    val bgAlpha = if (translucent) 0.72f else 0.94f
+    var mapMode by remember { mutableStateOf(false) }
+    var xDst by remember { mutableIntStateOf(1) }
+    var yDst by remember { mutableIntStateOf(2) }
+    var zDst by remember { mutableIntStateOf(3) }
+    var mapAmt by remember { mutableIntStateOf(65) }
+    var mapSlew by remember { mutableIntStateOf(12) }
+
+    Column(
+        modifier
+            .offset(posX.dp, posY.dp)
+            .size(drawerW.dp, drawerH.dp)
+            .shadow(14.dp, shape)
+            .alpha(bgAlpha)
+            .clip(shape)
+            .background(theme.bed.color)
+            .border(1.5.dp, accent.copy(alpha = 0.75f), shape)
+            .padding(XyzDrawerSpec.PAD_DP.dp)
+            .testTag("floating-xyz-drawer"),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        // Draggable header bar
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(XyzDrawerSpec.HEADER_DP.dp)
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = {
+                            dragOriginX = curPosX
+                            dragOriginY = curPosY
+                        },
+                        onDragEnd = {
+                            XyzDrawerSpec.savePosition(prefs, xNorm, yNorm, sizeIdx)
+                        },
+                        onDragCancel = {
+                            XyzDrawerSpec.savePosition(prefs, xNorm, yNorm, sizeIdx)
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            dragOriginX += dragAmount.x / density
+                            dragOriginY += dragAmount.y / density
+                            val (nx, ny) = XyzDrawerSpec.normFromTopLeftDp(dragOriginX, dragOriginY, curW, curH, curCW, curCH)
+                            xNorm = nx
+                            yNorm = ny
+                        },
+                    )
+                }
+                .padding(horizontal = 4.dp)
+                .testTag("xyz-drawer-handle"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            BasicText(
+                "⋮⋮ XYZ 1:1",
+                style = TextStyle(
+                    fontFamily = RfmFonts.hardware,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = dsp(10f),
+                    color = accent,
+                ),
+                maxLines = 1,
+            )
+            Spacer(Modifier.weight(1f))
+            DrawerHeaderPill(
+                label = XyzDrawerSpec.SIZE_LABELS[sizeIdx],
+                active = false,
+                accent = accent,
+                labelColor = theme.label.color,
+                tag = "xyz-drawer-size",
+            ) {
+                sizeIdx = (sizeIdx + 1) % XyzDrawerSpec.SIZE_DP.size
+                XyzDrawerSpec.savePosition(prefs, xNorm, yNorm, sizeIdx)
+            }
+            DrawerHeaderPill(
+                label = if (translucent) "72%" else "94%",
+                active = translucent,
+                accent = accent,
+                labelColor = theme.label.color,
+                tag = "xyz-drawer-alpha",
+            ) {
+                translucent = !translucent
+                prefs?.edit()?.putBoolean(XyzDrawerSpec.PREF_TRANSLUCENT, translucent)?.apply()
+            }
+            DrawerHeaderPill(
+                label = "MAP",
+                active = mapMode,
+                accent = Color(0xFF3EE8C8),
+                labelColor = theme.label.color,
+                tag = "xyz-drawer-map",
+            ) {
+                mapMode = !mapMode
+            }
+            DrawerHeaderPill(
+                label = "×",
+                active = false,
+                accent = accent,
+                labelColor = theme.label.color,
+                tag = "xyz-drawer-close",
+            ) {
+                onClose()
+            }
+        }
+
+        if (mapMode) {
+            // v5.27: XYZ destination/amount/slew picker wired to existing ED_CRV op 62 + jump to SMAT 40
+            val dstLabels = listOf(0 to "OFF", 1 to "CUT", 2 to "RES", 3 to "SHP", 4 to "PITCH", 5 to "AMP", 6 to "PAN", 8 to "FM")
+            Column(
+                Modifier
+                    .size(padDp.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF14181E))
+                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .padding(10.dp)
+                    .testTag("xyz-map-panel"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BasicText("XYZ ROUTING (OP 62)", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Color(0xFF3EE8C8)))
+                fun sendMap() {
+                    feed.sysexToFirmware(
+                        WorkstationSysEx.encodeV527XyzMap(
+                            trk = ui.activePart,
+                            xOff = ((controller.xNorm - 0.5f) * 126f).toInt(),
+                            yOff = ((controller.yNorm - 0.5f) * 126f).toInt(),
+                            z = (controller.zNorm * 127f).toInt(),
+                            hold = controller.holdEnabled,
+                            xDst = xDst, xAmt = mapAmt, yDst = yDst, yAmt = mapAmt, zDst = zDst, zAmt = mapAmt, slew = mapSlew,
+                        ),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText("X→", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = theme.label.color))
+                    for ((id, lbl) in dstLabels.take(4)) {
+                        DrawerHeaderPill(lbl, xDst == id, accent, theme.label.color, "xyz-map-x-$lbl") { xDst = id; sendMap() }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText("Y→", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = theme.label.color))
+                    for ((id, lbl) in dstLabels.take(4)) {
+                        DrawerHeaderPill(lbl, yDst == id, accent, theme.label.color, "xyz-map-y-$lbl") { yDst = id; sendMap() }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText("Z→", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = theme.label.color))
+                    for ((id, lbl) in dstLabels.drop(4)) {
+                        DrawerHeaderPill(lbl, zDst == id, accent, theme.label.color, "xyz-map-z-$lbl") { zDst = id; sendMap() }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText("AMT:", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = theme.label.color))
+                    for (a in listOf(-65, 35, 65, 100)) {
+                        DrawerHeaderPill("$a%", mapAmt == a, accent, theme.label.color, "xyz-map-amt-$a") { mapAmt = a; sendMap() }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DrawerHeaderPill("SLEW $mapSlew", false, accent, theme.label.color, "xyz-map-slew") {
+                        mapSlew = (mapSlew + 20) % 100; sendMap()
+                    }
+                    DrawerHeaderPill("OPEN SMAT 40 ↗", true, Color(0xFF3EE8C8), theme.label.color, "xyz-open-smat") {
+                        ui.modGridOpen = true
+                    }
+                }
+            }
+        } else {
+            // Exact 1:1 square interactive XYZ surface
+            Xyz3dPadView(
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                w = padDp,
+                h = padDp,
+                keybedTheme = KeybedThemeStore.current,
+                controller = controller,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawerHeaderPill(
+    label: String,
+    active: Boolean,
+    accent: Color,
+    labelColor: Color,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (active) accent.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.22f))
+            .border(1.dp, if (active) accent else labelColor.copy(alpha = 0.22f), RoundedCornerShape(5.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 3.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            label,
+            style = TextStyle(
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = dsp(9f),
+                color = if (active) accent else labelColor,
+            ),
+            maxLines = 1,
+        )
+    }
 }

@@ -909,6 +909,15 @@ private fun KnobFace(
                 arcSweep = 32f
             }
         }
+        val rtIdx = when (knob) {
+            PanelKnob.K1 -> 0
+            PanelKnob.K2 -> 1
+            PanelKnob.K3 -> 2
+            PanelKnob.K4 -> 3
+            else -> -1
+        }
+        val rtMod = if (rtIdx >= 0) feed.readWsKnobModDelta(rtIdx) else 0
+        val effMod = if (rtMod != 0) rtMod else modDelta
         drawRotaryKnobCap(
             sizeDp = size,
             theme = theme,
@@ -916,7 +925,7 @@ private fun KnobFace(
             arcStartDeg = arcStart,
             arcSweepDeg = arcSweep,
             directRing = knob == PanelKnob.MASTER && feed.touchMode == TouchMode.DIRECT,
-            modDelta = modDelta,
+            modDelta = effMod,
             joinDir = joinDir,
             joinActive = joinActive,
         )

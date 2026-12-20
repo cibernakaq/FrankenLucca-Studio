@@ -91,6 +91,9 @@ interface PanelEngine {
     fun userDspStatusJson(): JSONObject? = null
     fun neuralSet(model: Int, drive01: Float, bias01: Float) {}
     fun injectRaveLatent(track: Int, latent: FloatArray): Boolean = false
+    /** v5.26: Lock-free 40-float 60 fps RT modulation telemetry (zero alloc). */
+    fun rtTelem(out: FloatArray): Int = 0
+    fun rtNotes(out: IntArray): Int = 0
 }
 
 /** the app's engine as the faceplate sees it */
@@ -135,6 +138,8 @@ class EnginePanel(
     override fun userDspStatusJson(): JSONObject? = e.userDspStatusJson()
     override fun neuralSet(model: Int, drive01: Float, bias01: Float) = e.neuralSet(model, drive01, bias01)
     override fun injectRaveLatent(track: Int, latent: FloatArray): Boolean = e.injectRaveLatent(track, latent)
+    override fun rtTelem(out: FloatArray): Int = e.rtTelem(out)
+    override fun rtNotes(out: IntArray): Int = e.rtNotes(out)
 }
 
 /**
@@ -506,6 +511,30 @@ class PanelFeed(
     private val previewDims = IntArray(2) { 240 }
     private val panelBuf = IntArray(56)
     private val telemetryBuf = IntArray(3)
+    /** v5.26: Zero-alloc 60 fps RT modulation telemetry (read ONLY inside Canvas DrawScope). */
+    val rtTelem = FloatArray(48)
+    private val rtTelemTmp = FloatArray(48)
+    private var rtTelemRawSeq = 0
+    var rtTelemSeq by mutableIntStateOf(0)
+    val rtNotes = IntArray(9)
+    private val rtNotesTmp = IntArray(9)
+    private var rtNotesRawSeq = 0
+    var rtNotesSeq by mutableIntStateOf(0)
+        internal set
+
+    /** Call strictly inside Canvas DrawScope to avoid Composable recompositions. */
+    fun readWsKnobModDelta(index: Int): Int {
+        rtTelemSeq
+        if (index !in 0..7) return 0
+        return (rtTelem[index] * 64f).toInt().coerceIn(-64, 63)
+    }
+
+    /** Call strictly inside Canvas DrawScope to avoid Composable recompositions. */
+    fun readDeckModDelta(index: Int): Float {
+        rtTelemSeq
+        if (index !in 0..19) return 0f
+        return rtTelem[8 + index].coerceIn(-1f, 1f)
+    }
     private var settingsSynced = false
     private var touchModeOverridden = false
     private var velocityOverridden = false
@@ -754,6 +783,30 @@ class PanelFeed(
         val h = host ?: return
         pollPanel(h)
         telemetry.update(h.telemetry(telemetryBuf), telemetryBuf)
+        val tmSeq = h.rtTelem(rtTelemTmp)
+        if (tmSeq != rtTelemRawSeq && tmSeq != 0) {
+            rtTelemRawSeq = tmSeq
+            var moved = false
+            for (i in 0 until 48) {
+                if (abs(rtTelemTmp[i] - rtTelem[i]) > 0.002f) {
+                    rtTelem[i] = rtTelemTmp[i]
+                    moved = true
+                }
+            }
+            if (moved) rtTelemSeq++
+        }
+        val ntSeq = h.rtNotes(rtNotesTmp)
+        if (ntSeq != rtNotesRawSeq && ntSeq != 0) {
+            rtNotesRawSeq = ntSeq
+            var changed = false
+            for (i in 0 until 9) {
+                if (rtNotesTmp[i] != rtNotes[i]) {
+                    rtNotes[i] = rtNotesTmp[i]
+                    changed = true
+                }
+            }
+            if (changed) rtNotesSeq++
+        }
         val now = clockMs()
         pickup.expire(now)
         toast.expire(now)

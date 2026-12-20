@@ -601,9 +601,11 @@ private fun DeckTogglePill(theme: Theme, ui: FaceplateUi, scale: Float, modifier
 private fun SurfaceSwitcherPill(
     theme: Theme,
     mode: HostKeybedMode,
+    xyzDrawerOpen: Boolean = false,
     scale: Float,
     enabled: Boolean = true,
     onSelect: (HostKeybedMode) -> Unit,
+    onToggleXyzDrawer: () -> Unit = { onSelect(HostKeybedMode.XYZ_3D) },
     modifier: Modifier = Modifier,
 ) {
     val pad = max(1.5f, 2f * scale)
@@ -627,7 +629,11 @@ private fun SurfaceSwitcherPill(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for ((title, targetMode) in items) {
-            val active = mode == targetMode
+            val active = if (targetMode == HostKeybedMode.XYZ_3D) {
+                xyzDrawerOpen || mode == HostKeybedMode.XYZ_3D
+            } else {
+                mode == targetMode
+            }
             Box(
                 Modifier
                     .weight(1f)
@@ -638,7 +644,13 @@ private fun SurfaceSwitcherPill(
                         enabled = enabled,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                    ) { onSelect(targetMode) }
+                    ) {
+                        if (targetMode == HostKeybedMode.XYZ_3D) {
+                            onToggleXyzDrawer()
+                        } else {
+                            onSelect(targetMode)
+                        }
+                    }
                     .testTag("surface-${targetMode.raw}")
                     .semantics {
                         contentDescription = "${targetMode.label} surface"
@@ -835,9 +847,17 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         SurfaceSwitcherPill(
             theme = theme,
             mode = KeybedSettingsStore.mode,
+            xyzDrawerOpen = ui.xyzDrawerOpen,
             scale = s,
             enabled = !keysAndWheelsHidden,
             onSelect = { KeybedSettingsStore.selectMode(prefs, it) },
+            onToggleXyzDrawer = {
+                val next = !ui.xyzDrawerOpen
+                ui.xyzDrawerOpen = next
+                if (next && KeybedSettingsStore.mode == HostKeybedMode.XYZ_3D) {
+                    KeybedSettingsStore.selectMode(prefs, HostKeybedMode.COMPACT_TEST)
+                }
+            },
             modifier = Modifier.place(m.rect(L.surfaceSwitcher)),
         )
         WorkstationPartStrip(L.partButtons, m, theme, feed, ui)
@@ -890,6 +910,18 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
                     modifier = Modifier.place(kr),
                 )
             }
+        }
+        if (ui.xyzDrawerOpen) {
+            FloatingSquareXyzDrawer(
+                theme = theme,
+                feed = feed,
+                ui = ui,
+                containerW = w,
+                containerH = h,
+                prefs = prefs,
+                displayRect = dr,
+                onClose = { ui.xyzDrawerOpen = false },
+            )
         }
         if (ui.enginePickerOpen) {
             WorkstationEnginePickerOverlay(theme, feed, ui) { ui.enginePickerOpen = false }

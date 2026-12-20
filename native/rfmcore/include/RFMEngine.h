@@ -347,6 +347,10 @@ int rfme_test_load_echo(rfme_t *e);
 int rfme_stress_bench_run(rfme_t *e, int tier, char *json_out, int max_len);
 // lock-free RAVE-AI latent vector injection into native core (no audio stop); 1: ok
 int rfme_rave_inject_latent(rfme_t *e, int track, const float *latent, int dim);
+// v5.27: lock-free 48-float 60 fps RT modulation telemetry (zero alloc); returns seq
+uint32_t rfme_rt_telem(rfme_t *e, float *out48);
+// v5.27: lock-free 9-word active notes + HOLD flags snapshot (zero alloc); returns seq
+uint32_t rfme_rt_notes(rfme_t *e, uint32_t *out9);
 
 #ifdef __cplusplus
 }

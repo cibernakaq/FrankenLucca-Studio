@@ -60,11 +60,11 @@ enum class WorkstationEngineFamily(val label: String) {
             53, 61, 29, 55, 57, 70, 17, 22, 15, 21, 68 -> WAVETABLE_HYBRID_ENSEMBLE
             32, 48, 26, 18, 56, 41, 42, 59, 44, 45, 0, 16, 23, 3 -> VIRTUAL_ANALOG_CLASSICS
             46, 12, 1, 31, 27, 77, 71, 69 -> FM_PHASE_CHAOS
-            58, 7, 85, 51, 72, 74, 82, 86, 37, 36, 38, 66, 65 -> PHYSICAL_KEYS_ORGANS
+            58, 7, 85, 89, 51, 72, 74, 82, 86, 37, 36, 38, 66, 65 -> PHYSICAL_KEYS_ORGANS
             50, 39, 4, 13, 60, 52, 54, 79, 19, 47 -> GRANULAR_SAMPLER_VOCODER
             62, 73, 64, 34, 40, 10 -> BIO_ORGANIC_PERCUSSION
-            35, 67, 84, 63 -> MODULAR_AI_WASM
-            75, 76, 78, 80, 81, 83, 87 -> SPECTRAL_EXPERIMENTAL
+            35, 88, 67, 84, 63 -> MODULAR_AI_WASM
+            75, 76, 78, 80, 81, 83, 87, 90 -> SPECTRAL_EXPERIMENTAL
             else -> WAVETABLE_HYBRID_ENSEMBLE
         }
     }
@@ -403,13 +403,37 @@ class PresetCatalog(
         if (enginesArr != null) {
             for (i in 0 until enginesArr.length()) {
                 val obj = enginesArr.getJSONObject(i)
-                val id = WorkstationEngineFamily.resolveEngineAlias(obj.getInt("id"))
+                val rawId = obj.getInt("id")
+                val id = WorkstationEngineFamily.resolveEngineAlias(rawId)
+                if (rawId != id) continue
                 val name = obj.optString("name", "ENG $id")
                 val familyRaw = obj.optString("family", "")
                 val fam = WorkstationEngineFamily.fromCatalogFamily(familyRaw, id)
                 val rank = obj.optInt("rank", i)
                 val npresets = obj.optInt("npresets", 0)
                 if (nameMap.containsKey(id)) continue
+                parsedEngines.add(
+                    CatalogEngine(
+                        id = id,
+                        name = name,
+                        familyRaw = familyRaw,
+                        family = fam,
+                        rank = rank,
+                        presetCount = npresets,
+                    )
+                )
+                nameMap[id] = name
+                famMap[id] = fam
+            }
+            for (i in 0 until enginesArr.length()) {
+                val obj = enginesArr.getJSONObject(i)
+                val id = WorkstationEngineFamily.resolveEngineAlias(obj.getInt("id"))
+                if (nameMap.containsKey(id)) continue
+                val name = obj.optString("name", "ENG $id")
+                val familyRaw = obj.optString("family", "")
+                val fam = WorkstationEngineFamily.fromCatalogFamily(familyRaw, id)
+                val rank = obj.optInt("rank", i)
+                val npresets = obj.optInt("npresets", 0)
                 parsedEngines.add(
                     CatalogEngine(
                         id = id,
@@ -1240,13 +1264,22 @@ class PresetCatalog(
         engineId: Int? = null,
         family: WorkstationEngineFamily? = null,
         query: String = "",
+        sortAz: Boolean = true,
     ): List<CatalogPreset> {
         val snapshot = _presets.value
         val favs = _favorites.value
         val parsedQuery = parseQuery(query)
-        return snapshot.filter { p ->
+        val filtered = snapshot.filter { p ->
             matches(p, source, favs, cat2, engineId, family, parsedQuery)
         }
+        return if (!sortAz) filtered else filtered.sortedWith(
+            compareBy<CatalogPreset>(
+                { !it.name.equals("INIT", ignoreCase = true) && !it.name.endsWith(" INIT", ignoreCase = true) },
+                { it.name.uppercase() },
+                { it.engineId },
+                { it.factoryIndex },
+            ),
+        )
     }
 
     /** Returns live preset counts per [Cat2] under the remaining active filters. */

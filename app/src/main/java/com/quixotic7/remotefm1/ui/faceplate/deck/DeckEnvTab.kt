@@ -160,19 +160,19 @@ internal fun rememberDeckEnvTabSpec(
         bankAContent = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 DeckHardwareKnob("DELAY", curDly, 0f..127f, "$curDly", accent, "env-delay", defaultValue = 0, knobSize = 31.dp, modifier = Modifier.weight(1f)) { applyStage(dly = it) }
-                DeckHardwareKnob("ATTACK", curAtk, 0f..127f, "$curAtk", accent, "env-atk", defaultValue = 12, knobSize = 31.dp, modifier = Modifier.weight(1f)) { applyStage(atk = it) }
+                DeckHardwareKnob("ATTACK", curAtk, 0f..127f, "$curAtk", accent, "env-atk", defaultValue = 12, knobSize = 31.dp, modifier = Modifier.weight(1f), modDeltaProvider = { feed.readDeckModDelta(8) }) { applyStage(atk = it) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 DeckHardwareKnob("HOLD", curHold, 0f..127f, "$curHold", accent, "env-hold", defaultValue = 8, knobSize = 31.dp, modifier = Modifier.weight(1f)) { applyStage(hold = it) }
-                DeckHardwareKnob("DECAY", curDec, 0f..127f, "$curDec", DECK_ACCENT_FLT, "env-dec", defaultValue = 48, knobSize = 31.dp, modifier = Modifier.weight(1f)) { applyStage(dec = it) }
+                DeckHardwareKnob("DECAY", curDec, 0f..127f, "$curDec", DECK_ACCENT_FLT, "env-dec", defaultValue = 48, knobSize = 31.dp, modifier = Modifier.weight(1f), modDeltaProvider = { feed.readDeckModDelta(9) }) { applyStage(dec = it) }
             }
         },
         bankB1Title = "SUSTAIN, RELEASE & MOD",
         bankB1LedOn = isActiveTab,
         bankB1Content = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                DeckHardwareKnob("SUSTAIN", curSus, 0f..127f, "$curSus", DECK_ACCENT_FLT, "env-sus", defaultValue = 96, knobSize = 44.dp, modifier = Modifier.weight(1f)) { applyStage(sus = it) }
-                DeckHardwareKnob("RELEASE", curRel, 0f..127f, "$curRel", DECK_ACCENT_SEQ, "env-rel", defaultValue = 42, knobSize = 44.dp, modifier = Modifier.weight(1f)) { applyStage(rel = it) }
+                DeckHardwareKnob("SUSTAIN", curSus, 0f..127f, "$curSus", DECK_ACCENT_FLT, "env-sus", defaultValue = 96, knobSize = 44.dp, modifier = Modifier.weight(1f), modDeltaProvider = { feed.readDeckModDelta(10) }) { applyStage(sus = it) }
+                DeckHardwareKnob("RELEASE", curRel, 0f..127f, "$curRel", DECK_ACCENT_SEQ, "env-rel", defaultValue = 42, knobSize = 44.dp, modifier = Modifier.weight(1f), modDeltaProvider = { feed.readDeckModDelta(11) }) { applyStage(rel = it) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 DeckMiniBtn("PLUCK", "env-shape-pluck", accent = accent, modifier = Modifier.weight(1f)) {

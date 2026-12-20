@@ -83,8 +83,10 @@ import com.quixotic7.remotefm1.preset.CatalogEngine
 import com.quixotic7.remotefm1.preset.CatalogPreset
 import com.quixotic7.remotefm1.preset.Cat2
 import com.quixotic7.remotefm1.preset.FxpImporter
+import com.quixotic7.remotefm1.preset.NamedSetlistStore
 import com.quixotic7.remotefm1.preset.PackInstallState
 import com.quixotic7.remotefm1.preset.PresetCatalog
+import com.quixotic7.remotefm1.preset.PresetSetlist
 import com.quixotic7.remotefm1.preset.PresetSource
 import com.quixotic7.remotefm1.preset.SourceFilter
 import com.quixotic7.remotefm1.preset.WorkstationEngineFamily
@@ -206,6 +208,7 @@ fun PresetBrowserOverlay(
     val allPresets by catalog.presets.collectAsState()
     val allEngines by catalog.engines.collectAsState()
     val favorites by catalog.favorites.collectAsState()
+    val setlists by NamedSetlistStore.setlists.collectAsState()
     val revision by catalog.revision.collectAsState()
     val installState by installer.state.collectAsState()
 
@@ -213,12 +216,16 @@ fun PresetBrowserOverlay(
     var selectedSource by remember { mutableStateOf(SourceFilter.ALL) }
     var selectedCat2 by remember { mutableStateOf<Cat2?>(null) }
     var selectedFamily by remember { mutableStateOf<WorkstationEngineFamily?>(null) }
-    var selectedEngineId by remember { mutableStateOf<Int?>(null) }
+    var selectedEngineId by remember { mutableStateOf<Int?>(ui.selectedEngineId?.takeIf { it >= 0 }) }
+    var activeSetlistId by remember { mutableStateOf<String?>(null) }
+    var setlistDialogMode by remember { mutableStateOf<String?>(null) } // "new" or "rename"
+    var setlistNameDraft by remember { mutableStateOf("") }
     var packPanelOpen by remember { mutableStateOf(ui.presetBrowserPackExpanded) }
     var isApplying by remember { mutableStateOf(false) }
     var isSavingMeta by remember { mutableStateOf(false) }
     var saveMetaDialogOpen by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
+    var sortAz by remember { mutableStateOf(true) }
 
     LaunchedEffect(ui.presetBrowserPackExpanded) {
         if (ui.presetBrowserPackExpanded) {
@@ -241,6 +248,7 @@ fun PresetBrowserOverlay(
         selectedEngineId,
         selectedFamily,
         query,
+        sortAz,
     ) {
         catalog.filter(
             source = selectedSource,
@@ -248,7 +256,28 @@ fun PresetBrowserOverlay(
             engineId = selectedEngineId,
             family = selectedFamily,
             query = query,
+            sortAz = sortAz,
         )
+    }
+
+    val activeSetlist = remember(setlists, activeSetlistId) {
+        activeSetlistId?.let { id -> setlists.firstOrNull { it.id == id } }
+    }
+    val displayedPresets = remember(filtered, allPresets, activeSetlist, query) {
+        if (activeSetlist == null) filtered
+        else {
+            val byId = allPresets.associateBy { it.id }
+            val ordered = activeSetlist.presetKeys.mapNotNull { byId[it] }
+            if (query.isBlank()) ordered
+            else {
+                val q = query.trim().lowercase()
+                ordered.filter {
+                    it.name.lowercase().contains(q) ||
+                        it.engineName.lowercase().contains(q) ||
+                        it.cat2.label.lowercase().contains(q)
+                }
+            }
+        }
     }
 
     val sourceCounts = remember(
@@ -591,7 +620,7 @@ fun PresetBrowserOverlay(
                 BrowserTopBar(
                     query = query,
                     onQueryChange = { query = it },
-                    filteredCount = filtered.size,
+                    filteredCount = displayedPresets.size,
                     activeTrack = ui.activePart,
                     trackCount = ui.trackCount.coerceIn(1, 8),
                     onSelectTrack = { trk ->
@@ -604,14 +633,20 @@ fun PresetBrowserOverlay(
                     accent = accent,
                     cyan = cyan,
                     onStepPrev = {
-                        catalog.stepAdjacent(filtered, ui.activePresetId, -1)?.let { auditionPreset(it) }
+                        catalog.stepAdjacent(displayedPresets, ui.activePresetId, -1)?.let { auditionPreset(it) }
                     },
                     onStepNext = {
-                        catalog.stepAdjacent(filtered, ui.activePresetId, 1)?.let { auditionPreset(it) }
+                        catalog.stepAdjacent(displayedPresets, ui.activePresetId, 1)?.let { auditionPreset(it) }
                     },
                     onImportFxp = { importPresetLauncher.launch(arrayOf("*/*")) },
                     onSaveMeta = { saveMetaDialogOpen = true },
                     isSavingMeta = isSavingMeta,
+                    sortAz = sortAz,
+                    onToggleSortAz = { sortAz = !sortAz },
+                    engOnly = selectedEngineId != null,
+                    onToggleEngOnly = {
+                        selectedEngineId = if (selectedEngineId != null) null else ui.selectedEngineId?.takeIf { it >= 0 }
+                    },
                     onTogglePackPanel = {
                         packPanelOpen = !packPanelOpen
                         ui.presetBrowserPackExpanded = packPanelOpen
@@ -741,6 +776,62 @@ fun PresetBrowserOverlay(
                     }
                 }
 
+                // ---- Named Setlists Bar (Multi-Bank Favorites)
+                SetlistsStripBar(
+                    setlists = setlists,
+                    activeSetlist = activeSetlist,
+                    activePresetId = ui.activePresetId,
+                    accent = accent,
+                    cyan = cyan,
+                    onSelectAll = { activeSetlistId = null },
+                    onSelectGeneralFavs = {
+                        activeSetlistId = null
+                        selectedSource = SourceFilter.FAVORITES
+                    },
+                    onSelectSetlist = { sl ->
+                        activeSetlistId = if (activeSetlistId == sl.id) null else sl.id
+                    },
+                    onNewSetlist = {
+                        setlistNameDraft = ""
+                        setlistDialogMode = "new"
+                    },
+                    onRenameSetlist = { sl ->
+                        setlistNameDraft = sl.name
+                        setlistDialogMode = "rename"
+                    },
+                    onDeleteSetlist = { sl ->
+                        NamedSetlistStore.delete(sl.id)
+                        if (activeSetlistId == sl.id) activeSetlistId = null
+                    },
+                    onToggleActiveInSetlist = { sl, presetId ->
+                        if (NamedSetlistStore.contains(sl.id, presetId)) {
+                            NamedSetlistStore.removePreset(sl.id, presetId)
+                        } else {
+                            NamedSetlistStore.addPreset(sl.id, presetId)
+                        }
+                    },
+                )
+
+                if (setlistDialogMode != null) {
+                    val isRename = setlistDialogMode == "rename" && activeSetlist != null
+                    SetlistNameDialog(
+                        title = if (isRename) "Rename Setlist" else "New Setlist",
+                        initial = setlistNameDraft,
+                        accent = accent,
+                        onConfirm = { name ->
+                            if (isRename) {
+                                NamedSetlistStore.rename(activeSetlist!!.id, name)
+                            } else {
+                                val created = NamedSetlistStore.create(name)
+                                ui.activePresetId?.let { NamedSetlistStore.addPreset(created.id, it) }
+                                activeSetlistId = created.id
+                            }
+                            setlistDialogMode = null
+                        },
+                        onDismiss = { setlistDialogMode = null },
+                    )
+                }
+
                 // ---- Multi-Column Browser Area
                 if (wideTablet) {
                     Row(
@@ -790,14 +881,20 @@ fun PresetBrowserOverlay(
                             },
                         )
                         PatchListColumn(
-                            presets = filtered,
+                            presets = displayedPresets,
                             favorites = favorites,
                             activePresetId = ui.activePresetId,
+                            activeSetlist = activeSetlist,
                             accent = accent,
                             cyan = cyan,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             onSelectPreset = { auditionPreset(it) },
                             onToggleFavorite = { togglePresetFavorite(it) },
+                            onToggleSetlistMember = { sl, p ->
+                                if (NamedSetlistStore.contains(sl.id, p.id)) NamedSetlistStore.removePreset(sl.id, p.id)
+                                else NamedSetlistStore.addPreset(sl.id, p.id)
+                            },
+                            onMoveSetlistItem = { sl, from, to -> NamedSetlistStore.movePreset(sl.id, from, to) },
                         )
                     }
                 } else if (mediumTablet) {
@@ -841,14 +938,20 @@ fun PresetBrowserOverlay(
                                 },
                             )
                             PatchListColumn(
-                                presets = filtered,
+                                presets = displayedPresets,
                                 favorites = favorites,
                                 activePresetId = ui.activePresetId,
+                                activeSetlist = activeSetlist,
                                 accent = accent,
                                 cyan = cyan,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 onSelectPreset = { auditionPreset(it) },
                                 onToggleFavorite = { togglePresetFavorite(it) },
+                                onToggleSetlistMember = { sl, p ->
+                                    if (NamedSetlistStore.contains(sl.id, p.id)) NamedSetlistStore.removePreset(sl.id, p.id)
+                                    else NamedSetlistStore.addPreset(sl.id, p.id)
+                                },
+                                onMoveSetlistItem = { sl, from, to -> NamedSetlistStore.movePreset(sl.id, from, to) },
                             )
                         }
                     }
@@ -873,14 +976,20 @@ fun PresetBrowserOverlay(
                             onSelectEngine = { engId -> selectedEngineId = engId; selectedFamily = null },
                         )
                         PatchListColumn(
-                            presets = filtered,
+                            presets = displayedPresets,
                             favorites = favorites,
                             activePresetId = ui.activePresetId,
+                            activeSetlist = activeSetlist,
                             accent = accent,
                             cyan = cyan,
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             onSelectPreset = { auditionPreset(it) },
                             onToggleFavorite = { togglePresetFavorite(it) },
+                            onToggleSetlistMember = { sl, p ->
+                                if (NamedSetlistStore.contains(sl.id, p.id)) NamedSetlistStore.removePreset(sl.id, p.id)
+                                else NamedSetlistStore.addPreset(sl.id, p.id)
+                            },
+                            onMoveSetlistItem = { sl, from, to -> NamedSetlistStore.movePreset(sl.id, from, to) },
                         )
                     }
                 }
@@ -907,6 +1016,10 @@ private fun BrowserTopBar(
     onImportFxp: () -> Unit,
     onSaveMeta: () -> Unit,
     isSavingMeta: Boolean,
+    sortAz: Boolean,
+    onToggleSortAz: () -> Unit,
+    engOnly: Boolean,
+    onToggleEngOnly: () -> Unit,
     onTogglePackPanel: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1040,6 +1153,22 @@ private fun BrowserTopBar(
             }
         }
         val actionPills: @Composable () -> Unit = {
+            ActionPillButton(
+                if (sortAz) "A-Z" else "ORIG",
+                "preset-browser-sort-toggle",
+                if (sortAz) accent.copy(alpha = 0.22f) else Palette.sheetRaised,
+                if (sortAz) accent else Palette.sheetText,
+                border = if (sortAz) accent.copy(alpha = 0.65f) else Palette.sheetBorder,
+                onClick = onToggleSortAz,
+            )
+            ActionPillButton(
+                if (engOnly) "ENG" else "ALL",
+                "preset-browser-eng-toggle",
+                if (engOnly) cyan.copy(alpha = 0.22f) else Palette.sheetRaised,
+                if (engOnly) cyan else Palette.sheetText,
+                border = if (engOnly) cyan.copy(alpha = 0.65f) else Palette.sheetBorder,
+                onClick = onToggleEngOnly,
+            )
             ActionPillButton("◀ PREV", "preset-browser-prev", Palette.sheetRaised, Palette.sheetText, onClick = onStepPrev)
             ActionPillButton("NEXT ▶", "preset-browser-next", Palette.sheetRaised, Palette.sheetText, onClick = onStepNext)
             ActionPillButton(
@@ -1657,11 +1786,14 @@ private fun PatchListColumn(
     presets: List<CatalogPreset>,
     favorites: Set<String>,
     activePresetId: String?,
+    activeSetlist: PresetSetlist? = null,
     accent: Color,
     cyan: Color,
     modifier: Modifier = Modifier,
     onSelectPreset: (CatalogPreset) -> Unit,
     onToggleFavorite: (CatalogPreset) -> Unit,
+    onToggleSetlistMember: (PresetSetlist, CatalogPreset) -> Unit = { _, _ -> },
+    onMoveSetlistItem: (PresetSetlist, Int, Int) -> Unit = { _, _, _ -> },
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(activePresetId, presets) {
@@ -1673,11 +1805,15 @@ private fun PatchListColumn(
             }
         }
     }
-    BrowserColumnShell(title = "PATCHES (${presets.size})", modifier = modifier) {
+    BrowserColumnShell(
+        title = if (activeSetlist != null) "SETLIST: ${activeSetlist.name} (${presets.size})" else "PATCHES (${presets.size})",
+        modifier = modifier,
+    ) {
         if (presets.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 BasicText(
-                    "No patches match the active filters.",
+                    if (activeSetlist != null) "Setlist is empty. Tap + Active above or switch to ALL to add presets."
+                    else "No patches match the active filters.",
                     style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(15f), color = Palette.sheetMuted2, textAlign = TextAlign.Center),
                 )
             }
@@ -1690,14 +1826,21 @@ private fun PatchListColumn(
                 items(presets, key = { it.id }) { preset ->
                     val isSelected = activePresetId == preset.id
                     val isFav = preset.id in favorites
+                    val slIdx = activeSetlist?.presetKeys?.indexOf(preset.id) ?: -1
                     PatchRowCard(
                         preset = preset,
                         selected = isSelected,
                         isFavorite = isFav,
                         accent = accent,
                         cyan = cyan,
+                        inSetlist = activeSetlist != null && slIdx >= 0,
+                        canMoveUp = activeSetlist != null && slIdx > 0,
+                        canMoveDown = activeSetlist != null && slIdx >= 0 && slIdx < activeSetlist.presetKeys.lastIndex,
                         onSelect = { onSelectPreset(preset) },
                         onToggleFavorite = { onToggleFavorite(preset) },
+                        onMoveUp = { if (activeSetlist != null && slIdx > 0) onMoveSetlistItem(activeSetlist, slIdx, slIdx - 1) },
+                        onMoveDown = { if (activeSetlist != null && slIdx >= 0) onMoveSetlistItem(activeSetlist, slIdx, slIdx + 1) },
+                        onRemoveFromSetlist = { if (activeSetlist != null) onToggleSetlistMember(activeSetlist, preset) },
                     )
                 }
             }
@@ -1712,8 +1855,14 @@ private fun PatchRowCard(
     isFavorite: Boolean,
     accent: Color,
     cyan: Color,
+    inSetlist: Boolean = false,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
     onSelect: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
+    onRemoveFromSetlist: () -> Unit = {},
 ) {
     Row(
         Modifier
@@ -1811,6 +1960,41 @@ private fun PatchRowCard(
             }
         }
 
+        if (inSetlist) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Palette.sheetRaised)
+                        .clickable(enabled = canMoveUp) { onMoveUp() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText("↑", style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(13f), color = if (canMoveUp) Palette.sheetText else Palette.sheetMuted))
+                }
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Palette.sheetRaised)
+                        .clickable(enabled = canMoveDown) { onMoveDown() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText("↓", style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(13f), color = if (canMoveDown) Palette.sheetText else Palette.sheetMuted))
+                }
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Palette.orange.copy(alpha = 0.18f))
+                        .clickable { onRemoveFromSetlist() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText("×", style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(14f), color = Palette.orange))
+                }
+            }
+        }
+
         Box(
             Modifier
                 .size(40.dp)
@@ -1837,6 +2021,142 @@ private fun PatchRowCard(
                     color = if (isFavorite) Color(0xFFF5B731) else Palette.sheetMuted2,
                 ),
             )
+        }
+    }
+}
+
+@Composable
+private fun SetlistsStripBar(
+    setlists: List<PresetSetlist>,
+    activeSetlist: PresetSetlist?,
+    activePresetId: String?,
+    accent: Color,
+    cyan: Color,
+    onSelectAll: () -> Unit,
+    onSelectGeneralFavs: () -> Unit,
+    onSelectSetlist: (PresetSetlist) -> Unit,
+    onNewSetlist: () -> Unit,
+    onRenameSetlist: (PresetSetlist) -> Unit,
+    onDeleteSetlist: (PresetSetlist) -> Unit,
+    onToggleActiveInSetlist: (PresetSetlist, String) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Palette.sheetSurface)
+            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(10.dp))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .testTag("preset-setlists-bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        BasicText(
+            "SETLISTS",
+            style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Palette.sheetMuted),
+        )
+        SmallSetlistChip("ALL", activeSetlist == null, Palette.sheetRaised, Palette.sheetText, accent) { onSelectAll() }
+        SmallSetlistChip("★ Favs", false, Color(0xFFF5B731).copy(alpha = 0.16f), Color(0xFFF5B731), Color(0xFFF5B731)) { onSelectGeneralFavs() }
+        for (sl in setlists) {
+            val isOn = activeSetlist?.id == sl.id
+            SmallSetlistChip(
+                "${sl.name} (${sl.presetKeys.size})",
+                isOn,
+                Palette.sheetRaised,
+                Palette.sheetText,
+                cyan,
+            ) { onSelectSetlist(sl) }
+        }
+        SmallSetlistChip("+ New", false, accent.copy(alpha = 0.18f), accent, accent) { onNewSetlist() }
+        if (activeSetlist != null) {
+            if (!activePresetId.isNullOrBlank()) {
+                val hasIt = activePresetId in activeSetlist.presetKeys
+                SmallSetlistChip(
+                    if (hasIt) "− Active" else "+ Active",
+                    hasIt,
+                    Palette.sheetRaised,
+                    if (hasIt) Palette.orange else cyan,
+                    if (hasIt) Palette.orange else cyan,
+                ) { onToggleActiveInSetlist(activeSetlist, activePresetId) }
+            }
+            SmallSetlistChip("Rename", false, Palette.sheetRaised, Palette.sheetMuted2, accent) { onRenameSetlist(activeSetlist) }
+            SmallSetlistChip("Delete", false, Palette.orange.copy(alpha = 0.16f), Palette.orange, Palette.orange) { onDeleteSetlist(activeSetlist) }
+        }
+    }
+}
+
+@Composable
+private fun SmallSetlistChip(
+    text: String,
+    active: Boolean,
+    bg: Color,
+    fg: Color,
+    activeBorder: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) activeBorder.copy(alpha = 0.22f) else bg)
+            .border(1.dp, if (active) activeBorder else Palette.sheetBorder, RoundedCornerShape(6.dp))
+            .clickable(remember { MutableInteractionSource() }, null) { onClick() }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text,
+            style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(11.5f), color = if (active) activeBorder else fg),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SetlistNameDialog(
+    title: String,
+    initial: String,
+    accent: Color,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember(initial) { mutableStateOf(initial) }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .widthIn(max = 360.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Palette.sheetSurface)
+                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(14.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BasicText(title, style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(14f), color = accent))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Palette.sheetRaised)
+                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it.take(36) },
+                    singleLine = true,
+                    cursorBrush = SolidColor(accent),
+                    textStyle = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(14f), color = Palette.sheetText),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onConfirm(text) }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                SmallSetlistChip("Cancel", false, Palette.sheetRaised, Palette.sheetMuted2, accent, onDismiss)
+                Spacer(Modifier.width(8.dp))
+                SmallSetlistChip("Save", true, accent.copy(alpha = 0.2f), accent, accent) { onConfirm(text) }
+            }
         }
     }
 }

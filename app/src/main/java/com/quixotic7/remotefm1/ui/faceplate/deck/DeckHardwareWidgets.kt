@@ -172,6 +172,7 @@ internal fun DeckHardwareKnob(
     bipolar: Boolean = range.start < 0f,
     knobSize: Dp = 54.dp,
     modifier: Modifier = Modifier,
+    modDeltaProvider: (() -> Float)? = null,
     onChange: (Int) -> Unit,
 ) {
     val span = (range.endInclusive - range.start).coerceAtLeast(1f)
@@ -255,6 +256,36 @@ internal fun DeckHardwareKnob(
             // Touch halo while active
             if (isDragging.value) {
                 drawCircle(accent.copy(alpha = 0.14f), radius = rOuter + 2.5f, center = Offset(cx, cy))
+            }
+
+            // v5.26: 60 fps live modulation delta arc (read strictly inside DrawScope = 0 recompositions)
+            val rtMod = modDeltaProvider?.invoke() ?: 0f
+            if (abs(rtMod) > 0.01f) {
+                val anchorDeg = 135f + norm * 270f
+                val targetDeg = (anchorDeg + rtMod.coerceIn(-1f, 1f) * 180f).coerceIn(135f, 405f)
+                val sweep = targetDeg - anchorDeg
+                if (abs(sweep) > 0.8f) {
+                    val mPad = rOuter * 0.01f
+                    val mCol = Color(0xFF3EE8C8)
+                    drawArc(
+                        color = mCol.copy(alpha = 0.30f),
+                        startAngle = anchorDeg,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = Offset(cx - rOuter - mPad, cy - rOuter - mPad),
+                        size = Size((rOuter + mPad) * 2f, (rOuter + mPad) * 2f),
+                        style = Stroke(4.5f, cap = StrokeCap.Round),
+                    )
+                    drawArc(
+                        color = mCol,
+                        startAngle = anchorDeg,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = Offset(cx - rOuter - mPad, cy - rOuter - mPad),
+                        size = Size((rOuter + mPad) * 2f, (rOuter + mPad) * 2f),
+                        style = Stroke(2.2f, cap = StrokeCap.Round),
+                    )
+                }
             }
 
             // 25 discrete LED ring segments across 270 degrees (135°..405°)

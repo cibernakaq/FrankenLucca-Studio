@@ -259,6 +259,18 @@ struct rfme {
     rfme_panel_t panelLast{};
     uint32_t lastPanel = 0;
     rfm::Triple<rfme_panel_t> panelOut;
+    struct RtModTelem {
+        float v[48]{};
+        uint32_t seq = 0;
+    };
+    rfm::Triple<RtModTelem> rtTelemOut;
+    RtModTelem rtTelemLast{};
+    struct RtNotesSnap {
+        uint32_t w[9]{};
+        uint32_t seq = 0;
+    };
+    rfm::Triple<RtNotesSnap> rtNotesOut;
+    RtNotesSnap rtNotesLast{};
     uint32_t panelSeen = 0;                 // (the reader's)
     bool pubValid = false, linkValid = false;
     uint32_t lastFlashCheck = 0, savedDirty = 0, lastStats = 0;
@@ -814,6 +826,26 @@ struct rfme {
         if (ms - lastPanel < kPanelMs && panelLast.seq != 0)
             return;
         lastPanel = ms;
+        if (core) {
+            RtModTelem tm{};
+            if (core->read_rt_telem(tm.v)) {
+                if (rtTelemLast.seq == 0 || std::memcmp(tm.v, rtTelemLast.v, sizeof tm.v) != 0) {
+                    tm.seq = rtTelemLast.seq + 1u;
+                    rtTelemLast = tm;
+                    rtTelemOut.back() = tm;
+                    rtTelemOut.publish();
+                }
+            }
+            RtNotesSnap ns{};
+            if (core->read_rt_notes(ns.w)) {
+                if (rtNotesLast.seq == 0 || std::memcmp(ns.w, rtNotesLast.w, sizeof ns.w) != 0) {
+                    ns.seq = rtNotesLast.seq + 1u;
+                    rtNotesLast = ns;
+                    rtNotesOut.back() = ns;
+                    rtNotesOut.publish();
+                }
+            }
+        }
         const fm1panel_t *h = dev->panel();
         rfme_panel_t p{};
         p.booted = 1;
@@ -2280,6 +2312,36 @@ int rfme_rave_inject_latent(rfme_t *e, int track, const float *latent, int dim)
     if (!e || !e->booted || !e->core)
         return 0;
     return e->core->rave_inject_latent(track, latent, dim) ? 1 : 0;
+}
+
+uint32_t rfme_rt_telem(rfme_t *e, float *out48)
+{
+    if (!e || !out48)
+        return 0u;
+    if (const auto *p = e->rtTelemOut.take()) {
+        std::memcpy(out48, p->v, sizeof p->v);
+        return p->seq;
+    }
+    if (const auto *p = e->rtTelemOut.front()) {
+        std::memcpy(out48, p->v, sizeof p->v);
+        return p->seq;
+    }
+    return 0u;
+}
+
+uint32_t rfme_rt_notes(rfme_t *e, uint32_t *out9)
+{
+    if (!e || !out9)
+        return 0u;
+    if (const auto *p = e->rtNotesOut.take()) {
+        std::memcpy(out9, p->w, sizeof p->w);
+        return p->seq;
+    }
+    if (const auto *p = e->rtNotesOut.front()) {
+        std::memcpy(out9, p->w, sizeof p->w);
+        return p->seq;
+    }
+    return 0u;
 }
 
 } // extern "C"

@@ -10,6 +10,7 @@ import com.quixotic7.remotefm1.ui.theme.MemPrefs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -144,7 +145,7 @@ class SupportCommunityTest {
 
     @Test
     fun engineTableHas69ConsolidatedEnginesAcross8Families() {
-        assertEquals(72, FRANKENLUCCA_ENGINES.size)
+        assertEquals(67, FRANKENLUCCA_ENGINES.size)
         assertEquals(8, FRANKENLUCCA_ENGINE_FAMILIES.size)
 
         val tzfmLpg = frankenLuccaEngineById(71)
@@ -175,9 +176,7 @@ class SupportCommunityTest {
         assertEquals("SCANNED", scanned?.name)
         assertEquals("Physical Modeling, Winds & Keys", scanned?.family)
 
-        val neural = frankenLuccaEngineById(67)
-        assertEquals("NEURAL", neural?.name)
-        assertEquals("Modular, AI & User WASM", neural?.family)
+        assertNull(frankenLuccaEngineById(67))
 
         val raveAi = frankenLuccaEngineById(84)
         assertEquals("RAVE-AI", raveAi?.name)

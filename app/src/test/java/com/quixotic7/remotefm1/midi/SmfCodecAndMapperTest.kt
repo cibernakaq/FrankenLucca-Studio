@@ -351,8 +351,8 @@ class SmfCodecAndMapperTest {
 
     @Test
     fun longSongOver512StepsSplitsIntoMultiSlotSongChainAndHandlesOverflow() {
-        // 768 sixteenth steps = 48 bars -> 2 slots (512 + 256)
-        val notes768 = (0 until 768 step 4).map { step ->
+        // 1536 sixteenth steps = 96 bars -> 2 slots (1024 + 512)
+        val notes768 = (0 until 1536 step 4).map { step ->
             SmfNote(0, 48 + (step % 12), 100, step * 120L, 120L)
         }
         val smf768 = SmfFile.parse(
@@ -362,24 +362,24 @@ class SmfCodecAndMapperTest {
         assertTrue(splitPlan.fileSummary.exceedsSinglePattern)
         val splitRes = MidiProjectMapper.mapToProject(smf768, splitPlan)
         assertEquals(2, splitRes.slots.size)
-        assertEquals(512, splitRes.slots[0].tracks[0].stepLen)
-        assertEquals(256, splitRes.slots[1].tracks[0].stepLen)
+        assertEquals(1024, splitRes.slots[0].tracks[0].stepLen)
+        assertEquals(512, splitRes.slots[1].tracks[0].stepLen)
         assertEquals(2, splitRes.songChain.size)
         assertEquals(0, splitRes.songChain[0].slotByTrack[0])
         assertEquals(1, splitRes.songChain[1].slotByTrack[0])
         assertEquals(0, splitRes.telemetry.overflowTruncatedSteps)
 
-        // AUTO_SMART + AUTO quantize on 768 steps auto-downsamples to 1/8 so it fits in 1 slot (<= 512 steps)
+        // AUTO_SMART + AUTO quantize on 1536 steps auto-downsamples to 1/8 so it fits in 1 slot (<= 1024 steps)
         val autoFitPlan = MidiProjectMapper.analyze(smf768, strategy = MidiMappingStrategy.AUTO_SMART, quantizeMode = MidiQuantizeMode.AUTO)
         val autoFitRes = MidiProjectMapper.mapToProject(smf768, autoFitPlan)
         assertEquals(1, autoFitRes.slots.size)
         assertEquals(MidiProjectMapper.SDIV_EIGHTH, autoFitRes.tracks[0].stepDiv)
-        assertEquals(384, autoFitRes.tracks[0].stepLen)
+        assertEquals(768, autoFitRes.tracks[0].stepLen)
 
-        // Marathon > 4096 steps reports overflowTruncatedSteps > 0
+        // Marathon > 8192 steps (8 slots x 1024) reports overflowTruncatedSteps > 0
         val marathon = SmfFile.parse(
             SmfFile.encode(
-                listOf(SmfTrack(1, "Marathon", notes = listOf(SmfNote(0, 60, 100, 4500L * 120L, 120L)))),
+                listOf(SmfTrack(1, "Marathon", notes = listOf(SmfNote(0, 60, 100, 8500L * 120L, 120L)))),
                 ppqn = 480,
                 format = 1,
             )

@@ -773,6 +773,16 @@ private fun MidiAudioPage(a: AppUi) {
             ) { idx ->
                 midi.update(ms.copy(pitchBendSemitones = MidiSettings.PITCH_BEND_OPTIONS[idx]))
             }
+            SheetSegmented(
+                "Mod Wheel range",
+                MidiSettings.MOD_WHEEL_RANGE_OPTIONS.map { "$it%" },
+                MidiSettings.MOD_WHEEL_RANGE_OPTIONS.indexOf(ms.modWheelRangePct).let { if (it >= 0) it else 2 },
+                tag = "midi-mwrange",
+            ) { idx ->
+                val pct = MidiSettings.MOD_WHEEL_RANGE_OPTIONS[idx]
+                midi.update(ms.copy(modWheelRangePct = pct))
+                a.feed.sysexToFirmware(WorkstationSysEx.encodeV524MwRangeSet(pct))
+            }
             SheetRow("MIDI Files (.mid)", value = "Import / Export", tag = "row-midi-files-section") {
                 a.midiFileBack = SheetPageId.MIDI
                 a.page = SheetPageId.MIDI_FILES

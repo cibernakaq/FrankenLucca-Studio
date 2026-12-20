@@ -73,18 +73,18 @@ internal fun rememberDeckFxBusTabSpec(
         bankATitle = "TRACK T${trk + 1} SENDS",
         bankAContent = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                DeckHardwareKnob("DRIVE", distSend, 0f..127f, "$distSend", DECK_ACCENT_SEQ, "fx-knob-dist", defaultValue = 24, knobSize = 31.dp, modifier = Modifier.weight(1f)) { v ->
+                DeckHardwareKnob("DRIVE", distSend, 0f..127f, "$distSend", DECK_ACCENT_SEQ, "fx-knob-dist", defaultValue = 24, knobSize = 31.dp, modifier = Modifier.weight(1f), modDeltaProvider = { feed.readDeckModDelta(14) }) { v ->
                     distSend = v; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(7, v))
                 }
-                DeckHardwareKnob("CHOR", chorSend, 0f..127f, "$chorSend", DECK_ACCENT_OSC, "fx-knob-chor", defaultValue = 36, knobSize = 31.dp, modifier = Modifier.weight(1f)) { v ->
+                DeckHardwareKnob("CHOR", chorSend, 0f..127f, "$chorSend", DECK_ACCENT_OSC, "fx-knob-chor", defaultValue = 36, knobSize = 31.dp, modifier = Modifier.weight(1f), modDeltaProvider = { feed.readDeckModDelta(15) }) { v ->
                     chorSend = v; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(8, v))
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                DeckHardwareKnob("DELAY", dlySend, 0f..127f, "$dlySend", DECK_ACCENT_FLT, "fx-knob-dly", defaultValue = 44, knobSize = 31.dp, modifier = Modifier.weight(1f)) { v ->
+                DeckHardwareKnob("DELAY", dlySend, 0f..127f, "$dlySend", DECK_ACCENT_FLT, "fx-knob-dly", defaultValue = 44, knobSize = 31.dp, modifier = Modifier.weight(1f), modDeltaProvider = { feed.readDeckModDelta(16) }) { v ->
                     dlySend = v; feed.sysexToFirmware(WorkstationSysEx.globalSend(1, v))
                 }
-                DeckHardwareKnob("REVERB", revSend, 0f..127f, "$revSend", accent, "fx-knob-rev", defaultValue = 48, knobSize = 31.dp, modifier = Modifier.weight(1f)) { v ->
+                DeckHardwareKnob("REVERB", revSend, 0f..127f, "$revSend", accent, "fx-knob-rev", defaultValue = 48, knobSize = 31.dp, modifier = Modifier.weight(1f), modDeltaProvider = { feed.readDeckModDelta(17) }) { v ->
                     revSend = v; feed.sysexToFirmware(WorkstationSysEx.globalSend(0, v))
                 }
             }

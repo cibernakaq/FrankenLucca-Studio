@@ -613,6 +613,158 @@ fun SceneMatrixPanel(
                 style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11f), color = Palette.sheetMuted),
             )
         }
+
+        // v5.26: Continuous Full-Scene Morphing A<->B across all 8 tracks simultaneously
+        SceneMorphBayCard(ui = ui, feed = feed, accent = accent)
+    }
+}
+
+@Composable
+internal fun SceneMorphBayCard(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+    accent: Color,
+) {
+    val haptic = LocalHapticFeedback.current
+    val ms = ui.v526SceneMorph
+    val trk = ui.activePart.coerceIn(0, 7)
+    val cyan = Color(0xFF3EE8C8)
+    Box(Modifier.fillMaxWidth().testTag("scene-morph-bay")) {
+    V100Card {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            V100SectionHeader("SCENE MORPH A↔B (8 TRACKS)", cyan)
+            BasicText(
+                "${(ms.pos7 * 100 / 127)}%",
+                style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = cyan),
+            )
+        }
+        // Snapshot capture S1..S4
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (slot in 0 until 4) {
+                val hasSnap = (ms.validMask and (1 shl slot)) != 0
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (hasSnap) cyan.copy(alpha = 0.22f) else Palette.sheetRaised)
+                        .border(1.dp, if (hasSnap) cyan else Palette.sheetBorder, RoundedCornerShape(7.dp))
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            feed.sysexToFirmware(WorkstationSysEx.sceneMorphCapture(slot))
+                            ui.v526SceneMorph = ms.copy(validMask = ms.validMask or (1 shl slot))
+                            feed.toast.show("Captured Scene S${slot + 1}", ToastCenter.Tone.OK, 1.3)
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                        .testTag("scene-morph-cap-$slot"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        if (hasSnap) "CAP S${slot + 1} ✓" else "CAP S${slot + 1}",
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = if (hasSnap) cyan else Palette.sheetText),
+                    )
+                }
+            }
+        }
+        // A / B slot selectors
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText("A:", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Palette.sheetMuted))
+                for (slot in 0 until 4) {
+                    val sel = ms.slotA == slot
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (sel) accent else Palette.sheetRaised)
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                ui.v526SceneMorph = ms.copy(slotA = slot)
+                                feed.sysexToFirmware(WorkstationSysEx.sceneMorphSet(slot, ms.slotB, ms.pos7, ms.enabled))
+                            }
+                            .testTag("scene-morph-a-$slot"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText("S${slot + 1}", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = if (sel) Palette.sheetBackground else Palette.sheetText))
+                    }
+                }
+            }
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText("B:", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Palette.sheetMuted))
+                for (slot in 0 until 4) {
+                    val sel = ms.slotB == slot
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (sel) cyan else Palette.sheetRaised)
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                ui.v526SceneMorph = ms.copy(slotB = slot)
+                                feed.sysexToFirmware(WorkstationSysEx.sceneMorphSet(ms.slotA, slot, ms.pos7, ms.enabled))
+                            }
+                            .testTag("scene-morph-b-$slot"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText("S${slot + 1}", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = if (sel) Palette.sheetBackground else Palette.sheetText))
+                    }
+                }
+            }
+        }
+        // Continuous crossfader A <-> B
+        V100SliderRow(
+            title = "Morph A↔B",
+            value = ms.pos7,
+            range = 0f..127f,
+            display = "${ms.pos7 * 100 / 127}%",
+            accent = cyan,
+            tag = "scene-morph-slider",
+        ) { nextPos ->
+            ui.v526SceneMorph = ms.copy(pos7 = nextPos, enabled = true)
+            feed.sysexToFirmware(WorkstationSysEx.sceneMorphSet(ms.slotA, ms.slotB, nextPos, true))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Palette.sheetRaised)
+                    .border(1.dp, cyan.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        feed.sysexToFirmware(WorkstationSysEx.sceneMorphBindXyz(trk, 100))
+                        feed.toast.show("XYZ X → Scene Morph A↔B (T${trk + 1})", ToastCenter.Tone.OK, 1.5)
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                    .testTag("scene-morph-bind-xyz"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText("XYZ → MORPH", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = cyan))
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accent.copy(alpha = 0.25f))
+                    .border(1.dp, accent, RoundedCornerShape(8.dp))
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        feed.sysexToFirmware(WorkstationSysEx.sceneMorphBake())
+                        ui.v526SceneMorph = ms.copy(enabled = false)
+                        feed.requestTelemRefresh(immediate = true)
+                        feed.toast.show("Baked Scene Morph A↔B to all tracks", ToastCenter.Tone.OK, 1.6)
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    .testTag("scene-morph-bake"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText("BAKE TO TRACKS", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = accent))
+            }
+        }
+    }
     }
 }
 
@@ -1493,6 +1645,9 @@ fun UserDspAndAiPanel(
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // ---- v5.24 Live Bytebeat RPN Expression Editor + Offline Lightweight TTS (EN/ES)
+        BytebeatExprEditorCard(feed = feed, ui = ui)
+        OfflineTtsCard(feed = feed, ui = ui)
         // ---- #63 USER DSP (.wasm) Card
         V100Card {
             Row(

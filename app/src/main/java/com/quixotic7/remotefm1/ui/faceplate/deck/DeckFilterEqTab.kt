@@ -122,10 +122,10 @@ internal fun rememberDeckFilterEqTabSpec(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                DeckHardwareKnob("CUTOFF", st.fltCut, 0f..127f, "${st.fltCut}", accent, "flt1-cutoff", defaultValue = 96, knobSize = 34.dp, modifier = Modifier.weight(1f)) {
+                DeckHardwareKnob("CUTOFF", st.fltCut, 0f..127f, "${st.fltCut}", accent, "flt1-cutoff", defaultValue = 96, knobSize = 34.dp, modifier = Modifier.weight(1f), modDeltaProvider = { feed.readDeckModDelta(0) }) {
                     pushDual(st.copy(fltCut = it))
                 }
-                DeckHardwareKnob("RES", st.fltRes, 0f..127f, "${st.fltRes}", accent, "flt1-res", defaultValue = 24, knobSize = 34.dp, modifier = Modifier.weight(1f)) {
+                DeckHardwareKnob("RES", st.fltRes, 0f..127f, "${st.fltRes}", accent, "flt1-res", defaultValue = 24, knobSize = 34.dp, modifier = Modifier.weight(1f), modDeltaProvider = { feed.readDeckModDelta(1) }) {
                     pushDual(st.copy(fltRes = it))
                 }
                 DeckHardwareKnob("ENV AMT", st.fltEnv, 0f..127f, "${st.fltEnv}", DECK_ACCENT_ENV, "flt1-env", defaultValue = 64, knobSize = 34.dp, modifier = Modifier.weight(1f)) {
@@ -178,7 +178,12 @@ internal fun rememberDeckFilterEqTabSpec(
         contextTitle = "LIVE DUAL-FILTER & TONE SHAPER ENCODER STRIP (2 · FLT / EQ)",
         contextKnobs = contextKnobs,
         lowerStripContent = {
-            DrawFilterCard(ui = ui, feed = feed)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1.35f)) {
+                    DrawFilterCard(ui = ui, feed = feed)
+                }
+                Eq4SpectrumDeckCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.weight(1f))
+            }
         },
     )
 }
