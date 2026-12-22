@@ -475,9 +475,10 @@ private fun ModMatrixOverlayContent(
             // v5.27: Tactile 8 x 13 Modulation Grid (with live 60 fps rtTelem[28..35] glow) or classic List
             if (gridMode) {
                 val rtSeq = feed.rtTelemSeq
-                val srcNames = listOf("LFO1", "LFO2", "ENV1", "MSEG", "XYZ-X", "XYZ-Y", "XYZ-Z", "MORPH")
-                val dstIds = listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
-                val dstLabels = listOf("CUT", "RES", "SHP", "PIT", "AMP", "PAN", "DLY", "REV", "FM", "E1", "E2", "E3", "E4")
+                val srcNames = listOf("LFO1", "LFO2", "ENV1", "MSEG", "XYZ-X", "XYZ-Y", "XYZ-Z", "FLAV")
+                val srcIds = listOf(1, 11, 2, 42, 47, 48, 49, 59)
+                val dstIds = listOf(2, 29, 3, 1, 4, 5, 9, 10, 70, 20, 21, 22, 23)
+                val dstLabels = listOf("CUT", "RES2", "SHP", "PIT", "AMP", "PAN", "DLY", "REV", "FM", "E1", "E2", "E3", "E4")
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -510,7 +511,7 @@ private fun ModMatrixOverlayContent(
                                 maxLines = 1,
                             )
                             dstIds.forEachIndexed { di, dstId ->
-                                val srcId = sr + 1
+                                val srcId = srcIds[sr]
                                 val matched = allSlots.firstOrNull { it.src == srcId && it.dst == dstId && it.isActive }
                                 val cellCol = if (matched != null) {
                                     if (matched.amt >= 0) secondaryAccent.copy(alpha = 0.35f + 0.55f * glow)

@@ -64,7 +64,7 @@ enum class WorkstationEngineFamily(val label: String) {
             50, 39, 4, 13, 60, 52, 54, 79, 19, 47 -> GRANULAR_SAMPLER_VOCODER
             62, 73, 64, 34, 40, 10 -> BIO_ORGANIC_PERCUSSION
             35, 88, 67, 84, 63 -> MODULAR_AI_WASM
-            75, 76, 78, 80, 81, 83, 87, 90 -> SPECTRAL_EXPERIMENTAL
+            75, 76, 78, 80, 81, 83, 87, 90, 91, 92, 93, 94, 95, 96 -> SPECTRAL_EXPERIMENTAL
             else -> WAVETABLE_HYBRID_ENSEMBLE
         }
     }
@@ -2297,7 +2297,7 @@ class PresetCatalog(
             (accMask and 0x7F).toByte(),
             (((hitMask ushr 7) and 1) or (((accMask ushr 7) and 1) shl 1)).toByte(),
             chance.coerceIn(0, 100).toByte(),
-            ratchet.coerceIn(1, 4).toByte(),
+            ratchet.coerceIn(1, 8).toByte(),
             (nudge.coerceIn(-8, 7) + 8).toByte(),
             cond.coerceIn(0, 11).toByte(),
             WorkstationSysEx.SYSEX_END,
@@ -2508,7 +2508,7 @@ class PresetCatalog(
                 hitMask = hitLo or ((hi and 1) shl 7),
                 accMask = accLo or (((hi ushr 1) and 1) shl 7),
                 chance = (msg[18].toInt() and 0x7F).coerceIn(0, 100),
-                ratchet = (msg[19].toInt() and 0x7F).coerceIn(1, 4),
+                ratchet = (msg[19].toInt() and 0x7F).coerceIn(1, 8),
                 nudge = (msg[20].toInt() and 0x0F) - 8,
                 cond = (msg[21].toInt() and 0x7F).coerceIn(0, 11),
             )
@@ -2945,11 +2945,17 @@ class PresetCatalog(
             29 to "WAVE", 30 to "STRETCH", 31 to "TONE", 32 to "P5 REV4", 33 to "ADDTV", 34 to "DRUM-X", 35 to "PLAITS",
             36 to "ELEM", 37 to "RINGS", 38 to "BRAIDS", 39 to "BEADS", 40 to "HEX", 41 to "SEM", 42 to "HADES",
             43 to "ENSEMB", 44 to "RODEO", 45 to "MARE", 46 to "FMX", 47 to "HYBRID", 48 to "P600", 49 to "DWAVE",
-            50 to "GRNSM", 51 to "PHYS 2", 52 to "VOX PRO", 53 to "SURGE", 54 to "VOX SING", 55 to "HYPER8",
+            50 to "GRNSM", 51 to "PHYS 2", 52 to "VOX PRO", 53 to "SURGE", 54 to "LYRIC-VOX", 55 to "HYPER8",
             56 to "VA PRO", 57 to "SEEDS", 58 to "FRODHES", 59 to "BS-MONO", 60 to "GRIMM", 61 to "VITALIS",
             62 to "FAUNA", 63 to "USER DSP", 64 to "NOISE PRO", 65 to "PULSAR", 66 to "SCANNED", 67 to "NEURAL",
             68 to "MOSAIC", 69 to "ATTRACTOR", 70 to "SPECTRA",
             71 to "TZFM-LPG", 72 to "WIND-BOW", 73 to "TEXTURA",
+            74 to "BRASS-LIP", 75 to "SUBHARM", 76 to "GENDYN", 77 to "CHEBYSHEV", 78 to "GLISSON",
+            79 to "LPC-BEND", 80 to "BYTEBEAT", 81 to "PHASE-VOC", 82 to "PLATE-2D", 83 to "WAVELET",
+            84 to "RAVE-AI", 85 to "TAPE-TRON", 86 to "COLLIDE-NL", 87 to "SWARM-3D",
+            88 to "MODULAR-X", 89 to "PIANO-PM", 90 to "ADDITIVE-64",
+            91 to "WASSERSTEIN", 92 to "PHISEM", 93 to "ITER-MOD", 94 to "QUANTUM",
+            95 to "PORT-HAM", 96 to "MORPHO-RD",
         )
     }
 }

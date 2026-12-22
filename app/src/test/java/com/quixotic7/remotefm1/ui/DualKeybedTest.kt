@@ -53,11 +53,20 @@ class DualKeybedTest {
             assertTrue("zoom=$zoom pan=max all keys <= 108", gMax.keys.all { it.midiNote in 12..108 })
         }
 
-        // Default rowBaseMidi = C4 (60) top / C3 (48) bottom for default tablet & phone zooms
-        val defTablet = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 15)
-        assertEquals(listOf(60, 48), defTablet.rowBaseMidis)
+        // Default contiguous ZERO-overlap rows: tablet (vis=14) -> Top C4 (60) / Bottom C2 (36); phone (vis=10) -> no overlap
+        val defTablet = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 14)
+        assertEquals(listOf(60, 36), defTablet.rowBaseMidis)
+        assertTrue("default tablet zero overlap", defTablet.rows[1].endMidi < defTablet.rows[0].baseMidi)
         val defPhone = DualKeybedGeometry(PSize(740f, 142f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 10)
-        assertEquals(listOf(60, 48), defPhone.rowBaseMidis)
+        assertTrue("default phone zero overlap", defPhone.rows[1].endMidi < defPhone.rows[0].baseMidi)
+
+        // Independent per-row octave offset allows 1+ octave overlap on demand
+        val ov1 = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 14, topRowOctOffset = -1)
+        assertEquals(listOf(48, 36), ov1.rowBaseMidis)
+        val ov2 = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 14, topRowOctOffset = -2)
+        assertEquals(listOf(36, 36), ov2.rowBaseMidis)
+        val botUp = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 14, bottomRowOctOffset = 1)
+        assertEquals(listOf(60, 48), botUp.rowBaseMidis)
 
         // Note On / Off MIDI bytes
         assertArrayEquals(byteArrayOf(0x90.toByte(), 60, 110), MidiNoteUtil.noteOnBytes(60, 110))
@@ -166,14 +175,52 @@ class DualKeybedTest {
         assertEquals(f3.midiNote, compact.keyAt(f3.rect.midX, f3.rect.midY)?.midiNote)
         assertEquals(g5.midiNote, compact.keyAt(g5.rect.midX, g5.rect.midY)?.midiNote)
 
-        val dual = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 15)
+        val dual = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.DUAL_ROW_8OCT, visibleNaturalsPerRow = 14)
         val topC4 = dual.keys.first { it.row == 0 && it.natural }
-        val botC3 = dual.keys.first { it.row == 1 && it.natural }
+        val botC2 = dual.keys.first { it.row == 1 && it.natural }
         val topCs4 = dual.keys.first { it.row == 0 && !it.natural }
         assertEquals(60, dual.keyAt(topC4.rect.midX, topC4.rect.midY)?.midiNote)
         assertEquals(60, dual.keyAt(topC4.rect.minX + topC4.rect.w * 0.25f, topC4.rect.minY + 4f)?.midiNote)
         assertEquals(61, dual.keyAt(topCs4.rect.midX, topCs4.rect.midY)?.midiNote)
-        assertEquals(48, dual.keyAt(botC3.rect.midX, botC3.rect.midY)?.midiNote)
+        assertEquals(36, dual.keyAt(botC2.rect.midX, botC2.rect.midY)?.midiNote)
+
+        // Row-lock: finger started on Row 1 stays on Row 1 even if Y crosses into Row 0!
+        val locked = dual.keyNear(topC4.rect.midX, topC4.rect.midY, slop = 6f, rowFilter = 1)
+        assertEquals("row-lock keeps finger on row 1", 1, locked?.row)
+        assertEquals("row-lock returns bottom C2 not top C4", 36, locked?.midiNote)
+
+        // Fair rowGap hit-testing: lower half of gap picks Row 1 (never biased toward Row 0 / +1 oct)
+        val gapBotY = dual.rows[1].stage.minY + 0.5f
+        val nearBot = dual.keyNear(botC2.rect.midX, gapBotY, slop = 8f)
+        assertEquals("lower rowGap picks Row 1", 1, nearBot?.row)
+    }
+
+    @Test
+    fun compactTestTracksFirmwareOctaveLabelsWithoutDoubleTranspose() {
+        val expectedRanges = mapOf(
+            -2 to "F1–G3",
+            -1 to "F2–G4",
+            0 to "F3–G5",
+            1 to "F4–G6",
+            2 to "F5–G7",
+        )
+        for ((oct, rangeText) in expectedRanges) {
+            val g = DualKeybedGeometry(PSize(1010f, 276f), HostKeybedMode.COMPACT_TEST, fwOctave = oct)
+            assertEquals("fwOct=$oct range", rangeText, g.octaveRangeText())
+            val nats = g.keys.filter { it.natural }
+            assertEquals(16, nats.size)
+            assertEquals("fwOct=$oct first midi", 53 + oct * 12, nats.first().midiNote)
+            assertEquals("fwOct=$oct last midi", 79 + oct * 12, nats.last().midiNote)
+            assertEquals("fwOct=$oct first hwKeyIndex", 0, nats.first().hwKeyIndex)
+            assertEquals("fwOct=$oct last hwKeyIndex", 26, nats.last().hwKeyIndex)
+            for (i in 0 until 16) {
+                assertEquals("fwOct=$oct stepIndex[$i]", i, nats[i].stepIndex)
+                assertTrue(
+                    "fwOct=$oct shouldUsePanelKey",
+                    MidiNoteUtil.shouldUsePanelKey(HostKeybedMode.COMPACT_TEST, 0, nats[i].hwKeyIndex),
+                )
+            }
+        }
     }
 
     @Test
@@ -206,12 +253,17 @@ class DualKeybedTest {
     fun keybedSettingsPersistenceAndDefaults() {
         KeybedSettingsStore.resetForTest(isTablet = true)
         assertEquals(HostKeybedMode.COMPACT_TEST, KeybedSettingsStore.mode)
-        assertEquals(15, KeybedSettingsStore.visibleNaturalsPerRow)
+        assertEquals(14, KeybedSettingsStore.visibleNaturalsPerRow)
 
         val prefs = MemPrefs()
         assertEquals(HostKeybedMode.COMPACT_TEST, HostKeybedMode.load(prefs))
-        assertEquals(15, KeybedZoomPrefs.read(prefs, tablet = true))
+        assertEquals(14, KeybedZoomPrefs.read(prefs, tablet = true))
         assertEquals(10, KeybedZoomPrefs.read(prefs, tablet = false))
+
+        KeybedSettingsStore.setTopRowOctOffset(prefs, -1)
+        KeybedSettingsStore.setBottomRowOctOffset(prefs, 2)
+        assertEquals(-1, KeybedSettingsStore.topRowOctOffset)
+        assertEquals(2, KeybedSettingsStore.bottomRowOctOffset)
 
         KeybedSettingsStore.selectMode(prefs, HostKeybedMode.DUAL_ROW_8OCT)
         KeybedSettingsStore.setZoom(prefs, 22)

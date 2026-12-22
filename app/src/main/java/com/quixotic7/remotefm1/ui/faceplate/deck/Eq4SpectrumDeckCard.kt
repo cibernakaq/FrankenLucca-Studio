@@ -6,6 +6,8 @@ package com.quixotic7.remotefm1.ui.faceplate.deck
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -35,8 +38,10 @@ import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.dsp
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.roundToInt
 
 /**
  * Compact 4-Band Parametric EQ + FFT-style Spectrum OLED card driven directly by
@@ -76,12 +81,13 @@ internal fun Eq4SpectrumDeckCard(
         feed.sysexToFirmware(WorkstationSysEx.drawFltSetAll16(trk, gainsP50, drawState.q, on = true))
     }
 
+    val pal = LocalDeckTheme.current
     Column(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(DECK_OLED)
-            .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+            .background(pal.bay)
+            .border(1.dp, pal.border, RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .testTag("eq4-spectrum-deck-card"),
         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -92,20 +98,20 @@ internal fun Eq4SpectrumDeckCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             BasicText(
-                "EQ4 + SPECTRUM",
+                "EQ4 + SPECTRUM (DRAG)",
                 style = TextStyle(
                     fontFamily = RfmFonts.hardware,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(9.5f),
-                    color = accent,
+                    fontSize = dsp(11f),
+                    color = pal.textAccent(accent),
                 ),
             )
             BasicText(
                 "80 · 380 · 1.8k · 8k",
                 style = TextStyle(
                     fontFamily = RfmFonts.hardware,
-                    fontSize = dsp(8.5f),
-                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = dsp(10.5f),
+                    color = pal.textMuted,
                 ),
             )
         }
@@ -113,10 +119,33 @@ internal fun Eq4SpectrumDeckCard(
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(42.dp)
+                .height(48.dp)
                 .clip(RoundedCornerShape(5.dp))
-                .background(Color(0xFF070C10))
-                .border(0.75.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(5.dp)),
+                .background(pal.oled)
+                .border(0.75.dp, pal.border, RoundedCornerShape(5.dp))
+                .pointerInput(trk) {
+                    val centers = floatArrayOf(0.14f, 0.36f, 0.62f, 0.86f)
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        val h = size.height.toFloat().coerceAtLeast(1f)
+                        val u0 = (down.position.x / w).coerceIn(0f, 1f)
+                        val band = centers.indices.minByOrNull { abs(centers[it] - u0) } ?: 0
+                        fun applyY(py: Float) {
+                            val v7 = ((1f - (py / h).coerceIn(0f, 1f)) * 127f).roundToInt().coerceIn(0, 127)
+                            pushEqBand(band, v7)
+                        }
+                        applyY(down.position.y)
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) break
+                            c.consume()
+                            applyY(c.position.y)
+                        }
+                    }
+                },
         ) {
             val w = size.width
             val h = size.height

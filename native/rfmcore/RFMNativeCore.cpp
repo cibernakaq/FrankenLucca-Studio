@@ -88,6 +88,19 @@ public:
         if (!stressBenchFn_)
             stressBenchFn_ = reinterpret_cast<int32_t (*)(int32_t, char *, int32_t)>(s->symbol("fl_stress_bench_run"));
         raveInjectLatentFn_ = reinterpret_cast<int32_t (*)(uint32_t, const float *, uint32_t)>(s->symbol("fl_rave_inject_latent"));
+        raveInjectSpec64Fn_ = reinterpret_cast<int32_t (*)(uint32_t, const float *, const float *, float)>(s->symbol("fl_rave_inject_spectral64"));
+        nwdfInjectProfileFn_ = reinterpret_cast<int32_t (*)(uint32_t, const float *, uint32_t)>(s->symbol("fl_nwdf_inject_profile"));
+        genoCmdFn_ = reinterpret_cast<int32_t (*)(uint32_t, uint32_t, int32_t, int32_t)>(s->symbol("fl_geno_cmd"));
+        genoStatusFn_ = reinterpret_cast<int32_t (*)(uint32_t, int32_t *)>(s->symbol("fl_geno_status"));
+        genoMatchWavLoadFn_ = reinterpret_cast<int32_t (*)(uint32_t, const float *, uint32_t, uint32_t)>(s->symbol("fl_geno_match_wav_load"));
+        genoMatchWavStepFn_ = reinterpret_cast<int32_t (*)(uint32_t, float)>(s->symbol("fl_geno_match_wav_step"));
+        dslEvalPatchFn_ = reinterpret_cast<int32_t (*)(uint32_t, const char *, char *, uint32_t)>(s->symbol("fl_dsl_eval_patch"));
+        dslCompileSynthFn_ = reinterpret_cast<int32_t (*)(uint32_t, const char *, char *, uint32_t)>(s->symbol("fl_dsl_compile_synth"));
+        morphoRdSetFn_ = reinterpret_cast<int32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t)>(s->symbol("fl_morpho_rd_set"));
+        xmorphSetFn_ = reinterpret_cast<int32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)>(s->symbol("fl_xmorph_set"));
+        xmorphStatusFn_ = reinterpret_cast<int32_t (*)(int32_t *)>(s->symbol("fl_xmorph_status"));
+        sarticSetFn_ = reinterpret_cast<int32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)>(s->symbol("fl_sartic_set"));
+        sarticTriggerFn_ = reinterpret_cast<int32_t (*)(uint32_t, uint32_t)>(s->symbol("fl_sartic_trigger"));
         rtTelemReadFn_ = reinterpret_cast<void (*)(float *)>(s->symbol("fl_rt_telem_read"));
         rtNotesReadFn_ = reinterpret_cast<void (*)(uint32_t *)>(s->symbol("fl_rt_notes_read"));
         d_.id = str(c_->id);
@@ -344,6 +357,85 @@ public:
         return raveInjectLatentFn_ && track >= 0 && dim >= 0 &&
                raveInjectLatentFn_(static_cast<uint32_t>(track), latent, static_cast<uint32_t>(dim)) == 0;
     }
+    bool rave_inject_spectral64(int track, const float *h64, const float *n16, float disp) override
+    {
+        return raveInjectSpec64Fn_ && track >= 0 &&
+               raveInjectSpec64Fn_(static_cast<uint32_t>(track), h64, n16, disp) == 0;
+    }
+    bool nwdf_inject_profile(int track, const float *p6, int dim) override
+    {
+        return nwdfInjectProfileFn_ && track >= 0 && dim >= 0 &&
+               nwdfInjectProfileFn_(static_cast<uint32_t>(track), p6, static_cast<uint32_t>(dim)) == 0;
+    }
+    int geno_cmd(int track, int cmd, int a, int b) override
+    {
+        return (genoCmdFn_ && track >= 0 && cmd >= 0)
+            ? (int)genoCmdFn_(static_cast<uint32_t>(track), static_cast<uint32_t>(cmd), (int32_t)a, (int32_t)b)
+            : -1;
+    }
+    int geno_status(int track, int *out12) override
+    {
+        return (genoStatusFn_ && track >= 0 && out12)
+            ? (int)genoStatusFn_(static_cast<uint32_t>(track), reinterpret_cast<int32_t *>(out12))
+            : 0;
+    }
+    int geno_match_wav_load(int track, const float *pcm, int n_smp, int sr) override
+    {
+        return (genoMatchWavLoadFn_ && track >= 0 && pcm && n_smp > 0)
+            ? (int)genoMatchWavLoadFn_(static_cast<uint32_t>(track), pcm, static_cast<uint32_t>(n_smp), static_cast<uint32_t>(sr))
+            : 0;
+    }
+    int geno_match_wav_step(int track, float mut01) override
+    {
+        return (genoMatchWavStepFn_ && track >= 0)
+            ? (int)genoMatchWavStepFn_(static_cast<uint32_t>(track), mut01)
+            : 0;
+    }
+    int dsl_eval_patch(int track, const char *src, char *err_buf, int err_cap) override
+    {
+        return (dslEvalPatchFn_ && track >= 0 && src)
+            ? (int)dslEvalPatchFn_(static_cast<uint32_t>(track), src, err_buf, static_cast<uint32_t>(err_cap > 0 ? err_cap : 0))
+            : -1;
+    }
+    int dsl_compile_synth(int track, const char *src, char *err_buf, int err_cap) override
+    {
+        return (dslCompileSynthFn_ && track >= 0 && src)
+            ? (int)dslCompileSynthFn_(static_cast<uint32_t>(track), src, err_buf, static_cast<uint32_t>(err_cap > 0 ? err_cap : 0))
+            : -1;
+    }
+    int morpho_rd_set(int track, int impact, int traj, int manual_pos) override
+    {
+        return (morphoRdSetFn_ && track >= 0)
+            ? (int)morphoRdSetFn_(static_cast<uint32_t>(track), static_cast<uint32_t>(impact),
+                                  static_cast<uint32_t>(traj), static_cast<uint32_t>(manual_pos))
+            : -1;
+    }
+    int xmorph_set(int en, int ta, int tb, int mode, int traj, int mirror, int pos, int rate, int depth) override
+    {
+        return xmorphSetFn_
+            ? (int)xmorphSetFn_(static_cast<uint32_t>(en), static_cast<uint32_t>(ta), static_cast<uint32_t>(tb),
+                                static_cast<uint32_t>(mode), static_cast<uint32_t>(traj), static_cast<uint32_t>(mirror),
+                                static_cast<uint32_t>(pos), static_cast<uint32_t>(rate), static_cast<uint32_t>(depth))
+            : -1;
+    }
+    int xmorph_status(int *out10) override
+    {
+        return (xmorphStatusFn_ && out10) ? (int)xmorphStatusFn_(out10) : 0;
+    }
+    int sartic_set(int track, int tech, int pick_pos, int depth, int flags) override
+    {
+        return (sarticSetFn_ && track >= 0)
+            ? (int)sarticSetFn_(static_cast<uint32_t>(track), static_cast<uint32_t>(tech),
+                                static_cast<uint32_t>(pick_pos), static_cast<uint32_t>(depth),
+                                static_cast<uint32_t>(flags))
+            : -1;
+    }
+    int sartic_trigger(int track, int tech) override
+    {
+        return (sarticTriggerFn_ && track >= 0)
+            ? (int)sarticTriggerFn_(static_cast<uint32_t>(track), static_cast<uint32_t>(tech))
+            : -1;
+    }
     bool read_rt_telem(float *out48) override
     {
         if (!rtTelemReadFn_ || !out48) return false;
@@ -541,6 +633,19 @@ private:
     int32_t (*mcAdpfFn_)(void) = nullptr;
     int32_t (*stressBenchFn_)(int32_t, char *, int32_t) = nullptr;
     int32_t (*raveInjectLatentFn_)(uint32_t, const float *, uint32_t) = nullptr;
+    int32_t (*raveInjectSpec64Fn_)(uint32_t, const float *, const float *, float) = nullptr;
+    int32_t (*nwdfInjectProfileFn_)(uint32_t, const float *, uint32_t) = nullptr;
+    int32_t (*genoCmdFn_)(uint32_t, uint32_t, int32_t, int32_t) = nullptr;
+    int32_t (*genoStatusFn_)(uint32_t, int32_t *) = nullptr;
+    int32_t (*genoMatchWavLoadFn_)(uint32_t, const float *, uint32_t, uint32_t) = nullptr;
+    int32_t (*genoMatchWavStepFn_)(uint32_t, float) = nullptr;
+    int32_t (*dslEvalPatchFn_)(uint32_t, const char *, char *, uint32_t) = nullptr;
+    int32_t (*dslCompileSynthFn_)(uint32_t, const char *, char *, uint32_t) = nullptr;
+    int32_t (*morphoRdSetFn_)(uint32_t, uint32_t, uint32_t, uint32_t) = nullptr;
+    int32_t (*xmorphSetFn_)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) = nullptr;
+    int32_t (*xmorphStatusFn_)(int32_t *) = nullptr;
+    int32_t (*sarticSetFn_)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) = nullptr;
+    int32_t (*sarticTriggerFn_)(uint32_t, uint32_t) = nullptr;
     void (*rtTelemReadFn_)(float *) = nullptr;
     void (*rtNotesReadFn_)(uint32_t *) = nullptr;
     bool hasFb1_ = false;
@@ -620,6 +725,58 @@ public:
     bool rave_inject_latent(int track, const float *latent, int dim) override
     {
         return in_->rave_inject_latent(track, latent, dim);
+    }
+    bool rave_inject_spectral64(int track, const float *h64, const float *n16, float disp) override
+    {
+        return in_->rave_inject_spectral64(track, h64, n16, disp);
+    }
+    bool nwdf_inject_profile(int track, const float *p6, int dim) override
+    {
+        return in_->nwdf_inject_profile(track, p6, dim);
+    }
+    int geno_cmd(int track, int cmd, int a, int b) override
+    {
+        return in_->geno_cmd(track, cmd, a, b);
+    }
+    int geno_status(int track, int *out12) override
+    {
+        return in_->geno_status(track, out12);
+    }
+    int geno_match_wav_load(int track, const float *pcm, int n_smp, int sr) override
+    {
+        return in_->geno_match_wav_load(track, pcm, n_smp, sr);
+    }
+    int geno_match_wav_step(int track, float mut01) override
+    {
+        return in_->geno_match_wav_step(track, mut01);
+    }
+    int dsl_eval_patch(int track, const char *src, char *err_buf, int err_cap) override
+    {
+        return in_->dsl_eval_patch(track, src, err_buf, err_cap);
+    }
+    int dsl_compile_synth(int track, const char *src, char *err_buf, int err_cap) override
+    {
+        return in_->dsl_compile_synth(track, src, err_buf, err_cap);
+    }
+    int morpho_rd_set(int track, int impact, int traj, int manual_pos) override
+    {
+        return in_->morpho_rd_set(track, impact, traj, manual_pos);
+    }
+    int xmorph_set(int en, int ta, int tb, int mode, int traj, int mirror, int pos, int rate, int depth) override
+    {
+        return in_->xmorph_set(en, ta, tb, mode, traj, mirror, pos, rate, depth);
+    }
+    int xmorph_status(int *out10) override
+    {
+        return in_->xmorph_status(out10);
+    }
+    int sartic_set(int track, int tech, int pick_pos, int depth, int flags) override
+    {
+        return in_->sartic_set(track, tech, pick_pos, depth, flags);
+    }
+    int sartic_trigger(int track, int tech) override
+    {
+        return in_->sartic_trigger(track, tech);
     }
     bool read_rt_telem(float *out40) override
     {

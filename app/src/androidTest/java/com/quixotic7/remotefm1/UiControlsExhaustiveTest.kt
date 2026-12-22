@@ -570,8 +570,9 @@ class UiControlsExhaustiveTest {
         assertTrue(e.midiEvents.any { (b, toFw) -> toFw && (b[0].toInt() and 0xF0) == 0x90 })
         assertTrue(e.midiEvents.any { (b, toFw) -> toFw && (b[0].toInt() and 0xF0) == 0x80 })
 
-        // Drums mode
+        // Drums mode (with Core Note Repeat active after 3 clicks -> SysEx op 37 act 4)
         e.midiEvents.clear()
+        e.sysexEvents.clear()
         rule.onNodeWithTag("pads-mode-drum", useUnmergedTree = true).performClick()
         tick()
         rule.onNodeWithTag("pads-drum-ch", useUnmergedTree = true).performClick()
@@ -583,10 +584,14 @@ class UiControlsExhaustiveTest {
             up()
         }
         tick()
-        assertTrue(e.midiEvents.any { (b, toFw) -> toFw && (b[0].toInt() and 0xF0) == 0x90 })
+        assertTrue(
+            e.midiEvents.any { (b, toFw) -> toFw && (b[0].toInt() and 0xF0) == 0x90 } ||
+                e.sysexEvents.any { b -> b.size >= 8 && b[5] == 37.toByte() && b[6] == 4.toByte() },
+        )
 
-        // Samples mode
+        // Samples mode (v5.35: dispatches Scene Matrix SysEx op 123 — zero CC 80..87 hijack)
         e.midiEvents.clear()
+        e.sysexEvents.clear()
         rule.onNodeWithTag("pads-mode-sample", useUnmergedTree = true).performClick()
         tick()
         rule.onNodeWithTag("pads-sample-bank", useUnmergedTree = true).performClick()
@@ -596,7 +601,8 @@ class UiControlsExhaustiveTest {
             up()
         }
         tick()
-        assertTrue(e.midiEvents.any { (b, toFw) -> toFw && (b[0].toInt() and 0xF0) == 0xB0 })
+        assertTrue(e.sysexEvents.any { b -> b.size >= 8 && b[5] == WorkstationSysEx.CMD_SCENE_MATRIX })
+        assertFalse(e.midiEvents.any { (b, toFw) -> toFw && (b[0].toInt() and 0xF0) == 0xB0 })
 
         // FX Pads mode (momentary + latch + clear)
         e.sysexEvents.clear()
@@ -747,6 +753,8 @@ class UiControlsExhaustiveTest {
         tick()
         rule.onNodeWithTag("flt2-route-1", useUnmergedTree = true).assertIsDisplayed().performClick()
         tick()
+        rule.onNodeWithTag("flt-subtab-1", useUnmergedTree = true).scrollToWithClock().assertIsDisplayed().performClick()
+        tick()
         rule.onNodeWithTag("draw-flt-canvas", useUnmergedTree = true).scrollToWithClock().assertIsDisplayed()
         rule.onNodeWithTag("draw-flt-toggle", useUnmergedTree = true).scrollToWithClock().performClick()
         rule.onNodeWithTag("draw-flt-q", useUnmergedTree = true).scrollToWithClock().assertExists()
@@ -874,6 +882,8 @@ class UiControlsExhaustiveTest {
         tick()
         rule.onNodeWithTag("scene-launch-0", useUnmergedTree = true).assertExists()
 
+        rule.onNodeWithTag("drawer-group-3", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        tick()
         rule.onNodeWithTag("soundlab-tab-dspai", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         tick()
         rule.onNodeWithTag("deck-floating-drawer", useUnmergedTree = true).assertIsDisplayed()
@@ -897,13 +907,20 @@ class UiControlsExhaustiveTest {
         assertFalse(ui.v100UserDsp.bypass)
         rule.onNodeWithTag("userdsp-cc-p-0", useUnmergedTree = true).scrollToWithClock().performClick()
         tick()
-        assertEquals(74, ui.v100UserDsp.paramCcs[0])
+        rule.onNodeWithTag("userdsp-cc-inc-0", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(0, ui.v100UserDsp.paramCcs[0])
+        rule.onNodeWithTag("userdsp-cc-dec-0", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        tick()
+        assertEquals(-1, ui.v100UserDsp.paramCcs[0])
         rule.onNodeWithTag("userdsp-learn-p-0", useUnmergedTree = true).scrollToWithClock().assertExists()
 
         rule.onNodeWithTag("soundlab-tab-audio-midi", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         tick()
         rule.onNodeWithTag("audio-to-midi-panel", useUnmergedTree = true).assertExists()
 
+        rule.onNodeWithTag("drawer-group-2", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        tick()
         rule.onNodeWithTag("soundlab-tab-aiseq", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         tick()
         rule.onNodeWithTag("ai-seq-panel", useUnmergedTree = true).assertExists()

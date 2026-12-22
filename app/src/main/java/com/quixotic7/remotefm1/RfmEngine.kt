@@ -339,6 +339,48 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     fun injectRaveLatent(track: Int, latent: FloatArray): Boolean =
         nativeRaveInjectLatent(handle, track.coerceIn(0, 7), latent)
 
+    fun injectRaveSpectral64(track: Int, h64: FloatArray?, n16: FloatArray?, disp: Float): Boolean =
+        nativeRaveInjectSpectral64(handle, track.coerceIn(0, 7), h64, n16, disp)
+
+    fun injectNwdfProfile(track: Int, p6: FloatArray?): Boolean =
+        nativeNwdfInjectProfile(handle, track.coerceIn(0, 7), p6)
+
+    fun genoCmd(track: Int, cmd: Int, argA: Int = 0, argB: Int = 0): Int =
+        nativeGenoCmd(handle, track.coerceIn(0, 7), cmd, argA, argB)
+
+    fun genoStatus(track: Int, out12: IntArray): Int =
+        nativeGenoStatus(handle, track.coerceIn(0, 7), out12)
+
+    fun genoMatchWavLoad(track: Int, pcm: FloatArray, sr: Int): Int =
+        nativeGenoMatchWavLoad(handle, track.coerceIn(0, 7), pcm, sr)
+
+    fun genoMatchWavStep(track: Int, mut01: Float): Int =
+        nativeGenoMatchWavStep(handle, track.coerceIn(0, 7), mut01)
+
+    fun dslEvalPatch(track: Int, src: String): String =
+        nativeDslEvalPatch(handle, track.coerceIn(0, 7), src)
+
+    fun dslCompileSynth(track: Int, src: String): String =
+        nativeDslCompileSynth(handle, track.coerceIn(0, 7), src)
+
+    fun morphoRdSet(track: Int, impact: Int, traj: Int, manualPos: Int): Int =
+        nativeMorphoRdSet(handle, track.coerceIn(0, 7), impact.coerceIn(0, 127), traj.coerceIn(0, 3), manualPos.coerceIn(0, 127))
+
+    fun xmorphSet(en: Boolean, ta: Int, tb: Int, mode: Int, traj: Int, mirror: Boolean, pos: Int, rate: Int, depth: Int): Int =
+        nativeXmorphSet(
+            handle, if (en) 1 else 0, ta.coerceIn(0, 7), tb.coerceIn(0, 7),
+            mode.coerceIn(0, 3), traj.coerceIn(0, 3), if (mirror) 1 else 0,
+            pos.coerceIn(0, 127), rate.coerceIn(0, 127), depth.coerceIn(0, 127)
+        )
+
+    fun xmorphStatus(): IntArray = nativeXmorphStatus(handle)
+
+    fun sarticSet(track: Int, tech: Int, pickPos: Int, depth: Int, flags: Int): Int =
+        nativeSarticSet(handle, track.coerceIn(0, 7), tech.coerceIn(0, 9), pickPos.coerceIn(0, 127), depth.coerceIn(0, 127), flags and 0x0F)
+
+    fun sarticTrigger(track: Int, tech: Int): Int =
+        nativeSarticTrigger(handle, track.coerceIn(0, 7), tech.coerceIn(0, 9))
+
     override fun close() {
         if (handle != 0L) {
             nativeDestroy(handle)
@@ -477,6 +519,19 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         @JvmStatic private external fun nativeNeuralSet(h: Long, model: Int, drive01: Float, bias01: Float)
         @JvmStatic private external fun nativeStressBenchRun(h: Long, tier: Int): String
         @JvmStatic private external fun nativeRaveInjectLatent(h: Long, track: Int, latent: FloatArray): Boolean
+        @JvmStatic private external fun nativeRaveInjectSpectral64(h: Long, track: Int, h64: FloatArray?, n16: FloatArray?, disp: Float): Boolean
+        @JvmStatic private external fun nativeNwdfInjectProfile(h: Long, track: Int, p6: FloatArray?): Boolean
+        @JvmStatic private external fun nativeGenoCmd(h: Long, track: Int, cmd: Int, argA: Int, argB: Int): Int
+        @JvmStatic private external fun nativeGenoStatus(h: Long, track: Int, out12: IntArray): Int
+        @JvmStatic private external fun nativeGenoMatchWavLoad(h: Long, track: Int, pcm: FloatArray, sr: Int): Int
+        @JvmStatic private external fun nativeGenoMatchWavStep(h: Long, track: Int, mut01: Float): Int
+        @JvmStatic private external fun nativeDslEvalPatch(h: Long, track: Int, src: String): String
+        @JvmStatic private external fun nativeDslCompileSynth(h: Long, track: Int, src: String): String
+        @JvmStatic private external fun nativeMorphoRdSet(h: Long, track: Int, impact: Int, traj: Int, manualPos: Int): Int
+        @JvmStatic private external fun nativeXmorphSet(h: Long, en: Int, ta: Int, tb: Int, mode: Int, traj: Int, mirror: Int, pos: Int, rate: Int, depth: Int): Int
+        @JvmStatic private external fun nativeXmorphStatus(h: Long): IntArray
+        @JvmStatic private external fun nativeSarticSet(h: Long, track: Int, tech: Int, pickPos: Int, depth: Int, flags: Int): Int
+        @JvmStatic private external fun nativeSarticTrigger(h: Long, track: Int, tech: Int): Int
     }
 }
 

@@ -308,4 +308,147 @@ JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeRaveInje
     return rfme_rave_inject_latent(e, (int)track, buf.data(), (int)count) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeRaveInjectSpectral64(
+    JNIEnv *env, jclass, jlong p, jint track, jfloatArray h64, jfloatArray n16, jfloat disp)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return JNI_FALSE;
+    if (!h64) return rfme_rave_inject_spectral64(e, (int)track, nullptr, nullptr, 0.0f) ? JNI_TRUE : JNI_FALSE;
+    float hb[64] = {0}, nb[16] = {0};
+    jsize hn = std::min<jsize>(env->GetArrayLength(h64), 64);
+    env->GetFloatArrayRegion(h64, 0, hn, hb);
+    if (n16) {
+        jsize nn = std::min<jsize>(env->GetArrayLength(n16), 16);
+        env->GetFloatArrayRegion(n16, 0, nn, nb);
+    }
+    return rfme_rave_inject_spectral64(e, (int)track, hb, n16 ? nb : nullptr, (float)disp) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeNwdfInjectProfile(
+    JNIEnv *env, jclass, jlong p, jint track, jfloatArray prof)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return JNI_FALSE;
+    if (!prof) return rfme_nwdf_inject_profile(e, (int)track, nullptr, 0) ? JNI_TRUE : JNI_FALSE;
+    jsize n = std::min<jsize>(env->GetArrayLength(prof), 6);
+    float buf[6] = {0};
+    env->GetFloatArrayRegion(prof, 0, n, buf);
+    return rfme_nwdf_inject_profile(e, (int)track, buf, (int)n) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeGenoCmd(
+    JNIEnv *, jclass, jlong p, jint track, jint cmd, jint argA, jint argB)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return -1;
+    return (jint)rfme_geno_cmd(e, (int)track, (int)cmd, (int)argA, (int)argB);
+}
+
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeGenoStatus(
+    JNIEnv *env, jclass, jlong p, jint track, jintArray out12)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e || !out12 || env->GetArrayLength(out12) < 12) return 0;
+    int buf[12] = {0};
+    int rc = rfme_geno_status(e, (int)track, buf);
+    jint jb[12];
+    for (int i = 0; i < 12; i++) jb[i] = (jint)buf[i];
+    env->SetIntArrayRegion(out12, 0, 12, jb);
+    return (jint)rc;
+}
+
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeGenoMatchWavLoad(
+    JNIEnv *env, jclass, jlong p, jint track, jfloatArray pcm, jint sr)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e || !pcm) return 0;
+    jsize n = env->GetArrayLength(pcm);
+    if (n <= 0) return 0;
+    jsize cap = std::min<jsize>(n, 8192);
+    std::vector<float> buf((size_t)cap);
+    env->GetFloatArrayRegion(pcm, 0, cap, buf.data());
+    return (jint)rfme_geno_match_wav_load(e, (int)track, buf.data(), (int)cap, (int)sr);
+}
+
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeGenoMatchWavStep(
+    JNIEnv *, jclass, jlong p, jint track, jfloat mut01)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return 0;
+    return (jint)rfme_geno_match_wav_step(e, (int)track, (float)mut01);
+}
+
+JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeDslEvalPatch(
+    JNIEnv *env, jclass, jlong p, jint track, jstring src)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e || !src) return env->NewStringUTF("ERR:Engine not ready");
+    const char *csrc = env->GetStringUTFChars(src, nullptr);
+    char err[128] = {0};
+    int rc = rfme_dsl_eval_patch(e, (int)track, csrc, err, (int)sizeof(err));
+    env->ReleaseStringUTFChars(src, csrc);
+    char out[192];
+    if (rc >= 0) std::snprintf(out, sizeof(out), "OK:%d", rc);
+    else std::snprintf(out, sizeof(out), "ERR:%d:%s", -rc, err[0] ? err : "Parse error");
+    return env->NewStringUTF(out);
+}
+
+JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeDslCompileSynth(
+    JNIEnv *env, jclass, jlong p, jint track, jstring src)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e || !src) return env->NewStringUTF("ERR:Engine not ready");
+    const char *csrc = env->GetStringUTFChars(src, nullptr);
+    char err[128] = {0};
+    int rc = rfme_dsl_compile_synth(e, (int)track, csrc, err, (int)sizeof(err));
+    env->ReleaseStringUTFChars(src, csrc);
+    char out[192];
+    if (rc >= 0) std::snprintf(out, sizeof(out), "OK:%d", rc);
+    else std::snprintf(out, sizeof(out), "ERR:%d:%s", -rc, err[0] ? err : "Compile error");
+    return env->NewStringUTF(out);
+}
+
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeMorphoRdSet(
+    JNIEnv *, jclass, jlong p, jint track, jint impact, jint traj, jint manualPos)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return -1;
+    return (jint)rfme_morpho_rd_set(e, (int)track, (int)impact, (int)traj, (int)manualPos);
+}
+
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeXmorphSet(
+    JNIEnv *, jclass, jlong p, jint en, jint ta, jint tb, jint mode, jint traj, jint mirror, jint pos, jint rate, jint depth)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return -1;
+    return (jint)rfme_xmorph_set(e, (int)en, (int)ta, (int)tb, (int)mode, (int)traj, (int)mirror, (int)pos, (int)rate, (int)depth);
+}
+
+JNIEXPORT jintArray JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeXmorphStatus(
+    JNIEnv *env, jclass, jlong p)
+{
+    rfme_t *e = engineFromHandle(p);
+    jint out[10] = {0};
+    if (e) rfme_xmorph_status(e, out);
+    jintArray arr = env->NewIntArray(10);
+    if (arr) env->SetIntArrayRegion(arr, 0, 10, out);
+    return arr;
+}
+
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeSarticSet(
+    JNIEnv *, jclass, jlong p, jint track, jint tech, jint pickPos, jint depth, jint flags)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return -1;
+    return (jint)rfme_sartic_set(e, (int)track, (int)tech, (int)pickPos, (int)depth, (int)flags);
+}
+
+JNIEXPORT jint JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeSarticTrigger(
+    JNIEnv *, jclass, jlong p, jint track, jint tech)
+{
+    rfme_t *e = engineFromHandle(p);
+    if (!e) return -1;
+    return (jint)rfme_sartic_trigger(e, (int)track, (int)tech);
+}
+
 } // extern "C"

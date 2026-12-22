@@ -97,7 +97,10 @@ enum class Pads4x4SubMode(val raw: String, val pillLabel: String, val title: Str
     SAMPLES("sample", "SMPL", "Samples & SFZ"),
     FX_PADS("fx", "FX", "Punch-In FX"),
     ARP_SNAPS("arp", "ARP", "Arp Snaps & Favs"),
-    WAYPOINTS("wp", "WP", "Waypoints Favs");
+    WAYPOINTS("wp", "WP", "Waypoints Favs"),
+    SLICES("slices", "SLICE", "Slices & Lazy Chop"),
+    LEVELS_16("16lvl", "16LVL", "16 Velocity Levels"),
+    MUTE_LAUNCH("mute", "MUTE", "Track Mutes & Scenes");
 
     fun next(): Pads4x4SubMode = entries[(ordinal + 1) % entries.size]
 
@@ -107,12 +110,16 @@ enum class Pads4x4SubMode(val raw: String, val pillLabel: String, val title: Str
     }
 }
 
-/** Beat-synced note repeat pulse rate for [Pads4x4SubMode.DRUMS]. */
-enum class DrumRepeatRate(val raw: String, val pillLabel: String) {
-    OFF("off", "RPT OFF"),
-    R_8("1/8", "RPT 1/8"),
-    R_16("1/16", "RPT 1/16"),
-    R_32("1/32", "RPT 1/32");
+/** Beat-synced note repeat pulse rate for [Pads4x4SubMode.DRUMS] (maps 1:1 to Core `UL_NR_*`). */
+enum class DrumRepeatRate(val raw: String, val pillLabel: String, val coreId: Int) {
+    OFF("off", "RPT OFF", 0),
+    R_8("1/8", "RPT 1/8", 2),
+    R_8T("1/8T", "RPT 1/8T", 3),
+    R_16("1/16", "RPT 1/16", 4),
+    R_16T("1/16T", "RPT 1/16T", 5),
+    R_32("1/32", "RPT 1/32", 6),
+    R_32T("1/32T", "RPT 1/32T", 7),
+    R_64("1/64", "RPT 1/64", 8);
 
     fun next(): DrumRepeatRate = entries[(ordinal + 1) % entries.size]
 
@@ -122,8 +129,12 @@ enum class DrumRepeatRate(val raw: String, val pillLabel: String) {
         return when (this) {
             OFF -> 0L
             R_8 -> beatMs / 2L
+            R_8T -> beatMs / 3L
             R_16 -> beatMs / 4L
-            R_32 -> (beatMs / 8L).coerceAtLeast(35L)
+            R_16T -> beatMs / 6L
+            R_32 -> (beatMs / 8L).coerceAtLeast(25L)
+            R_32T -> (beatMs / 12L).coerceAtLeast(20L)
+            R_64 -> (beatMs / 16L).coerceAtLeast(18L)
         }
     }
 }
@@ -150,7 +161,7 @@ enum class DrumChannelTarget(val raw: String, val pillLabel: String) {
     fun next(): DrumChannelTarget = if (this == ACTIVE_TRACK) GM_CH10 else ACTIVE_TRACK
 
     fun midiChannel(activePart: Int): Int =
-        if (this == GM_CH10) 9 else activePart.coerceIn(0, 3)
+        if (this == GM_CH10) 9 else activePart.coerceIn(0, 7)
 }
 
 /** Pure-Kotlin specification, MIDI/SysEx encoders, and pad descriptors for the 4×4 RGB Pads surface. */
@@ -158,7 +169,7 @@ object Pads4x4Spec {
     const val PAD_COUNT = 16
     const val GRID_COLS = 4
     const val GRID_ROWS = 4
-    const val VEL_MIN = 56
+    const val VEL_MIN = 20
     const val VEL_MAX = 127
     const val DEFAULT_VEL = 104
 
@@ -183,7 +194,7 @@ object Pads4x4Spec {
         FxPadSpec(0, "RPT 1/8", "RPT", "#38BDF8"),
         FxPadSpec(1, "RPT 1/16", "RPT", "#0EA5E9"),
         FxPadSpec(2, "RPT 1/32", "RPT", "#2DD4BF"),
-        FxPadSpec(3, "REV+", "TIME", "#A855F7"),
+        FxPadSpec(3, "REV", "TIME", "#A855F7"),
         FxPadSpec(4, "LPF SWP", "FILT", "#F59E0B"),
         FxPadSpec(5, "HPF SWP", "FILT", "#F97316"),
         FxPadSpec(6, "TAPE STP", "TIME", "#EF4444"),
@@ -192,7 +203,7 @@ object Pads4x4Spec {
         FxPadSpec(9, "OCT DN", "PITCH", "#10B981"),
         FxPadSpec(10, "FLANGE", "MOD", "#EC4899"),
         FxPadSpec(11, "PHASER", "MOD", "#F472B6"),
-        FxPadSpec(12, "RPT THR", "THR", "#C084FC"),
+        FxPadSpec(12, "REV THR", "THR", "#C084FC"),
         FxPadSpec(13, "ECH THR", "THR", "#818CF8"),
         FxPadSpec(14, "VIBRATO", "MOD", "#FB923C"),
         FxPadSpec(15, "DIVE", "PITCH", "#FF6B35"),
@@ -225,6 +236,10 @@ object Pads4x4Spec {
         data class WaypointsFav(val slot: Int, val save: Boolean = false) : PadAction()
         data class WaypointsCorner(val corner: Int, val capture: Boolean = false) : PadAction()
         data class WaypointsOrbit(val orbitOn: Boolean, val shape: Int) : PadAction()
+        data class SliceChop(val sliceIdx: Int, val midiNote: Int, val channel: Int = 0) : PadAction()
+        data class FixedVelNote(val midiNote: Int, val fixedVel: Int, val channel: Int = 0) : PadAction()
+        data class TrackMuteToggle(val trackIdx: Int) : PadAction()
+        data class SceneLaunch(val sceneIdx: Int, val channel: Int = 0) : PadAction()
     }
 
     data class PadDescriptor(
@@ -301,7 +316,7 @@ object Pads4x4Spec {
 
     fun rootName(rootPc: Int): String = ROOT_NAMES[((rootPc % 12) + 12) % 12]
 
-    /** Maps local touch Y inside [rect] to velocity [VEL_MIN]..[VEL_MAX] (`56..127`, top = soft, bottom = loud). */
+    /** Maps local touch Y inside [rect] to velocity [VEL_MIN]..[VEL_MAX] (`20..127`, top = soft, bottom = loud). */
     fun velocityAtY(ly: Float, rect: PRect): Int {
         val t = ((ly - rect.minY) / max(1f, rect.h)).coerceIn(0f, 1f)
         return (VEL_MIN + (t * (VEL_MAX - VEL_MIN)).roundToInt()).coerceIn(VEL_MIN, VEL_MAX)
@@ -375,7 +390,7 @@ object Pads4x4Spec {
         sampleBank: Int = 0,
     ): List<PadDescriptor> {
         val out = ArrayList<PadDescriptor>(PAD_COUNT)
-        val actCh = activePart.coerceIn(0, 3)
+        val actCh = activePart.coerceIn(0, 7)
         for (row in 0 until GRID_ROWS) {
             for (col in 0 until GRID_COLS) {
                 val index = row * GRID_COLS + col
@@ -534,6 +549,62 @@ object Pads4x4Spec {
                             }
                         }
                     }
+
+                    Pads4x4SubMode.SLICES -> {
+                        // Row 3..0 bottom-up maps slices 0..15 (MIDI 60..75); top-right long-press/save arms Lazy Chop
+                        val slIdx = (3 - row) * 4 + col
+                        val midi = (60 + slIdx).coerceIn(0, 127)
+                        PadDescriptor(
+                            index = index,
+                            row = row,
+                            col = col,
+                            label = "S${slIdx + 1}",
+                            subLabel = if (saveArmed) "CHOP" else MidiNoteUtil.noteName(midi),
+                            accent = if (saveArmed) WP_CORNER_ACCENT else SAMPLE_SLOT_ACCENT,
+                            action = PadAction.SliceChop(sliceIdx = slIdx, midiNote = midi, channel = actCh),
+                        )
+                    }
+
+                    Pads4x4SubMode.LEVELS_16 -> {
+                        val lvlIdx = (3 - row) * 4 + col
+                        val fixedVel = (20 + (lvlIdx * (127 - 20)) / 15).coerceIn(20, 127)
+                        val note = scaleNoteMidi(rootPc, octave, scale, 0)
+                        PadDescriptor(
+                            index = index,
+                            row = row,
+                            col = col,
+                            label = "$fixedVel",
+                            subLabel = "V${lvlIdx + 1}",
+                            accent = if (lvlIdx >= 12) SCALE_ROOT_ACCENT else SCALE_NOTE_ACCENT,
+                            action = PadAction.FixedVelNote(midiNote = note, fixedVel = fixedVel, channel = actCh),
+                        )
+                    }
+
+                    Pads4x4SubMode.MUTE_LAUNCH -> {
+                        if (row <= 1) {
+                            val trkIdx = row * 4 + col
+                            PadDescriptor(
+                                index = index,
+                                row = row,
+                                col = col,
+                                label = "MUTE T${trkIdx + 1}",
+                                subLabel = "TRK",
+                                accent = WP_CORNER_ACCENT,
+                                action = PadAction.TrackMuteToggle(trackIdx = trkIdx),
+                            )
+                        } else {
+                            val scIdx = (row - 2) * 4 + col
+                            PadDescriptor(
+                                index = index,
+                                row = row,
+                                col = col,
+                                label = "SCN ${scIdx + 1}",
+                                subLabel = "LAUNCH",
+                                accent = ARP_ACCENT,
+                                action = PadAction.SceneLaunch(sceneIdx = scIdx, channel = actCh),
+                            )
+                        }
+                    }
                 }
                 out.add(pad)
             }
@@ -683,7 +754,7 @@ enum class SkiffTriggerMode(val raw: String, val pillLabel: String) {
 object StepStripSpec {
     const val STEP_COUNT = 16
     const val PAGE_COUNT = 4
-    const val VEL_MIN = 56
+    const val VEL_MIN = 20
     const val VEL_MAX = 127
 
     fun hwKeyIndexForStep(step: Int): Int =
@@ -946,7 +1017,32 @@ fun Pads4x4View(
                     feed.sysexToFirmware(Pads4x4Spec.fxPadSysEx(action = 1, pad = action.pad, fxId = action.fxId))
                 }
             }
+            is Pads4x4Spec.PadAction.SliceChop -> {
+                sendMidiNoteOff(action.channel, action.midiNote)
+            }
+            is Pads4x4Spec.PadAction.FixedVelNote -> {
+                sendMidiNoteOff(action.channel, action.midiNote)
+            }
             else -> {}
+        }
+        if (drumRepeatRate != DrumRepeatRate.OFF) {
+            val n = when (action) {
+                is Pads4x4Spec.PadAction.Notes -> action.midiNotes.firstOrNull()
+                is Pads4x4Spec.PadAction.SliceChop -> action.midiNote
+                is Pads4x4Spec.PadAction.FixedVelNote -> action.midiNote
+                else -> null
+            }
+            if (n != null) {
+                feed.sysexToFirmware(
+                    WorkstationSysEx.beatNoteRepeat(
+                        trk = ui.activePart.coerceIn(0, 7),
+                        rate = drumRepeatRate.coreId,
+                        vel = 0,
+                        note = n,
+                        gateOn = false,
+                    ),
+                )
+            }
         }
     }
 
@@ -973,10 +1069,25 @@ fun Pads4x4View(
         pressedPadVel[padIdx] = vel
         when (action) {
             is Pads4x4Spec.PadAction.Notes -> {
-                for (n in action.midiNotes) sendMidiNoteOn(action.channel, n, vel)
+                if (drumRepeatRate != DrumRepeatRate.OFF && subMode == Pads4x4SubMode.DRUMS) {
+                    action.midiNotes.firstOrNull()?.let { n ->
+                        feed.sysexToFirmware(
+                            WorkstationSysEx.beatNoteRepeat(
+                                trk = ui.activePart.coerceIn(0, 7),
+                                rate = drumRepeatRate.coreId,
+                                vel = vel,
+                                note = n,
+                                gateOn = true,
+                            ),
+                        )
+                    }
+                } else {
+                    for (n in action.midiNotes) sendMidiNoteOn(action.channel, n, vel)
+                }
             }
             is Pads4x4Spec.PadAction.SampleSlot -> {
-                feed.midiToFirmware(Pads4x4Spec.sceneCcBytes(action.slot, if (action.save) 127 else 64, action.channel))
+                // v5.35: never emit CC 80..87 (hijacks Track 1..4 P_LEVEL in midi_control.c)
+                feed.sysexToFirmware(WorkstationSysEx.sceneLaunch(action.slot))
                 flashPadTick[padIdx] = System.currentTimeMillis()
                 val verb = if (action.save) "Saved" else "Triggered"
                 feed.toast.show("Sample Slot ${action.slot + 1} $verb", ToastCenter.Tone.NEUTRAL, 1.3)
@@ -997,7 +1108,11 @@ fun Pads4x4View(
                 flashPadTick[padIdx] = System.currentTimeMillis()
             }
             is Pads4x4Spec.PadAction.ArpSnapshot -> {
-                feed.midiToFirmware(Pads4x4Spec.arpSnapCcBytes(action.slot, action.save, action.channel))
+                val trk = ui.activePart.coerceIn(0, 7)
+                feed.sysexToFirmware(
+                    if (action.save) WorkstationSysEx.arpSnapSave(trk, action.slot)
+                    else WorkstationSysEx.arpSnapRecall(trk, action.slot)
+                )
                 flashPadTick[padIdx] = System.currentTimeMillis()
                 val verb = if (action.save) "Saved" else "Recalled"
                 feed.toast.show("Arp Snap ${action.slot + 1} $verb", ToastCenter.Tone.NEUTRAL, 1.3)
@@ -1006,7 +1121,6 @@ fun Pads4x4View(
             is Pads4x4Spec.PadAction.WaypointsFav -> {
                 val trk = ui.activePart.coerceIn(0, 7)
                 feed.sysexToFirmware(Pads4x4Spec.waypointsFavSysEx(trk, action.slot, action.save))
-                feed.midiToFirmware(Pads4x4Spec.sceneCcBytes(action.slot, if (action.save) 127 else 64, trk))
                 flashPadTick[padIdx] = System.currentTimeMillis()
                 val verb = if (action.save) "Saved" else "Recalled"
                 feed.toast.show("Waypoint Fav ${action.slot + 1} $verb", ToastCenter.Tone.NEUTRAL, 1.3)
@@ -1029,6 +1143,35 @@ fun Pads4x4View(
                 feed.sysexToFirmware(Pads4x4Spec.waypointsOrbitSysEx(trk, action.orbitOn, action.shape))
                 flashPadTick[padIdx] = System.currentTimeMillis()
             }
+            is Pads4x4Spec.PadAction.SliceChop -> {
+                val trk = ui.activePart.coerceIn(0, 7)
+                if (saveArmed) {
+                    // Lazy Chop: pad 0 arms/disarms, any other pad taps a live chop boundary
+                    if (action.sliceIdx == 0) {
+                        feed.sysexToFirmware(WorkstationSysEx.sliceLazyChop(trk, cmd = 1))
+                        feed.toast.show("Lazy Chop Armed — tap pads on beat", ToastCenter.Tone.OK, 1.5)
+                    } else {
+                        feed.sysexToFirmware(WorkstationSysEx.sliceLazyChop(trk, cmd = 2))
+                    }
+                } else {
+                    sendMidiNoteOn(action.channel, action.midiNote, vel)
+                }
+                flashPadTick[padIdx] = System.currentTimeMillis()
+            }
+            is Pads4x4Spec.PadAction.FixedVelNote -> {
+                sendMidiNoteOn(action.channel, action.midiNote, action.fixedVel)
+                flashPadTick[padIdx] = System.currentTimeMillis()
+            }
+            is Pads4x4Spec.PadAction.TrackMuteToggle -> {
+                // v5.35: atomic mute toggle preserving level, pan & FX sends (zero CC 80..87 hijack)
+                feed.sysexToFirmware(WorkstationSysEx.seqTrackMuteToggle(action.trackIdx))
+                feed.requestTelemRefresh(immediate = true)
+                flashPadTick[padIdx] = System.currentTimeMillis()
+            }
+            is Pads4x4Spec.PadAction.SceneLaunch -> {
+                feed.sysexToFirmware(WorkstationSysEx.sceneLaunch(action.sceneIdx))
+                flashPadTick[padIdx] = System.currentTimeMillis()
+            }
         }
     }
 
@@ -1049,24 +1192,10 @@ fun Pads4x4View(
         }
     }
 
-    LaunchedEffect(subMode, drumRepeatRate, pressedPadVel.size) {
-        val period = drumRepeatRate.pulsePeriodMs()
-        if (subMode == Pads4x4SubMode.DRUMS && period > 0L && pressedPadVel.isNotEmpty()) {
-            while (true) {
-                delay(period)
-                val held = pointerPads.values.toList()
-                if (held.isEmpty()) break
-                for ((idx, action) in held) {
-                    if (action is Pads4x4Spec.PadAction.Notes) {
-                        val vel = pressedPadVel[idx] ?: Pads4x4Spec.DEFAULT_VEL
-                        for (n in action.midiNotes) {
-                            feed.midiToFirmware(MidiNoteUtil.noteOffBytes(n, action.channel))
-                            feed.midiToFirmware(MidiNoteUtil.noteOnBytes(n, vel, action.channel))
-                        }
-                        flashPadTick[idx] = System.currentTimeMillis()
-                    }
-                }
-            }
+    // Core BPM-synced Note Repeat is ticked in firmware/src/fx.c (ul_nr_tick_block); sync rate changes below.
+    LaunchedEffect(drumRepeatRate, ui.activePart) {
+        if (drumRepeatRate == DrumRepeatRate.OFF) {
+            feed.sysexToFirmware(WorkstationSysEx.beatNoteRepeat(ui.activePart.coerceIn(0, 7), 0, 0, 0, false))
         }
     }
 
@@ -1158,6 +1287,15 @@ fun Pads4x4View(
             },
             onCycleDrumRepeat = {
                 drumRepeatRate = drumRepeatRate.next()
+                feed.sysexToFirmware(
+                    WorkstationSysEx.beatNoteRepeat(
+                        trk = ui.activePart.coerceIn(0, 7),
+                        rate = drumRepeatRate.coreId,
+                        vel = Pads4x4Spec.DEFAULT_VEL,
+                        note = 36,
+                        gateOn = false,
+                    ),
+                )
             },
             onCycleSampleBank = {
                 releaseAllPads()
@@ -1373,6 +1511,38 @@ private fun PadsHeaderBar(
                     active = false,
                     tag = "pads-fx-clear",
                 ) { onClearFx() }
+            }
+            Pads4x4SubMode.SLICES -> {
+                SurfaceHeaderPill(
+                    text = "BANK ${sampleBank + 1}",
+                    theme = theme,
+                    fontSize = f,
+                    active = false,
+                    tag = "pads-slice-bank",
+                ) { onCycleSampleBank() }
+                SurfaceHeaderPill(
+                    text = if (saveArmed) "CHOP ●" else "CHOP",
+                    theme = theme,
+                    fontSize = f,
+                    active = saveArmed,
+                    tag = "pads-slice-chop",
+                ) { onToggleSaveArm() }
+            }
+            Pads4x4SubMode.LEVELS_16 -> {
+                SurfaceBadgePill(
+                    text = "16 VEL",
+                    theme = theme,
+                    fontSize = f,
+                    tag = "pads-16lvl-badge",
+                )
+            }
+            Pads4x4SubMode.MUTE_LAUNCH -> {
+                SurfaceBadgePill(
+                    text = "T1-8 / S1-8",
+                    theme = theme,
+                    fontSize = f,
+                    tag = "pads-mute-launch-badge",
+                )
             }
             Pads4x4SubMode.ARP_SNAPS, Pads4x4SubMode.WAYPOINTS -> {
                 SurfaceBadgePill(

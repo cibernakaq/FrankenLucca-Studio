@@ -215,14 +215,15 @@ object RibbonStripSpec {
         return out
     }
 
-    /** Encodes Spice intensity (`CC 16`, `0..127`). */
-    fun spiceCcBytes(spice7: Int, channel: Int = 0): ByteArray = ccBytes(CC_SPICE, spice7, channel)
+    /** Encodes Pattern Spice intensity via `ED_CRV op 59` (`act=1`) instead of hijacking `CC 16` (EN_K1). */
+    fun patternSpiceSysEx(trk: Int, spicePct: Int, locked: Boolean = false): ByteArray =
+        WorkstationSysEx.patternSpiceSet(trk, spicePct, locked)
 
-    /** Encodes Dice tap trigger (`WorkstationSysEx.mutate()`). */
-    fun diceMutateSysEx(): ByteArray = WorkstationSysEx.mutate()
+    /** Encodes Dice tap trigger (`ED_CRV op 59 act=2`, Pattern Dice — never hijacks Synth Mutate). */
+    fun diceMutateSysEx(trk: Int = 0): ByteArray = WorkstationSysEx.patternSpiceDice(trk)
 
-    /** Encodes Dice long-press revert (`WorkstationSysEx.undo()`). */
-    fun diceUndoSysEx(): ByteArray = WorkstationSysEx.undo()
+    /** Encodes Dice long-press revert (`ED_CRV op 59 act=3`, Pattern Dice Revert). */
+    fun diceUndoSysEx(trk: Int = 0): ByteArray = WorkstationSysEx.patternSpiceRevert(trk)
 
     fun formatPitchReadout(signedPitch: Int): String {
         val s = signedPitch.coerceIn(PITCH_BEND_MIN, PITCH_BEND_MAX)
@@ -252,6 +253,9 @@ class RibbonControllerState(initialMode: RibbonMode = RibbonMode.PITCH) {
     var xyzXCc74 by mutableIntStateOf(64)
     var xyzZCc71 by mutableIntStateOf(64)
     var xyzAftertouchEnabled by mutableStateOf(false)
+    /** CS-80 style Relative-Zero pitch ribbon: touch-down sets Δpitch = 0, horizontal drag glides smoothly. */
+    var pitchRelativeMode by mutableStateOf(false)
+    private var pitchAnchorX = 0.5f
     var spiceCc16 by mutableIntStateOf(0)
     var diceTriggerCount by mutableIntStateOf(0)
     var diceUndoCount by mutableIntStateOf(0)
@@ -273,6 +277,16 @@ class RibbonControllerState(initialMode: RibbonMode = RibbonMode.PITCH) {
         return xyzAftertouchEnabled
     }
 
+    fun togglePitchRelativeMode(): Boolean {
+        pitchRelativeMode = !pitchRelativeMode
+        return pitchRelativeMode
+    }
+
+    fun beginDrag(xNorm: Float) {
+        isDragging = true
+        pitchAnchorX = xNorm.coerceIn(0f, 1f)
+    }
+
     /** Applies a normalized `(xNorm, yNorm)` drag gesture for the active [mode], emitting changed MIDI bytes. */
     fun applyDrag(
         xNorm: Float,
@@ -283,7 +297,8 @@ class RibbonControllerState(initialMode: RibbonMode = RibbonMode.PITCH) {
         isDragging = true
         when (mode) {
             RibbonMode.PITCH -> {
-                val nextPitch = RibbonStripSpec.normalizedToSignedPitch(xNorm)
+                val effNorm = if (pitchRelativeMode) (0.5f + (xNorm - pitchAnchorX)).coerceIn(0f, 1f) else xNorm
+                val nextPitch = RibbonStripSpec.normalizedToSignedPitch(effNorm)
                 if (nextPitch != pitchSigned) {
                     pitchSigned = nextPitch
                     sendMidi(RibbonStripSpec.pitchBendBytes(nextPitch, channel))
@@ -315,7 +330,7 @@ class RibbonControllerState(initialMode: RibbonMode = RibbonMode.PITCH) {
                 val nextSpice = RibbonStripSpec.normalizedToCc7(xNorm)
                 if (nextSpice != spiceCc16) {
                     spiceCc16 = nextSpice
-                    sendMidi(RibbonStripSpec.spiceCcBytes(nextSpice, channel))
+                    // Note: routed via Pattern Spice SysEx (op 59) in host, zero CC 16 EN_K1 hijack.
                 }
             }
         }
@@ -523,6 +538,38 @@ fun WorkstationRibbonStrip(
                 )
             }
 
+            // CS-80 Relative-Zero toggle pill (only shown when PITCH ribbon mode is active)
+            if (controller.mode == RibbonMode.PITCH) {
+                val relActive = controller.pitchRelativeMode
+                val relCorner = RoundedCornerShape(50)
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .clip(relCorner)
+                        .background(if (relActive) glowAccent.copy(alpha = 0.24f) else theme.key.color.copy(alpha = 0.72f))
+                        .border(1.dp, if (relActive) glowAccent else theme.hi.color.copy(alpha = 0.28f), relCorner)
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            val on = controller.togglePitchRelativeMode()
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            feed?.toast?.show(if (on) "Ribbon: CS-80 Relative-Zero" else "Ribbon: Absolute Pitch", ToastCenter.Tone.NEUTRAL, 1.4)
+                        }
+                        .padding(horizontal = max(5f, 7f * scale).dp)
+                        .testTag("ribbon-rel-toggle"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        if (relActive) "REL" else "ABS",
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = dsp(minFontSize),
+                            color = if (relActive) glowAccent else theme.keyText.color.copy(alpha = 0.80f),
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+
             // 2. Interactive horizontal touch ribbon track (multi-pointer safe: tracks only its own pointer id)
             val activeMode = controller.mode
             val trackCorner = RoundedCornerShape(max(5f, 7f * scale).dp)
@@ -549,8 +596,9 @@ fun WorkstationRibbonStrip(
                             try {
                                 val initX = RibbonStripSpec.xToNormalized(down.position.x, size.width.toFloat(), trackPadPx)
                                 val initY = RibbonStripSpec.yToNormalized(down.position.y, size.height.toFloat(), 2f)
+                                controller.beginDrag(initX)
                                 if (activeMode == RibbonMode.PITCH) {
-                                    scope.launch { pitchAnim.snapTo(initX) }
+                                    scope.launch { pitchAnim.snapTo(if (controller.pitchRelativeMode) 0.5f else initX) }
                                 } else if (activeMode == RibbonMode.MOD) {
                                     ui?.externalModNorm = initX
                                     scope.launch { modAnim.snapTo(initX) }
@@ -564,7 +612,8 @@ fun WorkstationRibbonStrip(
                                     val nx = RibbonStripSpec.xToNormalized(c.position.x, size.width.toFloat(), trackPadPx)
                                     val ny = RibbonStripSpec.yToNormalized(c.position.y, size.height.toFloat(), 2f)
                                     if (activeMode == RibbonMode.PITCH) {
-                                        scope.launch { pitchAnim.snapTo(nx) }
+                                        val dispX = RibbonStripSpec.signedPitchToNormalized(controller.pitchSigned)
+                                        scope.launch { pitchAnim.snapTo(if (controller.pitchRelativeMode) dispX else nx) }
                                     } else if (activeMode == RibbonMode.MOD) {
                                         ui?.externalModNorm = nx
                                         scope.launch { modAnim.snapTo(nx) }

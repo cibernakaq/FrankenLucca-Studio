@@ -2314,6 +2314,84 @@ int rfme_rave_inject_latent(rfme_t *e, int track, const float *latent, int dim)
     return e->core->rave_inject_latent(track, latent, dim) ? 1 : 0;
 }
 
+int rfme_rave_inject_spectral64(rfme_t *e, int track, const float *h64, const float *n16, float disp)
+{
+    if (!e || !e->booted || !e->core) return 0;
+    return e->core->rave_inject_spectral64(track, h64, n16, disp) ? 1 : 0;
+}
+
+int rfme_nwdf_inject_profile(rfme_t *e, int track, const float *p6, int dim)
+{
+    if (!e || !e->booted || !e->core) return 0;
+    return e->core->nwdf_inject_profile(track, p6, dim) ? 1 : 0;
+}
+
+int rfme_geno_cmd(rfme_t *e, int track, int cmd, int a, int b)
+{
+    if (!e || !e->booted || !e->core) return -1;
+    return e->core->geno_cmd(track, cmd, a, b);
+}
+
+int rfme_geno_status(rfme_t *e, int track, int *out12)
+{
+    if (!e || !e->booted || !e->core || !out12) return 0;
+    return e->core->geno_status(track, out12);
+}
+
+int rfme_geno_match_wav_load(rfme_t *e, int track, const float *pcm, int n_smp, int sr)
+{
+    if (!e || !e->booted || !e->core || !pcm || n_smp <= 0) return 0;
+    return e->core->geno_match_wav_load(track, pcm, n_smp, sr);
+}
+
+int rfme_geno_match_wav_step(rfme_t *e, int track, float mut01)
+{
+    if (!e || !e->booted || !e->core) return 0;
+    return e->core->geno_match_wav_step(track, mut01);
+}
+
+int rfme_dsl_eval_patch(rfme_t *e, int track, const char *src, char *err_buf, int err_cap)
+{
+    if (!e || !e->booted || !e->core || !src) return -1;
+    return e->core->dsl_eval_patch(track, src, err_buf, err_cap);
+}
+
+int rfme_dsl_compile_synth(rfme_t *e, int track, const char *src, char *err_buf, int err_cap)
+{
+    if (!e || !e->booted || !e->core || !src) return -1;
+    return e->core->dsl_compile_synth(track, src, err_buf, err_cap);
+}
+
+int rfme_morpho_rd_set(rfme_t *e, int track, int impact, int traj, int manual_pos)
+{
+    if (!e || !e->booted || !e->core) return -1;
+    return e->core->morpho_rd_set(track, impact, traj, manual_pos);
+}
+
+int rfme_xmorph_set(rfme_t *e, int en, int ta, int tb, int mode, int traj, int mirror, int pos, int rate, int depth)
+{
+    if (!e || !e->booted || !e->core) return -1;
+    return e->core->xmorph_set(en, ta, tb, mode, traj, mirror, pos, rate, depth);
+}
+
+int rfme_xmorph_status(rfme_t *e, int *out10)
+{
+    if (!e || !e->booted || !e->core || !out10) return 0;
+    return e->core->xmorph_status(out10);
+}
+
+int rfme_sartic_set(rfme_t *e, int track, int tech, int pick_pos, int depth, int flags)
+{
+    if (!e || !e->booted || !e->core) return -1;
+    return e->core->sartic_set(track, tech, pick_pos, depth, flags);
+}
+
+int rfme_sartic_trigger(rfme_t *e, int track, int tech)
+{
+    if (!e || !e->booted || !e->core) return -1;
+    return e->core->sartic_trigger(track, tech);
+}
+
 uint32_t rfme_rt_telem(rfme_t *e, float *out48)
 {
     if (!e || !out48)

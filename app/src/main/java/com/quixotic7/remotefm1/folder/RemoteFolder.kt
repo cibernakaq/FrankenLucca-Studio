@@ -69,6 +69,20 @@ object RemoteFolderHost {
 
     /** the picked folder read again (at launch, after a pick or a clear); the counter moves when it changed */
     @Synchronized fun refresh(ctx: Context) {
+        val wsMode = com.quixotic7.remotefm1.data.WorkspaceStorage.mode(ctx)
+        if (wsMode == com.quixotic7.remotefm1.data.WorkspaceMode.DEFAULT_APP_EXTERNAL) {
+            val root = com.quixotic7.remotefm1.data.WorkspaceStorage.ensureDefaultLayout(
+                com.quixotic7.remotefm1.data.WorkspaceStorage.defaultRoot(ctx),
+            )
+            val rfDir = java.io.File(root, "RemoteFM1")
+            if (treeUri == null && folder is FileRemoteFolder && (folder as FileRemoteFolder).root == rfDir) return
+            treeUri = null
+            folder = FileRemoteFolder(rfDir)
+            bump()
+            publish()
+            listener?.folderSet(true)
+            return
+        }
         val u = com.quixotic7.remotefm1.data.DataFolder.uri(ctx)
         if (u == treeUri && (u == null) == (folder == null)) return
         treeUri = u

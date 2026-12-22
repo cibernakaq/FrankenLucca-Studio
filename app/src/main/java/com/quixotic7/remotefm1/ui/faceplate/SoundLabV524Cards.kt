@@ -290,12 +290,13 @@ fun OfflineTtsCard(
     val accent = Palette.sheetAccent
     val cyan = Color(0xFF3EE8C8)
 
-    var engine by remember { mutableStateOf(TtsModelEngine.PIPER_ES) }
+    var engine by remember { mutableStateOf(TtsModelEngine.ANDROID_ES) }
     var text by remember { mutableStateOf("hola frankenlucca") }
     var pitchHz by remember { mutableFloatStateOf(155f) }
     var busy by remember { mutableStateOf(false) }
     var lastWavBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var status by remember { mutableStateOf("Offline EN/ES TTS -> Vocoder (voc_mod.wav) & #54 TTS-VOX (tts_slot.wav)") }
+    var lastWavKey by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Android Neural TTS (offline WAV) -> Vocoder & #54 PSOLA · Direct text -> #54 Klatt-80") }
 
     fun stageWavToFolder(relPath: String, bytes: ByteArray): Boolean {
         val folder = RemoteFolderHost.folder ?: return false
@@ -325,7 +326,7 @@ fun OfflineTtsCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         BasicText(
-            "OFFLINE TTS -> VOCODER / SAMPLE BUFFER",
+            "OFFLINE NEURAL TTS -> VOCODER & #54 LYRIC-VOX",
             style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(12f), color = cyan),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -338,8 +339,8 @@ fun OfflineTtsCard(
                         .border(1.dp, if (active) cyan else Palette.sheetBorder, RoundedCornerShape(6.dp))
                         .clickable {
                             engine = opt
-                            if (text == "hola frankenlucca" && opt == TtsModelEngine.CHOTU_EN) text = "hello frankenlucca"
-                            if (text == "hello frankenlucca" && opt == TtsModelEngine.PIPER_ES) text = "hola frankenlucca"
+                            if (text == "hola frankenlucca" && opt == TtsModelEngine.ANDROID_EN) text = "hello frankenlucca"
+                            if (text == "hello frankenlucca" && opt == TtsModelEngine.ANDROID_ES) text = "hola frankenlucca"
                         }
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
@@ -394,16 +395,17 @@ fun OfflineTtsCard(
                     .border(1.dp, cyan, RoundedCornerShape(8.dp))
                     .clickable(enabled = !busy) {
                         busy = true
-                        status = "Synthesizing offline…"
+                        status = "Synthesizing with Android Neural TTS…"
+                        val reqKey = "${engine.name}|$pitchHz|${text.trim()}"
                         scope.launch {
                             val res = withContext(Dispatchers.IO) {
-                                val modelsDir = File(ctx.filesDir, "tts_models").apply { mkdirs() }
-                                val r = OfflineTtsSynthesizer.synthesize(
+                                val r = OfflineTtsSynthesizer.synthesizeWithAndroidTts(
+                                    context = ctx,
                                     text = text,
                                     engine = engine,
                                     basePitchHz = pitchHz,
-                                    modelsDir = modelsDir,
                                 )
+                                if (!r.ok) return@withContext Triple(r, "", false)
                                 val outDir = File(ctx.filesDir, "vocoder").apply { mkdirs() }
                                 val outFile = File(outDir, "tts_${engine.lang}_latest.wav")
                                 outFile.writeBytes(r.wavBytes)
@@ -411,7 +413,14 @@ fun OfflineTtsCard(
                                 Triple(r, outFile.name, stagedVoc)
                             }
                             busy = false
-                            lastWavBytes = res.first.wavBytes
+                            val r = res.first
+                            if (!r.ok) {
+                                status = r.errorMessage ?: r.summary
+                                feed.toast.show("TTS unavailable — try Send Text (#54 HNM)", ToastCenter.Tone.BAD, 3.0)
+                                return@launch
+                            }
+                            lastWavBytes = r.wavBytes
+                            lastWavKey = reqKey
                             if (res.third) {
                                 val trk = ui?.activePart?.coerceIn(0, 7) ?: 0
                                 ui?.let {
@@ -423,9 +432,9 @@ fun OfflineTtsCard(
                                     )
                                 }
                                 feed.sysexToFirmware(WorkstationSysEx.vocoderLoadFile(trk, "/data/vocoder/voc_mod.wav", WorkstationSysEx.VOC_FMT_WAV))
-                                status = "${res.first.summary} -> voc_mod.wav (Vocoder ready)"
+                                status = "${r.summary} -> voc_mod.wav (Vocoder ready)"
                             } else {
-                                status = "${res.first.summary} -> vocoder/${res.second}"
+                                status = "${r.summary} -> vocoder/${res.second}"
                             }
                             feed.toast.show("TTS staged: voc_mod.wav", ToastCenter.Tone.OK, 2.0)
                         }
@@ -434,58 +443,109 @@ fun OfflineTtsCard(
                     .testTag("offline-tts-render-btn"),
             ) {
                 BasicText(
-                    if (busy) "Rendering…" else "Synthesize WAV",
+                    if (busy) "Rendering…" else "To Vocoder (WAV)",
                     style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = cyan),
                 )
             }
         }
+        BasicText(
+            status,
+            Modifier.fillMaxWidth(),
+            style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(10.5f), color = Palette.sheetMuted2),
+            maxLines = 2,
+        )
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            BasicText(
-                status,
-                Modifier.weight(1f),
-                style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(10.5f), color = Palette.sheetMuted2),
-                maxLines = 2,
-            )
             Box(
                 Modifier
+                    .weight(1f)
                     .clip(RoundedCornerShape(8.dp))
                     .background(accent.copy(alpha = 0.2f))
                     .border(1.dp, accent, RoundedCornerShape(8.dp))
                     .clickable(enabled = !busy) {
-                        val wav = lastWavBytes
+                        val reqKey = "${engine.name}|$pitchHz|${text.trim()}"
+                        val cached = if (lastWavKey == reqKey) lastWavBytes else null
+                        busy = true
+                        status = "Preparing Android Neural TTS for #54 PSOLA…"
                         scope.launch {
-                            val bytes = wav ?: withContext(Dispatchers.IO) {
-                                val modelsDir = File(ctx.filesDir, "tts_models").apply { mkdirs() }
-                                OfflineTtsSynthesizer.synthesize(
-                                    text = text,
-                                    engine = engine,
-                                    basePitchHz = pitchHz,
-                                    modelsDir = modelsDir,
-                                ).wavBytes
+                            val pair = withContext(Dispatchers.IO) {
+                                val wavBytes: ByteArray
+                                var err: String? = null
+                                var sum = ""
+                                if (cached != null) {
+                                    wavBytes = cached
+                                } else {
+                                    val r = OfflineTtsSynthesizer.synthesizeWithAndroidTts(
+                                        context = ctx,
+                                        text = text,
+                                        engine = engine,
+                                        basePitchHz = pitchHz,
+                                    )
+                                    if (!r.ok) {
+                                        return@withContext Triple(null as ByteArray?, false, r.errorMessage ?: r.summary)
+                                    }
+                                    wavBytes = r.wavBytes
+                                    sum = r.summary
+                                }
+                                val staged = stageWavToFolder("data/felucca_unleashed/vocoder/tts_slot.wav", wavBytes)
+                                Triple(wavBytes, staged, err ?: sum)
                             }
-                            val staged = withContext(Dispatchers.IO) {
-                                stageWavToFolder("data/felucca_unleashed/vocoder/tts_slot.wav", bytes)
+                            busy = false
+                            val bytes = pair.first
+                            if (bytes == null) {
+                                status = pair.third
+                                feed.toast.show("TTS unavailable — try Send Text (#54 HNM)", ToastCenter.Tone.BAD, 3.0)
+                                return@launch
                             }
+                            val trk = ui?.activePart?.coerceIn(0, 7) ?: 0
                             feed.sysexToFirmware(WorkstationSysEx.engineSet(54))
-                            if (staged) {
-                                feed.sysexToFirmware(WorkstationSysEx.encodeV526TtsVoxLoadWav(ui?.activePart ?: 0))
+                            if (pair.second) {
+                                feed.sysexToFirmware(WorkstationSysEx.encodeV526TtsVoxLoadWav(trk))
                             }
                             ui?.selectedEngineId = 54
                             lastWavBytes = bytes
-                            status = if (staged) "Loaded tts_slot.wav into #54 TTS-VOX (PSOLA WAV)" else "Switched to #54 TTS-VOX (formant C11 mode)"
-                            feed.toast.show(status, ToastCenter.Tone.OK, 2.0)
+                            lastWavKey = reqKey
+                            status = if (pair.second) "Loaded tts_slot.wav into #54 LYRIC-VOX (PSOLA WAV mode)" else "Switched to #54 LYRIC-VOX (HNM-6F mode)"
+                            feed.toast.show(status, ToastCenter.Tone.OK, 2.2)
                         }
                     }
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
                     .testTag("offline-tts-send-engine54-btn"),
+                contentAlignment = Alignment.Center,
             ) {
                 BasicText(
-                    "Send to TTS-VOX (#54)",
+                    "Sing WAV (#54 PSOLA)",
                     style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = accent),
+                )
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(cyan.copy(alpha = 0.14f))
+                    .border(1.dp, cyan.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                    .clickable(enabled = !busy) {
+                        val trk = ui?.activePart?.coerceIn(0, 7) ?: 0
+                        val lang = if (engine == TtsModelEngine.ANDROID_ES) 0 else 1
+                        val clean = text.trim().ifEmpty {
+                            if (lang == 0) "HOLA FRANKENLUCCA" else "HELLO FRANKENLUCCA"
+                        }
+                        feed.sysexToFirmware(WorkstationSysEx.engineSet(54))
+                        feed.sysexToFirmware(WorkstationSysEx.encodeV526TtsVoxSetText(trk, lang, advMode = 3, speed = 60, text = clean))
+                        ui?.selectedEngineId = 54
+                        status = "Sent \"${clean.take(28)}\" to #54 LYRIC-VOX (HNM-6F AUTO · ${if (lang == 0) "ES" else "EN"})"
+                        feed.toast.show("#54 LYRIC-VOX text updated", ToastCenter.Tone.OK, 2.0)
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("offline-tts-send-klatt-btn"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    "Send Text (#54 HNM)",
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = cyan),
                 )
             }
         }

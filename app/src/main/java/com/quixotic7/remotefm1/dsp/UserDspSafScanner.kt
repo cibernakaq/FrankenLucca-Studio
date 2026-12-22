@@ -9,6 +9,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import com.quixotic7.remotefm1.data.DataFolder
+import com.quixotic7.remotefm1.data.WorkspaceMode
+import com.quixotic7.remotefm1.data.WorkspaceStorage
 import org.json.JSONObject
 import java.io.File
 
@@ -173,9 +175,17 @@ object UserDspSafScanner {
         filesDir: File,
         sharedDir: File = File(UserDspNative.SHARED_DSP_DIR_PATH),
     ): ScanResult {
+        val wsDspDir = if (WorkspaceStorage.mode(ctx) == WorkspaceMode.DEFAULT_APP_EXTERNAL) {
+            File(WorkspaceStorage.defaultRoot(ctx), "RemoteFM1/data/dsp")
+        } else null
+        val wsEntries = if (wsDspDir != null && wsDspDir.isDirectory) {
+            UserDspNative.listUserWasmFiles(wsDspDir.parentFile ?: wsDspDir).filter { it.parentFile?.name == "dsp" }.mapNotNull { f ->
+                buildFileEntry(f, WasmSource.LOCAL, relativeFolder = "RemoteFM1/data/dsp")
+            }
+        } else emptyList()
         val localEntries = UserDspNative.listUserWasmFiles(filesDir).mapNotNull { f ->
             buildFileEntry(f, WasmSource.LOCAL, relativeFolder = "dsp")
-        }
+        } + wsEntries
         val sharedEntries = UserDspNative.listSharedDspWasmFiles(sharedDir).mapNotNull { f ->
             buildFileEntry(f, WasmSource.SHARED_FS, relativeFolder = "Documents/felucca_unleashed/dsp")
         }

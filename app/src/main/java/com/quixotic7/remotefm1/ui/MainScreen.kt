@@ -142,6 +142,32 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
         }
         UpdateNoticeHost(a)                         // (F, iOS a67b1cf) the launch notice
         InstallProgressCover(a.appFm1.installer)
+        // v5.32 First-Run Workspace Folder Onboarding (auto-skipped for upgraded users & instrumentation tests)
+        run {
+            val wsCtx = androidx.compose.ui.platform.LocalContext.current
+            var showWs by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(
+                    com.quixotic7.remotefm1.data.WorkspaceStorage.needsOnboarding(wsCtx),
+                )
+            }
+            if (showWs) {
+                WorkspaceSetupDialog(
+                    onPickSafFolder = {
+                        showWs = false
+                        a.pickFolder?.invoke()
+                    },
+                    onUseDefaultWorkspace = {
+                        com.quixotic7.remotefm1.data.WorkspaceStorage.selectDefaultWorkspace(wsCtx)
+                        com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(wsCtx)
+                        showWs = false
+                        a.feed.toast.show(
+                            "Default Workspace enabled",
+                            com.quixotic7.remotefm1.ui.faceplate.ToastCenter.Tone.OK,
+                        )
+                    },
+                )
+            }
+        }
         AnimatedVisibility(ui.editorOpen, enter = slideInVertically(tween(300)) { it }, exit = slideOutVertically(tween(300)) { it }) {
             ThemeEditor(a.themes, a.feed) { ui.editorOpen = false }
         }

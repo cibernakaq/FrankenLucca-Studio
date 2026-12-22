@@ -2755,6 +2755,11 @@ fun WorkstationEnginePickerOverlay(
     onDismiss: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    var searchQuery by remember { mutableStateOf("") }
+    val normQuery = searchQuery.trim().lowercase()
+    val isLight = Palette.sheetBackground.red * 0.299f + Palette.sheetBackground.green * 0.587f + Palette.sheetBackground.blue * 0.114f > 0.55f
+    val tileBg = if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.08f)
+    val tileBrd = if (isLight) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.12f)
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -2794,7 +2799,7 @@ fun WorkstationEnginePickerOverlay(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.12f))
+                        .background(tileBg)
                         .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .testTag("engine-picker-close"),
@@ -2809,6 +2814,30 @@ fun WorkstationEnginePickerOverlay(
                     )
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            // Instant search bar (v5.33)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(tileBg)
+                    .border(1.dp, tileBrd, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+            ) {
+                if (searchQuery.isEmpty()) {
+                    BasicText(
+                        "Search engines by name or family...",
+                        style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(12.5f), color = Palette.sheetMuted),
+                    )
+                }
+                androidx.compose.foundation.text.BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(12.5f), color = Palette.sheetText),
+                    modifier = Modifier.fillMaxWidth().testTag("engine-picker-search"),
+                )
+            }
             Spacer(Modifier.height(10.dp))
             Column(
                 Modifier
@@ -2820,9 +2849,14 @@ fun WorkstationEnginePickerOverlay(
                 for (family in FRANKENLUCCA_ENGINE_FAMILIES + listOfNotNull(
                     if (ui.dynamicEngines.isNotEmpty()) FrankenLuccaFamily("Firmware Extra", ui.dynamicEngines.toList()) else null,
                 )) {
+                    val filtered = if (normQuery.isEmpty()) family.engines
+                    else family.engines.filter {
+                        it.name.lowercase().contains(normQuery) || family.title.lowercase().contains(normQuery)
+                    }
+                    if (filtered.isEmpty()) continue
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         BasicText(
-                            "${family.title.uppercase()} (${family.engines.size})",
+                            "${family.title.uppercase()} (${filtered.size})",
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
@@ -2831,7 +2865,7 @@ fun WorkstationEnginePickerOverlay(
                                 color = Palette.sheetAccent,
                             ),
                         )
-                        for (row in family.engines.chunked(cols)) {
+                        for (row in filtered.chunked(cols)) {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2841,12 +2875,12 @@ fun WorkstationEnginePickerOverlay(
                                     Box(
                                         Modifier
                                             .weight(1f)
-                                            .height(44.dp)
+                                            .height(50.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) Palette.sheetAccent else Color.White.copy(alpha = 0.08f))
+                                            .background(if (selected) Palette.sheetAccent else tileBg)
                                             .border(
                                                 1.dp,
-                                                if (selected) Palette.sheetAccent else Color.White.copy(alpha = 0.12f),
+                                                if (selected) Palette.sheetAccent else tileBrd,
                                                 RoundedCornerShape(8.dp),
                                             )
                                             .clickable(remember { MutableInteractionSource() }, null) {
@@ -2856,23 +2890,36 @@ fun WorkstationEnginePickerOverlay(
                                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                                 onDismiss()
                                             }
-                                            .padding(horizontal = 4.dp)
+                                            .padding(horizontal = 4.dp, vertical = 3.dp)
                                             .testTag("engine-item-${eng.id}"),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        BasicText(
-                                            eng.name,
-                                            style = TextStyle(
-                                                fontFamily = RfmFonts.hardware,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = dsp(13.5f),
-                                                color = if (selected) Palette.sheetBackground else Palette.sheetText,
-                                                textAlign = TextAlign.Center,
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            autoSize = TextAutoSize.StepBased(minFontSize = dsp(10f), maxFontSize = dsp(14f)),
-                                        )
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            BasicText(
+                                                eng.name,
+                                                style = TextStyle(
+                                                    fontFamily = RfmFonts.hardware,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = dsp(13f),
+                                                    color = if (selected) Palette.sheetBackground else Palette.sheetText,
+                                                    textAlign = TextAlign.Center,
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                autoSize = TextAutoSize.StepBased(minFontSize = dsp(9.5f), maxFontSize = dsp(13.5f)),
+                                            )
+                                            BasicText(
+                                                family.title,
+                                                style = TextStyle(
+                                                    fontFamily = RfmFonts.ui,
+                                                    fontSize = dsp(9.5f),
+                                                    color = (if (selected) Palette.sheetBackground else Palette.sheetMuted).copy(alpha = 0.85f),
+                                                    textAlign = TextAlign.Center,
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                                 repeat(cols - row.size) {

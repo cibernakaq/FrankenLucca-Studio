@@ -1,158 +1,290 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 FrankenLucca Studio contributors
-// Offline Lightweight TTS Synthesizer Bridge (v5.24):
-//   - Supports Chotu-TTS (EN, INT8 ONNX ~1.3 MB, Apache 2.0) model slot
-//   - Supports Piper / MeloTTS (ES, lightweight ONNX) model slot
-//   - Includes built-in clean offline formant-concatenative phoneme synthesizer for BOTH EN and ES
-//     so text-to-buffer works IMMEDIATELY offline for VOCODER / SAMPLE / SLICE with ZERO RT-thread ONNX.
+// Offline Android System Neural TTS Bridge (v5.30):
+//   - Thin Host compliant: ZERO DSP / formant synthesis in Kotlin.
+//   - Uses android.speech.tts.TextToSpeech.synthesizeToFile() on Dispatchers.IO for real
+//     human offline Spanish/English speech (0 MB extra APK size, zero ONNX dependencies).
+//   - Pure JVM WAV normalizer/trimmer prepares clean mono PCM16 for Vocoder (voc_mod.wav)
+//     and #54 TTS-VOX PSOLA (tts_slot.wav).
 package com.quixotic7.remotefm1.ai
 
+import android.content.Context
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.exp
-import kotlin.math.sin
-import kotlin.random.Random
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
-enum class TtsModelEngine(val label: String, val lang: String, val modelHint: String) {
-    CHOTU_EN("Chotu-TTS (EN)", "en", "chotu_tts_int8.onnx"),
-    PIPER_ES("Piper / MeloTTS (ES)", "es", "es_MX_piper.onnx"),
+enum class TtsModelEngine(val label: String, val lang: String, val localeTag: String) {
+    ANDROID_ES("Android Neural TTS (ES)", "es", "es-ES"),
+    ANDROID_EN("Android Neural TTS (EN)", "en", "en-US"),
 }
 
+data class NormalizedWav(
+    val sampleRate: Int,
+    val pcm16Mono: ShortArray,
+    val wavBytes: ByteArray,
+    val durationSec: Float,
+)
+
 data class TtsRenderResult(
+    val ok: Boolean,
     val engine: TtsModelEngine,
-    val usedOnnxModel: Boolean,
     val sampleRate: Int,
     val pcm16Mono: ShortArray,
     val wavBytes: ByteArray,
     val durationSec: Float,
     val summary: String,
+    val errorMessage: String? = null,
 )
 
 object OfflineTtsSynthesizer {
     const val DEFAULT_SR = 44100
-
-    private data class FormantSpec(
-        val f1: Float, val f2: Float, val f3: Float,
-        val bw1: Float, val bw2: Float, val bw3: Float,
-        val voiced: Boolean, val durMs: Float, val gain: Float,
-    )
-
-    private fun vowelSpec(c: Char, spanish: Boolean): FormantSpec = when (c.lowercaseChar()) {
-        'a' -> FormantSpec(730f, 1180f, 2500f, 80f, 110f, 160f, true, if (spanish) 135f else 125f, 0.90f)
-        'e' -> FormantSpec(510f, 1920f, 2580f, 70f, 110f, 160f, true, if (spanish) 125f else 115f, 0.86f)
-        'i', 'y' -> FormantSpec(280f, 2290f, 3020f, 60f, 120f, 180f, true, 120f, 0.82f)
-        'o' -> FormantSpec(500f, 860f, 2400f, 70f, 100f, 150f, true, 130f, 0.88f)
-        'u' -> FormantSpec(310f, 760f, 2280f, 60f, 95f, 150f, true, 125f, 0.84f)
-        's', 'z', 'c' -> FormantSpec(3200f, 5200f, 6800f, 600f, 700f, 800f, false, 78f, 0.42f)
-        'f', 'j', 'h', 'x' -> FormantSpec(1600f, 3100f, 4400f, 500f, 600f, 700f, false, 72f, 0.36f)
-        'm', 'n', 'ñ' -> FormantSpec(290f, 1100f, 2250f, 90f, 140f, 200f, true, 78f, 0.56f)
-        'l', 'r' -> FormantSpec(380f, 1280f, 2480f, 85f, 120f, 170f, true, 68f, 0.65f)
-        'p', 't', 'k', 'q' -> FormantSpec(1800f, 2800f, 4200f, 700f, 700f, 800f, false, 42f, 0.44f)
-        'b', 'd', 'g', 'v', 'w' -> FormantSpec(260f, 1040f, 2280f, 110f, 180f, 220f, true, 56f, 0.52f)
-        else -> FormantSpec(500f, 1500f, 2500f, 120f, 160f, 220f, false, 58f, 0.0f)
-    }
+    private const val SILENCE_THRESH = 0.008f
+    private const val PAD_MS = 25
+    private const val TARGET_PEAK = 0.84f /* ~ -1.5 dBFS */
 
     /**
-     * Synthesizes [text] offline (MUST be called on Dispatchers.IO, never on audio RT thread).
-     * Uses an imported ONNX model marker file when present in [modelsDir], otherwise falls back
-     * seamlessly to the clean built-in EN/ES formant-concatenative synthesizer.
+     * Synthesizes [text] offline via Android System Neural TTS (`TextToSpeech.synthesizeToFile`).
+     * MUST be called off the main / audio RT thread (e.g. `Dispatchers.IO`).
      */
-    fun synthesize(
+    suspend fun synthesizeWithAndroidTts(
+        context: Context,
         text: String,
         engine: TtsModelEngine,
         basePitchHz: Float = 155f,
         rateScale: Float = 1.0f,
-        modelsDir: File? = null,
     ): TtsRenderResult {
         val clean = text.trim().ifEmpty {
-            if (engine == TtsModelEngine.PIPER_ES) "hola frankenlucca" else "hello frankenlucca"
+            if (engine == TtsModelEngine.ANDROID_ES) "hola frankenlucca" else "hello frankenlucca"
         }
-        val onnxFile = modelsDir?.let { File(it, engine.modelHint) }
-        val hasOnnx = onnxFile != null && onnxFile.isFile && onnxFile.length() > 1024L
-        val spanish = engine == TtsModelEngine.PIPER_ES
-        val sr = DEFAULT_SR
-        val clampedPitch = basePitchHz.coerceIn(75f, 360f)
-        val spd = rateScale.coerceIn(0.6f, 1.8f)
-        val rng = Random(clean.hashCode())
+        val appCtx = context.applicationContext
+        val initDeferred = CompletableDeferred<Int>()
+        var tts: TextToSpeech? = null
+        val tmpFile = File.createTempFile("fl_tts_", ".wav", appCtx.cacheDir)
 
-        val specs = clean.map { ch ->
-            val base = vowelSpec(ch, spanish)
-            base.copy(durMs = base.durMs / spd)
-        }
-        val totalSamples = specs.sumOf { ((it.durMs * 0.001f) * sr).toInt().coerceAtLeast(1) }
-            .coerceAtMost(sr * 12) // cap 12 seconds for Vocoder/Sample buffers
-        val out = ShortArray(totalSamples)
-
-        // 3 cascaded 2-pole resonant formant filters
-        var y1a = 0f; var y2a = 0f
-        var y1b = 0f; var y2b = 0f
-        var y1c = 0f; var y2c = 0f
-        var ph = 0f
-        var curF1 = 500f; var curF2 = 1400f; var curF3 = 2500f
-        var pos = 0
-
-        for ((idx, sp) in specs.withIndex()) {
-            val segLen = ((sp.durMs * 0.001f) * sr).toInt().coerceAtLeast(1)
-            val pitchContour = clampedPitch * (1.0f - 0.14f * (idx.toFloat() / specs.size.coerceAtLeast(1)))
-            val dt = pitchContour / sr.toFloat()
-            val fadeIn = (segLen * 0.18f).toInt().coerceAtLeast(1)
-            val fadeOut = (segLen * 0.22f).toInt().coerceAtLeast(1)
-
-            for (i in 0 until segLen) {
-                if (pos >= totalSamples) break
-                // Smooth co-articulation glide
-                curF1 += 0.008f * (sp.f1 - curF1)
-                curF2 += 0.008f * (sp.f2 - curF2)
-                curF3 += 0.008f * (sp.f3 - curF3)
-
-                ph += dt
-                if (ph >= 1f) ph -= 1f
-                // Warm Rosenberg-like glottal pulse + aspiration noise
-                val glot = if (sp.voiced) {
-                    val oq = 0.62f
-                    val p = if (ph < oq) sin(PI * ph / oq).toFloat() else -0.18f * exp(-8f * (ph - oq))
-                    p + (rng.nextFloat() * 2f - 1f) * 0.06f
-                } else {
-                    (rng.nextFloat() * 2f - 1f) * 0.72f
-                }
-
-                val r1 = exp(-PI * sp.bw1 / sr).toFloat()
-                val c1 = 2f * r1 * kotlin.math.cos(2.0 * PI * curF1 / sr).toFloat()
-                val out1 = c1 * y1a - r1 * r1 * y2a + glot * 0.06f
-                y2a = y1a; y1a = out1
-
-                val r2 = exp(-PI * sp.bw2 / sr).toFloat()
-                val c2 = 2f * r2 * kotlin.math.cos(2.0 * PI * curF2 / sr).toFloat()
-                val out2 = c2 * y1b - r2 * r2 * y2b + glot * 0.045f
-                y2b = y1b; y1b = out2
-
-                val r3 = exp(-PI * sp.bw3 / sr).toFloat()
-                val c3 = 2f * r3 * kotlin.math.cos(2.0 * PI * curF3 / sr).toFloat()
-                val out3 = c3 * y1c - r3 * r3 * y2c + glot * 0.028f
-                y2c = y1c; y1c = out3
-
-                val envIn = if (i < fadeIn) i.toFloat() / fadeIn else 1f
-                val envOut = if (i > segLen - fadeOut) (segLen - i).toFloat() / fadeOut else 1f
-                val sample = ((out1 * 0.58f + out2 * 0.34f + out3 * 0.22f) * sp.gain * envIn * envOut)
-                    .coerceIn(-0.92f, 0.92f)
-                out[pos++] = (sample * 32767f).toInt().toShort()
+        return try {
+            tts = TextToSpeech(appCtx) { status ->
+                if (!initDeferred.isCompleted) initDeferred.complete(status)
             }
+            val initStatus = withTimeoutOrNull(8_000L) { initDeferred.await() }
+            if (initStatus != TextToSpeech.SUCCESS) {
+                return failResult(engine, "Android TTS unavailable (status=$initStatus). Install Speech Services or use Send Text (#54 Klatt).")
+            }
+
+            val candidates = if (engine == TtsModelEngine.ANDROID_ES) {
+                listOf(Locale.forLanguageTag("es-ES"), Locale.forLanguageTag("es-MX"), Locale.forLanguageTag("es"))
+            } else {
+                listOf(Locale.US, Locale.UK, Locale.ENGLISH)
+            }
+
+            var langReady = false
+            for (loc in candidates) {
+                val rc = tts.setLanguage(loc)
+                if (rc != TextToSpeech.LANG_MISSING_DATA && rc != TextToSpeech.LANG_NOT_SUPPORTED) {
+                    langReady = true
+                    break
+                }
+            }
+            if (!langReady) {
+                return failResult(engine, "Offline ${engine.lang.uppercase()} voice pack not installed in Android TTS settings.")
+            }
+
+            // Prefer an offline voice matching the selected language when available.
+            val offlineVoice = runCatching {
+                tts.voices
+                    ?.filter { it.locale.language.equals(engine.lang, ignoreCase = true) && !it.isNetworkConnectionRequired }
+                    ?.sortedByDescending { it.quality }
+                    ?.firstOrNull()
+            }.getOrNull()
+            if (offlineVoice != null) {
+                runCatching { tts.voice = offlineVoice }
+            }
+
+            val pitch = (basePitchHz / 155f).coerceIn(0.6f, 1.6f)
+            val rate = rateScale.coerceIn(0.6f, 1.6f)
+            tts.setPitch(pitch)
+            tts.setSpeechRate(rate)
+
+            val doneDeferred = CompletableDeferred<Boolean>()
+            val uid = "fl_tts_${UUID.randomUUID()}"
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+                override fun onDone(utteranceId: String?) {
+                    if (utteranceId == uid && !doneDeferred.isCompleted) doneDeferred.complete(true)
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    if (utteranceId == uid && !doneDeferred.isCompleted) doneDeferred.complete(false)
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    if (utteranceId == uid && !doneDeferred.isCompleted) doneDeferred.complete(false)
+                }
+            })
+
+            val synthRc = tts.synthesizeToFile(clean, Bundle(), tmpFile, uid)
+            if (synthRc != TextToSpeech.SUCCESS) {
+                return failResult(engine, "TTS synthesizeToFile failed (rc=$synthRc).")
+            }
+
+            val completed = withTimeoutOrNull(12_000L) { doneDeferred.await() }
+            if (completed != true || !tmpFile.isFile || tmpFile.length() < 44L) {
+                return failResult(engine, "Android TTS timed out or produced empty audio. Check offline voice data.")
+            }
+
+            val norm = normalizeAndTrimWav(tmpFile.readBytes(), maxSeconds = 10)
+                ?: return failResult(engine, "Could not decode WAV output from Android TTS.")
+
+            val voiceTag = offlineVoice?.name?.take(18)?.let { " · $it" } ?: ""
+            TtsRenderResult(
+                ok = true,
+                engine = engine,
+                sampleRate = norm.sampleRate,
+                pcm16Mono = norm.pcm16Mono,
+                wavBytes = norm.wavBytes,
+                durationSec = norm.durationSec,
+                summary = "${engine.label}: \"${clean.take(24)}\" · ${"%.2f".format(norm.durationSec)}s · ${norm.sampleRate} Hz$voiceTag",
+            )
+        } catch (t: Throwable) {
+            failResult(engine, t.message ?: "Android TTS error")
+        } finally {
+            runCatching { tts?.stop() }
+            runCatching { tts?.shutdown() }
+            runCatching { if (tmpFile.exists()) tmpFile.delete() }
+        }
+    }
+
+    private fun failResult(engine: TtsModelEngine, msg: String): TtsRenderResult = TtsRenderResult(
+        ok = false,
+        engine = engine,
+        sampleRate = DEFAULT_SR,
+        pcm16Mono = ShortArray(0),
+        wavBytes = ByteArray(0),
+        durationSec = 0f,
+        summary = msg,
+        errorMessage = msg,
+    )
+
+    /**
+     * Pure JVM helper: parses RIFF/WAVE (PCM 8/16/24/32-bit or IEEE float32, mono/stereo/multi),
+     * downmixes to mono, trims leading/trailing silence (keeping 25 ms pad), normalizes peak to
+     * -1.5 dBFS (0.84), clamps to [maxSeconds], and re-encodes as clean PCM 16-bit mono WAV.
+     */
+    fun normalizeAndTrimWav(rawWav: ByteArray, maxSeconds: Int = 10): NormalizedWav? {
+        if (rawWav.size < 44) return null
+        val bb = ByteBuffer.wrap(rawWav).order(ByteOrder.LITTLE_ENDIAN)
+        if (rawWav[0].toInt().toChar() != 'R' || rawWav[1].toInt().toChar() != 'I' ||
+            rawWav[2].toInt().toChar() != 'F' || rawWav[3].toInt().toChar() != 'F' ||
+            rawWav[8].toInt().toChar() != 'W' || rawWav[9].toInt().toChar() != 'A' ||
+            rawWav[10].toInt().toChar() != 'V' || rawWav[11].toInt().toChar() != 'E'
+        ) return null
+
+        var pos = 12
+        var fmtTag = 1
+        var nCh = 1
+        var sr = DEFAULT_SR
+        var bits = 16
+        var dataOff = -1
+        var dataLen = 0
+
+        while (pos + 8 <= rawWav.size) {
+            val id = String(rawWav, pos, 4, Charsets.US_ASCII)
+            val csz = bb.getInt(pos + 4)
+            val bodyOff = pos + 8
+            val safeSz = if (csz < 0 || bodyOff + csz > rawWav.size) rawWav.size - bodyOff else csz
+            if (id == "fmt " && safeSz >= 16) {
+                fmtTag = bb.getShort(bodyOff).toInt() and 0xFFFF
+                nCh = bb.getShort(bodyOff + 2).toInt() and 0xFFFF
+                sr = bb.getInt(bodyOff + 4)
+                bits = bb.getShort(bodyOff + 14).toInt() and 0xFFFF
+            } else if (id == "data" && safeSz > 0) {
+                dataOff = bodyOff
+                dataLen = safeSz
+            }
+            if (csz < 0) break
+            pos = bodyOff + safeSz + (safeSz and 1)
         }
 
-        val wav = encodeWav16Mono(out, sr)
-        val dur = pos.toFloat() / sr.toFloat()
-        val modeTag = if (hasOnnx) "ONNX ready (formant preview active)" else "Built-in offline ${engine.lang.uppercase()} formant synth"
-        return TtsRenderResult(
-            engine = engine,
-            usedOnnxModel = hasOnnx,
+        if (dataOff < 0 || dataLen <= 0 || nCh <= 0 || sr !in 4000..192000) return null
+        if (fmtTag != 1 && fmtTag != 3) return null
+        val bps = when (bits) {
+            8 -> 1
+            16 -> 2
+            24 -> 3
+            32 -> 4
+            else -> return null
+        }
+        val frameBytes = bps * nCh
+        val nFrames = dataLen / frameBytes
+        if (nFrames <= 0) return null
+
+        val mono = FloatArray(nFrames)
+        val invCh = 1f / nCh.toFloat()
+        for (i in 0 until nFrames) {
+            var sum = 0f
+            val base = dataOff + i * frameBytes
+            for (c in 0 until nCh) {
+                val p = base + c * bps
+                val v = when {
+                    fmtTag == 3 && bps == 4 -> bb.getFloat(p)
+                    bps == 2 -> bb.getShort(p).toFloat() / 32768f
+                    bps == 1 -> ((rawWav[p].toInt() and 0xFF) - 128).toFloat() / 128f
+                    bps == 3 -> {
+                        val w = ((rawWav[p].toInt() and 0xFF) shl 8) or
+                            ((rawWav[p + 1].toInt() and 0xFF) shl 16) or
+                            ((rawWav[p + 2].toInt() and 0xFF) shl 24)
+                        w.toFloat() / 2147483648f
+                    }
+                    else -> bb.getInt(p).toFloat() / 2147483648f
+                }
+                sum += if (v.isFinite()) v else 0f
+            }
+            mono[i] = sum * invCh
+        }
+
+        var first = 0
+        while (first < nFrames && abs(mono[first]) < SILENCE_THRESH) first++
+        var last = nFrames - 1
+        while (last > first && abs(mono[last]) < SILENCE_THRESH) last--
+
+        val padSmp = (sr * PAD_MS) / 1000
+        val trimStart: Int
+        val trimEnd: Int
+        if (first >= last) {
+            trimStart = 0
+            trimEnd = min(nFrames, sr / 4)
+        } else {
+            trimStart = max(0, first - padSmp)
+            trimEnd = min(nFrames, last + 1 + padSmp)
+        }
+
+        val maxFrames = sr * maxSeconds.coerceAtLeast(1)
+        val outLen = min(trimEnd - trimStart, maxFrames).coerceAtLeast(1)
+        var peak = 0f
+        for (i in 0 until outLen) {
+            val a = abs(mono[trimStart + i])
+            if (a > peak) peak = a
+        }
+        val gain = if (peak > 1e-4f) (TARGET_PEAK / peak).coerceAtMost(8f) else 1f
+        val pcm16 = ShortArray(outLen)
+        for (i in 0 until outLen) {
+            val s = (mono[trimStart + i] * gain).coerceIn(-1f, 1f)
+            pcm16[i] = (s * 32767f).toInt().toShort()
+        }
+        return NormalizedWav(
             sampleRate = sr,
-            pcm16Mono = out,
-            wavBytes = wav,
-            durationSec = dur,
-            summary = "${engine.label}: \"${clean.take(24)}\" · ${"%.2f".format(dur)}s · $modeTag",
+            pcm16Mono = pcm16,
+            wavBytes = encodeWav16Mono(pcm16, sr),
+            durationSec = outLen.toFloat() / sr.toFloat(),
         )
     }
 

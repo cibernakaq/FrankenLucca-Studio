@@ -27,7 +27,7 @@ class Pads4x4RgbModesTest {
 
     @Test
     fun allSixSubModesCycleAndParseCleanly() {
-        assertEquals(6, Pads4x4SubMode.entries.size)
+        assertEquals(9, Pads4x4SubMode.entries.size)
         assertEquals(Pads4x4SubMode.SAMPLES, Pads4x4SubMode.of("sample"))
         assertEquals(Pads4x4SubMode.FX_PADS, Pads4x4SubMode.of("FX"))
 
@@ -100,9 +100,13 @@ class Pads4x4RgbModesTest {
         assertTrue(Pads4x4Spec.chokeNotesForDrum(38).isEmpty())
 
         assertEquals(DrumRepeatRate.R_8, DrumRepeatRate.OFF.next())
-        assertEquals(DrumRepeatRate.R_16, DrumRepeatRate.R_8.next())
-        assertEquals(DrumRepeatRate.R_32, DrumRepeatRate.R_16.next())
-        assertEquals(DrumRepeatRate.OFF, DrumRepeatRate.R_32.next())
+        assertEquals(DrumRepeatRate.R_8T, DrumRepeatRate.R_8.next())
+        assertEquals(DrumRepeatRate.R_16, DrumRepeatRate.R_8T.next())
+        assertEquals(DrumRepeatRate.R_16T, DrumRepeatRate.R_16.next())
+        assertEquals(DrumRepeatRate.R_32, DrumRepeatRate.R_16T.next())
+        assertEquals(DrumRepeatRate.R_32T, DrumRepeatRate.R_32.next())
+        assertEquals(DrumRepeatRate.R_64, DrumRepeatRate.R_32T.next())
+        assertEquals(DrumRepeatRate.OFF, DrumRepeatRate.R_64.next())
 
         assertEquals(0L, DrumRepeatRate.OFF.pulsePeriodMs(120))
         assertEquals(250L, DrumRepeatRate.R_8.pulsePeriodMs(120))

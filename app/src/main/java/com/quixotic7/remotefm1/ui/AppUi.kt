@@ -209,7 +209,7 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
                     }
                     HostKeybedMode.STEP_STRIP_16 -> LaunchkeyProfile.LaunchkeySurfaceMode.SKIFF
                     HostKeybedMode.XYZ_3D -> LaunchkeyProfile.LaunchkeySurfaceMode.WP
-                    HostKeybedMode.COMPACT_TEST, HostKeybedMode.DUAL_ROW_8OCT -> LaunchkeyProfile.LaunchkeySurfaceMode.KEYS
+                    HostKeybedMode.COMPACT_TEST, HostKeybedMode.DUAL_ROW_8OCT, HostKeybedMode.ISOMORPHIC -> LaunchkeyProfile.LaunchkeySurfaceMode.KEYS
                 }
                 val pageName = when {
                     u.model.midi.encoderBridge.bank == LaunchkeyEncoderBank.BROWSE -> "BROWSE"

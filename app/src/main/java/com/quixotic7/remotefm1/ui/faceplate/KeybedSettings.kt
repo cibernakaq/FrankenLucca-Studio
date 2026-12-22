@@ -19,6 +19,7 @@ enum class HostKeybedMode(val raw: String, val label: String) {
     DUAL_ROW_8OCT("dual8", "2-Row 8-Oct"),
     PERF_PADS_4X4("pads4x4", "4×4 RGB Pads"),
     STEP_STRIP_16("skiff16", "16-Step Skiff"),
+    ISOMORPHIC("iso", "Isomorphic"),
     XYZ_3D("xyz3d", "XYZ 3D Pad");
 
     val isKeyboard: Boolean
@@ -46,7 +47,7 @@ object KeybedZoomPrefs {
     const val MIN = 8
     const val MAX = 28
     const val STEP = 2
-    const val DEFAULT_TABLET = 15
+    const val DEFAULT_TABLET = 14
     const val DEFAULT_PHONE = 10
 
     fun defaultFor(tablet: Boolean): Int = if (tablet) DEFAULT_TABLET else DEFAULT_PHONE
@@ -70,6 +71,28 @@ object KeybedZoomPrefs {
 
     fun write(prefs: SharedPreferences?, value: Int) {
         prefs?.edit()?.putInt(KEY, value.coerceIn(MIN, MAX))?.apply()
+    }
+}
+
+/** Independent per-row octave offsets (-4..+4) for DUAL_ROW_8OCT (0/0 = contiguous zero-overlap rows). */
+object KeybedRowOctavePrefs {
+    const val TOP_KEY = "rfm1.keybedTopOct"
+    const val BOT_KEY = "rfm1.keybedBotOct"
+    const val MIN = -4
+    const val MAX = 4
+
+    fun readTop(prefs: SharedPreferences?): Int =
+        (prefs?.getInt(TOP_KEY, 0) ?: 0).coerceIn(MIN, MAX)
+
+    fun readBottom(prefs: SharedPreferences?): Int =
+        (prefs?.getInt(BOT_KEY, 0) ?: 0).coerceIn(MIN, MAX)
+
+    fun writeTop(prefs: SharedPreferences?, value: Int) {
+        prefs?.edit()?.putInt(TOP_KEY, value.coerceIn(MIN, MAX))?.apply()
+    }
+
+    fun writeBottom(prefs: SharedPreferences?, value: Int) {
+        prefs?.edit()?.putInt(BOT_KEY, value.coerceIn(MIN, MAX))?.apply()
     }
 }
 
@@ -293,6 +316,10 @@ object KeybedSettingsStore {
         private set
     var alwaysShowRibbon by mutableStateOf(false)
         private set
+    var topRowOctOffset by mutableIntStateOf(0)
+        private set
+    var bottomRowOctOffset by mutableIntStateOf(0)
+        private set
     private var loaded = false
 
     fun ensureLoaded(prefs: SharedPreferences?, isTablet: Boolean = true) {
@@ -312,6 +339,8 @@ object KeybedSettingsStore {
         mode = HostKeybedMode.load(prefs)
         visibleNaturalsPerRow = KeybedZoomPrefs.read(prefs, tablet = isTablet)
         alwaysShowRibbon = prefs.getBoolean(ALWAYS_SHOW_RIBBON_PREF_KEY, false)
+        topRowOctOffset = KeybedRowOctavePrefs.readTop(prefs)
+        bottomRowOctOffset = KeybedRowOctavePrefs.readBottom(prefs)
         KeybedThemeStore.reload(prefs)
         loaded = true
     }
@@ -335,10 +364,26 @@ object KeybedSettingsStore {
         prefs?.edit()?.putBoolean(ALWAYS_SHOW_RIBBON_PREF_KEY, alwaysShow)?.apply()
     }
 
+    fun setTopRowOctOffset(prefs: SharedPreferences?, offset: Int) {
+        val clamped = offset.coerceIn(KeybedRowOctavePrefs.MIN, KeybedRowOctavePrefs.MAX)
+        topRowOctOffset = clamped
+        loaded = true
+        KeybedRowOctavePrefs.writeTop(prefs, clamped)
+    }
+
+    fun setBottomRowOctOffset(prefs: SharedPreferences?, offset: Int) {
+        val clamped = offset.coerceIn(KeybedRowOctavePrefs.MIN, KeybedRowOctavePrefs.MAX)
+        bottomRowOctOffset = clamped
+        loaded = true
+        KeybedRowOctavePrefs.writeBottom(prefs, clamped)
+    }
+
     internal fun resetForTest(isTablet: Boolean = true) {
         mode = HostKeybedMode.DEFAULT
         visibleNaturalsPerRow = KeybedZoomPrefs.defaultFor(isTablet)
         alwaysShowRibbon = false
+        topRowOctOffset = 0
+        bottomRowOctOffset = 0
         KeybedThemeStore.resetForTest()
         loaded = false
     }

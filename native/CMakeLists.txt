@@ -163,11 +163,14 @@ if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
 
     add_library(fm1core_frankenlucca SHARED
         "${FL_ROOT}/daw/src/fl_android_native.c"
+        "${FL_ROOT}/firmware/src/unleashed/userdsp_wasm.cpp"
         "${FM1_CFW_ROOT}/refs/FM1VST/core-glue/common/nor.c"
     )
     set_target_properties(fm1core_frankenlucca PROPERTIES
         C_STANDARD 11
         C_STANDARD_REQUIRED ON
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED ON
     )
     target_include_directories(fm1core_frankenlucca PRIVATE
         "${FM1VST}/core-api"
@@ -182,10 +185,12 @@ if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
         "${FL_ROOT}/firmware/bsp/boards/fm1"
         "${FL_ROOT}/third_party"
         "${FL_ROOT}/third_party/audio_decoders"
+        "${CMAKE_CURRENT_SOURCE_DIR}/wasm3/source"
     )
+    target_compile_definitions(fm1core_frankenlucca PRIVATE FL_USERDSP_WASM=1)
     target_compile_options(fm1core_frankenlucca PRIVATE
         -O3 -DNDEBUG -DFELUCCA_CPU2=1 -DFM1CORE_NATIVE_FS1=1 -Wall -Wno-unused-parameter
     )
     target_link_options(fm1core_frankenlucca PRIVATE -Wl,-z,max-page-size=16384)
-    target_link_libraries(fm1core_frankenlucca PRIVATE fl_mi_dsp m log)
+    target_link_libraries(fm1core_frankenlucca PRIVATE fl_mi_dsp wasm3 m log)
 endif()

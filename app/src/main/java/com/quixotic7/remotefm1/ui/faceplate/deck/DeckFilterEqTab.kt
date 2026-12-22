@@ -17,6 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -178,11 +182,21 @@ internal fun rememberDeckFilterEqTabSpec(
         contextTitle = "LIVE DUAL-FILTER & TONE SHAPER ENCODER STRIP (2 · FLT / EQ)",
         contextKnobs = contextKnobs,
         lowerStripContent = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1.35f)) {
-                    DrawFilterCard(ui = ui, feed = feed)
+            var fltSubTab by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+            androidx.compose.foundation.layout.Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(Modifier.fillMaxWidth().height(32.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("BODE SCOPE", "DRAW 16-EQ", "EQ4 + SPECTRUM").forEachIndexed { idx, lbl ->
+                        DeckMiniBtn(lbl, "flt-subtab-$idx", active = fltSubTab == idx, accent = accent) { fltSubTab = idx }
+                    }
                 }
-                Eq4SpectrumDeckCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.weight(1f))
+                when (fltSubTab) {
+                    1 -> DrawFilterCard(ui = ui, feed = feed)
+                    2 -> Eq4SpectrumDeckCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.fillMaxWidth())
+                    else -> DeckFilterBodeVisualizer(ui = ui, feed = feed, accent = accent, isActiveTab = isActiveTab)
+                }
             }
         },
     )

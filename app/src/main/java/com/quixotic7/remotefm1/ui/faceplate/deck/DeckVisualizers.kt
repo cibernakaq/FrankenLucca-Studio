@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -511,11 +512,11 @@ internal fun DeckModMatrixVisualizer(
         ) {
             BasicText(
                 if (activeSmat.isNotEmpty()) "SMAT 40 LIVE CHORD ROUTING (${activeSmat.size})" else "MOD BUS SPLINE PREVIEW",
-                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9f), color = accent),
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = accent),
             )
             BasicText(
                 "SRC → SPLINE → DST",
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(8.5f), color = Color(0xFF94A3B8)),
+                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = Color(0xFF94A3B8)),
             )
         }
         Canvas(Modifier.fillMaxWidth().height(112.dp)) {
@@ -575,7 +576,7 @@ internal fun DeckModMatrixVisualizer(
                 BasicText(
                     "$src→$dst (${amt}%)",
                     Modifier.weight(1f),
-                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(8.5f), color = Color(0xFF94A3B8)),
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = Color(0xFF94A3B8)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -757,9 +758,9 @@ internal fun DeckMutateSeqVisualizer(
             val cellW = gw / cols
             val playIdx = ui.dawPlayStep16
             for (s in 0 until cols) {
-                val activeStep = ((ui.dawSkiffStepMask16 ushr s) and 1) != 0 || s % 4 == 0
+                val activeStep = ((ui.dawSkiffStepMask16 ushr s) and 1) != 0
                 val isHead = isActiveTab && playIdx in 0..15 && s == playIdx
-                val barH = if (activeStep) (h * 0.64f) else (h * 0.24f)
+                val barH = if (activeStep) (h * 0.64f) else (h * 0.20f)
                 val col = when {
                     isHead -> DECK_ACCENT_ENV
                     activeStep -> DECK_ACCENT_OSC
@@ -774,14 +775,21 @@ internal fun DeckMutateSeqVisualizer(
             }
         }
 
+        val npuCaps = remember { com.quixotic7.remotefm1.ai.HexagonAiCompanion.detectCapabilities() }
+        val npuReady = npuCaps.npuTier.hasNpu
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DeckStatusLedBadge("HEX NPU", true, DECK_ACCENT_OSC, Modifier.weight(1f))
+            DeckStatusLedBadge(npuCaps.statusBadge, npuReady, DECK_ACCENT_OSC, Modifier.weight(1f))
             DeckStatusLedBadge("WASM DSP", aiActive, accent, Modifier.weight(1f))
-            DeckStatusLedBadge("ARP ${ui.arpStepCurrentLen}/${ui.arpStepMaxLen}", ui.arpStepCurrentLen > 0, DECK_ACCENT_FLT, Modifier.weight(1f))
+            DeckStatusLedBadge(
+                if (ui.arpMode > 0) "ARP ON ${ui.arpStepCurrentLen}/${ui.arpStepMaxLen}" else "ARP ${ui.arpStepCurrentLen}/${ui.arpStepMaxLen}",
+                ui.arpMode > 0,
+                DECK_ACCENT_FLT,
+                Modifier.weight(1f),
+            )
             DeckStatusLedBadge(
                 if (lmid.loaded) "MIDI ${if (lmid.state == 1) "PLAY" else "RDY"}" else "MIDI IDLE",
                 lmid.loaded,
@@ -820,7 +828,7 @@ private fun DeckStatusLedBadge(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(8.5f),
+                fontSize = dsp(10.5f),
                 color = if (lit) Color(0xFFF1F5F9) else Color(0xFF94A3B8),
             ),
             maxLines = 1,

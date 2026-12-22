@@ -48,8 +48,8 @@ object DataFolder {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
     }
 
-    /** the picked folder as a DataTree (null: none) */
-    fun tree(ctx: Context): DataTree? = uri(ctx)?.let { SafTree(ctx.contentResolver, it) }
+    /** the picked or default unified workspace folder as a DataTree (null: unconfigured) */
+    fun tree(ctx: Context): DataTree? = WorkspaceStorage.activeTree(ctx)
 
     /** the mirror on the picked folder (null: none picked, the mirror is off) */
     fun mirror(ctx: Context, library: StateLibrary): StateMirror? = tree(ctx)?.let { StateMirror(it, library) }

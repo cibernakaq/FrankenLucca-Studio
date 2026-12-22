@@ -145,7 +145,7 @@ class SupportCommunityTest {
 
     @Test
     fun engineTableHas69ConsolidatedEnginesAcross8Families() {
-        assertEquals(67, FRANKENLUCCA_ENGINES.size)
+        assertEquals(73, FRANKENLUCCA_ENGINES.size)
         assertEquals(8, FRANKENLUCCA_ENGINE_FAMILIES.size)
 
         val tzfmLpg = frankenLuccaEngineById(71)

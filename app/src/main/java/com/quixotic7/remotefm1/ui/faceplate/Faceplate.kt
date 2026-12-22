@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +43,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.quixotic7.remotefm1.AppModel
 import com.quixotic7.remotefm1.RfmEngine
 import com.quixotic7.remotefm1.preset.BundledDataPackInstaller
@@ -615,6 +618,7 @@ private fun SurfaceSwitcherPill(
         "2ROW" to HostKeybedMode.DUAL_ROW_8OCT,
         "PADS" to HostKeybedMode.PERF_PADS_4X4,
         "SKIFF" to HostKeybedMode.STEP_STRIP_16,
+        "ISO" to HostKeybedMode.ISOMORPHIC,
         "XYZ" to HostKeybedMode.XYZ_3D,
     )
     Row(
@@ -886,7 +890,16 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
         }
         if (L.hasWheelsAndKeybed && !keysAndWheelsHidden) {
             val kr = m.rect(FaceplateLayout.effectiveKeybedRect(L, surfaceMode, alwaysShowRibbon))
-            if (surfaceMode == HostKeybedMode.XYZ_3D) {
+            if (surfaceMode == HostKeybedMode.ISOMORPHIC) {
+                IsomorphicGridSurface(
+                    theme = theme,
+                    feed = feed,
+                    ui = ui,
+                    w = kr.w,
+                    h = kr.h,
+                    modifier = Modifier.place(kr),
+                )
+            } else if (surfaceMode == HostKeybedMode.XYZ_3D) {
                 Xyz3dPadView(
                     theme = theme,
                     feed = feed,
@@ -909,6 +922,34 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
                     keybedTheme = KeybedThemeStore.current,
                     modifier = Modifier.place(kr),
                 )
+            }
+            // v5.31 WS compact quick pill for live guitar/string articulations (outside the 4:3 LCD!)
+            if (com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticSpec.isStringEngine(ui.liveEngineId ?: -1) && kr.h > 0f) {
+                var wsArtIdx by remember(ui.activePart) { mutableIntStateOf(0) }
+                val lbl = com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticSpec.TECH_LABELS[wsArtIdx]
+                val isLightWs = theme.body.r * 0.299 + theme.body.g * 0.587 + theme.body.b * 0.114 > 0.55
+                val pillBg = if (isLightWs) Color(0xF0FFFFFF) else Color(0xE6131720)
+                val pillBrd = if (isLightWs) Color(0xFFC2410C) else Color(0xFFFF8631)
+                val pillTxt = if (isLightWs) Color(0xFF9A3412) else Color(0xFFFFB27A)
+                Box(
+                    Modifier
+                        .offset(x = (kr.x + kr.w - 116f).coerceAtLeast(kr.x).dp, y = (kr.y - 24f).coerceAtLeast(dr.y + dr.h + 2f).dp)
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(pillBg)
+                        .border(1.dp, pillBrd, RoundedCornerShape(50))
+                        .clickable {
+                            wsArtIdx = (wsArtIdx + 1) % com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticSpec.TECH_LABELS.size
+                            val rc = feed.sarticSet(ui.activePart, wsArtIdx, 48, 96, 0x0F)
+                            if (rc < 0) feed.sysexToFirmware(com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticSpec.encodeSetSysEx(ui.activePart, wsArtIdx, 48, 96, 0x0F))
+                            feed.sarticTrigger(ui.activePart, wsArtIdx)
+                        }
+                        .padding(horizontal = 10.dp)
+                        .testTag("ws-sartic-pill"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText("ART: $lbl", style = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = pillTxt))
+                }
             }
         }
         if (ui.xyzDrawerOpen) {

@@ -115,7 +115,7 @@ internal fun SampleKeyzoneDeckCard(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText("ZONE $loKey..$hiKey (R$rootKey)", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = pal.textPrimary))
+            BasicText("ZONE $loKey..$hiKey (R$rootKey)", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = pal.textPrimary))
             DeckMiniBtn("LO-", "kz-lo-dn", active = false, accent = accent) {
                 loKey = (loKey - 6).coerceIn(0, hiKey)
                 feed.sysexToFirmware(WorkstationSysEx.encodeV527SampleKeyzoneSet(slot, loKey, hiKey, rootKey))
@@ -135,7 +135,7 @@ internal fun SampleKeyzoneDeckCard(
         }
         BasicText(
             "Maps 14-bit loop handles & SFZ keyzone bounds across SAMPLE (#4), SLICE (#13) & GRNSM (#50).",
-            style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(9.5f), color = pal.textMuted),
+            style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11f), color = pal.textMuted),
         )
     }
 }

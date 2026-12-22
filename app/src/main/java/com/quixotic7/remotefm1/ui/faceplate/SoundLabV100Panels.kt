@@ -290,7 +290,7 @@ fun VaproTriVcoCard(
                     style = TextStyle(
                         fontFamily = RfmFonts.hardware,
                         fontWeight = FontWeight.Bold,
-                        fontSize = dsp(9.5f),
+                        fontSize = dsp(11f),
                         color = if (isVaProActive) cyan else Palette.sheetMuted2,
                     ),
                     maxLines = 1,
@@ -447,7 +447,7 @@ fun SceneMatrixPanel(
                 ) {
                     BasicText(
                         "STOP ALL",
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Palette.recGlyph),
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Palette.recGlyph),
                     )
                 }
             }
@@ -477,7 +477,7 @@ fun SceneMatrixPanel(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Box(Modifier.fillMaxWidth().height(16.dp), contentAlignment = Alignment.Center) {
-                            BasicText("SCENE", style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(9.5f), color = Palette.sheetMuted))
+                            BasicText("SCENE", style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(11f), color = Palette.sheetMuted))
                         }
                         for (row in 0 until 4) {
                             val scenePlaying = st.activeScene == row
@@ -576,7 +576,7 @@ fun SceneMatrixPanel(
                                             style = TextStyle(
                                                 fontFamily = RfmFonts.hardware,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = dsp(10.5f),
+                                                fontSize = dsp(11f),
                                                 color = if (playing) Color(0xFF3EE8C8) else Palette.sheetText,
                                             ),
                                         )
@@ -600,7 +600,7 @@ fun SceneMatrixPanel(
                                 ) {
                                     BasicText(
                                         "STOP",
-                                        style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(9f), color = Palette.sheetMuted2),
+                                        style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(11f), color = Palette.sheetMuted2),
                                     )
                                 }
                             }
@@ -664,7 +664,7 @@ internal fun SceneMorphBayCard(
                 ) {
                     BasicText(
                         if (hasSnap) "CAP S${slot + 1} ✓" else "CAP S${slot + 1}",
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = if (hasSnap) cyan else Palette.sheetText),
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = if (hasSnap) cyan else Palette.sheetText),
                     )
                 }
             }
@@ -672,7 +672,7 @@ internal fun SceneMorphBayCard(
         // A / B slot selectors
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicText("A:", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Palette.sheetMuted))
+                BasicText("A:", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Palette.sheetMuted))
                 for (slot in 0 until 4) {
                     val sel = ms.slotA == slot
                     Box(
@@ -688,12 +688,12 @@ internal fun SceneMorphBayCard(
                             .testTag("scene-morph-a-$slot"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        BasicText("S${slot + 1}", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = if (sel) Palette.sheetBackground else Palette.sheetText))
+                        BasicText("S${slot + 1}", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = if (sel) Palette.sheetBackground else Palette.sheetText))
                     }
                 }
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicText("B:", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Palette.sheetMuted))
+                BasicText("B:", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Palette.sheetMuted))
                 for (slot in 0 until 4) {
                     val sel = ms.slotB == slot
                     Box(
@@ -709,7 +709,7 @@ internal fun SceneMorphBayCard(
                             .testTag("scene-morph-b-$slot"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        BasicText("S${slot + 1}", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = if (sel) Palette.sheetBackground else Palette.sheetText))
+                        BasicText("S${slot + 1}", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = if (sel) Palette.sheetBackground else Palette.sheetText))
                     }
                 }
             }
@@ -742,7 +742,7 @@ internal fun SceneMorphBayCard(
                     .testTag("scene-morph-bind-xyz"),
                 contentAlignment = Alignment.Center,
             ) {
-                BasicText("XYZ → MORPH", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = cyan))
+                BasicText("XYZ → MORPH", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = cyan))
             }
             Box(
                 Modifier
@@ -761,7 +761,7 @@ internal fun SceneMorphBayCard(
                     .testTag("scene-morph-bake"),
                 contentAlignment = Alignment.Center,
             ) {
-                BasicText("BAKE TO TRACKS", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = accent))
+                BasicText("BAKE TO TRACKS", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = accent))
             }
         }
     }
@@ -829,7 +829,7 @@ internal fun LfoChaosCard(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(10f),
+                                fontSize = dsp(11f),
                                 color = if (active) Color(0xFF0A1014) else Palette.sheetText,
                             ),
                             maxLines = 1,
@@ -840,9 +840,9 @@ internal fun LfoChaosCard(
 
             V100SliderRow(
                 title = "Chaos Rate",
-                value = lfoState.rate.coerceIn(0, 100),
-                range = 0f..100f,
-                display = "${lfoState.rate}%",
+                value = lfoState.rate.coerceIn(0, 127),
+                range = 0f..127f,
+                display = "${lfoState.rate}",
                 accent = cyan,
                 tag = "lfo-chaos-rate",
             ) { next ->
@@ -1055,7 +1055,7 @@ internal fun DrawFilterCard(
                             .testTag("draw-flt-preset-${label.lowercase()}"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        BasicText(label, style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Palette.sheetText))
+                        BasicText(label, style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Palette.sheetText))
                     }
                 }
             }
@@ -1094,12 +1094,7 @@ fun MbSplitterNeuralPanel(
                 nnBias = next.nnBias,
             )
         )
-        val hostNnModel = when (next.nnModel) {
-            0 -> 0
-            2, 4 -> 2
-            else -> 1
-        }
-        feed.neuralSet(hostNnModel, next.nnDrive / 100f, next.nnBias / 100f)
+        /* v5.36 Thin-Host: neural saturation runs strictly in Core (#49 IT_NNTUBE / #56 IT_NWDF), not host post-limiter */
     }
 
     fun pushHexagonLatentToNeural(selectNeuralEngine: Boolean) {
@@ -1145,7 +1140,7 @@ fun MbSplitterNeuralPanel(
             V100SectionHeader("MB-SPLT & CONVOLUTION IR", cyan)
             V100SegmentedRow(
                 title = "Splitter",
-                options = listOf("OFF", "2-BAND", "3-BAND"),
+                options = listOf("LP/HP", "M/S", "SUB"),
                 selected = st.spltMode,
                 tagPrefix = "mbsplt-mode",
                 accent = cyan,
@@ -1189,12 +1184,12 @@ fun MbSplitterNeuralPanel(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(8.5f),
+                                fontSize = dsp(11f),
                                 color = if (active) Color(0xFF0A1014) else Palette.sheetText,
                                 textAlign = TextAlign.Center,
                             ),
                             maxLines = 1,
-                            autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(9f)),
+                            autoSize = TextAutoSize.StepBased(minFontSize = dsp(8f), maxFontSize = dsp(9.5f)),
                         )
                     }
                 }
@@ -1255,7 +1250,7 @@ fun MbSplitterNeuralPanel(
                 V100SectionHeader("HEXAGON NPU · #67 NEURAL TIMBRE", cyan)
                 BasicText(
                     aiCaps.backend.badge,
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9f), color = cyan),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = cyan),
                 )
             }
             Row(
@@ -1283,7 +1278,7 @@ fun MbSplitterNeuralPanel(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(9.5f),
+                                fontSize = dsp(11f),
                                 color = if (active) Color(0xFF0A1014) else Palette.sheetText,
                             ),
                         )
@@ -1292,7 +1287,7 @@ fun MbSplitterNeuralPanel(
             }
             BasicText(
                 "Latent8: [${latentProfile.latent8.joinToString(", ")}] · Tilt ${latentProfile.harmonicTilt} · Formant ${latentProfile.formantShift}",
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = Palette.sheetMuted2),
+                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetMuted2),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
@@ -1309,7 +1304,7 @@ fun MbSplitterNeuralPanel(
                 ) {
                     BasicText(
                         "SYNC LATENT TO #67",
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Color(0xFF0A1014)),
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Color(0xFF0A1014)),
                     )
                 }
                 val isNeuralActive = ui.selectedEngineId == WorkstationSysEx.NEURAL_ENGINE_ID
@@ -1331,7 +1326,7 @@ fun MbSplitterNeuralPanel(
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9.5f),
+                            fontSize = dsp(11f),
                             color = if (isNeuralActive) Palette.sheetBackground else Palette.sheetText,
                         ),
                     )
@@ -1613,7 +1608,14 @@ fun UserDspAndAiPanel(
             val existingSidecar = File(UserDspNative.dspDir(ctx.filesDir), "${File(fileName).nameWithoutExtension}.json")
                 .takeIf { it.isFile && it.canRead() }?.readText(Charsets.UTF_8)
             val companion = pendingSidecarJson ?: existingSidecar
-            val saved = UserDspNative.importWasmToDspDir(ctx.filesDir, fileName, bytes, companion)
+            val wsDspDir = runCatching {
+                if (com.quixotic7.remotefm1.data.WorkspaceStorage.mode(ctx) ==
+                    com.quixotic7.remotefm1.data.WorkspaceMode.DEFAULT_APP_EXTERNAL
+                ) {
+                    File(com.quixotic7.remotefm1.data.WorkspaceStorage.defaultRoot(ctx), "RemoteFM1/data/dsp")
+                } else null
+            }.getOrNull()
+            val saved = UserDspNative.importWasmToDspDir(ctx.filesDir, fileName, bytes, companion, wsDspDir)
             pendingSidecarJson = null
             triggerSafScan()
             loadWasmFile(bytes, saved.name, companion)
@@ -1633,7 +1635,14 @@ fun UserDspAndAiPanel(
             val curBytes = lastWasmBytes
             val curName = lastWasmName
             if (curBytes != null && curName.isNotBlank()) {
-                UserDspNative.importWasmToDspDir(ctx.filesDir, curName, curBytes, jsonText)
+                val wsDspDir = runCatching {
+                    if (com.quixotic7.remotefm1.data.WorkspaceStorage.mode(ctx) ==
+                        com.quixotic7.remotefm1.data.WorkspaceMode.DEFAULT_APP_EXTERNAL
+                    ) {
+                        File(com.quixotic7.remotefm1.data.WorkspaceStorage.defaultRoot(ctx), "RemoteFM1/data/dsp")
+                    } else null
+                }.getOrNull()
+                UserDspNative.importWasmToDspDir(ctx.filesDir, curName, curBytes, jsonText, wsDspDir)
                 pendingSidecarJson = null
                 loadWasmFile(curBytes, curName, jsonText)
             } else {
@@ -1668,7 +1677,7 @@ fun UserDspAndAiPanel(
                         ) {
                             BasicText(
                                 dspSt.abiTag,
-                                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = cyan),
+                                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = cyan),
                                 maxLines = 1,
                             )
                         }
@@ -1687,7 +1696,7 @@ fun UserDspAndAiPanel(
                                 style = TextStyle(
                                     fontFamily = RfmFonts.mono,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = dsp(8.5f),
+                                    fontSize = dsp(11f),
                                     color = if (dspSt.trapped) Palette.recGlyph else Palette.sheetMuted2,
                                 ),
                                 maxLines = 1,
@@ -1705,12 +1714,12 @@ fun UserDspAndAiPanel(
                 ) {
                     BasicText(
                         "VOICES ${dspSt.activeVoices}/${dspSt.polyVoices} · ${if (dspSt.hasMidi) "MIDI/MPE ACTIVE" else "MIDI IN"}",
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9f), color = cyan),
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = cyan),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicText(
                             "RX ${dspSt.midiRx} · PEAK ${dspSt.maxUs}us",
-                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = Palette.sheetMuted2),
+                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetMuted2),
                         )
                         if (dspSt.trapped && lastWasmBytes != null) {
                             V100MiniBtn("RESET TRAP", "userdsp-reset-trap") {
@@ -1736,7 +1745,7 @@ fun UserDspAndAiPanel(
                 V100MiniBtn(if (safScanning) "SCAN…" else "RESCAN SAF", "userdsp-rescan-saf") {
                     triggerSafScan()
                 }
-                val filters = listOf("ALL", "CUR", "SAF", "LOC")
+                val filters = listOf("ALL", "FAUST", "PLUGDATA", "C-DSP", "USER")
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     filters.forEachIndexed { idx, flbl ->
                         val fSel = sourceFilter == idx
@@ -1756,7 +1765,7 @@ fun UserDspAndAiPanel(
                                 style = TextStyle(
                                     fontFamily = RfmFonts.hardware,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = dsp(8.5f),
+                                    fontSize = dsp(11f),
                                     color = if (fSel) cyan else Palette.sheetMuted2,
                                 ),
                                 maxLines = 1,
@@ -1782,7 +1791,7 @@ fun UserDspAndAiPanel(
                 ) {
                     BasicText(
                         "IMPORT .WASM",
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Color(0xFF0A1014)),
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Color(0xFF0A1014)),
                         maxLines = 1,
                     )
                 }
@@ -1800,7 +1809,7 @@ fun UserDspAndAiPanel(
                         .testTag("userdsp-import-json"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    BasicText("+.JSON", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Palette.sheetText), maxLines = 1)
+                    BasicText("+.JSON", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Palette.sheetText), maxLines = 1)
                 }
                 Box(
                     Modifier
@@ -1824,7 +1833,7 @@ fun UserDspAndAiPanel(
                         .testTag("userdsp-trig"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    BasicText("TRIG", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = accent), maxLines = 1)
+                    BasicText("TRIG", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = accent), maxLines = 1)
                 }
                 Box(
                     Modifier
@@ -1854,21 +1863,30 @@ fun UserDspAndAiPanel(
                         .testTag("userdsp-unload"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    BasicText("UNLOAD", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Palette.sheetText), maxLines = 1)
+                    BasicText("UNLOAD", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Palette.sheetText), maxLines = 1)
                 }
             }
 
-            // 12 Procedural FX & Synths + Demo Sine + 8 Faust WASM curated chip strip
+            // v5.37: 13 Procedural C-DSP + 8 Faust WASM + 4 PlugData (hvcc) curated chip strip
+            val curatedFiltered = UserDspNative.CURATED_DSP_MODULES.filter { entry ->
+                when (sourceFilter) {
+                    1 -> entry.fileName.endsWith("_faust.wasm")
+                    2 -> entry.fileName.endsWith("_hvcc.wasm")
+                    3 -> !entry.fileName.endsWith("_faust.wasm") && !entry.fileName.endsWith("_hvcc.wasm")
+                    4 -> false
+                    else -> true
+                }
+            }
             BasicText(
-                "PROCEDURAL FX, SYNTHS (12 + DEMO) & FAUST WASM (8)",
-                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = Palette.sheetMuted2),
+                "CURATED WASM: C-DSP (13) · FAUST (8) · PLUGDATA HVCC (4)",
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Palette.sheetMuted2),
             )
             FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                for (entry in UserDspNative.CURATED_DSP_MODULES) {
+                for (entry in curatedFiltered) {
                     val active = dspSt.loadedName == entry.fileName
                     val chipTag = if (entry.fileName == "demo_sine.wasm") "userdsp-load-demo" else "userdsp-curated-${entry.fileName}"
                     Box(
@@ -1879,9 +1897,14 @@ fun UserDspAndAiPanel(
                             .border(1.dp, if (active) cyan else Palette.sheetBorder, RoundedCornerShape(7.dp))
                             .clickable(remember { MutableInteractionSource() }, null) {
                                 runCatching {
-                                    ctx.assets.open("dsp/${entry.fileName}").use { it.readBytes() }
-                                }.onSuccess { assetBytes ->
-                                    loadWasmFile(assetBytes, entry.fileName, preferredMode = 0)
+                                    val wasmBytes = ctx.assets.open("dsp/${entry.fileName}").use { it.readBytes() }
+                                    val jsonName = entry.fileName.removeSuffix(".wasm") + ".json"
+                                    val sidecar = runCatching {
+                                        ctx.assets.open("dsp/$jsonName").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                                    }.getOrNull()
+                                    wasmBytes to sidecar
+                                }.onSuccess { (assetBytes, sidecar) ->
+                                    loadWasmFile(assetBytes, entry.fileName, sidecarJson = sidecar, preferredMode = 0)
                                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 }.onFailure { ex ->
                                     if (entry.fileName == "demo_sine.wasm") {
@@ -1902,7 +1925,7 @@ fun UserDspAndAiPanel(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(9f),
+                                fontSize = dsp(11f),
                                 color = if (active) cyan else Palette.sheetText,
                             ),
                             maxLines = 1,
@@ -1913,9 +1936,12 @@ fun UserDspAndAiPanel(
 
             val filteredEntries = scanEntries.filter { entry ->
                 when (sourceFilter) {
-                    1 -> false
-                    2 -> entry.source == UserDspSafScanner.WasmSource.SAF
-                    3 -> entry.source == UserDspSafScanner.WasmSource.LOCAL || entry.source == UserDspSafScanner.WasmSource.SHARED_FS
+                    1 -> entry.fileName.endsWith("_faust.wasm")
+                    2 -> entry.fileName.endsWith("_hvcc.wasm")
+                    3 -> !entry.fileName.endsWith("_faust.wasm") && !entry.fileName.endsWith("_hvcc.wasm")
+                    4 -> entry.source == UserDspSafScanner.WasmSource.SAF ||
+                        entry.source == UserDspSafScanner.WasmSource.LOCAL ||
+                        entry.source == UserDspSafScanner.WasmSource.SHARED_FS
                     else -> true
                 }
             }
@@ -1950,7 +1976,7 @@ fun UserDspAndAiPanel(
                         ) {
                             BasicText(
                                 "${entry.source.badge}: ${entry.displayName} [${entry.abiTag}$midiMark]",
-                                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9f), color = if (active) cyan else Palette.sheetText),
+                                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = if (active) cyan else Palette.sheetText),
                                 maxLines = 1,
                             )
                         }
@@ -2011,7 +2037,7 @@ fun UserDspAndAiPanel(
             if (dspSt.channelMode == UserDspUiState.CHANNEL_ACTIVE) {
                 BasicText(
                     "Routing: Following Track T${trk + 1} (MIDI Ch ${trk + 1})",
-                    style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(10.5f), color = Palette.sheetMuted2),
+                    style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11f), color = Palette.sheetMuted2),
                 )
             } else if (dspSt.channelMode in 1..16) {
                 Row(
@@ -2040,7 +2066,7 @@ fun UserDspAndAiPanel(
                                 style = TextStyle(
                                     fontFamily = RfmFonts.hardware,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = dsp(10f),
+                                    fontSize = dsp(11f),
                                     color = if (isSel) Color(0xFF0A1014) else Palette.sheetMuted2,
                                 ),
                             )
@@ -2118,7 +2144,8 @@ fun UserDspAndAiPanel(
             }
 
             val visibleParams = dspSt.paramCountVisible.coerceIn(4, 8)
-            val quickCcCycle = listOf(-1, 74, 71, 1, 11)
+            var ccPickerIdx by remember { mutableIntStateOf(-1) }
+            val ccPresets = listOf(-1 to "OFF", 1 to "CC1", 2 to "CC2", 11 to "CC11", 71 to "CC71", 74 to "CC74")
             for (pIdx in 0 until visibleParams) {
                 val valNow = dspSt.params.getOrElse(pIdx) { 64 }
                 val pLabel = dspSt.paramNames.getOrElse(pIdx) { "Param P${pIdx + 1}" }
@@ -2151,30 +2178,26 @@ fun UserDspAndAiPanel(
                     }
                     Box(
                         Modifier
-                            .height(24.dp)
+                            .height(28.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (directCc >= 0 || learnedCc != null) cyan.copy(alpha = 0.16f) else Palette.sheetRaised)
-                            .border(1.dp, if (directCc >= 0 || learnedCc != null) cyan.copy(alpha = 0.55f) else Palette.sheetBorder, RoundedCornerShape(6.dp))
+                            .background(if (directCc >= 0 || learnedCc != null || ccPickerIdx == pIdx) cyan.copy(alpha = 0.20f) else Palette.sheetRaised)
+                            .border(1.dp, if (directCc >= 0 || learnedCc != null || ccPickerIdx == pIdx) cyan.copy(alpha = 0.65f) else Palette.sheetBorder, RoundedCornerShape(6.dp))
                             .clickable(remember { MutableInteractionSource() }, null) {
-                                val curPos = quickCcCycle.indexOf(directCc)
-                                val nextCc = if (curPos >= 0) quickCcCycle[(curPos + 1) % quickCcCycle.size] else -1
-                                val nextCcs = dspSt.paramCcs.toMutableList().apply { set(pIdx, nextCc) }
-                                ui.v100UserDsp = dspSt.copy(paramCcs = nextCcs)
-                                feed.userDspSetParamCc(pIdx, nextCc)
+                                ccPickerIdx = if (ccPickerIdx == pIdx) -1 else pIdx
                             }
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = 7.dp)
                             .testTag("userdsp-cc-p-$pIdx"),
                         contentAlignment = Alignment.Center,
                     ) {
                         BasicText(
                             ccBadgeText,
-                            style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = if (directCc >= 0) cyan else Palette.sheetMuted2),
+                            style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = if (directCc >= 0) cyan else Palette.sheetMuted2),
                             maxLines = 1,
                         )
                     }
                     Box(
                         Modifier
-                            .height(24.dp)
+                            .height(28.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (learningThis) Color(0xFFF5A623).copy(alpha = 0.25f) else Palette.sheetRaised)
                             .border(1.dp, if (learningThis) Color(0xFFF5A623) else Palette.sheetBorder, RoundedCornerShape(6.dp))
@@ -2182,14 +2205,63 @@ fun UserDspAndAiPanel(
                                 feed.learn.startAndPick(targetId)
                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             }
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = 7.dp)
                             .testTag("userdsp-learn-p-$pIdx"),
                         contentAlignment = Alignment.Center,
                     ) {
                         BasicText(
                             if (learningThis) "WAIT" else "LRN",
-                            style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = if (learningThis) Color(0xFFF5A623) else Palette.sheetText),
+                            style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = if (learningThis) Color(0xFFF5A623) else Palette.sheetText),
                             maxLines = 1,
+                        )
+                    }
+                }
+                if (ccPickerIdx == pIdx) {
+                    fun applyCc(nextCc: Int) {
+                        val clamped = if (nextCc < 0) -1 else nextCc.coerceIn(0, 127)
+                        val nextCcs = dspSt.paramCcs.toMutableList().apply { set(pIdx, clamped) }
+                        ui.v100UserDsp = dspSt.copy(paramCcs = nextCcs)
+                        feed.userDspSetParamCc(pIdx, clamped)
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Palette.sheetRaised)
+                            .border(1.dp, cyan.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(
+                            Modifier.height(26.dp).clip(RoundedCornerShape(4.dp)).background(Palette.sheetBackground)
+                                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(4.dp))
+                                .clickable { applyCc(if (directCc <= 0) -1 else directCc - 1) }
+                                .padding(horizontal = 8.dp).testTag("userdsp-cc-dec-$pIdx"),
+                            contentAlignment = Alignment.Center,
+                        ) { BasicText("−", style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(12f), color = Palette.sheetText)) }
+                        Box(
+                            Modifier.height(26.dp).clip(RoundedCornerShape(4.dp)).background(Palette.sheetBackground)
+                                .border(1.dp, Palette.sheetBorder, RoundedCornerShape(4.dp))
+                                .clickable { applyCc(if (directCc < 0) 0 else (directCc + 1).coerceAtMost(127)) }
+                                .padding(horizontal = 8.dp).testTag("userdsp-cc-inc-$pIdx"),
+                            contentAlignment = Alignment.Center,
+                        ) { BasicText("+", style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(12f), color = Palette.sheetText)) }
+                        ccPresets.forEach { (ccVal, lbl) ->
+                            val sel = directCc == ccVal
+                            Box(
+                                Modifier.height(26.dp).clip(RoundedCornerShape(4.dp))
+                                    .background(if (sel) cyan.copy(alpha = 0.25f) else Palette.sheetBackground)
+                                    .border(1.dp, if (sel) cyan else Palette.sheetBorder, RoundedCornerShape(4.dp))
+                                    .clickable { applyCc(ccVal) }
+                                    .padding(horizontal = 7.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { BasicText(lbl, style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = if (sel) cyan else Palette.sheetMuted2)) }
+                        }
+                        BasicText(
+                            "MPE ±${dspSt.mpeBendRange}st",
+                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = cyan.copy(alpha = 0.85f)),
                         )
                     }
                 }
@@ -2210,7 +2282,7 @@ fun UserDspAndAiPanel(
                 ) {
                     BasicText(
                         aiCaps.summary,
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9f), color = accent),
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = accent),
                         maxLines = 1,
                     )
                 }
@@ -2241,7 +2313,7 @@ fun UserDspAndAiPanel(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(10f),
+                                fontSize = dsp(11f),
                                 color = if (active) Palette.sheetBackground else Palette.sheetText,
                             ),
                         )
@@ -2282,7 +2354,7 @@ fun UserDspAndAiPanel(
                     Triple(3, "T4 DRM", Palette.orange),
                 )) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        BasicText(label, Modifier.width(46.dp), style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9f), color = Palette.sheetMuted2))
+                        BasicText(label, Modifier.width(46.dp), style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetMuted2))
                         for (s in 0 until 16) {
                             val active = aiPattern.events.any { it.trackIndex == trkIdx && it.step == s }
                             val playHead = aiPlaying && aiPlayStep == s
@@ -2326,7 +2398,7 @@ fun UserDspAndAiPanel(
                 ) {
                     BasicText(
                         "GENERATE (#$aiSeed · ${aiPattern.inferenceUs}µs)",
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Palette.sheetText),
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Palette.sheetText),
                         maxLines = 1,
                     )
                 }
@@ -2352,7 +2424,7 @@ fun UserDspAndAiPanel(
                 ) {
                     BasicText(
                         if (aiPlaying) "STOP AI" else "PLAY AI · ${aiPattern.bpm} BPM",
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = if (aiPlaying) Color.White else Palette.sheetBackground),
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = if (aiPlaying) Color.White else Palette.sheetBackground),
                         maxLines = 1,
                     )
                 }
@@ -2374,7 +2446,7 @@ fun UserDspAndAiPanel(
             ) {
                 BasicText(
                     "PUSH TIMBRE LATENT → #67 NEURAL",
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = cyan),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = cyan),
                     maxLines = 1,
                 )
             }
@@ -2513,19 +2585,37 @@ fun RaveNeuralLatentCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             V100SectionHeader("#84 RAVE-AI NEURAL LATENT", violet)
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(violet.copy(alpha = 0.18f))
-                    .border(1.dp, violet.copy(alpha = 0.55f), RoundedCornerShape(50))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                    .testTag("rave-accel-badge"),
-            ) {
-                BasicText(
-                    if (raveInfUs > 0L) "$raveAccelTag · ${raveInfUs}us" else raveAccelTag,
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = violet),
-                    maxLines = 1,
-                )
+            val npuCaps = remember { HexagonAiCompanion.detectCapabilities() }
+            val npuBadgeCol = if (npuCaps.raveNpu64hEnabled) violet else Color(0xFF94A3B8)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(npuBadgeCol.copy(alpha = 0.16f))
+                        .border(1.dp, npuBadgeCol.copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .testTag("rave-npu-tier-badge"),
+                ) {
+                    BasicText(
+                        if (npuCaps.raveNpu64hEnabled) "64H · ${npuCaps.npuTier.badge}" else "NPU REQUIRED — OFF",
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = npuBadgeCol),
+                        maxLines = 1,
+                    )
+                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(violet.copy(alpha = 0.18f))
+                        .border(1.dp, violet.copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .testTag("rave-accel-badge"),
+                ) {
+                    BasicText(
+                        if (raveInfUs > 0L) "$raveAccelTag · ${raveInfUs}us" else raveAccelTag,
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = violet),
+                        maxLines = 1,
+                    )
+                }
             }
         }
 
@@ -2549,7 +2639,7 @@ fun RaveNeuralLatentCard(
             ) {
                 BasicText(
                     "IMPORT .TFLITE MODEL",
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = Color.White),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Color.White),
                     maxLines = 1,
                 )
             }
@@ -2567,7 +2657,7 @@ fun RaveNeuralLatentCard(
 
         BasicText(
             "Model: $raveModelLabel · Track T${trk + 1} · ${if (raveInjected) "LIVE LATENT LOCKED" else "READY"}",
-            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = Palette.sheetMuted2),
+            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Palette.sheetMuted2),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -2575,7 +2665,7 @@ fun RaveNeuralLatentCard(
         if (raveError.isNotEmpty()) {
             BasicText(
                 raveError,
-                style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(10.5f), color = Palette.recGlyph),
+                style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11f), color = Palette.recGlyph),
                 maxLines = 2,
             )
         }
@@ -2605,7 +2695,7 @@ fun RaveNeuralLatentCard(
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
-                            fontSize = dsp(9.5f),
+                            fontSize = dsp(11f),
                             color = if (active) Color.White else Palette.sheetText,
                         ),
                     )
@@ -2676,7 +2766,7 @@ fun RaveNeuralLatentCard(
         ) {
             BasicText(
                 "SELECT #84 RAVE-AI & INJECT LATENT",
-                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Color.White),
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Color.White),
                 maxLines = 1,
             )
         }
@@ -2827,7 +2917,7 @@ fun HexagonNeuralWtPreviewCard(
             ) {
                 BasicText(
                     if (lastInfUs > 0L) "$liveAccelTag · ${lastInfUs}us" else liveAccelTag,
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8.5f), color = cyan),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = cyan),
                     maxLines = 1,
                 )
             }
@@ -2981,7 +3071,7 @@ fun HexagonNeuralWtPreviewCard(
                 BasicText(
                     "Stream Hexagon WT → Core",
                     Modifier.padding(horizontal = 6.dp),
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = cyan),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = cyan),
                     maxLines = 1,
                 )
             }
@@ -3097,7 +3187,7 @@ fun MixerBusPanel(
                 ) {
                     BasicText(
                         MIXER_FILTER_TOPOLOGIES.getOrElse(mix.filterTopology) { "SER" },
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = cyan),
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = cyan),
                         maxLines = 1,
                     )
                 }
@@ -3152,7 +3242,7 @@ fun MixerBusPanel(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(10f),
+                                fontSize = dsp(11f),
                                 color = if (isSelected) Palette.sheetBackground else Palette.sheetText,
                             ),
                             maxLines = 1,
@@ -3192,7 +3282,7 @@ fun MixerBusPanel(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(8.5f),
+                                fontSize = dsp(11f),
                                 color = if (isOff) Palette.sheetMuted else Color(0xFF6CF2AD),
                             ),
                             maxLines = 1,
@@ -3221,7 +3311,7 @@ fun MixerBusPanel(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(9.5f),
+                                fontSize = dsp(11f),
                                 color = if (isMuted) Color.White else Palette.sheetMuted2,
                             ),
                             maxLines = 1,
@@ -3250,7 +3340,7 @@ fun MixerBusPanel(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(9.5f),
+                                fontSize = dsp(11f),
                                 color = if (isSoloed) Color(0xFF0A1014) else if (anySolo) Palette.sheetMuted else Palette.sheetMuted2,
                             ),
                             maxLines = 1,
@@ -3294,7 +3384,7 @@ fun MixerBusPanel(
                     ) {
                         BasicText(
                             "${gm.activeVoices}V",
-                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9f), color = cyan),
+                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = cyan),
                             maxLines = 1,
                         )
                     }
@@ -3365,7 +3455,7 @@ fun MixerBusPanel(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(9.5f),
+                                fontSize = dsp(11f),
                                 color = if (sel) Color(0xFF0A1014) else Palette.sheetText,
                             ),
                             maxLines = 1,
@@ -3383,7 +3473,7 @@ fun MixerBusPanel(
                 BasicText(
                     "CH ${selCh + 1}",
                     Modifier.width(42.dp),
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = Palette.sheetText),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Palette.sheetText),
                     maxLines = 1,
                 )
                 V100MiniBtn(if (selMuted) "UNMUTE" else "MUTE", "mixer-gm-ch-mute") {
@@ -3481,7 +3571,7 @@ fun SurgeXtScenePanel(
                     ) {
                         BasicText(
                             if (st.sx2Active) "SX2 ON" else "SX2 IDLE",
-                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(8.8f), color = if (st.sx2Active) cyan else Palette.sheetMuted2),
+                            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = if (st.sx2Active) cyan else Palette.sheetMuted2),
                             maxLines = 1,
                         )
                     }
@@ -3570,7 +3660,7 @@ fun SurgeXtScenePanel(
                         wtBadgeText,
                         style = TextStyle(
                             fontFamily = RfmFonts.mono,
-                            fontSize = dsp(9f),
+                            fontSize = dsp(11f),
                             color = if (scene.wtSlot0 >= 0) Palette.orange else Palette.sheetMuted2,
                         ),
                         maxLines = 1,
@@ -3628,7 +3718,7 @@ fun SurgeXtScenePanel(
                                 style = TextStyle(
                                     fontFamily = RfmFonts.hardware,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = dsp(9.5f),
+                                    fontSize = dsp(11f),
                                     color = if (osc.active) Color(0xFF0A1014) else Palette.sheetMuted2,
                                 ),
                             )
@@ -3652,7 +3742,7 @@ fun SurgeXtScenePanel(
                         ) {
                             BasicText(
                                 "${osc.type}: $oscName",
-                                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = cyan),
+                                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = cyan),
                                 maxLines = 1,
                             )
                         }
@@ -3720,7 +3810,7 @@ fun SurgeXtScenePanel(
                 ) {
                     BasicText(
                         SURGE_FLT1_TYPE_NAMES.getOrElse(scene.flt1Type) { "LP12" },
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = accent),
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = accent),
                         maxLines = 1,
                     )
                 }

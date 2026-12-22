@@ -90,10 +90,16 @@ class MidiDevicesTest {
         val kb = FakeControllerService.instance!!
         assertFalse("the FM-1 is never listed", m.midi.input.sources.any { ControllerInput.unitName(it.name) })
         val notes0 = m.engine.status().optLong("midi_notes")
+        val toCore0 = m.engine.status().optLong("midi_to_core")
         assertTrue(kb.play(b(0x90, 62, 100)))
-        assertTrue("D4 holds key 9", until(3_000) { panel()[PanelFeed.I_KEYS] and (1 shl 9) != 0 })
+        assertTrue("D4 note-on reaches core", until(3_000) {
+            val st = m.engine.status()
+            st.optLong("midi_notes") == notes0 + 1 && st.optLong("midi_to_core") >= toCore0 + 1
+        })
         kb.play(b(0x80, 62, 0))
-        assertTrue(until(3_000) { panel()[PanelFeed.I_KEYS] == 0 })
+        assertTrue("D4 note-off reaches core", until(3_000) {
+            m.engine.status().optLong("midi_to_core") >= toCore0 + 2
+        })
         assertEquals(1, m.engine.status().optLong("midi_notes") - notes0)
         // None: the keyboard is let go
         ui { m.midi.input.select(ControllerInput.Selection.None) }

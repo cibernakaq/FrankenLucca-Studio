@@ -90,7 +90,17 @@ class MainActivity : ComponentActivity() {
         if (u != null) appUi.backgroundPicked { contentResolver.openInputStream(u)?.use { it.readBytes() } }
     }
     private val folder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->
-        if (u != null) appUi.appData.folderPicked(DataFolder.set(this, u))
+        if (u != null) {
+            val (ok, mig) = com.quixotic7.remotefm1.data.WorkspaceStorage.onSafFolderPicked(this, u, migrateExisting = true)
+            com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(this)
+            appUi.appData.folderPicked(ok)
+            if (ok && mig != null && mig.copied > 0) {
+                appUi.feed.toast.show(
+                    "Workspace migrated: ${mig.copied} files copied safely",
+                    com.quixotic7.remotefm1.ui.faceplate.ToastCenter.Tone.OK,
+                )
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

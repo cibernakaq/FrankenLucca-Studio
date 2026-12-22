@@ -91,7 +91,7 @@ class ModMatrixTest {
 
     @Test
     fun smatTablesMatchUlSmatStateHeaderBitForBit() {
-        assertEquals(60, SMAT_SOURCES.size)
+        assertEquals(63, SMAT_SOURCES.size)
         assertEquals("OFF", SMAT_SOURCES[0])
         assertEquals("LFO1", SMAT_SOURCES[1])
         assertEquals("POLY", SMAT_SOURCES[16])
@@ -100,8 +100,11 @@ class ModMatrixTest {
         assertEquals("KMPX1", SMAT_SOURCES[57])
         assertEquals("KMPX2", SMAT_SOURCES[58])
         assertEquals("FLAV", SMAT_SOURCES[59])
+        assertEquals("PATHX", SMAT_SOURCES[60])
+        assertEquals("PATHY", SMAT_SOURCES[61])
+        assertEquals("CHAOS", SMAT_SOURCES[62])
 
-        assertEquals(111, SMAT_DESTS.size)
+        assertEquals(112, SMAT_DESTS.size)
         assertEquals("OFF", SMAT_DESTS[0])
         assertEquals("PITCH", SMAT_DESTS[1])
         assertEquals("L1VIB", SMAT_DESTS[12])
@@ -113,6 +116,7 @@ class ModMatrixTest {
         assertEquals("M24 A", SMAT_DESTS[69])
         assertEquals("FMAMT", SMAT_DESTS[70])
         assertEquals("SCDUCK", SMAT_DESTS[91])
+        assertEquals("SCNMRP", SMAT_DESTS[111])
         assertEquals("M25 A", SMAT_DESTS[92])
         assertEquals("M40 A", SMAT_DESTS[107])
         assertEquals("KMPX M", SMAT_DESTS[108])

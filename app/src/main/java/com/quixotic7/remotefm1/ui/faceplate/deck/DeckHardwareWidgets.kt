@@ -561,7 +561,7 @@ internal fun DeckVerticalFader(
                 style = TextStyle(
                     fontFamily = RfmFonts.mono,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(10.5f),
+                    fontSize = dsp(11f),
                     color = accent,
                     textAlign = TextAlign.Center,
                 ),
@@ -619,7 +619,7 @@ internal fun DeckSignalArrow(
                     style = TextStyle(
                         fontFamily = RfmFonts.hardware,
                         fontWeight = FontWeight.Bold,
-                        fontSize = dsp(8.5f),
+                        fontSize = dsp(11f),
                         letterSpacing = dsp(0.6f),
                         color = accent.copy(alpha = 0.85f),
                     ),
@@ -657,7 +657,7 @@ internal fun DeckSignalArrow(
                     style = TextStyle(
                         fontFamily = RfmFonts.hardware,
                         fontWeight = FontWeight.Bold,
-                        fontSize = dsp(8.5f),
+                        fontSize = dsp(11f),
                         letterSpacing = dsp(0.5f),
                         color = accent.copy(alpha = 0.85f),
                     ),
@@ -861,7 +861,7 @@ internal fun DeckContextEncoderStrip(
                             accent = DECK_ACCENT_OSC,
                             tag = "deck-ctx-enc-$i",
                             defaultValue = 64,
-                            knobSize = 40.dp,
+                            knobSize = 32.dp,
                             modifier = Modifier.weight(1f),
                         ) { next ->
                             val d = (next - val7).coerceIn(-16, 16)
@@ -885,7 +885,7 @@ internal fun DeckContextEncoderStrip(
                             tag = "deck-ctx-enc-$i",
                             defaultValue = 64,
                             bipolar = true,
-                            knobSize = 40.dp,
+                            knobSize = 32.dp,
                             modifier = Modifier.weight(1f),
                         ) { next ->
                             macroVals[i] = next
@@ -905,7 +905,7 @@ internal fun DeckContextEncoderStrip(
                                 tag = "deck-ctx-enc-$i",
                                 defaultValue = spec.defaultValue,
                                 bipolar = spec.range.start < 0f,
-                                knobSize = 40.dp,
+                                knobSize = 32.dp,
                                 modifier = Modifier.weight(1f),
                                 onChange = spec.onChange,
                             )
@@ -921,7 +921,7 @@ internal fun DeckContextEncoderStrip(
                                 accent = accent,
                                 tag = "deck-ctx-enc-$i",
                                 defaultValue = 64,
-                                knobSize = 40.dp,
+                                knobSize = 32.dp,
                                 modifier = Modifier.weight(1f),
                             ) { next ->
                                 val d = (next - val7).coerceIn(-16, 16)

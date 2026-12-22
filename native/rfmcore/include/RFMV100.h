@@ -26,6 +26,20 @@ int rfme_user_dsp_status(rfme_t *e, char *json_out, uint32_t cap);
 
 void rfme_neural_set(rfme_t *e, int model, float drive01, float bias01);
 
+int rfme_rave_inject_spectral64(rfme_t *e, int track, const float *h64, const float *n16, float disp);
+int rfme_nwdf_inject_profile(rfme_t *e, int track, const float *p6, int dim);
+int rfme_geno_cmd(rfme_t *e, int track, int cmd, int a, int b);
+int rfme_geno_status(rfme_t *e, int track, int *out12);
+int rfme_geno_match_wav_load(rfme_t *e, int track, const float *pcm, int n_smp, int sr);
+int rfme_geno_match_wav_step(rfme_t *e, int track, float mut01);
+int rfme_dsl_eval_patch(rfme_t *e, int track, const char *src, char *err_buf, int err_cap);
+int rfme_dsl_compile_synth(rfme_t *e, int track, const char *src, char *err_buf, int err_cap);
+int rfme_morpho_rd_set(rfme_t *e, int track, int impact, int traj, int manual_pos);
+int rfme_xmorph_set(rfme_t *e, int en, int ta, int tb, int mode, int traj, int mirror, int pos, int rate, int depth);
+int rfme_xmorph_status(rfme_t *e, int *out10);
+int rfme_sartic_set(rfme_t *e, int track, int tech, int pick_pos, int depth, int flags);
+int rfme_sartic_trigger(rfme_t *e, int track, int tech);
+
 #ifdef __cplusplus
 }
 #endif

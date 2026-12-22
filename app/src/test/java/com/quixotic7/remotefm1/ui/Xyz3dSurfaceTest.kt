@@ -329,11 +329,12 @@ class Xyz3dSurfaceTest {
         ribbon.releaseDrag(channel = 1) { sent.add(it) }
         assertArrayEquals(byteArrayOf(0xD1.toByte(), 0), sent.last())
 
-        // SPICE CC 16 on channel 2 (T3)
+        // v5.35: SPICE no longer hijacks CC 16 (EN_K1); updates state cleanly without sending CC 16.
         sent.clear()
         ribbon.selectMode(RibbonMode.SPICE)
         ribbon.applyDrag(1.0f, 0.5f, channel = 2) { sent.add(it) }
-        assertArrayEquals(byteArrayOf(0xB2.toByte(), 16, 127), sent.last())
+        assertEquals(127, ribbon.spiceCc16)
+        assertTrue(sent.isEmpty())
     }
 
     @Test

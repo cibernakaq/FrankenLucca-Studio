@@ -93,9 +93,16 @@ object UserDspNative {
         CuratedDspEntry("bubbling_brook_faust.wasm", "[FAUST] Brook", "Faust"),
     )
 
+    val CURATED_PLUGDATA_DSP: List<CuratedDspEntry> = listOf(
+        CuratedDspEntry("pd_fm_bell_hvcc.wasm", "[PD] FM Bell", "PlugData"),
+        CuratedDspEntry("pd_sub_acid_hvcc.wasm", "[PD] Sub Acid", "PlugData"),
+        CuratedDspEntry("pd_karplus_pluck_hvcc.wasm", "[PD] Karplus", "PlugData"),
+        CuratedDspEntry("pd_wind_chime_hvcc.wasm", "[PD] Chime", "PlugData"),
+    )
+
     val CURATED_DSP_MODULES: List<CuratedDspEntry> = CURATED_PROCEDURAL_DSP + listOf(
         CuratedDspEntry("demo_sine.wasm", "Demo Sine", "Synth"),
-    ) + CURATED_FAUST_DSP
+    ) + CURATED_FAUST_DSP + CURATED_PLUGDATA_DSP
 
     data class AbiReport(
         val ok: Boolean,
@@ -817,13 +824,15 @@ object UserDspNative {
         jsonFile.readText(Charsets.UTF_8)
     }.getOrNull()
 
-    /** Copies/imports a `.wasm` binary (plus optional [sidecarJson]) into `filesDir/dsp/`. */
+    /** Copies/imports a `.wasm` binary (plus optional [sidecarJson]) into `filesDir/dsp/`,
+     *  and optionally mirrors to [workspaceDspDir] (non-fatal if unwritable). */
     @JvmOverloads
     fun importWasmToDspDir(
         filesDir: File,
         name: String,
         bytes: ByteArray,
         sidecarJson: String? = null,
+        workspaceDspDir: File? = null,
     ): File {
         val rawName = File(name).name.ifBlank { "imported.wasm" }
         val safeName = if (rawName.endsWith(".wasm", ignoreCase = true)) rawName else "$rawName.wasm"
@@ -833,6 +842,17 @@ object UserDspNative {
         if (!sidecarJson.isNullOrBlank()) {
             val jsonFile = File(dir, "${outFile.nameWithoutExtension}.json")
             jsonFile.writeText(sidecarJson, Charsets.UTF_8)
+        }
+        if (workspaceDspDir != null && workspaceDspDir.absolutePath != dir.absolutePath) {
+            runCatching {
+                if (!workspaceDspDir.exists()) workspaceDspDir.mkdirs()
+                val mirrorFile = File(workspaceDspDir, safeName)
+                mirrorFile.writeBytes(bytes)
+                if (!sidecarJson.isNullOrBlank()) {
+                    File(workspaceDspDir, "${outFile.nameWithoutExtension}.json")
+                        .writeText(sidecarJson, Charsets.UTF_8)
+                }
+            }
         }
         return outFile
     }

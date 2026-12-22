@@ -25,7 +25,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,15 +91,18 @@ internal fun rememberDeckModLfoTabSpec(
     }
 
     val activeSlots = ui.modSlots.filter { it.isActive }
+    var atSens by remember(trk) { mutableIntStateOf(2) }
+    var atAmt by remember(trk) { mutableIntStateOf(0) }
+    var lfoRate by remember(trk) { mutableIntStateOf(42) }
     val contextKnobs = listOf(
         DeckContextKnobSpec("RATE", lfo.rate, defaultValue = 48) { pushLfo(lfo.copy(rate = it)) },
         DeckContextKnobSpec("DEPTH", lfo.depth, -64f..63f, lfo.depth.let { if (it > 0) "+$it" else "$it" }, defaultValue = 0) { pushLfo(lfo.copy(depth = it)) },
         DeckContextKnobSpec("FADE IN", lfo.fadeIn, defaultValue = 0) { pushLfo(lfo.copy(fadeIn = it)) },
         DeckContextKnobSpec("SHAPE", lfo.shape, 0f..7f, H8_LFO_SHAPES.getOrElse(lfo.shape) { "SIN" }, defaultValue = 0) { pushLfo(lfo.copy(shape = it)) },
         DeckContextKnobSpec("DEST", lfo.dst, 0f..7f, H8_LFO_DSTS.getOrElse(lfo.dst) { "OFF" }, defaultValue = 0) { pushLfo(lfo.copy(dst = it)) },
-        DeckContextKnobSpec("AT SENS", 64, defaultValue = 64) { feed.sysexToFirmware(WorkstationSysEx.trackParamSet(24, it)) },
-        DeckContextKnobSpec("AT AMT", 64, defaultValue = 64) { feed.sysexToFirmware(WorkstationSysEx.trackParamSet(25, it)) },
-        DeckContextKnobSpec("CHAOS SPD", 42, defaultValue = 42) { feed.sysexToFirmware(WorkstationSysEx.trackParamSet(26, it)) },
+        DeckContextKnobSpec("AT SENS", atSens, 0f..10f, "$atSens", defaultValue = 2) { atSens = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_ATSNS, it)) },
+        DeckContextKnobSpec("AT AMT", atAmt, -64f..63f, atAmt.let { if (it > 0) "+$it" else "$it" }, defaultValue = 0) { atAmt = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_ATAMT, it)) },
+        DeckContextKnobSpec("LFO RATE", lfoRate, defaultValue = 42) { lfoRate = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_LRATE, it)) },
     )
 
     return DeckGeometryATabSpec(
@@ -162,7 +168,8 @@ internal fun rememberDeckModLfoTabSpec(
         contextTitle = "LIVE MACRO & MODULATION ENCODER STRIP (4 · MOD / XYZ)",
         contextKnobs = contextKnobs,
         lowerStripContent = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DeckRackModule(title = "3D XYZ MORPH PAD", accent = accent, ledOn = isActiveTab, modifier = Modifier.weight(1.02f)) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val padW = maxWidth.value.coerceAtLeast(240f)
@@ -244,6 +251,79 @@ internal fun rememberDeckModLfoTabSpec(
                     LfoChaosCard(ui = ui, feed = feed)
                 }
             }
+                CoreLfoProCard(ui = ui, feed = feed, accent = accent)
+            }
         },
     )
+}
+
+private val CORE_LFO_WAVES = listOf("SIN", "TRI", "SAW", "SQR", "S&H", "CHAO", "SHPR", "PRLN", "LRNZ", "RSLR", "PATH")
+private val CORE_LFO_DOTTED = listOf("STD", "1/4D", "1/8D", "1/16D")
+
+@Composable
+internal fun CoreLfoProCard(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val trk = ui.activePart.coerceIn(0, 7)
+    var selLfo by remember(trk) { mutableIntStateOf(0) }
+    var polyMode by remember(trk, selLfo) { mutableIntStateOf(0) }
+    var oneshot by remember(trk, selLfo) { mutableIntStateOf(0) }
+    var delayMs by remember(trk, selLfo) { mutableIntStateOf(0) }
+    var dotted by remember(trk, selLfo) { mutableIntStateOf(0) }
+    var wave by remember(trk, selLfo) { mutableIntStateOf(0) }
+    var rate by remember(trk, selLfo) { mutableIntStateOf(42) }
+
+    fun push() {
+        feed.sysexToFirmware(
+            WorkstationSysEx.lfoProSet(trk, selLfo, polyMode == 1, oneshot == 1, delayMs, dotted, wave)
+        )
+    }
+
+    DeckCard(modifier.fillMaxWidth().testTag("core-lfo-pro-card")) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            BasicText(
+                "CORE LFO 1 / LFO 2 PRO · T${trk + 1} (POLY · ONE-SHOT · DOTTED)",
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = accent),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DeckMiniBtn("LFO 1", "core-lfo-sel-0", active = selLfo == 0, accent = accent) { selLfo = 0 }
+                DeckMiniBtn("LFO 2", "core-lfo-sel-1", active = selLfo == 1, accent = accent) { selLfo = 1 }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            DeckMiniBtn(if (polyMode == 1) "POLY" else "GLOBAL", "core-lfo-poly", active = polyMode == 1, accent = accent) {
+                polyMode = 1 - polyMode; push()
+            }
+            DeckMiniBtn(if (oneshot == 1) "1-SHOT" else "LOOP", "core-lfo-1shot", active = oneshot == 1, accent = DECK_ACCENT_ENV) {
+                oneshot = 1 - oneshot; push()
+            }
+            Box(Modifier.weight(1f)) {
+                DeckSegmentedRow("Sync", CORE_LFO_DOTTED, dotted, "core-lfo-dot", DECK_ACCENT_FLT, compactTitleWidth = true) {
+                    dotted = it; push()
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DeckHardwareKnob("RATE", rate, 0f..127f, "$rate", accent, "core-lfo-rate", defaultValue = 42, knobSize = 36.dp, modifier = Modifier.weight(1f)) { v ->
+                rate = v
+                if (selLfo == 0) feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_LRATE, v))
+                else push()
+            }
+            DeckHardwareKnob("WAVE", wave, 0f..10f, CORE_LFO_WAVES.getOrElse(wave) { "SIN" }, DECK_ACCENT_OSC, "core-lfo-wave", defaultValue = 0, knobSize = 36.dp, modifier = Modifier.weight(1f)) { v ->
+                wave = v.coerceIn(0, 10)
+                if (selLfo == 0) feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_LWAVE, wave.coerceAtMost(5)))
+                push()
+            }
+            DeckHardwareKnob("DELAY", delayMs, 0f..127f, "${delayMs * 10}ms", DECK_ACCENT_ENV, "core-lfo-delay", defaultValue = 0, knobSize = 36.dp, modifier = Modifier.weight(1f)) { v ->
+                delayMs = v; push()
+            }
+        }
+    }
 }

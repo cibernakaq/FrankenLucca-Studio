@@ -236,6 +236,68 @@ internal fun rememberDeckSrcOscTabSpec(
             ) {
                 DeckSrcOscVisualizer(ui = ui, feed = feed, accent = accent, isActiveTab = isActiveTab, height = 128.dp)
             }
+            if (ui.liveEngineId == 96) {
+                var mrdImp by remember(ui.activePart) { mutableIntStateOf(88) }
+                var mrdTraj by remember(ui.activePart) { mutableIntStateOf(0) }
+                var mrdPos by remember(ui.activePart) { mutableIntStateOf(64) }
+                fun pushMrd() {
+                    val rc = feed.morphoRdSet(ui.activePart, mrdImp, mrdTraj, mrdPos)
+                    if (rc < 0) {
+                        feed.sysexToFirmware(byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 99, 96, 1, ui.activePart.coerceIn(0, 7).toByte(), mrdImp.toByte(), mrdTraj.toByte(), mrdPos.toByte(), 0xF7.toByte()))
+                    }
+                }
+                DeckRackModule(title = "MORPHO-RD · IMPACT & A↔B TRAJECTORY", accent = Color(0xFF2DD4BF), ledOn = true) {
+                    DeckSegmentedRow("Traj", listOf("EVOLVE", "PING-PONG", "SINE", "MANUAL"), mrdTraj, "mrd-traj", Color(0xFF2DD4BF), compactTitleWidth = true) {
+                        mrdTraj = it; pushMrd()
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            DeckSliderRow("Impact", mrdImp, 0f..127f, "${(mrdImp * 100) / 127}%", accent, "mrd-impact", defaultValue = 88) {
+                                mrdImp = it; pushMrd()
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            DeckSliderRow("Pos A↔B", mrdPos, 0f..127f, "${(mrdPos * 100) / 127}%", Color(0xFF2DD4BF), "mrd-pos", defaultValue = 64) {
+                                mrdPos = it; pushMrd()
+                            }
+                        }
+                    }
+                }
+            }
+            if (engId == 63) {
+                val wasmNames = remember {
+                    listOf(
+                        "F:BAMBOO" to 22, "F:BROOK" to 23, "F:CREAK" to 24, "F:CHIME" to 25,
+                        "PD:BELL" to 26, "PD:PLUCK" to 27, "PD:ACID" to 28, "PD:CHIME" to 29,
+                        "F:RAIN" to 30, "F:ROOSTR" to 31, "F:THUNDR" to 32, "F:KNOCK" to 33,
+                    )
+                }
+                DeckRackModule(
+                    title = "#63 USER DSP · EMBEDDED FAUST & PLUGDATA WASM",
+                    accent = Color(0xFF38BDF8),
+                    ledOn = true,
+                ) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        for ((lbl, prIdx) in wasmNames) {
+                            DeckMiniBtn(
+                                label = lbl,
+                                tag = "udsp-wasm-preset-$prIdx",
+                                active = false,
+                                accent = Color(0xFF38BDF8),
+                            ) {
+                                feed.midiToFirmware(byteArrayOf((0xC0 or trk).toByte(), prIdx.toByte()))
+                            }
+                        }
+                    }
+                }
+            }
+            if (GuitarArticSpec.isStringEngine(ui.liveEngineId ?: -1)) {
+                GuitarArticDeckCard(ui = ui, feed = feed, accent = accent)
+            }
         },
     )
 }
@@ -359,7 +421,7 @@ internal fun Hyper8V2OscDeckCard(
             BasicText(
                 "WAVE",
                 Modifier.width(46.dp),
-                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = LocalDeckTheme.current.textMuted),
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = LocalDeckTheme.current.textMuted),
             )
             DeckMiniBtn("◀", "hyper8-wave-prev", accent = accent) {
                 val w = (op.wave + 95) % 96
@@ -378,7 +440,7 @@ internal fun Hyper8V2OscDeckCard(
                 val wName = H8_WAVE_GROUPS.getOrElse(op.wave) { "W${op.wave}" }
                 BasicText(
                     "${op.wave}: $wName",
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = accent),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = accent),
                     maxLines = 1,
                 )
             }
@@ -586,7 +648,7 @@ internal fun FaunaBioLabDeckCard(
                 style = TextStyle(
                     fontFamily = RfmFonts.hardware,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(10.5f),
+                    fontSize = dsp(11f),
                     color = pal.textAccent(accent),
                 ),
                 maxLines = 1,

@@ -281,6 +281,16 @@ bool parseJsonString(const std::string &json, JsonVal &out)
     return parser.parseVal(out);
 }
 
+uint32_t parseHashVal(const JsonVal *v)
+{
+    if (!v) return 0;
+    if (v->type == JsonVal::Num) return (uint32_t)v->num;
+    if (v->type == JsonVal::Str && !v->str.empty()) {
+        return (uint32_t)std::strtoul(v->str.c_str(), nullptr, 0);
+    }
+    return 0;
+}
+
 int parseMidiCtrlNumber(const std::string &s)
 {
     const std::string low = toLowerAscii(s);
@@ -321,6 +331,7 @@ struct FaustUiBind {
     int transportIdx = -1;
     float transportMin = 0.0f;
     float transportMax = 1.0f;
+    bool faustFixedZeroBase = false;
 };
 
 void walkFaustUi(
@@ -460,6 +471,21 @@ void applyMetaJson(
     if (const JsonVal *v = root.get("size"); v && v->type == JsonVal::Num && v->num > 0) {
         outDspSize = (uint32_t)v->num;
     }
+    if (const JsonVal *v = root.get("compile_options");
+        v && v->type == JsonVal::Str && v->str.find("wasm-i") != std::string::npos) {
+        bind.faustFixedZeroBase = true;
+    }
+    if (!bind.faustFixedZeroBase) {
+        if (const JsonVal *metaArr = root.get("meta"); metaArr && metaArr->type == JsonVal::Arr) {
+            for (const auto &me : metaArr->arr) {
+                if (const JsonVal *co = me.get("compile_options");
+                    co && co->type == JsonVal::Str && co->str.find("wasm-i") != std::string::npos) {
+                    bind.faustFixedZeroBase = true;
+                    break;
+                }
+            }
+        }
+    }
     if (const JsonVal *v = root.get("faust_freq_idx"); v && v->type == JsonVal::Num) {
         bind.freqIdx = (int)v->num;
     }
@@ -493,7 +519,7 @@ void applyMetaJson(
             pm.idx = (int)i;
             if (const JsonVal *v = po.get("idx"); v && v->type == JsonVal::Num) pm.idx = (int)v->num;
             else if (const JsonVal *v2 = po.get("index"); v2 && v2->type == JsonVal::Num) pm.idx = (int)v2->num;
-            if (const JsonVal *v = po.get("hash"); v && v->type == JsonVal::Num) pm.hvHash = (uint32_t)v->num;
+            if (const uint32_t hv = parseHashVal(po.get("hash")); hv != 0) pm.hvHash = hv;
             pm.hasMeta = true;
 
             const std::string low = toLowerAscii(nm);
@@ -551,7 +577,7 @@ void applyMetaJson(
             if (const JsonVal *v = kv.second.get("max"); v && v->type == JsonVal::Num) pm.max = (float)v->num;
             if (const JsonVal *v = kv.second.get("default"); v && v->type == JsonVal::Num) pm.def = (float)v->num;
             else pm.def = 0.5f * (pm.min + pm.max);
-            if (const JsonVal *v = kv.second.get("hash"); v && v->type == JsonVal::Num) pm.hvHash = (uint32_t)v->num;
+            if (const uint32_t hv = parseHashVal(kv.second.get("hash")); hv != 0) pm.hvHash = hv;
             pm.idx = slot;
             pm.hasMeta = true;
             slot++;
@@ -737,6 +763,11 @@ void linkHostImports(M3Module *mod)
 
     for (const auto &e : kEnvEntries) {
         linkOptional(mod, "env", e.name, e.sig, e.fn);
+        if (e.name[0] != '_') {
+            char uName[64];
+            std::snprintf(uName, sizeof(uName), "_%s", e.name);
+            linkOptional(mod, "env", uName, e.sig, e.fn);
+        }
     }
     // Also link Math.* in case a Faust wasm build imports from "Math"
     for (const auto &e : kEnvEntries) {
@@ -1018,7 +1049,11 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
             checkSignature(flTransport, 3, trArgs, 0)) {
             next->fnTransport = flTransport;
         }
-    } else if (M3Function *hvNew = findHvConstructor(mod)) {
+    } else if (M3Function *hvNew = [&]() -> M3Function * {
+                   M3Function *f = nullptr;
+                   if (m3_FindFunction(&f, next->rt, "hv_new") == nullptr && f) return f;
+                   return findHvConstructor(mod);
+               }()) {
         // 2) ABI_HVCC_HEAVY
         M3Function *hvProc = nullptr;
         bool isInline = false;
@@ -1221,9 +1256,12 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
             }
         }
 
-        const bool polyCapable = (next->faustFreqIdx >= 0 || next->faustGateIdx >= 0);
+        const bool polyCapable = !faustBind.faustFixedZeroBase &&
+                                 (next->faustFreqIdx >= 0 || next->faustGateIdx >= 0);
         next->faustPolyCapable = polyCapable;
-        // Pre-allocate all kMaxPolyVoices Faust DSP voice slots when poly-capable so 1V/2V/4V toggles live cleanly
+        if (faustBind.faustFixedZeroBase) {
+            voiceBase = 0u;
+        }
         int allocVoices = polyCapable ? kMaxPolyVoices : 1;
         uint32_t needBytes = voiceBase + (uint32_t)allocVoices * dspSize + scratchTotal;
         if (needBytes > memBytes) {
@@ -1480,7 +1518,7 @@ void UserDspWasm::applyTransportLocked(Instance &inst, bool force)
 
 bool UserDspWasm::applyInitAndParamsLocked(Instance &inst, int sr)
 {
-    const int safeSr = sr > 0 ? sr : 48000;
+    const int safeSr = sr > 0 ? sr : 44100;
     dcXL_ = dcYL_ = dcXR_ = dcYR_ = 0.0f;
 
     if (inst.abi == kAbiFelucca) {

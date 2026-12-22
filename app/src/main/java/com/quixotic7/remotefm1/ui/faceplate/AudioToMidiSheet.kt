@@ -467,7 +467,7 @@ fun AudioToMidiPanel(
             errorText = ""
             // Gracefully pause active Song Chain / sequencer playback before op 125 import
             if (ui.dawPlaying || feed.lights.playGreen > 0) {
-                feed.sysexToFirmware(WorkstationSysEx.skiffStep(0, 0))
+                feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(4))
                 delay(140L)
             }
             bridge.loadSmf(
@@ -480,7 +480,7 @@ fun AudioToMidiPanel(
             var res = bridge.importToFirmware(feed)
             val errMsg = res.exceptionOrNull()?.message.orEmpty()
             if (res.isFailure && errMsg.contains("Song Chain", ignoreCase = true)) {
-                feed.sysexToFirmware(WorkstationSysEx.skiffStep(0, 0))
+                feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(2))
                 delay(160L)
                 res = bridge.importToFirmware(feed)
             }

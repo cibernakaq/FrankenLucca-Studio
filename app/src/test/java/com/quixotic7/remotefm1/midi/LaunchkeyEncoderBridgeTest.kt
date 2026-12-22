@@ -259,8 +259,8 @@ class LaunchkeyEncoderBridgeTest {
         )
         assertTrue(bridge.handleNavForBrowserOrSurface(NavCommand.PAGE_UP, browserOpen = false, shiftHeld = false).isEmpty())
 
-        // Engine stepper wraps across all 67 active FRANKENLUCCA_ENGINES cleanly
-        assertEquals(67, FRANKENLUCCA_ENGINES.size)
+        // Engine stepper wraps across all 73 active FRANKENLUCCA_ENGINES cleanly
+        assertEquals(73, FRANKENLUCCA_ENGINES.size)
         val nextEng = bridge.stepEngineId(FRANKENLUCCA_ENGINES.first().id, 1)
         assertEquals(FRANKENLUCCA_ENGINES[1].id, nextEng)
         val wrappedEng = bridge.stepEngineId(FRANKENLUCCA_ENGINES.last().id, 1)

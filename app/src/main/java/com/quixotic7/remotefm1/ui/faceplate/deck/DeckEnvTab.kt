@@ -62,21 +62,21 @@ internal fun rememberDeckEnvTabSpec(
     val envPhaseState = rememberActiveDeckPhase(isActiveTab = isActiveTab, durationMs = 2800)
     val trk = ui.activePart.coerceIn(0, 7)
     val h8 = ui.hyper8V2State
-    var targetIdx by remember { mutableIntStateOf(0) } // 0=AMP, 1=MOD, 2=MSEG, 3..10=OP1..8, 11..15=GRP1..5
+    var targetIdx by remember(trk) { mutableIntStateOf(0) } // 0=AMP, 1=MOD, 2=MSEG, 3..10=OP1..8, 11..15=GRP1..5
 
-    var ampDly by remember { mutableIntStateOf(0) }
-    var ampAtk by remember { mutableIntStateOf(12) }
-    var ampHold by remember { mutableIntStateOf(8) }
-    var ampDec by remember { mutableIntStateOf(48) }
-    var ampSus by remember { mutableIntStateOf(96) }
-    var ampRel by remember { mutableIntStateOf(42) }
+    var ampDly by remember(trk) { mutableIntStateOf(0) }
+    var ampAtk by remember(trk) { mutableIntStateOf(12) }
+    var ampHold by remember(trk) { mutableIntStateOf(8) }
+    var ampDec by remember(trk) { mutableIntStateOf(48) }
+    var ampSus by remember(trk) { mutableIntStateOf(96) }
+    var ampRel by remember(trk) { mutableIntStateOf(42) }
 
-    var modDly by remember { mutableIntStateOf(0) }
-    var modAtk by remember { mutableIntStateOf(24) }
-    var modHold by remember { mutableIntStateOf(10) }
-    var modDec by remember { mutableIntStateOf(64) }
-    var modSus by remember { mutableIntStateOf(52) }
-    var modRel by remember { mutableIntStateOf(56) }
+    var modDly by remember(trk) { mutableIntStateOf(0) }
+    var modAtk by remember(trk) { mutableIntStateOf(24) }
+    var modHold by remember(trk) { mutableIntStateOf(10) }
+    var modDec by remember(trk) { mutableIntStateOf(64) }
+    var modSus by remember(trk) { mutableIntStateOf(52) }
+    var modRel by remember(trk) { mutableIntStateOf(56) }
 
     val envVals = when (targetIdx) {
         0 -> intArrayOf(ampDly, ampAtk, ampHold, ampDec, ampSus, ampRel)
@@ -100,16 +100,22 @@ internal fun rememberDeckEnvTabSpec(
     fun applyStage(dly: Int = curDly, atk: Int = curAtk, hold: Int = curHold, dec: Int = curDec, sus: Int = curSus, rel: Int = curRel) {
         when (targetIdx) {
             0 -> {
-                ampDly = dly; ampAtk = atk; ampHold = hold; ampDec = dec; ampSus = sus; ampRel = rel
-                feed.sysexToFirmware(WorkstationSysEx.trackParamSet(16, atk))
-                feed.sysexToFirmware(WorkstationSysEx.trackParamSet(17, dec))
-                feed.sysexToFirmware(WorkstationSysEx.trackParamSet(18, sus))
-                feed.sysexToFirmware(WorkstationSysEx.trackParamSet(19, rel))
+                if (dly != ampDly || hold != ampHold) {
+                    ampDly = dly; ampHold = hold
+                    feed.sysexToFirmware(WorkstationSysEx.envProSet(trk, 0, dly, hold, 0, 0, 0, false))
+                }
+                if (atk != ampAtk) { ampAtk = atk; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_ATK, atk)) }
+                if (dec != ampDec) { ampDec = dec; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_DEC, dec)) }
+                if (sus != ampSus) { ampSus = sus; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_SUS, sus)) }
+                if (rel != ampRel) { ampRel = rel; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_REL, rel)) }
             }
-            1, 2 -> {
+            1 -> {
                 modDly = dly; modAtk = atk; modHold = hold; modDec = dec; modSus = sus; modRel = rel
-                feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E0, atk))
-                feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E1, dec))
+                feed.sysexToFirmware(WorkstationSysEx.envProSet(trk, 1, dly, hold, 0, 0, 0, false))
+            }
+            2 -> {
+                modDly = dly; modAtk = atk; modHold = hold; modDec = dec; modSus = sus; modRel = rel
+                feed.sysexToFirmware(WorkstationSysEx.msegProSet(trk, 2, atk.coerceIn(0, 127), 0, 7))
             }
             in 3..10 -> {
                 val oi = targetIdx - 3
@@ -150,8 +156,8 @@ internal fun rememberDeckEnvTabSpec(
         DeckContextKnobSpec("DECAY", curDec, defaultValue = 48) { applyStage(dec = it) },
         DeckContextKnobSpec("SUSTAIN", curSus, defaultValue = 96) { applyStage(sus = it) },
         DeckContextKnobSpec("RELEASE", curRel, defaultValue = 42) { applyStage(rel = it) },
-        DeckContextKnobSpec("MOD ATK", modAtk, defaultValue = 24) { modAtk = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E0, it)) },
-        DeckContextKnobSpec("MOD DEC", modDec, defaultValue = 64) { modDec = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E1, it)) },
+        DeckContextKnobSpec("ENV2 DLY", modDly, defaultValue = 0) { modDly = it; feed.sysexToFirmware(WorkstationSysEx.envProSet(trk, 1, it, modHold, 0, 0, 0, false)) },
+        DeckContextKnobSpec("ENV2 HLD", modHold, defaultValue = 0) { modHold = it; feed.sysexToFirmware(WorkstationSysEx.envProSet(trk, 1, modDly, it, 0, 0, 0, false)) },
     )
 
     return DeckGeometryATabSpec(

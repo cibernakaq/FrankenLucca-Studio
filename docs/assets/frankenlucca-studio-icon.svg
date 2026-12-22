@@ -1,26 +1,62 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
   <defs>
-    <linearGradient id="studioBg" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#171C26" />
-      <stop offset="100%" stop-color="#11141B" />
+    <linearGradient id="stBg" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B222E" />
+      <stop offset="100%" stop-color="#121720" />
+    </linearGradient>
+    <linearGradient id="stBody" x1="256" y1="120" x2="256" y2="412" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#28313F" />
+      <stop offset="100%" stop-color="#181E28" />
+    </linearGradient>
+    <linearGradient id="stWave" x1="100" y1="250" x2="338" y2="250" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF" />
+      <stop offset="50%" stop-color="#FF6B2B" />
+      <stop offset="100%" stop-color="#A855F7" />
     </linearGradient>
   </defs>
 
-  <!-- Deep studio obsidian rounded square -->
-  <rect width="512" height="512" rx="112" fill="#11141B" />
-  <rect x="6" y="6" width="500" height="500" rx="106" fill="url(#studioBg)" stroke="#1F2633" stroke-width="4" />
+  <!-- Deep obsidian background -->
+  <rect width="512" height="512" rx="96" fill="url(#stBg)" />
 
-  <!-- Minimalist 4:3 widescreen workstation frame in electric teal -->
-  <rect x="76" y="122" width="360" height="270" rx="36" fill="#161C27" stroke="#2DD4BF" stroke-width="18" />
+  <!-- Workstation chassis -->
+  <rect x="64" y="120" width="384" height="292" rx="22" fill="url(#stBody)" stroke="#3D4758" stroke-width="5" />
+  <rect x="76" y="132" width="360" height="268" rx="14" stroke="#232B38" stroke-width="3" />
 
-  <!-- Hybrid saw/sine synth waveform -->
-  <path d="M 118 257 L 174 195 L 202 257 C 216 288 226 319 244 319 C 262 319 272 288 286 257"
-        stroke="#F8FAFC" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- 4:3 OLED screen recess -->
+  <rect x="88" y="144" width="260" height="206" rx="12" fill="#0F141C" stroke="#364152" stroke-width="4" />
 
-  <!-- Stylized 2-knob motif -->
-  <circle cx="358" cy="204" r="32" fill="#FF6B2B" fill-opacity="0.14" stroke="#FF6B2B" stroke-width="14" />
-  <line x1="358" y1="204" x2="346.43" y2="190.21" stroke="#F8FAFC" stroke-width="11" stroke-linecap="round" />
+  <!-- Secondary harmonic shadow trace -->
+  <path d="M 102 252 L 130 218 L 154 274 L 182 274 L 210 226 L 228 242 L 246 196 L 266 254 C 282 288 294 218 310 218 C 322 218 328 238 336 248"
+        stroke="url(#stWave)" stroke-opacity="0.38" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Primary morphing waveform (cyan saw/steps -> amber physical peak -> violet sine) -->
+  <path d="M 102 252 L 128 202 L 146 286 L 166 218 L 184 218 L 184 274 L 212 274 L 234 220 L 248 236 L 260 186 L 274 252 C 286 282 296 206 310 206 C 322 206 328 232 336 248"
+        stroke="url(#stWave)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
 
-  <circle cx="358" cy="310" r="32" fill="#FF6B2B" fill-opacity="0.14" stroke="#FF6B2B" stroke-width="14" />
-  <line x1="358" y1="310" x2="372.75" y2="299.68" stroke="#F8FAFC" stroke-width="11" stroke-linecap="round" />
+  <!-- Right 3-knob encoder bay -->
+  <rect x="360" y="144" width="64" height="206" rx="10" fill="#1C232E" stroke="#333E4F" stroke-width="3" />
+
+  <!-- Knob 1 (Amber) -->
+  <path d="M 374 202 A 22 22 0 1 1 398 164" stroke="#FF6B2B" stroke-width="5" stroke-linecap="round" />
+  <circle cx="392" cy="184" r="15" fill="#2B3340" stroke="#455164" stroke-width="2" />
+  <line x1="392" y1="184" x2="392" y2="171" stroke="#F8FAFC" stroke-width="3" stroke-linecap="round" />
+
+  <!-- Knob 2 (Cyan) -->
+  <path d="M 374 265 A 22 22 0 1 1 402 227" stroke="#2DD4BF" stroke-width="5" stroke-linecap="round" />
+  <circle cx="392" cy="247" r="15" fill="#2B3340" stroke="#455164" stroke-width="2" />
+  <line x1="392" y1="247" x2="392" y2="234" stroke="#F8FAFC" stroke-width="3" stroke-linecap="round" />
+
+  <!-- Knob 3 (Violet) -->
+  <path d="M 374 328 A 22 22 0 1 1 398 290" stroke="#A855F7" stroke-width="5" stroke-linecap="round" />
+  <circle cx="392" cy="310" r="15" fill="#2B3340" stroke="#455164" stroke-width="2" />
+  <line x1="392" y1="310" x2="392" y2="297" stroke="#F8FAFC" stroke-width="3" stroke-linecap="round" />
+
+  <!-- Bottom 8 backlit tactile pads -->
+  <rect x="88"  y="362" width="38" height="24" rx="4" fill="#252E3B" stroke="#2DD4BF" stroke-width="2.5" />
+  <rect x="131" y="362" width="38" height="24" rx="4" fill="#252E3B" stroke="#2DD4BF" stroke-width="2.5" />
+  <rect x="174" y="362" width="38" height="24" rx="4" fill="#252E3B" stroke="#2DD4BF" stroke-width="2.5" />
+  <rect x="217" y="362" width="38" height="24" rx="4" fill="#252E3B" stroke="#FF6B2B" stroke-width="2.5" />
+  <rect x="260" y="362" width="38" height="24" rx="4" fill="#252E3B" stroke="#FF6B2B" stroke-width="2.5" />
+  <rect x="303" y="362" width="38" height="24" rx="4" fill="#252E3B" stroke="#A855F7" stroke-width="2.5" />
+  <rect x="346" y="362" width="38" height="24" rx="4" fill="#252E3B" stroke="#A855F7" stroke-width="2.5" />
+  <rect x="389" y="362" width="35" height="24" rx="4" fill="#252E3B" stroke="#A855F7" stroke-width="2.5" />
 </svg>

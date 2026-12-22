@@ -87,17 +87,95 @@ private val ARP_REP_OPTIONS = listOf(
 
 private val LMID_QDIV_NAMES = listOf("1/4", "1/8", "1/16", "1/32")
 
-private val FACTORY_SEQ_PHRASES = listOf(
-    "ARP 32",
-    "ACID 32",
-    "HOUSE 32",
-    "BASS 64",
-    "CHORD 64",
-    "FUNK 64",
-    "LEAD 64",
-    "OSTIN 96",
-    "AMB 128",
-    "POLY 128",
+internal data class FactorySeqPhrase(
+    val id: Int,
+    val name: String,
+    val length: Int,
+    val div: Int,
+    val genre: Int,
+)
+
+internal val FACTORY_SEQ_GENRES = listOf(
+    "ALL", "ELECTRO", "HIP-HOP", "FUNK-POP", "ROCK-MTL", "JAZZ-DUB", "LATIN", "WORLD", "CLASSIC",
+)
+
+private val DIV_ORDER_LABELS = listOf("1/4", "1/8", "1/16", "1/32", "8T", "16T", "1/2", "1/1", "2BAR", "4BAR")
+private val ARP_VEL_CONTOURS = listOf("PLAYED", "FLAT", "CRESC", "DECR", "ACC4", "HUMAN")
+private val ARP_CLK_SYNCS = listOf("KEY", "BEAT", "BAR")
+
+internal val FACTORY_SEQ_PHRASES = listOf(
+    FactorySeqPhrase(0, "ARPEGGIO 32", 32, 2, 0),
+    FactorySeqPhrase(1, "ACID 303 32", 32, 2, 0),
+    FactorySeqPhrase(2, "STAB HOUSE 32", 32, 2, 0),
+    FactorySeqPhrase(3, "BASS GROOVE 64", 64, 2, 2),
+    FactorySeqPhrase(4, "POLY CHORDS 64", 64, 2, 4),
+    FactorySeqPhrase(5, "FUNK CLAV 64", 64, 2, 2),
+    FactorySeqPhrase(6, "MELODIC LEAD 64", 64, 2, 0),
+    FactorySeqPhrase(7, "OSTINATO 96", 96, 2, 7),
+    FactorySeqPhrase(8, "AMBIENT EVO 128", 128, 1, 7),
+    FactorySeqPhrase(9, "POLYRHYTHM 128", 128, 2, 7),
+    FactorySeqPhrase(10, "BOOM-BAP 88", 32, 2, 1),
+    FactorySeqPhrase(11, "TRAP 140", 32, 2, 1),
+    FactorySeqPhrase(12, "UK DRILL 142", 32, 2, 1),
+    FactorySeqPhrase(13, "LO-FI 76", 32, 2, 1),
+    FactorySeqPhrase(14, "CITY POP 116", 32, 2, 2),
+    FactorySeqPhrase(15, "NU METAL 96", 32, 2, 3),
+    FactorySeqPhrase(16, "TECHNO RMBL 32", 32, 2, 0),
+    FactorySeqPhrase(17, "BERLIN SEQ 64", 64, 2, 0),
+    FactorySeqPhrase(18, "TRANCE GATE 64", 64, 2, 0),
+    FactorySeqPhrase(19, "DNB REESE 64", 64, 2, 0),
+    FactorySeqPhrase(20, "JUNGLE BREAK 32", 32, 2, 0),
+    FactorySeqPhrase(21, "DUB TECHNO 64", 64, 2, 0),
+    FactorySeqPhrase(22, "GARAGE 2STP 32", 32, 2, 0),
+    FactorySeqPhrase(23, "IDM GLITCH 64", 64, 2, 0),
+    FactorySeqPhrase(24, "PSY ROLL 32", 32, 2, 0),
+    FactorySeqPhrase(25, "HARDSTYLE 32", 32, 2, 0),
+    FactorySeqPhrase(26, "WEST G-FUNK 64", 64, 2, 1),
+    FactorySeqPhrase(27, "PHONK COWB 32", 32, 2, 1),
+    FactorySeqPhrase(28, "808 SLIDE 64", 64, 2, 1),
+    FactorySeqPhrase(29, "NEO BOOM 64", 64, 2, 1),
+    FactorySeqPhrase(30, "REGGAETON 32", 32, 2, 1),
+    FactorySeqPhrase(31, "GRIME 140 32", 32, 2, 1),
+    FactorySeqPhrase(32, "DISCO OCT 32", 32, 2, 2),
+    FactorySeqPhrase(33, "SYNTHWAVE 64", 64, 2, 2),
+    FactorySeqPhrase(34, "ITALO BASS 32", 32, 2, 2),
+    FactorySeqPhrase(35, "NEW JACK 32", 32, 2, 2),
+    FactorySeqPhrase(36, "FRENCH HOS 64", 64, 2, 2),
+    FactorySeqPhrase(37, "ELECTRO BOOG 64", 64, 2, 2),
+    FactorySeqPhrase(38, "CLASSIC RCK 64", 64, 2, 3),
+    FactorySeqPhrase(39, "POST PUNK 64", 64, 2, 3),
+    FactorySeqPhrase(40, "THRASH GAL 32", 32, 2, 3),
+    FactorySeqPhrase(41, "DJENT 7-8 56", 56, 2, 3),
+    FactorySeqPhrase(42, "SHOEGAZE 64", 64, 2, 3),
+    FactorySeqPhrase(43, "PROG 5-4 80", 80, 2, 3),
+    FactorySeqPhrase(44, "STNR DOOM 64", 64, 1, 3),
+    FactorySeqPhrase(45, "II-V-I JAZZ 64", 64, 2, 4),
+    FactorySeqPhrase(46, "WALK BASS 64", 64, 1, 4),
+    FactorySeqPhrase(47, "NEO SOUL 64", 64, 2, 4),
+    FactorySeqPhrase(48, "BOSSA NOVA 64", 64, 2, 4),
+    FactorySeqPhrase(49, "AFROBEAT 64", 64, 2, 4),
+    FactorySeqPhrase(50, "REGGAE 1DRP 32", 32, 2, 4),
+    FactorySeqPhrase(51, "DUB SKANK 32", 32, 2, 4),
+    FactorySeqPhrase(52, "BLUES 12BAR 96", 96, 1, 4),
+    FactorySeqPhrase(53, "HUAYNO AND 64", 64, 2, 5),
+    FactorySeqPhrase(54, "CHARANGO RP 32", 32, 2, 5),
+    FactorySeqPhrase(55, "MARINERA 6-8 48", 48, 2, 5),
+    FactorySeqPhrase(56, "CUMBIA BJO 32", 32, 2, 5),
+    FactorySeqPhrase(57, "SALSA MONT 64", 64, 2, 5),
+    FactorySeqPhrase(58, "TANGO HABN 64", 64, 2, 5),
+    FactorySeqPhrase(59, "SAMBA PART 32", 32, 2, 5),
+    FactorySeqPhrase(60, "BOLERO 64", 64, 2, 5),
+    FactorySeqPhrase(61, "BALKAN 7-8 56", 56, 2, 6),
+    FactorySeqPhrase(62, "KOPANITSA 11 44", 44, 2, 6),
+    FactorySeqPhrase(63, "HIJAZ MAQAM 64", 64, 2, 6),
+    FactorySeqPhrase(64, "RAGA TALA 64", 64, 2, 6),
+    FactorySeqPhrase(65, "GAMELAN KT 64", 64, 2, 6),
+    FactorySeqPhrase(66, "CELTIC JIG 48", 48, 2, 6),
+    FactorySeqPhrase(67, "FLAMENCO 12 48", 48, 2, 6),
+    FactorySeqPhrase(68, "BAROQUE INV 64", 64, 2, 7),
+    FactorySeqPhrase(69, "PASSACAGLIA 64", 64, 1, 7),
+    FactorySeqPhrase(70, "MINIMAL PLS 64", 64, 2, 7),
+    FactorySeqPhrase(71, "EUCLID 7-5 64", 64, 2, 7),
 )
 
 @Composable
@@ -119,7 +197,7 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
     val udsp = ui.v100UserDsp
     var swingPct by remember(trk) { mutableIntStateOf(50) }
     var gatePct by remember(trk) { mutableIntStateOf(68) }
-    var arpRateVal by remember(trk) { mutableIntStateOf(64) }
+    var arpRateVal by remember(trk) { mutableIntStateOf(2) }
     var mutInt by remember(trk) { mutableIntStateOf(25) }
 
     fun setUserDspParam(idx: Int, v: Int) {
@@ -131,10 +209,13 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
     }
 
     val contextKnobs = listOf(
-        DeckContextKnobSpec("MUT INT", mutInt, defaultValue = 25) { mutInt = it },
-        DeckContextKnobSpec("SWING", swingPct, 0f..100f, "$swingPct%", defaultValue = 50) { swingPct = it },
-        DeckContextKnobSpec("GATE", gatePct, 0f..100f, "$gatePct%", defaultValue = 68) { gatePct = it },
-        DeckContextKnobSpec("ARP RATE", arpRateVal, defaultValue = 64) { arpRateVal = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(12, it)) },
+        DeckContextKnobSpec("MUT INT", mutInt, 0f..100f, "$mutInt%", defaultValue = 25) {
+            mutInt = it
+            feed.sysexToFirmware(WorkstationSysEx.smartMutateSet(trk, ui.smartMutate.groupMask.takeIf { m -> m != 0 } ?: 0x1F, it, ui.smartMutate.guardFlags))
+        },
+        DeckContextKnobSpec("SWING", swingPct, 0f..100f, "$swingPct%", defaultValue = 50) { swingPct = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_SSWING, it)) },
+        DeckContextKnobSpec("GATE", gatePct, 1f..127f, "$gatePct", defaultValue = 64) { gatePct = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_SGATE, it)) },
+        DeckContextKnobSpec("ARP RATE", arpRateVal, 0f..9f, DIV_ORDER_LABELS.getOrElse(arpRateVal) { "$arpRateVal" }, defaultValue = 2) { arpRateVal = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_ARATE, it.coerceIn(0, 9))) },
         DeckContextKnobSpec("UDSP P1", udsp.params[0], defaultValue = 64) { v -> setUserDspParam(0, v) },
         DeckContextKnobSpec("UDSP P2", udsp.params[1], defaultValue = 64) { v -> setUserDspParam(1, v) },
         DeckContextKnobSpec("UDSP P3", udsp.params[2], defaultValue = 64) { v -> setUserDspParam(2, v) },
@@ -146,14 +227,21 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
         bankATitle = "CLOCK, ARP & 1024-STEP",
         bankAContent = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                DeckHardwareKnob("SWING", swingPct, 0f..100f, "$swingPct%", accent, "seq-wing-swing", defaultValue = 50, knobSize = 31.dp, modifier = Modifier.weight(1f)) { swingPct = it }
-                DeckHardwareKnob("GATE", gatePct, 0f..100f, "$gatePct%", accent, "seq-wing-gate", defaultValue = 68, knobSize = 31.dp, modifier = Modifier.weight(1f)) { gatePct = it }
+                DeckHardwareKnob("SWING", swingPct, 0f..100f, "$swingPct%", accent, "seq-wing-swing", defaultValue = 50, knobSize = 31.dp, modifier = Modifier.weight(1f)) {
+                    swingPct = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_SSWING, it))
+                }
+                DeckHardwareKnob("GATE", gatePct, 1f..127f, "$gatePct", accent, "seq-wing-gate", defaultValue = 64, knobSize = 31.dp, modifier = Modifier.weight(1f)) {
+                    gatePct = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_SGATE, it))
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                DeckHardwareKnob("ARP RATE", arpRateVal, 0f..127f, "$arpRateVal", accent, "seq-wing-arprate", defaultValue = 64, knobSize = 31.dp, modifier = Modifier.weight(1f)) {
-                    arpRateVal = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(12, it))
+                DeckHardwareKnob("ARP RATE", arpRateVal, 0f..9f, DIV_ORDER_LABELS.getOrElse(arpRateVal) { "$arpRateVal" }, accent, "seq-wing-arprate", defaultValue = 2, knobSize = 31.dp, modifier = Modifier.weight(1f)) {
+                    arpRateVal = it; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_ARATE, it.coerceIn(0, 9)))
                 }
-                DeckHardwareKnob("STEPS", ui.arpStepCurrentLen, 1f..1024f, "${ui.arpStepCurrentLen}", DECK_ACCENT_OSC, "seq-wing-steps", defaultValue = 16, knobSize = 31.dp, modifier = Modifier.weight(1f)) { }
+                DeckHardwareKnob("STEPS", ui.arpStepCurrentLen, 1f..1024f, "${ui.arpStepCurrentLen}", DECK_ACCENT_OSC, "seq-wing-steps", defaultValue = 16, knobSize = 31.dp, modifier = Modifier.weight(1f)) { v ->
+                    ui.arpStepCurrentLen = v.coerceIn(1, 1024)
+                    feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_SLEN, v.coerceIn(1, 1024)))
+                }
             }
         },
         bankB1Title = "MUTATE RADAR · NPU STATUS",
@@ -182,46 +270,89 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
                 DeckMiniBtn("LINEAR MIDI", "seq-wing-open-lmid", active = false, accent = accent, modifier = Modifier.weight(1f)) {
                     onOpenDrawer(StudioDeckFloatingDrawer.LINEAR_MIDI)
                 }
+                DeckMiniBtn("GENO-DNA", "deck-open-geno-dna", active = false, accent = accent, modifier = Modifier.weight(1f)) {
+                    onOpenDrawer(StudioDeckFloatingDrawer.GENO_DNA)
+                }
+                DeckMiniBtn("SCRIPT", "deck-open-dsl-script", active = false, accent = Color(0xFF2DD4BF), modifier = Modifier.weight(0.9f)) {
+                    onOpenDrawer(StudioDeckFloatingDrawer.DSL_SCRIPT)
+                }
+                DeckMiniBtn("X-MORPH", "deck-open-cross-morph", active = false, accent = Color(0xFFFF8631), modifier = Modifier.weight(0.95f)) {
+                    onOpenDrawer(StudioDeckFloatingDrawer.CROSS_MORPH)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DeckMiniBtn("MICROTONAL (77)", "deck-open-microtonal", active = false, accent = DECK_CYAN, modifier = Modifier.weight(1f)) {
+                    onOpenDrawer(StudioDeckFloatingDrawer.MICROTONAL)
+                }
+                DeckMiniBtn("MIDI LIB (PLAYLISTS)", "deck-open-midi-lib", active = false, accent = accent, modifier = Modifier.weight(1f)) {
+                    onOpenDrawer(StudioDeckFloatingDrawer.MIDI_LIB)
+                }
             }
         },
         contextTitle = "LIVE SEQUENCER & USERDSP WASM P1–P4 ENCODER STRIP (6 · SEQ / AI)",
         contextKnobs = contextKnobs,
         lowerStripContent = {
             val hapticStrip = LocalHapticFeedback.current
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DeckRackModule(title = "SMART MUTATE · T${trk + 1}", accent = accent, modifier = Modifier.weight(1.06f)) {
-                        SmartMutateControlsBody(ui = ui, feed = feed, accent = accent, tagPrefix = "deck-mut")
-                    }
-                    Box(Modifier.weight(0.94f)) {
-                        ArpToStepMultiCopyCard(ui = ui, feed = feed, accent = accent)
+            var seqSubTab by remember { mutableIntStateOf(0) }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().height(32.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("MUTATE / COPY", "72 PHRASES", "ARP PRO", "LOOPER / MORPH").forEachIndexed { idx, lbl ->
+                        DeckMiniBtn(lbl, "seq-subtab-$idx", active = seqSubTab == idx, accent = accent) { seqSubTab = idx }
                     }
                 }
-                DeckRackModule(title = "FACTORY SEQUENCES (32–128) · T${trk + 1}", accent = DECK_CYAN, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FACTORY_SEQ_PHRASES.forEachIndexed { idx, name ->
-                            DeckMiniBtn(
-                                label = name,
-                                tag = "deck-seq-phrase-$idx",
-                                active = false,
-                                accent = DECK_CYAN,
-                            ) {
-                                feed.sysexToFirmware(WorkstationSysEx.encodeV525LoadSeqPhrase(trk, idx))
-                                feed.requestTelemRefresh(immediate = true)
-                                hapticStrip.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                feed.toast.show("Loaded $name -> T${trk + 1}", ToastCenter.Tone.OK, 1.5)
+                when (seqSubTab) {
+                    1 -> DeckRackModule(title = "FACTORY SEQUENCES (72 · 8 GENRES · 32–128) · T${trk + 1}", accent = DECK_CYAN, modifier = Modifier.fillMaxWidth()) {
+                        var genreSel by remember { mutableIntStateOf(0) }
+                        val filtered = if (genreSel == 0) FACTORY_SEQ_PHRASES else FACTORY_SEQ_PHRASES.filter { it.genre == genreSel - 1 }
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FACTORY_SEQ_GENRES.forEachIndexed { gIdx, gName ->
+                                DeckMiniBtn(
+                                    label = gName,
+                                    tag = "deck-seq-genre-$gIdx",
+                                    active = genreSel == gIdx,
+                                    accent = accent,
+                                ) {
+                                    genreSel = gIdx
+                                }
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            filtered.forEach { ph ->
+                                DeckMiniBtn(
+                                    label = ph.name,
+                                    tag = "deck-seq-phrase-${ph.id}",
+                                    active = false,
+                                    accent = DECK_CYAN,
+                                ) {
+                                    feed.sysexToFirmware(WorkstationSysEx.encodeV525LoadSeqPhrase(trk, ph.id))
+                                    feed.requestTelemRefresh(immediate = true)
+                                    hapticStrip.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    feed.toast.show("Loaded ${ph.name} -> T${trk + 1}", ToastCenter.Tone.OK, 1.5)
+                                }
                             }
                         }
                     }
-                }
-                // v5.26: Internal Resampling / Audio Looper (2-8 bars -> SLICE #13 / GRNSM #50) + compact Scene Morph A<->B strip
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DeckResampleLooperCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.weight(1.1f))
-                    DeckSceneMorphCompactCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.weight(0.9f))
+                    2 -> ArpPro536Card(ui = ui, feed = feed, accent = accent)
+                    3 -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DeckResampleLooperCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.weight(1.1f))
+                        DeckSceneMorphCompactCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.weight(0.9f))
+                    }
+                    else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DeckRackModule(title = "SMART MUTATE · T${trk + 1}", accent = accent, modifier = Modifier.weight(1.06f)) {
+                            SmartMutateControlsBody(ui = ui, feed = feed, accent = accent, tagPrefix = "deck-mut")
+                        }
+                        Box(Modifier.weight(0.94f)) {
+                            ArpToStepMultiCopyCard(ui = ui, feed = feed, accent = accent)
+                        }
+                    }
                 }
             }
         },
@@ -254,7 +385,7 @@ private fun DeckResampleLooperCard(
         headerTrailing = {
             BasicText(
                 if (rtState == 2) "REC $shownPct%" else stateTxt,
-                style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = if (recActive || rtState == 2) Color(0xFFFF6B6B) else DECK_CYAN),
+                style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = if (recActive || rtState == 2) Color(0xFFFF6B6B) else DECK_CYAN),
             )
         },
     ) {
@@ -312,7 +443,7 @@ private fun DeckSceneMorphCompactCard(
         accent = cyan,
         modifier = modifier.testTag("deck-scene-morph-strip"),
         headerTrailing = {
-            BasicText("${ms.pos7 * 100 / 127}%", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = cyan))
+            BasicText("${ms.pos7 * 100 / 127}%", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = cyan))
         },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -372,7 +503,7 @@ private fun ArpToStepMultiCopyCard(
             ) {
                 BasicText(
                     "LEN ${ui.arpStepCurrentLen} / NSTEP=${ui.arpStepMaxLen}",
-                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9f), color = DECK_CYAN),
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = DECK_CYAN),
                     maxLines = 1,
                 )
             }
@@ -554,7 +685,7 @@ internal fun LinearMidiPlayerCard(
                 ) {
                     BasicText(
                         if (uploadBusy) "LOADING…" else "LOAD .MID",
-                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = Color(0xFF0A1014)),
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Color(0xFF0A1014)),
                         maxLines = 1,
                     )
                 }
@@ -579,7 +710,7 @@ internal fun LinearMidiPlayerCard(
         }
         BasicText(
             statusLine,
-            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = if (st.loaded) pal.textAccent(DECK_CYAN) else pal.textMuted),
+            style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = if (st.loaded) pal.textAccent(DECK_CYAN) else pal.textMuted),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -644,7 +775,7 @@ internal fun LinearMidiPlayerCard(
             BasicText(
                 "A:${st.loopStartBar + 1}",
                 Modifier.testTag("lmid-loop-a"),
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = pal.textPrimary),
+                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = pal.textPrimary),
             )
             DeckMiniBtn("+", "lmid-loop-a-next") {
                 val nextA = (st.loopStartBar + 1).coerceAtMost(st.loopEndBar.coerceAtLeast(1))
@@ -660,7 +791,7 @@ internal fun LinearMidiPlayerCard(
             BasicText(
                 "B:${st.loopEndBar + 1}",
                 Modifier.testTag("lmid-loop-b"),
-                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10.5f), color = pal.textPrimary),
+                style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = pal.textPrimary),
             )
             DeckMiniBtn("+", "lmid-loop-b-next") {
                 val nextB = st.loopEndBar + 1
@@ -735,7 +866,7 @@ internal fun LinearMidiPlayerCard(
                             .testTag("lmid-src-mute-$i"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        BasicText("M", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9f), color = Color.White))
+                        BasicText("M", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Color.White))
                     }
                     Box(
                         Modifier
@@ -753,7 +884,7 @@ internal fun LinearMidiPlayerCard(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(9f),
+                                fontSize = dsp(11f),
                                 color = if (src.solo) Color(0xFF0A1014) else pal.keycapText,
                             ),
                         )
@@ -764,7 +895,7 @@ internal fun LinearMidiPlayerCard(
                     BasicText(
                         "${if (src.transpose > 0) "+" else ""}${src.transpose}",
                         Modifier.width(24.dp),
-                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = Color(0xFFCBD5E1), textAlign = TextAlign.Center),
+                        style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = Color(0xFFCBD5E1), textAlign = TextAlign.Center),
                     )
                     DeckMiniBtn("+", "lmid-src-tr-inc-$i") {
                         updateSourceRoute(src.copy(transpose = (src.transpose + 1).coerceIn(-24, 24)))
@@ -806,9 +937,90 @@ internal fun LinearMidiPlayerCard(
         ) {
             BasicText(
                 "EXTRACT A–B → STEP (T${trk + 1})",
-                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = Color(0xFF0A1014)),
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Color(0xFF0A1014)),
                 maxLines = 1,
             )
+        }
+    }
+}
+
+@Composable
+internal fun ArpPro536Card(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val trk = ui.activePart.coerceIn(0, 7)
+    val haptic = LocalHapticFeedback.current
+    var mode by remember(trk) { mutableIntStateOf(ui.arpMode) }
+    var rate by remember(trk) { mutableIntStateOf(2) }
+    var oct by remember(trk) { mutableIntStateOf(1) }
+    var gate by remember(trk) { mutableIntStateOf(96) }
+    var velContour by remember(trk) { mutableIntStateOf(0) }
+    var clkSync by remember(trk) { mutableIntStateOf(0) }
+    var legato by remember(trk) { mutableIntStateOf(0) }
+    var saveArm by remember { mutableIntStateOf(0) }
+
+    fun pushArp() {
+        ui.arpMode = mode
+        feed.sysexToFirmware(
+            WorkstationSysEx.arpPro536Set(trk, mode, rate, oct, gate, velContour, clkSync, legato == 1)
+        )
+    }
+
+    DeckRackModule(
+        title = "ARP PRO & 8 SNAPSHOTS · T${trk + 1} (V5.36)",
+        accent = accent,
+        ledOn = mode > 0,
+        modifier = modifier.fillMaxWidth().testTag("arp-pro-536-card"),
+        headerTrailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DeckMiniBtn(if (legato == 1) "LEGATO" else "STD GATE", "arp536-legato", active = legato == 1, accent = DECK_ACCENT_ENV) {
+                    legato = 1 - legato; pushArp()
+                }
+                DeckMiniBtn(if (saveArm == 1) "SAVE ARM" else "RECALL", "arp536-snap-arm", active = saveArm == 1, accent = Color(0xFFFF8631)) {
+                    saveArm = 1 - saveArm
+                }
+            }
+        },
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DeckHardwareKnob("MODE", mode, 0f..29f, if (mode == 0) "OFF" else "M$mode", accent, "arp536-mode", defaultValue = 0, knobSize = 36.dp, modifier = Modifier.weight(1f)) {
+                mode = it.coerceIn(0, 29); pushArp()
+            }
+            DeckHardwareKnob("RATE", rate, 0f..9f, DIV_ORDER_LABELS.getOrElse(rate) { "$rate" }, DECK_ACCENT_FLT, "arp536-rate", defaultValue = 2, knobSize = 36.dp, modifier = Modifier.weight(1f)) {
+                rate = it.coerceIn(0, 9); pushArp()
+            }
+            DeckHardwareKnob("OCT", oct, 1f..4f, "${oct}O", DECK_ACCENT_OSC, "arp536-oct", defaultValue = 1, knobSize = 36.dp, modifier = Modifier.weight(1f)) {
+                oct = it.coerceIn(1, 4); pushArp()
+            }
+            DeckHardwareKnob("GATE", gate, 1f..127f, "$gate", DECK_ACCENT_ENV, "arp536-gate", defaultValue = 96, knobSize = 36.dp, modifier = Modifier.weight(1f)) {
+                gate = it.coerceIn(1, 127); pushArp()
+            }
+        }
+        DeckSegmentedRow("Vel", ARP_VEL_CONTOURS, velContour, "arp536-vel", accent, compactTitleWidth = true) {
+            velContour = it; pushArp()
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                DeckSegmentedRow("Sync", ARP_CLK_SYNCS, clkSync, "arp536-sync", DECK_ACCENT_FLT, compactTitleWidth = true) {
+                    clkSync = it; pushArp()
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            (0 until 8).forEach { s ->
+                DeckMiniBtn("S${s + 1}", "arp536-snap-$s", active = false, accent = accent, modifier = Modifier.weight(1f)) {
+                    feed.sysexToFirmware(
+                        if (saveArm == 1) WorkstationSysEx.arpSnapSave(trk, s)
+                        else WorkstationSysEx.arpSnapRecall(trk, s)
+                    )
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    feed.toast.show("ARP Snap ${s + 1} ${if (saveArm == 1) "Saved" else "Recalled"}", ToastCenter.Tone.OK, 1.2)
+                    if (saveArm == 1) saveArm = 0
+                }
+            }
         }
     }
 }

@@ -219,28 +219,29 @@ class RibbonStripTest {
         state.applyDrag(xNorm = 0.6f, yNorm = 0.5f) { sentMidi.add(it) }
         assertEquals(76, state.spiceCc16)
         assertEquals("SP 76", state.readoutText())
-        assertArrayEquals(byteArrayOf(0xB0.toByte(), 16, 76), sentMidi.last())
+        // v5.35: SPICE routes via ED_CRV op 59 SysEx in host — zero CC 16 (EN_K1) hijack on MIDI stream.
+        assertTrue(sentMidi.isEmpty())
 
         // Sticky on release
         state.releaseDrag { sentMidi.add(it) }
         assertEquals(76, state.spiceCc16)
 
-        // DICE tap -> WorkstationSysEx.mutate()
+        // DICE tap -> ED_CRV op 59 Pattern Dice (never hijacks Synth Mutate)
         val mutateFrame = state.triggerDiceTap {
             sentSysEx.add(it)
             true
         }
-        assertArrayEquals(WorkstationSysEx.mutate(), mutateFrame)
-        assertArrayEquals(WorkstationSysEx.mutate(), sentSysEx.last())
+        assertArrayEquals(WorkstationSysEx.patternSpiceDice(0), mutateFrame)
+        assertArrayEquals(WorkstationSysEx.patternSpiceDice(0), sentSysEx.last())
         assertEquals(1, state.diceTriggerCount)
 
-        // DICE long-press -> WorkstationSysEx.undo()
+        // DICE long-press -> ED_CRV op 59 Pattern Dice Revert
         val undoFrame = state.triggerDiceUndo {
             sentSysEx.add(it)
             true
         }
-        assertArrayEquals(WorkstationSysEx.undo(), undoFrame)
-        assertArrayEquals(WorkstationSysEx.undo(), sentSysEx.last())
+        assertArrayEquals(WorkstationSysEx.patternSpiceRevert(0), undoFrame)
+        assertArrayEquals(WorkstationSysEx.patternSpiceRevert(0), sentSysEx.last())
         assertEquals(1, state.diceUndoCount)
     }
 

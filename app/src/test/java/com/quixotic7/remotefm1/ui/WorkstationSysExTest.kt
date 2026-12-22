@@ -7,6 +7,7 @@ import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINES
 import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINE_FAMILIES
 import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_RETIRED_ENGINE_IDS
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
+import com.quixotic7.remotefm1.ui.faceplate.ModxCfgUiState
 import com.quixotic7.remotefm1.ui.faceplate.VaproTriVcoUiState
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
@@ -170,13 +171,13 @@ class WorkstationSysExTest {
     @Test
     fun frankenLucca69ConsolidatedEnginesIn8FamiliesCompleteAndUnique() {
         assertEquals(8, FRANKENLUCCA_ENGINE_FAMILIES.size)
-        assertEquals(67, FRANKENLUCCA_ENGINES.size)
+        assertEquals(73, FRANKENLUCCA_ENGINES.size)
         val ids = FRANKENLUCCA_ENGINES.map { it.id }.toSet()
-        assertEquals(67, ids.size)
+        assertEquals(73, ids.size)
         val retiredIds = FRANKENLUCCA_RETIRED_ENGINE_IDS
-        assertFalse("Un-retired #54 TTS-VOX must not be in retired set", 54 in retiredIds)
-        assertEquals("TTS-VOX", frankenLuccaEngineById(54)?.name)
-        val expected = ((0..90).toSet() - retiredIds - 1)
+        assertFalse("Un-retired #54 LYRIC-VOX must not be in retired set", 54 in retiredIds)
+        assertEquals("LYRIC-VOX", frankenLuccaEngineById(54)?.name)
+        val expected = ((0..96).toSet() - retiredIds - 1)
         assertEquals(expected, ids)
         assertNull(frankenLuccaEngineById(1))
         assertEquals("ANALOG", frankenLuccaEngineById(0)?.name)
@@ -220,10 +221,10 @@ class WorkstationSysExTest {
         assertEquals("MODULAR-X", frankenLuccaEngineById(88)?.name)
         assertEquals("Modular, AI & User WASM", frankenLuccaEngineById(88)?.family)
 
-        // Stepping from first flagship engine (SURGE=53) advances to VITALIS=61, wrapping cleanly at ADDITIVE-64=90; MODULAR-X=88 follows PLAITS=35
+        // Stepping from first flagship engine (SURGE=53) advances to VITALIS=61, wrapping cleanly at MORPHO-RD=96; MODULAR-X=88 follows PLAITS=35
         assertEquals(61, stepFrankenLuccaEngineId(53, 1))
-        assertEquals(90, stepFrankenLuccaEngineId(53, -1))
-        assertEquals(53, stepFrankenLuccaEngineId(90, 1))
+        assertEquals(96, stepFrankenLuccaEngineId(53, -1))
+        assertEquals(53, stepFrankenLuccaEngineId(96, 1))
         assertEquals(88, stepFrankenLuccaEngineId(35, 1))
         // Retired aliases step smoothly from consolidated parent
         assertEquals(32, com.quixotic7.remotefm1.ui.faceplate.resolveFrankenLuccaEngineAlias(24))
@@ -338,8 +339,84 @@ class WorkstationSysExTest {
 
     @Test
     fun buildConfigMatchesHostVersionMetadata() {
-        assertEquals(50, BuildConfig.VERSION_CODE)
-        assertEquals("5.2.9", BuildConfig.VERSION_NAME)
+        assertEquals(60, BuildConfig.VERSION_CODE)
+        assertEquals("5.3.9", BuildConfig.VERSION_NAME)
+    }
+
+    @Test
+    fun v530ModxAndFfb914SysExAre7BitSafeAndRoundTrip() {
+        fun assert7Bit(frame: ByteArray) {
+            assertEquals(0xF0.toByte(), frame.first())
+            assertEquals(0xF7.toByte(), frame.last())
+            for (i in 1 until frame.lastIndex) {
+                val b = frame[i].toInt() and 0xFF
+                assertTrue("SysEx byte $i ($b) must be 7-bit", b in 0..127)
+            }
+        }
+
+        // MODX set cord with new S960 (14) -> FBW (14) and Scene B (2)
+        val setCord = WorkstationSysEx.encodeV527ModxSetCord(trk = 2, slot = 5, src = 14, dst = 14, amt = 76, scene = 2)
+        assert7Bit(setCord)
+        assertEquals(94.toByte(), setCord[5])
+        assertEquals(10.toByte(), setCord[6])
+        assertEquals(2.toByte(), setCord[12])
+
+        // MODX extended cfg round-trip with MSB set across all 7 bitfields
+        val cfg = ModxCfgUiState(
+            trk = 1,
+            vco1Oct = 2,
+            vco2Oct = 3,
+            vco3Oct = 1,
+            svfMode = 0xC3,   // bit 7 hard sync + bit 6 ping + 904A
+            shRate = 55,
+            lfo2Rate = 64,
+            env2Dec = 77,
+            cp3Drive = 0xB4,  // bit 7 asym fold + drive 52
+            vcoCfg = 0xB8,    // bit 7 TZFM
+            slopeCfg = 0xE2,  // bit 7 quant
+            rungCfg = 0xCF,   // bit 7 stereo QPAS + XOR Rungler
+            seq960Cfg = 0xC7, // bit 7 drift + transp + len 8
+            seq960Skip = 0x91,// bit 7 skip step 8 + step 1
+        )
+        val cfgFrame = WorkstationSysEx.encodeV530ModxSetCfgExt(cfg)
+        assert7Bit(cfgFrame)
+        val parsedCfg = parseWorkstationSysExReply(cfgFrame) as WorkstationSysExReply.ModxCfgState
+        assertEquals(cfg.svfMode, parsedCfg.cfg.svfMode)
+        assertEquals(cfg.cp3Drive, parsedCfg.cfg.cp3Drive)
+        assertEquals(cfg.vcoCfg, parsedCfg.cfg.vcoCfg)
+        assertEquals(cfg.slopeCfg, parsedCfg.cfg.slopeCfg)
+        assertEquals(cfg.rungCfg, parsedCfg.cfg.rungCfg)
+        assertEquals(cfg.seq960Cfg, parsedCfg.cfg.seq960Cfg)
+        assertEquals(cfg.seq960Skip, parsedCfg.cfg.seq960Skip)
+        assertTrue(parsedCfg.cfg.tzfmEn && parsedCfg.cfg.syncEn && parsedCfg.cfg.asymFold && parsedCfg.cfg.seq960Drift)
+
+        // MODX cords reply decode (with scene packed in dst bits 5..6)
+        val cordsMsg = mutableListOf<Byte>(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 94, 9, 0, 1)
+        cordsMsg.add(14); cordsMsg.add(((2 shl 5) or 14).toByte()); cordsMsg.add(90) // S960 -> FBW +80% [B]
+        repeat(15) { cordsMsg.add(0); cordsMsg.add(0); cordsMsg.add(50) }
+        cordsMsg.add(0xF7.toByte())
+        val parsedCords = parseWorkstationSysExReply(cordsMsg.toByteArray()) as WorkstationSysExReply.ModxCordsState
+        assertEquals(1, parsedCords.cords.size)
+        assertEquals(14, parsedCords.cords[0].src)
+        assertEquals(14, parsedCords.cords[0].dst)
+        assertEquals(80, parsedCords.cords[0].amt)
+        assertEquals(2, parsedCords.cords[0].scene)
+
+        // DICE PATCH mutate + FFB914 14-band SysEx
+        val dice = WorkstationSysEx.encodeV530ModxMutate(trk = 0, seed = 0x1234)
+        assert7Bit(dice)
+        assertEquals(18.toByte(), dice[6])
+
+        val ffbGet = WorkstationSysEx.encodeV530Ffb914Get(trk = 0)
+        val ffbSet = WorkstationSysEx.encodeV530Ffb914SetBand(trk = 0, band = 13, value = 108)
+        val ffbRst = WorkstationSysEx.encodeV530Ffb914Reset(trk = 0)
+        assert7Bit(ffbGet); assert7Bit(ffbSet); assert7Bit(ffbRst)
+        val ffbReply = (listOf<Byte>(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 94, 17, 0, 0, 1) +
+            List(14) { i -> (i * 8).coerceIn(0, 127).toByte() } + listOf(0xF7.toByte())).toByteArray()
+        val parsedFfb = parseWorkstationSysExReply(ffbReply) as WorkstationSysExReply.Ffb914State
+        assertTrue(parsedFfb.custom)
+        assertEquals(14, parsedFfb.bands.size)
+        assertEquals(104, parsedFfb.bands[13])
     }
 
     @Test
@@ -581,7 +658,7 @@ class WorkstationSysExTest {
             WorkstationSysEx.encodeV525GetBytebeatExpr(),
         )
         assertArrayEquals(
-            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_V524_CTRL, 6, 2, 9, 0xF7.toByte()),
+            byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, WorkstationSysEx.CMD_V524_CTRL, 6, 2, 71, 0xF7.toByte()),
             WorkstationSysEx.encodeV525LoadSeqPhrase(trk = 2, phraseIdx = 99),
         )
         assertArrayEquals(
@@ -628,5 +705,45 @@ class WorkstationSysExTest {
             byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 123, 10, 1, 80, 0xF7.toByte()),
             WorkstationSysEx.sceneMorphBindXyz(trk = 1, amt = 80),
         )
+    }
+
+    @Test
+    fun v530TtsVoxSetTextFramingClampAndAsciiSanitize() {
+        val frame = WorkstationSysEx.encodeV526TtsVoxSetText(
+            trk = 2,
+            lang = 0,
+            advMode = 3,
+            speed = 60,
+            text = "Hola Mundo!",
+        )
+        assertArrayEquals(
+            byteArrayOf(
+                0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63,
+                74, 1, 2, 0, 3, 60, 11,
+                'H'.code.toByte(), 'O'.code.toByte(), 'L'.code.toByte(), 'A'.code.toByte(),
+                ' '.code.toByte(), 'M'.code.toByte(), 'U'.code.toByte(), 'N'.code.toByte(),
+                'D'.code.toByte(), 'O'.code.toByte(), '!'.code.toByte(),
+                0xF7.toByte(),
+            ),
+            frame,
+        )
+        val longFrame = WorkstationSysEx.encodeV526TtsVoxSetText(
+            trk = 99,
+            lang = 5,
+            advMode = 9,
+            speed = 200,
+            text = "a".repeat(80),
+        )
+        assertEquals(74, longFrame[5].toInt() and 0xFF)
+        assertEquals(1, longFrame[6].toInt() and 0xFF)
+        assertEquals(7, longFrame[7].toInt() and 0xFF)
+        assertEquals(1, longFrame[8].toInt() and 0xFF)
+        assertEquals(4, longFrame[9].toInt() and 0xFF)
+        assertEquals(127, longFrame[10].toInt() and 0xFF)
+        assertEquals(60, longFrame[11].toInt() and 0xFF)
+        assertEquals(13 + 60, longFrame.size)
+        for (i in 12 until 72) {
+            assertTrue("byte $i must be 7-bit safe", (longFrame[i].toInt() and 0x80) == 0)
+        }
     }
 }

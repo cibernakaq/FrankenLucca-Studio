@@ -252,12 +252,14 @@ fun SoundLabPanel(
     feed: PanelFeed,
     ui: FaceplateUi,
     accent: Color = Palette.sheetAccent,
+    theme: Theme? = null,
     modifier: Modifier = Modifier,
 ) {
     StudioDeckScreen(
         feed = feed,
         ui = ui,
         accent = accent,
+        theme = theme,
         embeddedInSheet = true,
         onDismiss = null,
         modifier = modifier,
@@ -401,7 +403,7 @@ internal fun VoiceAndJunoPanel(
             ) {
                 BasicText(
                     "Juno VCF Invert",
-                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.SemiBold, fontSize = dsp(10f), color = Palette.sheetMuted2),
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.SemiBold, fontSize = dsp(11f), color = Palette.sheetMuted2),
                 )
                 com.quixotic7.remotefm1.ui.faceplate.deck.DeckMiniBtn(
                     label = if (state.junoVcfInv) "INV ON" else "NORMAL",
@@ -513,7 +515,7 @@ internal fun VitalisWavetablePanel(
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
-                            fontSize = dsp(10f),
+                            fontSize = dsp(11f),
                             color = if (active) Palette.sheetBackground else Palette.sheetText,
                         ),
                         maxLines = 1,
@@ -613,7 +615,7 @@ internal fun VitalisWavetablePanel(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(10.5f),
+                                fontSize = dsp(11f),
                                 color = Palette.sheetText,
                             ),
                             maxLines = 1,
@@ -652,7 +654,7 @@ internal fun VitalisWavetablePanel(
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = dsp(10.5f),
+                                fontSize = dsp(11f),
                                 color = Palette.sheetText,
                             ),
                             maxLines = 1,
@@ -670,7 +672,7 @@ internal fun VitalisWavetablePanel(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(10.5f),
+                fontSize = dsp(11f),
                 letterSpacing = dsp(0.8f),
                 color = Color(0xFF3EE8C8),
             ),

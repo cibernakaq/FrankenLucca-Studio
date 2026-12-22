@@ -258,6 +258,21 @@ public:
     virtual bool stress_bench_run(int /*tier*/, char * /*json_out*/, int /*max_len*/) { return false; }
     // Lock-free RAVE-AI latent vector injection (fl_rave_inject_latent in native cores)
     virtual bool rave_inject_latent(int /*track*/, const float * /*latent*/, int /*dim*/) { return false; }
+    // v5.30 Dual-vendor NPU extensions & GENO-DNA genetic evolution bridge
+    virtual bool rave_inject_spectral64(int /*track*/, const float * /*h64*/, const float * /*n16*/, float /*disp*/) { return false; }
+    virtual bool nwdf_inject_profile(int /*track*/, const float * /*p6*/, int /*dim*/) { return false; }
+    virtual int  geno_cmd(int /*track*/, int /*cmd*/, int /*a*/, int /*b*/) { return -1; }
+    virtual int  geno_status(int /*track*/, int * /*out12*/) { return 0; }
+    virtual int  geno_match_wav_load(int /*track*/, const float * /*pcm*/, int /*n_smp*/, int /*sr*/) { return 0; }
+    virtual int  geno_match_wav_step(int /*track*/, float /*mut01*/) { return 0; }
+    virtual int  dsl_eval_patch(int /*track*/, const char * /*src*/, char * /*err_buf*/, int /*err_cap*/) { return -1; }
+    virtual int  dsl_compile_synth(int /*track*/, const char * /*src*/, char * /*err_buf*/, int /*err_cap*/) { return -1; }
+    // v5.31: MORPHO-RD impact/trajectory, CROSS-MORPH, and Guitar/String Articulations
+    virtual int  morpho_rd_set(int /*track*/, int /*impact*/, int /*traj*/, int /*manual_pos*/) { return -1; }
+    virtual int  xmorph_set(int /*en*/, int /*ta*/, int /*tb*/, int /*mode*/, int /*traj*/, int /*mirror*/, int /*pos*/, int /*rate*/, int /*depth*/) { return -1; }
+    virtual int  xmorph_status(int * /*out10*/) { return 0; }
+    virtual int  sartic_set(int /*track*/, int /*tech*/, int /*pick_pos*/, int /*depth*/, int /*flags*/) { return -1; }
+    virtual int  sartic_trigger(int /*track*/, int /*tech*/) { return -1; }
     // v5.27: Lock-free double-buffered 48-float RT modulation telemetry (fl_rt_telem_read)
     virtual bool read_rt_telem(float * /*out48*/) { return false; }
     // v5.27: Lock-free 36-byte active notes & HOLD flags snapshot (fl_rt_notes_read)

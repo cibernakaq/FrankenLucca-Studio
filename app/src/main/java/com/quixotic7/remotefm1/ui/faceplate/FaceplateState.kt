@@ -298,6 +298,7 @@ val SMAT_SOURCES: List<String> = listOf(
     "VMOD", "SLFO",
     "MAC6", "MAC7", "MAC8",
     "KMPX1", "KMPX2", "FLAV",
+    "PATHX", "PATHY", "CHAOS",
 )
 
 /** Super-Matrix modulation destinations aligned bit-for-bit with `ul_smat_state.h` (`SM_DST_OFF..SM_DST_FLAV`). */
@@ -321,7 +322,7 @@ val SMAT_DESTS: List<String> = listOf(
     "IN3 A", "IN3 B", "IN3 C", "IN3 M",
     "ARPENT", "ARPOFF", "SLFORT", "SCDUCK",
 ) + (25..40).map { "M$it A" } + listOf(
-    "KMPX M", "KMPX E", "FLAVR",
+    "KMPX M", "KMPX E", "FLAVR", "SCNMRP",
 )
 
 fun smatSourceLabel(index: Int): String = SMAT_SOURCES.getOrElse(index) { "SRC $index" }
@@ -617,6 +618,63 @@ sealed class WorkstationSysExReply {
         val fromLcd: Boolean = false,
     ) : WorkstationSysExReply()
 
+    /** `ED_CRV op 94 sub 0`: Transport state ack `[94, 0, playing, paused]`. */
+    data class TransportPausedAck(
+        val playing: Boolean,
+        val paused: Boolean,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 94 sub 30 sub 5`: Unified v5.35 Sequencer Telemetry & Transport State Sync. */
+    data class SeqStateSyncReply(
+        val playing: Boolean,
+        val paused: Boolean,
+        val recMask8: Int,
+        val bank: Int,
+        val slen: Int,
+        val sidx: Int,
+        val bpm: Int,
+        val arbMask: Int,
+        val npuGrooveActive: Boolean,
+        val grooveFeelIdx: Int,
+        val grooveIntensity: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 94 sub 30 sub 2`: 16-step active/accent bitmask for bank `0..63` (1024-step safe). */
+    data class SeqStep10PageSummary(
+        val trk: Int,
+        val bank: Int,
+        val activeMask: Int,
+        val accentMask: Int,
+        val seqIdx: Int,
+        val slen: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 94 sub 35 sub 1`: Non-destructive Groove Feel state reply. */
+    data class GrooveFeelReply(
+        val feelIdx: Int,
+        val intensity: Int,
+        val npuActive: Boolean,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 94 sub 32`: Chord Conductor state reply. */
+    data class ChordCondReply(
+        val enabled: Boolean,
+        val followMask: Int,
+        val presetIdx: Int,
+        val curSlot: Int,
+        val count: Int,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 94 sub 33`: Canon/Polyrhythm/MPE state reply. */
+    data class CanonPolyMpeReply(
+        val sub: Int,
+        val trk: Int,
+        val canonOn: Boolean,
+        val polyNum: Int,
+        val polyDen: Int,
+        val mpeCount: Int,
+    ) : WorkstationSysExReply()
+
     /** `ED_CRV op 122 act 2` (`0x7A 0x02`): `#67 NEURAL` Hexagon NPU latent timbre profile ack. */
     data class NeuralTimbreState(
         val trk: Int,
@@ -625,6 +683,32 @@ sealed class WorkstationSysExReply {
         val nnDrive: Int,
         val nnBias: Int,
         val ok: Boolean,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 94 sub 9`: `#88 MODULAR-X` live 16 patch cords reply (bidirectional sync). */
+    data class ModxCordsState(
+        val trk: Int,
+        val activeCount: Int,
+        val cords: List<ModxCordUiState>,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 94 sub 13`: `#88 MODULAR-X` extended East Coast + Frontier 2026 module config. */
+    data class ModxCfgState(
+        val cfg: ModxCfgUiState,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 94 sub 17`: `IT_FFB914` Moog 914 Fixed Filter Bank 14-band custom state. */
+    data class Ffb914State(
+        val act: Int,
+        val trk: Int,
+        val custom: Boolean,
+        val bands: List<Int>,
+    ) : WorkstationSysExReply()
+
+    /** `ED_CRV op 94 sub 18`: `#88 MODULAR-X` DICE PATCH mutate ack. */
+    data class ModxMutateAck(
+        val trk: Int,
+        val activeCount: Int,
     ) : WorkstationSysExReply()
 
     /** `ED_CRV op 88` (`0x58`): Global `PRESET FX` mode (`0=AUTHENTIC, 1=FULL, 2=DRY`). */
@@ -1002,6 +1086,63 @@ data class DrawFltUiState(
     val bandsP50: List<Int> = List(16) { 50 },
 )
 
+/** v5.30: `#88 MODULAR-X` patch cord (pure UI model, mirrors C `ul_modx_cord_t`). */
+data class ModxCordUiState(
+    val slot: Int,
+    val src: Int,
+    val dst: Int,
+    val amt: Int,
+    val scene: Int = 0, // 0=AB, 1=A (MW=0), 2=B (MW=127)
+)
+
+/** v5.30: `#88 MODULAR-X` module config (mirrors C `ul_modx_cfg_t` packed bytes). */
+data class ModxCfgUiState(
+    val trk: Int = 0,
+    val vco1Oct: Int = 2,
+    val vco2Oct: Int = 2,
+    val vco3Oct: Int = 1,
+    val svfMode: Int = 0,     // bits 0..2 flt | 3..5 logic | 6 ping | 7 hard sync
+    val shRate: Int = 48,
+    val lfo2Rate: Int = 24,
+    val env2Dec: Int = 42,
+    val cp3Drive: Int = 0,    // bits 0..6 drive 0..127 | 7 asym fold
+    val vcoCfg: Int = 0x14,   // bits 0..2 v2w | 3..4 v3w | 5..6 v3m | 7 tzfm
+    val slopeCfg: Int = 0x08, // bits 0..1 mode | 2..4 rise | 5..7 quant
+    val rungCfg: Int = 0x14,  // bits 0..3 chaos | 4..5 clk | 6..7 stereo drift
+    val seq960Cfg: Int = 0x47,// bits 0..2 len-1 | 3..5 pat | 6 transp | 7 clk_drift
+    val seq960Skip: Int = 0,  // 8-bit SKIP mask
+    val synced: Boolean = false,
+) {
+    val fltMode: Int get() = svfMode and 7
+    val logicMode: Int get() = (svfMode ushr 3) and 7
+    val pingEn: Boolean get() = ((svfMode ushr 6) and 1) != 0
+    val syncEn: Boolean get() = ((svfMode ushr 7) and 1) != 0
+    val cp3Val: Int get() = cp3Drive and 0x7F
+    val asymFold: Boolean get() = ((cp3Drive ushr 7) and 1) != 0
+    val vco2Wave: Int get() = vcoCfg and 7
+    val vco3Wave: Int get() = (vcoCfg ushr 3) and 3
+    val vco3Mode: Int get() = (vcoCfg ushr 5) and 3
+    val tzfmEn: Boolean get() = ((vcoCfg ushr 7) and 1) != 0
+    val env2Mode: Int get() = slopeCfg and 3
+    val env2Rise: Int get() = (slopeCfg ushr 2) and 7
+    val quantScale: Int get() = (slopeCfg ushr 5) and 7
+    val rungChaos: Int get() = rungCfg and 15
+    val rungClk: Int get() = (rungCfg ushr 4) and 3
+    val stereoDrift: Int get() = (rungCfg ushr 6) and 3
+    val seq960Len: Int get() = (seq960Cfg and 7) + 1
+    val seq960Pat: Int get() = (seq960Cfg ushr 3) and 7
+    val seq960Transp: Boolean get() = ((seq960Cfg ushr 6) and 1) != 0
+    val seq960Drift: Boolean get() = ((seq960Cfg ushr 7) and 1) != 0
+}
+
+/** v5.30: Moog 914 Fixed Filter Bank (`IT_FFB914` #54) 14-band UI state. */
+data class Ffb914UiState(
+    val trk: Int = 0,
+    val custom: Boolean = false,
+    val bands: List<Int> = List(14) { 64 },
+    val synced: Boolean = false,
+)
+
 /** Live `MB-SPLT` Splitter + `CONVL` IR + Neural Amp (`OFF`, `NN-TUBE`, `NN-TAPE`, `NN-TRANS`, `NN-FUZZ`) state (`ED_CRV op 122`). */
 data class MbNeuralUiState(
     val spltMode: Int = 0,     // 0=OFF, 1=2-BAND, 2=3-BAND
@@ -1270,6 +1411,52 @@ object WorkstationSysEx {
     const val OP87_NS_TRACK_CFG = 4
     const val ED_SET: Byte = 0x03
     const val SCOPE_TRACK = 0
+    const val P_LEVEL = 0
+    const val P_ATK = 1
+    const val P_DEC = 2
+    const val P_SUS = 3
+    const val P_REL = 4
+    const val P_ED_FLT = 5
+    const val P_LRATE = 9
+    const val P_LWAVE = 10
+    const val P_LPHASE = 11
+    const val P_LFADE = 12
+    const val P_LD_PIT = 13
+    const val P_LD_FLT = 14
+    const val P_LD_SHP = 15
+    const val P_LD_AMP = 16
+    const val P_AMODE = 17
+    const val P_ARATE = 18
+    const val P_AOCT = 19
+    const val P_AGATE = 20
+    const val P_ASWING = 21
+    const val P_APROB = 22
+    const val P_SLEN = 29
+    const val P_SDIV = 30
+    const val P_SSWING = 31
+    const val P_SGATE = 32
+    const val P_DIST = 33
+    const val P_CHOR = 34
+    const val P_DLY = 35
+    const val P_REV = 36
+    const val P_VOICE = 37
+    const val P_GLIDE = 38
+    const val P_PAN = 39
+    const val P_MUTE = 40
+    const val P_LSYNC = 91
+    const val P_LTRIG = 92
+    const val P_LPOL = 93
+    const val P_SPRD = 95
+    const val P_ITYPE = 96
+    const val P_IA = 97
+    const val P_IB = 98
+    const val P_IC = 99
+    const val P_IMIX = 100
+    const val P_FTYPE = 101
+    const val P_ESYNC = 102
+    const val P_ATSNS = 103
+    const val P_ATDST = 104
+    const val P_ATAMT = 105
     const val P_E0 = 106
     const val P_E1 = 107
     const val P_E2 = 108
@@ -2509,9 +2696,31 @@ object WorkstationSysEx {
         for (i in clean.indices) out[2 + i] = (clean[i].toInt() and 0x7F).toByte()
         return cmdFrame(CMD_V524_CTRL, *out.map { it.toInt() and 0x7F }.toIntArray())
     }
-    /** v5.26: Load staged neural `tts_slot.wav` into #54 TTS-VOX PSOLA buffer (`ED_CRV op 74 act=2`). */
+    /** v5.26: Load staged neural `tts_slot.wav` into #54 LYRIC-VOX PSOLA buffer (`ED_CRV op 74 act=2`). */
     fun encodeV526TtsVoxLoadWav(trk: Int = 0): ByteArray =
         cmdFrame(74.toByte(), 2, trk.coerceIn(0, 7))
+    /** v5.30: Push text directly to #54 LYRIC-VOX real-time HNM-6F DDSP engine (`ED_CRV op 74 act=1`). */
+    fun encodeV526TtsVoxSetText(
+        trk: Int = 0,
+        lang: Int = 0,
+        advMode: Int = 3,
+        speed: Int = 60,
+        text: String,
+    ): ByteArray {
+        val raw = text.trim().uppercase().take(60).toByteArray(Charsets.US_ASCII)
+        val args = IntArray(6 + raw.size)
+        args[0] = 1
+        args[1] = trk.coerceIn(0, 7)
+        args[2] = lang.coerceIn(0, 1)
+        args[3] = advMode.coerceIn(0, 4)
+        args[4] = speed.coerceIn(0, 127)
+        args[5] = raw.size
+        for (i in raw.indices) {
+            val b = raw[i].toInt() and 0x7F
+            args[6 + i] = if (b in 0x20..0x7E) b else 0x20
+        }
+        return cmdFrame(74.toByte(), *args)
+    }
     /** v5.26: Internal Resampling / Audio Looper (`ED_CRV op 95`): sub 0=get, 1=arm, 2=stop+commit, 3=cancel, 4=route. */
     fun encodeV526Resample(sub: Int, bars: Int = 4, slot: Int = 0, dest: Int = 0): ByteArray = when (sub) {
         1 -> cmdFrame(95.toByte(), 1, bars.coerceIn(2, 8), slot.coerceIn(0, 3), dest.coerceIn(0, 1))
@@ -2539,9 +2748,58 @@ object WorkstationSysEx {
         cmdFrame(CMD_V524_CTRL, 3, trk.coerceIn(0, 7), lo.coerceIn(0, 127), hi.coerceIn(0, 127), (octOffset + 64).coerceIn(0, 127))
     /** v5.25 sub 5: Query active Bytebeat expression [94, 5]. */
     fun encodeV525GetBytebeatExpr(): ByteArray = cmdFrame(CMD_V524_CTRL, 5)
-    /** v5.25 sub 6: Load built-in 32..128-step SEQ phrase [94, 6, trk, phraseIdx] (never touches engine/preset). */
+    /** v5.25/v5.35 sub 6: Load built-in 32..128-step SEQ phrase [94, 6, trk, phraseIdx] (0..15). */
     fun encodeV525LoadSeqPhrase(trk: Int, phraseIdx: Int): ByteArray =
-        cmdFrame(CMD_V524_CTRL, 6, trk.coerceIn(0, 7), phraseIdx.coerceIn(0, 9))
+        cmdFrame(CMD_V524_CTRL, 6, trk.coerceIn(0, 7), phraseIdx.coerceIn(0, 71))
+
+    // --- v5.36 Collision-Free SysEx Encoders (ED_CRV op 94 sub 36..43) ---
+    fun fxRackSetIns(slot: Int, trk: Int, typeId: Int, a: Int, b: Int, c: Int, mix: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 36, slot.coerceIn(1, 3), trk.coerceIn(0, 7), typeId.coerceIn(0, 59), a.coerceIn(0, 127), b.coerceIn(0, 127), c.coerceIn(0, 127), mix.coerceIn(0, 127))
+
+    fun fxRackSetRoute(trk: Int, topo: Int, splitIdx: Int, sendPre: Int, dlyToRev: Int, choToDly: Int, masterWidth: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 36, 4, trk.coerceIn(0, 7), topo.coerceIn(0, 3), splitIdx.coerceIn(0, 127), sendPre.coerceIn(0, 7), dlyToRev.coerceIn(0, 127), choToDly.coerceIn(0, 127), masterWidth.coerceIn(0, 127))
+
+    fun globalFxSet(rtype: Int, rsize: Int, rdamp: Int, dtime: Int, dfdbk: Int, drlvl: Int, drrev: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 37, 1, rtype.coerceIn(0, 16), rsize.coerceIn(0, 127), rdamp.coerceIn(0, 127), dtime.coerceIn(0, 9), dfdbk.coerceIn(0, 127), drlvl.coerceIn(0, 5), drrev.coerceIn(0, 127))
+
+    fun envProSet(trk: Int, envIdx: Int, delayMs: Int, holdMs: Int, curve: Int, velToAtk: Int, keyToDec: Int, relTrig: Boolean): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 38, 1, trk.coerceIn(0, 7), envIdx.coerceIn(0, 1), delayMs.coerceIn(0, 127), holdMs.coerceIn(0, 127), curve.coerceIn(0, 4), (velToAtk + 64).coerceIn(0, 127), (keyToDec + 64).coerceIn(0, 127), if (relTrig) 1 else 0)
+
+    fun envFollowerProSet(trk: Int, src: Int, atk: Int, rel: Int, gain: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 38, 2, trk.coerceIn(0, 7), src.coerceIn(0, 9), atk.coerceIn(0, 127), rel.coerceIn(0, 127), gain.coerceIn(0, 127))
+
+    fun msegProSet(trk: Int, mode: Int, rate: Int, syncDiv: Int, loopEnd: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 39, 1, trk.coerceIn(0, 7), mode.coerceIn(0, 3), rate.coerceIn(0, 127), syncDiv.coerceIn(0, 8), loopEnd.coerceIn(1, 7))
+
+    fun lfoProSet(trk: Int, lfoIdx: Int, polyMode: Boolean, oneshot: Boolean, delayMs: Int, dotted: Int, wave: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 40, 1, trk.coerceIn(0, 7), lfoIdx.coerceIn(0, 1), if (polyMode) 1 else 0, if (oneshot) 1 else 0, delayMs.coerceIn(0, 127), dotted.coerceIn(0, 3), wave.coerceIn(0, 10))
+
+    fun smatSlotExtSet(trk: Int, slot: Int, ctrlSrc: Int, ctrlAmt: Int, viaSrc: Int, keyLo: Int, keyHi: Int, slew: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 41, 1, trk.coerceIn(0, 7), slot.coerceIn(0, 39), ctrlSrc.coerceIn(0, 127), (ctrlAmt + 64).coerceIn(0, 127), viaSrc.coerceIn(0, 127), keyLo.coerceIn(0, 127), keyHi.coerceIn(0, 127), slew.coerceIn(0, 127))
+
+    fun arpPro536Set(trk: Int, mode: Int, rate: Int, oct: Int, gate: Int, velContour: Int, clkSync: Int, legato: Boolean): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 42, 1, trk.coerceIn(0, 7), mode.coerceIn(0, 29), rate.coerceIn(0, 9), oct.coerceIn(1, 4), gate.coerceIn(1, 127), velContour.coerceIn(0, 5), clkSync.coerceIn(0, 2), if (legato) 1 else 0)
+
+    fun arpSnapSave(trk: Int, slot: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 42, 2, trk.coerceIn(0, 7), slot.coerceIn(0, 7))
+
+    fun arpSnapRecall(trk: Int, slot: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 42, 3, trk.coerceIn(0, 7), slot.coerceIn(0, 7))
+
+    fun arpLaneStepSet(trk: Int, step: Int, gate: Int, accent: Boolean, octOff: Int, ratch: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 42, 4, trk.coerceIn(0, 7), step.coerceIn(0, 15), gate.coerceIn(0, 127), if (accent) 1 else 0, (octOff + 2).coerceIn(0, 4), ratch.coerceIn(1, 4))
+
+    fun fxPadExtTrigger(padId: Int, down: Boolean): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 43, if (down) 1 else 2, padId.coerceIn(0, 26))
+
+    /** v5.37 ED_CRV op 94 sub 44: Keyboard-Free SEQ UTIL (CLR/CPY/PST/SHF/REV/x2/÷2/LANE/UNDO). */
+    fun seqUtil(trk: Int, act: Int, arg0: Int = 0, arg1: Int = 0): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 44, trk.coerceIn(0, 7), act.coerceIn(0, 20), arg0.coerceIn(0, 127), arg1.coerceIn(0, 127))
+
+    fun seqUtilStep(trk: Int, act: Int, absStep: Int): ByteArray {
+        val s = absStep.coerceIn(0, 1023)
+        return seqUtil(trk, act, s and 0x7F, (s ushr 7) and 0x07)
+    }
     /** v5.25 sub 7: GET ATTRACTOR CHAOS MOD [94, 7, trk]. */
     fun encodeV525AttrChaosModGet(trk: Int): ByteArray =
         cmdFrame(CMD_V524_CTRL, 7, trk.coerceIn(0, 7))
@@ -2572,15 +2830,61 @@ object WorkstationSysEx {
     /** v5.27 sub 14: JIANT-BYTE mutate active expression [94, 14, 3, seedLo7, seedHi7]. */
     fun encodeV527BytebeatMutate(seed: Int): ByteArray =
         cmdFrame(CMD_V524_CTRL, 14, 3, seed and 0x7F, (seed ushr 7) and 0x7F)
-    /** v5.27 sub 9..13: #88 MODULAR-X Patchbay remote control. */
+    /** v5.27/v5.30 sub 9..13, 17, 18: #88 MODULAR-X Patchbay & IT_FFB914 914FB remote control. */
     fun encodeV527ModxGetCords(trk: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 9, trk.coerceIn(0, 7))
-    fun encodeV527ModxSetCord(trk: Int, slot: Int, src: Int, dst: Int, amt: Int): ByteArray =
-        cmdFrame(CMD_V524_CTRL, 10, trk.coerceIn(0, 7), slot.coerceIn(0, 15), src.coerceIn(0, 13), dst.coerceIn(0, 13), ((amt.coerceIn(-100, 100) + 100) / 2))
+    fun encodeV527ModxSetCord(trk: Int, slot: Int, src: Int, dst: Int, amt: Int, scene: Int = 0): ByteArray =
+        cmdFrame(
+            CMD_V524_CTRL,
+            10,
+            trk.coerceIn(0, 7),
+            slot.coerceIn(0, 15),
+            src.coerceIn(0, 15),
+            dst.coerceIn(0, 15),
+            ((amt.coerceIn(-100, 100) + 100) / 2),
+            scene.coerceIn(0, 2),
+        )
     fun encodeV527ModxClearCords(trk: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 11, trk.coerceIn(0, 7))
     fun encodeV527ModxApplyPresetCords(trk: Int, presetIdx: Int): ByteArray =
         cmdFrame(CMD_V524_CTRL, 12, trk.coerceIn(0, 7), presetIdx.coerceIn(0, 127))
+    fun encodeV530ModxGetCfg(trk: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 13, trk.coerceIn(0, 7))
     fun encodeV527ModxSetCfg(trk: Int, v1o: Int, v2o: Int, v3o: Int, svfMode: Int, shRate: Int, lfo2Rate: Int, env2Dec: Int): ByteArray =
-        cmdFrame(CMD_V524_CTRL, 13, trk.coerceIn(0, 7), v1o.coerceIn(0, 4), v2o.coerceIn(0, 4), v3o.coerceIn(0, 4), svfMode.coerceIn(0, 2), shRate.coerceIn(0, 127), lfo2Rate.coerceIn(0, 127), env2Dec.coerceIn(0, 127))
+        cmdFrame(CMD_V524_CTRL, 13, trk.coerceIn(0, 7), v1o.coerceIn(0, 4), v2o.coerceIn(0, 4), v3o.coerceIn(0, 4), svfMode.coerceIn(0, 5), shRate.coerceIn(0, 127), lfo2Rate.coerceIn(0, 127), env2Dec.coerceIn(0, 127))
+    /** v5.30 extended 7-bit-safe MODULAR-X cfg set with dedicated hi_bits byte. */
+    fun encodeV530ModxSetCfgExt(cfg: ModxCfgUiState): ByteArray {
+        val hi = (((cfg.svfMode ushr 7) and 1) shl 0) or
+            (((cfg.cp3Drive ushr 7) and 1) shl 1) or
+            (((cfg.vcoCfg ushr 7) and 1) shl 2) or
+            (((cfg.slopeCfg ushr 7) and 1) shl 3) or
+            (((cfg.rungCfg ushr 7) and 1) shl 4) or
+            (((cfg.seq960Cfg ushr 7) and 1) shl 5) or
+            (((cfg.seq960Skip ushr 7) and 1) shl 6)
+        return cmdFrame(
+            CMD_V524_CTRL, 13,
+            cfg.trk.coerceIn(0, 7),
+            cfg.vco1Oct.coerceIn(0, 4),
+            cfg.vco2Oct.coerceIn(0, 4),
+            cfg.vco3Oct.coerceIn(0, 4),
+            cfg.svfMode and 0x7F,
+            cfg.shRate.coerceIn(0, 127),
+            cfg.lfo2Rate.coerceIn(0, 127),
+            cfg.env2Dec.coerceIn(0, 127),
+            cfg.cp3Drive and 0x7F,
+            cfg.vcoCfg and 0x7F,
+            cfg.slopeCfg and 0x7F,
+            cfg.rungCfg and 0x7F,
+            cfg.seq960Cfg and 0x7F,
+            cfg.seq960Skip and 0x7F,
+            hi and 0x7F,
+        )
+    }
+    /** v5.30 sub 18: #88 MODULAR-X deterministic DICE PATCH mutator. */
+    fun encodeV530ModxMutate(trk: Int, seed: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 18, trk.coerceIn(0, 7), seed and 0x7F, (seed ushr 7) and 0x7F)
+    /** v5.30 sub 17: Moog 914 Fixed Filter Bank (`IT_FFB914` #54) 14-band custom control. */
+    fun encodeV530Ffb914Get(trk: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 17, 0, trk.coerceIn(0, 7))
+    fun encodeV530Ffb914SetBand(trk: Int, band: Int, value: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 17, 1, trk.coerceIn(0, 7), band.coerceIn(0, 13), value.coerceIn(0, 127))
+    fun encodeV530Ffb914Reset(trk: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 17, 3, trk.coerceIn(0, 7))
     /** v5.27 sub 8: 8-channel Mixer bulk get/set. */
     fun encodeV527MixerGet(): ByteArray = cmdFrame(CMD_V524_CTRL, 8, 0)
     fun encodeV527MixerSet(trk: Int, lvl: Int, pan: Int, mute: Boolean, cho: Int, dly: Int, rev: Int): ByteArray =
@@ -2708,6 +3012,68 @@ object WorkstationSysEx {
     /** Op 92 (`0x5C`, sub=0): Query Linear MIDI Track Player transport & bar/tick status. */
     fun lmidGetStatus(): ByteArray = cmdFrame(CMD_LINEAR_MIDI, 0)
 
+    /** v5.33 Op 37 act 4: Core BPM-synced Note Repeat. */
+    fun beatNoteRepeat(trk: Int, rate: Int, vel: Int, note: Int, gateOn: Boolean): ByteArray =
+        cmdFrame(37, 4, trk.coerceIn(0, 7), rate.coerceIn(0, 8), vel.coerceIn(0, 127), note.coerceIn(0, 127), if (gateOn) 1 else 0)
+
+    /** v5.33 Op 37 act 5: Named MPC / J-Dilla Groove Template. */
+    fun beatGrooveTpl(trk: Int, tpl: Int, amtPct: Int = 100): ByteArray =
+        cmdFrame(37, 5, trk.coerceIn(0, 7), tpl.coerceIn(0, 7), amtPct.coerceIn(0, 100))
+
+    /** v5.33 Op 37 act 6: Per-slice pitch (-24..+24), gain, reverse, choke (0..4), time-lock. */
+    fun slicePadCfg(trk: Int, slice: Int, pitchSt: Int, gain: Int, rev: Boolean, choke: Int, timeLock: Boolean): ByteArray =
+        cmdFrame(
+            37, 6,
+            trk.coerceIn(0, 7),
+            slice.coerceIn(0, 31),
+            (pitchSt.coerceIn(-24, 24) + 24),
+            gain.coerceIn(0, 127),
+            if (rev) 1 else 0,
+            choke.coerceIn(0, 4),
+            if (timeLock) 1 else 0,
+        )
+
+    /** v5.33 Op 37 act 7: SLICE Lazy Chop (0=disarm, 1=arm, 2=tap). */
+    fun sliceLazyChop(trk: Int, cmd: Int): ByteArray =
+        cmdFrame(37, 7, trk.coerceIn(0, 7), cmd.coerceIn(0, 2))
+
+    /** v5.33 Op 37 act 8: Live MC Vocal Bus + #59 IT_HTUNE + Throw. */
+    fun liveMicBus(
+        enabled: Boolean,
+        htuneOn: Boolean,
+        htuneRetune: Int = 110,
+        throwOn: Boolean = false,
+        gateThr: Int = 18,
+        compAmt: Int = 56,
+    ): ByteArray = cmdFrame(
+        37, 8,
+        if (enabled) 1 else 0,
+        if (htuneOn) 1 else 0,
+        htuneRetune.coerceIn(0, 127),
+        if (throwOn) 1 else 0,
+        gateThr.coerceIn(0, 127),
+        compAmt.coerceIn(0, 127),
+    )
+
+    /** v5.33 Op 37 act 9: Master Vinyl Sim + Ducking release & per-track bypass bitmask. */
+    fun masterVinylDuck(
+        vinylOn: Boolean,
+        vinylAmt: Int = 64,
+        duckRel: Int = 64,
+        bypassMask: Int = 0,
+    ): ByteArray = cmdFrame(
+        37, 9,
+        if (vinylOn) 1 else 0,
+        vinylAmt.coerceIn(0, 127),
+        duckRel.coerceIn(0, 127),
+        bypassMask and 0x7F,
+        (bypassMask ushr 7) and 1,
+    )
+
+    /** v5.33 Op 37 act 10: Perform PF_DJFX / PF_BRAKE. */
+    fun perfDjfxBrake(djfxOn: Boolean, brakeOn: Boolean): ByteArray =
+        cmdFrame(37, 10, if (djfxOn) 1 else 0, if (brakeOn) 1 else 0)
+
     /** Op 92 (`0x5C`, sub=1): Linear MIDI transport (`0=stop, 1=play, 2=pause`). */
     fun lmidTransport(cmd: Int): ByteArray = cmdFrame(CMD_LINEAR_MIDI, 1, cmd.coerceIn(0, 2))
 
@@ -2830,6 +3196,92 @@ object WorkstationSysEx {
 
     /** Op 70 (`0x46`, act=3): Undo last `ARP -> STEP` capture on [trk]. */
     fun arpUndoCapture(trk: Int): ByteArray = cmdFrame(CMD_ARP_PRO, 3, trk.coerceIn(0, 7))
+
+    // ---------------------------------------------------------------- v5.35 Sequencer Overhaul (ED_CRV op 59 + op 94 sub 30..35) ---
+
+    /** `ED_CRV op 59`: Pattern Spice & Dice (`act=0:get, 1:set, 2:dice, 3:revert`). */
+    fun patternSpiceSet(trk: Int, spicePct: Int, locked: Boolean = false): ByteArray =
+        cmdFrame(59, 1, trk.coerceIn(0, 7), spicePct.coerceIn(0, 100), if (locked) 1 else 0)
+    fun patternSpiceDice(trk: Int): ByteArray = cmdFrame(59, 2, trk.coerceIn(0, 7))
+    fun patternSpiceRevert(trk: Int): ByteArray = cmdFrame(59, 3, trk.coerceIn(0, 7))
+
+    /** `ED_CRV op 94 sub 30`: 10-bit 0..1023 Step/Motion/Sync Protocol. */
+    fun seqStateSync(trk: Int = 0): ByteArray = cmdFrame(CMD_V524_CTRL, 30, 5, trk.coerceIn(0, 7))
+    fun seqTrackMuteToggle(trk: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 30, 6, trk.coerceIn(0, 7))
+    fun seqBankSet(trk: Int, bank: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 30, 7, trk.coerceIn(0, 7), bank.coerceIn(0, 63))
+    fun seqArbMaskSet(mask: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 30, 8, 0, mask and 0x1F)
+    fun seqStep10Get(trk: Int, stepIdx: Int): ByteArray {
+        val s = stepIdx.coerceIn(0, 1023)
+        return cmdFrame(CMD_V524_CTRL, 30, 0, trk.coerceIn(0, 7), s and 0x7F, (s ushr 7) and 7)
+    }
+    fun seqStep10Set(
+        trk: Int, stepIdx: Int, time: Int, noteCount: Int, notes: List<Int>,
+        hitMask: Int, accMask: Int, flags: Int, vel: Int, chance: Int, ratchet: Int, nudge64: Int,
+    ): ByteArray {
+        val s = stepIdx.coerceIn(0, 1023)
+        return cmdFrame(
+            CMD_V524_CTRL, 30, 1, trk.coerceIn(0, 7), s and 0x7F, (s ushr 7) and 7,
+            time.coerceIn(0, 2), noteCount.coerceIn(0, 4),
+            notes.getOrElse(0) { 0 }.coerceIn(0, 127),
+            notes.getOrElse(1) { 0 }.coerceIn(0, 127),
+            notes.getOrElse(2) { 0 }.coerceIn(0, 127),
+            notes.getOrElse(3) { 0 }.coerceIn(0, 127),
+            hitMask and 0x7F, (hitMask ushr 7) and 1,
+            accMask and 0x7F, (accMask ushr 7) and 1,
+            flags and 0x7F, vel.coerceIn(1, 127), chance.coerceIn(0, 127),
+            ratchet.coerceIn(1, 8), (nudge64 + 64).coerceIn(0, 127),
+        )
+    }
+    fun seqStep10PageSummary(trk: Int, bank: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 30, 2, trk.coerceIn(0, 7), bank.coerceIn(0, 63))
+    fun seqMotion10Set(trk: Int, stepIdx: Int, paramId: Int, value: Int): ByteArray {
+        val s = stepIdx.coerceIn(0, 1023)
+        return cmdFrame(CMD_V524_CTRL, 30, 4, trk.coerceIn(0, 7), s and 0x7F, (s ushr 7) and 7, paramId.coerceIn(0, 127), (value + 64).coerceIn(0, 127))
+    }
+
+    /** `ED_CRV op 94 sub 31`: Step Modifiers & Stochastic Chains. */
+    fun stepModSet(trk: Int, stepIdx: Int, type: Int, param: Int): ByteArray {
+        val s = stepIdx.coerceIn(0, 1023)
+        return cmdFrame(CMD_V524_CTRL, 31, 1, trk.coerceIn(0, 7), s and 0x7F, (s ushr 7) and 7, type.coerceIn(0, 8), param.coerceIn(0, 127))
+    }
+    fun stochChainSet(trk: Int, slot: Int, src: Int, dst: Int, dprob: Int, altNote: Int, active: Boolean): ByteArray {
+        val sr = src.coerceIn(0, 1023); val ds = dst.coerceIn(0, 1023)
+        return cmdFrame(CMD_V524_CTRL, 31, 2, trk.coerceIn(0, 7), slot.coerceIn(0, 15), sr and 0x7F, (sr ushr 7) and 7, ds and 0x7F, (ds ushr 7) and 7, (dprob + 64).coerceIn(0, 127), altNote.coerceIn(0, 127), if (active) 1 else 0)
+    }
+
+    /** `ED_CRV op 94 sub 32`: Chord Conductor. */
+    fun chordCondSetCfg(enabled: Boolean, followMask: Int, voiceLead: Int = 1): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 32, 1, if (enabled) 1 else 0, followMask and 0x7F, (followMask ushr 7) and 1, voiceLead.coerceIn(0, 2))
+    fun chordCondLoadPreset(presetIdx: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 32, 2, presetIdx.coerceIn(0, 7))
+    fun chordCondSetSlot(slot: Int, root: Int, quality: Int, inversion: Int, bars: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 32, 3, slot.coerceIn(0, 15), root.coerceIn(0, 11), quality.coerceIn(0, 17), inversion.coerceIn(0, 3), bars.coerceIn(1, 8))
+
+    /** `ED_CRV op 94 sub 33`: Canon 4-Playhead + M:N Polyrhythm + Per-Note MPE Step Lanes. */
+    fun canonSetMaster(trk: Int, on: Boolean): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 33, 0, trk.coerceIn(0, 7), if (on) 1 else 0)
+    fun canonSetHead(trk: Int, head: Int, enabled: Boolean, speedIdx: Int, dir: Int, transpose: Int, offset: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 33, 1, trk.coerceIn(0, 7), head.coerceIn(0, 3), if (enabled) 1 else 0, speedIdx.coerceIn(0, 5), dir.coerceIn(0, 2), (transpose + 24).coerceIn(0, 48), offset.coerceIn(0, 127))
+    fun polyrhythmSet(trk: Int, num: Int, den: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 33, 2, trk.coerceIn(0, 7), num.coerceIn(1, 16), den.coerceIn(1, 16))
+    fun stepMpeSet(trk: Int, stepIdx: Int, pitchSemi: Int, cc74: Int, pressure: Int): ByteArray {
+        val s = stepIdx.coerceIn(0, 1023)
+        return cmdFrame(CMD_V524_CTRL, 33, 3, trk.coerceIn(0, 7), s and 0x7F, (s ushr 7) and 7, (pitchSemi + 24).coerceIn(0, 48), cc74.coerceIn(0, 127), pressure.coerceIn(0, 127))
+    }
+
+    /** `ED_CRV op 94 sub 34`: FL-PAT Mini-Notation Compiler & Recipe Loader. */
+    fun flpatCompileExpr(trk: Int, expr: String): ByteArray {
+        val bytes = expr.take(96).map { it.code and 0x7F }.toIntArray()
+        return cmdFrame(CMD_V524_CTRL, 34, trk.coerceIn(0, 7), 0, *bytes)
+    }
+    fun flpatLoadRecipe(trk: Int, recipeIdx: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 34, trk.coerceIn(0, 7), 1, recipeIdx.coerceIn(0, 11))
+
+    /** `ED_CRV op 94 sub 35`: Portable C11 AI SEQ & Non-Destructive Groove Feel. */
+    fun aiSeqGenerateC11(trk: Int, role: Int, genre: Int, density: Int, root: Int, seed: Int, slen: Int = 16): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 35, 0, trk.coerceIn(0, 7), role.coerceIn(0, 3), genre.coerceIn(0, 7), density.coerceIn(0, 100), root.coerceIn(0, 11), seed.coerceIn(0, 127), slen.coerceIn(16, 64))
+    fun grooveFeelSet(feelIdx: Int, intensity: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 35, 1, feelIdx.coerceIn(0, 11), intensity.coerceIn(0, 100))
 
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
@@ -3785,6 +4237,150 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 else -> null
             }
         }
+        WorkstationSysEx.CMD_V524_CTRL -> {
+            val sub = msg[6].toInt() and 0x7F
+            when (sub) {
+                0 -> {
+                    if (msg.size < 10) return null
+                    WorkstationSysExReply.TransportPausedAck(
+                        playing = (msg[7].toInt() and 1) != 0,
+                        paused = (msg[8].toInt() and 1) != 0,
+                    )
+                }
+                30 -> {
+                    if (msg.size < 9) return null
+                    when (msg[7].toInt() and 0x7F) {
+                        2 -> {
+                            if (msg.size < 22) return null
+                            val actLo = (msg[10].toInt() and 0x7F) or ((msg[11].toInt() and 1) shl 7)
+                            val actHi = (msg[12].toInt() and 0x7F) or ((msg[13].toInt() and 1) shl 7)
+                            val accLo = (msg[14].toInt() and 0x7F) or ((msg[15].toInt() and 1) shl 7)
+                            val accHi = (msg[16].toInt() and 0x7F) or ((msg[17].toInt() and 1) shl 7)
+                            WorkstationSysExReply.SeqStep10PageSummary(
+                                trk = (msg[8].toInt() and 0x7F).coerceIn(0, 7),
+                                bank = msg[9].toInt() and 63,
+                                activeMask = actLo or (actHi shl 8),
+                                accentMask = accLo or (accHi shl 8),
+                                seqIdx = (msg[18].toInt() and 0x7F) or ((msg[19].toInt() and 7) shl 7),
+                                slen = (msg[20].toInt() and 0x7F) or ((msg[21].toInt() and 7) shl 7),
+                            )
+                        }
+                        5 -> {
+                            if (msg.size < 24) return null
+                            WorkstationSysExReply.SeqStateSyncReply(
+                                playing = (msg[8].toInt() and 1) != 0,
+                                paused = (msg[9].toInt() and 1) != 0,
+                                recMask8 = (msg[10].toInt() and 0x7F) or ((msg[11].toInt() and 1) shl 7),
+                                bank = msg[12].toInt() and 63,
+                                slen = (msg[13].toInt() and 0x7F) or ((msg[14].toInt() and 7) shl 7),
+                                sidx = (msg[15].toInt() and 0x7F) or ((msg[16].toInt() and 7) shl 7),
+                                bpm = (msg[17].toInt() and 0x7F) or ((msg[18].toInt() and 7) shl 7),
+                                arbMask = msg[19].toInt() and 0x7F,
+                                npuGrooveActive = (msg[20].toInt() and 1) != 0,
+                                grooveFeelIdx = msg[21].toInt() and 15,
+                                grooveIntensity = msg[22].toInt() and 0x7F,
+                            )
+                        }
+                        else -> null
+                    }
+                }
+                32 -> {
+                    if (msg.size < 14) return null
+                    WorkstationSysExReply.ChordCondReply(
+                        enabled = (msg[7].toInt() and 1) != 0,
+                        followMask = (msg[8].toInt() and 0x7F) or ((msg[9].toInt() and 1) shl 7),
+                        presetIdx = msg[10].toInt() and 7,
+                        curSlot = msg[11].toInt() and 15,
+                        count = msg[12].toInt() and 31,
+                    )
+                }
+                33 -> {
+                    if (msg.size < 15) return null
+                    WorkstationSysExReply.CanonPolyMpeReply(
+                        sub = msg[7].toInt() and 7,
+                        trk = (msg[8].toInt() and 0x7F).coerceIn(0, 7),
+                        canonOn = (msg[9].toInt() and 1) != 0,
+                        polyNum = msg[10].toInt() and 31,
+                        polyDen = msg[11].toInt() and 31,
+                        mpeCount = msg[12].toInt() and 0x7F,
+                    )
+                }
+                35 -> {
+                    if (msg.size < 12 || (msg[7].toInt() and 0x7F) != 1) return null
+                    WorkstationSysExReply.GrooveFeelReply(
+                        feelIdx = msg[8].toInt() and 15,
+                        intensity = msg[9].toInt() and 0x7F,
+                        npuActive = (msg[10].toInt() and 1) != 0,
+                    )
+                }
+                9 -> {
+                    if (msg.size < 10 + 16 * 3) return null
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                    val activeCnt = msg[8].toInt() and 0x7F
+                    val list = mutableListOf<ModxCordUiState>()
+                    for (k in 0 until 16) {
+                        val base = 9 + k * 3
+                        val src = msg[base].toInt() and 0x7F
+                        val dstRaw = msg[base + 1].toInt() and 0x7F
+                        val dst = dstRaw and 0x1F
+                        val scene = ((dstRaw ushr 5) and 3).coerceIn(0, 2)
+                        val amt = ((msg[base + 2].toInt() and 0x7F) * 2 - 100).coerceIn(-100, 100)
+                        if (src > 0 && dst > 0 && amt != 0) {
+                            list.add(ModxCordUiState(slot = k, src = src, dst = dst, amt = amt, scene = scene))
+                        }
+                    }
+                    WorkstationSysExReply.ModxCordsState(trk = trk, activeCount = activeCnt, cords = list)
+                }
+                13 -> {
+                    if (msg.size < 16) return null
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                    val v1o = (msg[8].toInt() and 7).coerceIn(0, 4)
+                    val v2o = (msg[9].toInt() and 7).coerceIn(0, 4)
+                    val v3o = (msg[10].toInt() and 7).coerceIn(0, 4)
+                    val svfLo = msg[11].toInt() and 0x7F
+                    val sh = msg[12].toInt() and 0x7F
+                    val lfo2 = msg[13].toInt() and 0x7F
+                    val env2 = msg[14].toInt() and 0x7F
+                    val hasExt = msg.size >= 23
+                    val hi = if (hasExt) (msg[21].toInt() and 0x7F) else 0
+                    WorkstationSysExReply.ModxCfgState(
+                        ModxCfgUiState(
+                            trk = trk,
+                            vco1Oct = v1o,
+                            vco2Oct = v2o,
+                            vco3Oct = v3o,
+                            svfMode = svfLo or (((hi ushr 0) and 1) shl 7),
+                            shRate = sh,
+                            lfo2Rate = lfo2,
+                            env2Dec = env2,
+                            cp3Drive = if (hasExt) ((msg[15].toInt() and 0x7F) or (((hi ushr 1) and 1) shl 7)) else 0,
+                            vcoCfg = if (hasExt) ((msg[16].toInt() and 0x7F) or (((hi ushr 2) and 1) shl 7)) else 0x14,
+                            slopeCfg = if (hasExt) ((msg[17].toInt() and 0x7F) or (((hi ushr 3) and 1) shl 7)) else 0x08,
+                            rungCfg = if (hasExt) ((msg[18].toInt() and 0x7F) or (((hi ushr 4) and 1) shl 7)) else 0x14,
+                            seq960Cfg = if (hasExt) ((msg[19].toInt() and 0x7F) or (((hi ushr 5) and 1) shl 7)) else 0x47,
+                            seq960Skip = if (hasExt) ((msg[20].toInt() and 0x7F) or (((hi ushr 6) and 1) shl 7)) else 0,
+                            synced = true,
+                        )
+                    )
+                }
+                17 -> {
+                    if (msg.size < 25) return null
+                    val act = msg[7].toInt() and 3
+                    val trk = (msg[8].toInt() and 0x7F).coerceIn(0, 7)
+                    val custom = (msg[9].toInt() and 1) != 0
+                    val bands = List(14) { i -> (msg[10 + i].toInt() and 0x7F).coerceIn(0, 127) }
+                    WorkstationSysExReply.Ffb914State(act = act, trk = trk, custom = custom, bands = bands)
+                }
+                18 -> {
+                    if (msg.size < 10) return null
+                    WorkstationSysExReply.ModxMutateAck(
+                        trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
+                        activeCount = msg[8].toInt() and 0x7F,
+                    )
+                }
+                else -> null
+            }
+        }
         else -> null
     }
 }
@@ -3969,7 +4565,7 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(13, "SLICE", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(60, "GRIMM", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(52, "VOX PRO", "Granular, Sampler & Vocoder"),
-            FrankenLuccaEngine(54, "TTS-VOX", "Granular, Sampler & Vocoder"),
+            FrankenLuccaEngine(54, "LYRIC-VOX", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(79, "LPC-BEND", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(19, "DRONE", "Granular, Sampler & Vocoder"),
             FrankenLuccaEngine(47, "HYBRID", "Granular, Sampler & Vocoder"),
@@ -4007,6 +4603,12 @@ val FRANKENLUCCA_ENGINE_FAMILIES: List<FrankenLuccaFamily> = listOf(
             FrankenLuccaEngine(83, "WAVELET", "Spectral & Experimental"),
             FrankenLuccaEngine(87, "SWARM-3D", "Spectral & Experimental"),
             FrankenLuccaEngine(90, "ADDITIVE-64", "Spectral & Experimental"),
+            FrankenLuccaEngine(91, "WASSERSTEIN", "Spectral & Experimental"),
+            FrankenLuccaEngine(92, "PHISEM", "Spectral & Experimental"),
+            FrankenLuccaEngine(93, "ITER-MOD", "Spectral & Experimental"),
+            FrankenLuccaEngine(94, "QUANTUM", "Spectral & Experimental"),
+            FrankenLuccaEngine(95, "PORT-HAM", "Spectral & Experimental"),
+            FrankenLuccaEngine(96, "MORPHO-RD", "Spectral & Experimental"),
         ),
     ),
 )
@@ -4191,6 +4793,23 @@ class FaceplateUi {
     var activePresetId by mutableStateOf<String?>(null)
     var activePresetName by mutableStateOf("")
     var transportPaused by mutableStateOf(false)
+    // v5.35 unified sequencer telemetry (synced via ED_CRV op 94 sub 30..35)
+    var seqBank by mutableIntStateOf(0)
+    var seqPageActiveMask by mutableIntStateOf(0)
+    var seqPageAccentMask by mutableIntStateOf(0)
+    var seqIdx by mutableIntStateOf(0)
+    var seqSlen by mutableIntStateOf(16)
+    var seqRecMask8 by mutableIntStateOf(0)
+    var seqArbMask by mutableIntStateOf(0x1F)
+    var grooveFeelIdx by mutableIntStateOf(0)
+    var grooveIntensity by mutableIntStateOf(0)
+    var npuGrooveActive by mutableStateOf(false)
+    var chordCondOn by mutableStateOf(false)
+    var chordCondFollowMask by mutableIntStateOf(0)
+    var chordCondPreset by mutableIntStateOf(1)
+    var canonOn by mutableStateOf(false)
+    var polyNum by mutableIntStateOf(1)
+    var polyDen by mutableIntStateOf(1)
     var surge2State by mutableStateOf(Surge2InspectUiState())
     var modGridOpen by mutableStateOf(false)
     var soundLabOpen by mutableStateOf(false)
@@ -4226,6 +4845,10 @@ class FaceplateUi {
     var voxpro2State by mutableStateOf(VoxPro2UiState())
     var hyper8V2State by mutableStateOf(Hyper8V2UiState())
     var faunaV2State by mutableStateOf(FaunaV2UiState())
+    var modxCords by mutableStateOf<List<ModxCordUiState>>(emptyList())
+    var modxCfg by mutableStateOf(ModxCfgUiState())
+    var modxSyncSeq by mutableIntStateOf(0)
+    var ffb914State by mutableStateOf(Ffb914UiState())
     var smartMutate by mutableStateOf(SmartMutateUiState())
     var mutateConfigOpen by mutableStateOf(false)
     var linearMidi by mutableStateOf(LinearMidiUiState())
@@ -4235,6 +4858,7 @@ class FaceplateUi {
     var arpStepUndoValid by mutableStateOf(false)
     var arpStepMaxLen by mutableIntStateOf(1024)
     var arpStepCurrentLen by mutableIntStateOf(16)
+    var arpMode by mutableIntStateOf(0)
     var vitalisEditSlot by mutableIntStateOf(0)
     var vitalisEditFrame by mutableIntStateOf(0)
     var vitalisAudioMode by mutableIntStateOf(0)
@@ -4641,6 +5265,25 @@ class FaceplateUi {
                     presetFxMode = reply.mode.coerceIn(0, 2)
                 }
             }
+            is WorkstationSysExReply.ModxCordsState -> {
+                modxCords = reply.cords
+                modxSyncSeq++
+            }
+            is WorkstationSysExReply.ModxCfgState -> {
+                modxCfg = reply.cfg
+                modxSyncSeq++
+            }
+            is WorkstationSysExReply.Ffb914State -> {
+                ffb914State = Ffb914UiState(
+                    trk = reply.trk,
+                    custom = reply.custom,
+                    bands = reply.bands,
+                    synced = true,
+                )
+            }
+            is WorkstationSysExReply.ModxMutateAck -> {
+                modxSyncSeq++
+            }
             is WorkstationSysExReply.VoxPro2State -> {
                 if (reply.ok) {
                     voxpro2State = reply.state
@@ -4780,6 +5423,49 @@ class FaceplateUi {
                 arpStepUndoValid = reply.undoValid
                 arpStepCurrentLen = reply.stepLen
             }
+            is WorkstationSysExReply.TransportPausedAck -> {
+                dawPlaying = reply.playing
+                transportPaused = reply.paused
+            }
+            is WorkstationSysExReply.SeqStateSyncReply -> {
+                dawPlaying = reply.playing
+                transportPaused = reply.paused
+                seqRecMask8 = reply.recMask8
+                seqBank = reply.bank
+                seqSlen = reply.slen.coerceIn(1, 1024)
+                seqIdx = reply.sidx.coerceIn(0, 1023)
+                dawBpm = reply.bpm.coerceIn(30, 300)
+                seqArbMask = reply.arbMask
+                npuGrooveActive = reply.npuGrooveActive
+                grooveFeelIdx = reply.grooveFeelIdx
+                grooveIntensity = reply.grooveIntensity
+            }
+            is WorkstationSysExReply.SeqStep10PageSummary -> {
+                if (reply.trk == activePart.coerceIn(0, 7)) {
+                    seqBank = reply.bank
+                    seqPageActiveMask = reply.activeMask
+                    seqPageAccentMask = reply.accentMask
+                    seqIdx = reply.seqIdx
+                    seqSlen = reply.slen.coerceIn(1, 1024)
+                }
+            }
+            is WorkstationSysExReply.GrooveFeelReply -> {
+                grooveFeelIdx = reply.feelIdx
+                grooveIntensity = reply.intensity
+                npuGrooveActive = reply.npuActive
+            }
+            is WorkstationSysExReply.ChordCondReply -> {
+                chordCondOn = reply.enabled
+                chordCondFollowMask = reply.followMask
+                chordCondPreset = reply.presetIdx
+            }
+            is WorkstationSysExReply.CanonPolyMpeReply -> {
+                if (reply.trk == activePart.coerceIn(0, 7)) {
+                    canonOn = reply.canonOn
+                    polyNum = reply.polyNum.coerceIn(1, 16)
+                    polyDen = reply.polyDen.coerceIn(1, 16)
+                }
+            }
         }
     }
 
@@ -4901,6 +5587,10 @@ class FaceplateUi {
         voxpro2State = VoxPro2UiState()
         hyper8V2State = Hyper8V2UiState()
         faunaV2State = FaunaV2UiState()
+        modxCords = emptyList()
+        modxCfg = ModxCfgUiState()
+        modxSyncSeq = 0
+        ffb914State = Ffb914UiState()
         smartMutate = SmartMutateUiState()
         mutateConfigOpen = false
         linearMidi = LinearMidiUiState()

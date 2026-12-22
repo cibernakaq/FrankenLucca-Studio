@@ -315,9 +315,26 @@ class RaveNeuralBridge : AutoCloseable {
         return res.copy(injectedToCore = ok)
     }
 
-    /** Runs inference for [params] and immediately injects the 16-D latent vector into [track] (`0..7`). */
-    fun inferAndInject(params: RaveControlParams, track: Int, feed: PanelFeed): RaveInferenceResult =
-        inferAndInject(params, track) { t, z -> feed.injectRaveLatent(t, z) }
+    /** Runs inference for [params] and immediately injects the 16-D latent vector (plus 64H+16N seqlock tensor when NPU is active) into [track] (`0..7`). */
+    fun inferAndInject(params: RaveControlParams, track: Int, feed: PanelFeed): RaveInferenceResult {
+        val t = track.coerceIn(0, 7)
+        val res = inferAndInject(params, t) { tr, z -> feed.injectRaveLatent(tr, z) }
+        val caps = HexagonAiCompanion.detectCapabilities()
+        if (caps.raveNpu64hEnabled) {
+            val h64 = FloatArray(64) { k ->
+                val zVal = res.latent16[k % res.latent16.size]
+                val roll = 1.0f / (1.0f + k * 0.08f)
+                (kotlin.math.abs(zVal) * 0.48f * roll + 0.08f * roll).coerceIn(0f, 1.5f)
+            }
+            val n16 = FloatArray(16) { b ->
+                val zVal = res.latent16[b % res.latent16.size]
+                (kotlin.math.abs(zVal) * 0.22f).coerceIn(0f, 0.9f)
+            }
+            val disp = (0.18f + 0.32f * params.harmonicTilt).coerceIn(0f, 1f)
+            feed.injectRaveSpectral64(t, h64, n16, disp)
+        }
+        return res
+    }
 
     override fun close() {
         synchronized(lock) {

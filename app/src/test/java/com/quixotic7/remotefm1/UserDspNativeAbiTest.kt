@@ -229,26 +229,36 @@ class UserDspNativeAbiTest {
     @Test
     fun allBundledAssetWasmFilesPassAbiValidationAndExposeNamedParams() {
         val dspDir = resolveAssetsDspDir()
-        assertEquals(21, UserDspNative.CURATED_DSP_MODULES.size)
+        assertEquals(25, UserDspNative.CURATED_DSP_MODULES.size)
         assertEquals(12, UserDspNative.CURATED_PROCEDURAL_DSP.size)
         assertEquals(8, UserDspNative.CURATED_FAUST_DSP.size)
+        assertEquals(4, UserDspNative.CURATED_PLUGDATA_DSP.size)
         val faustFiles = UserDspNative.CURATED_FAUST_DSP.map { it.fileName }.toSet()
+        val plugdataFiles = UserDspNative.CURATED_PLUGDATA_DSP.map { it.fileName }.toSet()
 
         for (entry in UserDspNative.CURATED_DSP_MODULES) {
             val file = File(dspDir, entry.fileName)
             assertTrue("Missing asset ${file.absolutePath}", file.isFile)
             val bytes = file.readBytes()
-            val report = UserDspNative.validateWasmAbi(bytes)
+            val sidecarFile = File(dspDir, entry.fileName.removeSuffix(".wasm") + ".json")
+            val sidecarJson = if (sidecarFile.isFile) sidecarFile.readText() else null
+            val report = UserDspNative.validateWasmAbi(bytes, sidecarJson)
             assertTrue("Asset ${entry.fileName} failed validation: ${report.errors}", report.ok)
-            val wantAbi = if (entry.fileName in faustFiles) WasmDspAbi.FAUST_WASM else WasmDspAbi.FELUCCA
+            val wantAbi = when (entry.fileName) {
+                in faustFiles -> WasmDspAbi.FAUST_WASM
+                in plugdataFiles -> WasmDspAbi.HVCC_HEAVY
+                else -> WasmDspAbi.FELUCCA
+            }
             assertEquals("Expected $wantAbi for ${entry.fileName}", wantAbi, report.abi)
             assertTrue(report.memoryExported)
-            assertNotNull(UserDspNative.extractCustomSection(bytes, ".felucca_meta"))
+            if (entry.fileName !in plugdataFiles) {
+                assertNotNull(UserDspNative.extractCustomSection(bytes, ".felucca_meta"))
+            }
             assertTrue(
                 "Expected non-blank param names for ${entry.fileName}",
                 report.meta.params.all { it.name.isNotBlank() },
             )
-            if (entry.fileName == "demo_sine.wasm" || entry.fileName in faustFiles) {
+            if (entry.fileName == "demo_sine.wasm" || entry.fileName in faustFiles || entry.fileName in plugdataFiles) {
                 assertTrue("Expected >= 3 params for ${entry.fileName}", report.meta.params.size >= 3)
                 if (entry.fileName in faustFiles) {
                     assertTrue("Expected MIDI support on ${entry.fileName}", report.hasMidi)

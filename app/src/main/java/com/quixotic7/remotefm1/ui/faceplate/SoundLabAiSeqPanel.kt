@@ -237,6 +237,7 @@ fun SoundLabAiSeqPanel(
         playJob = null
         isPlaying = false
         playStep = -1
+        feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(2))
     }
 
     fun togglePreviewPlayback() {
@@ -244,41 +245,16 @@ fun SoundLabAiSeqPanel(
             stopPreviewPlayback()
             return
         }
+        // v5.35 Thin-Host Contract: generate & play inside portable C11 core (op 94 sub 35) instead of Kotlin loop!
         isPlaying = true
+        val genreIdx = style.ordinal.coerceIn(0, 7)
+        feed.sysexToFirmware(WorkstationSysEx.aiSeqGenerateC11(trk, 3, genreIdx, density.coerceIn(0, 100), rootPc.coerceIn(0, 11), seed.coerceIn(0, 127), 16))
+        feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(1))
         playJob = scope.launch {
-            val ch = trk and 0x0F
-            var lastNote = -1
-            try {
-                while (isActive) {
-                    val bpm = ui.dawBpm.coerceIn(40, 240)
-                    val stepMs = (60_000.0 / bpm / 4.0)
-                    for (s in 0 until 16) {
-                        if (!isActive) break
-                        if (lastNote in 0..127) {
-                            feed.midiToFirmware(MidiNoteUtil.noteOffBytes(lastNote, ch))
-                            lastNote = -1
-                        }
-                        playStep = s
-                        val step = previewSteps.getOrNull(s)
-                        val nudgeMs = if (step != null && step.isActive) {
-                            (step.nudge.toDouble() * stepMs / 96.0).roundToInt().coerceIn(-25, 25)
-                        } else {
-                            0
-                        }
-                        if (nudgeMs > 0) delay(nudgeMs.toLong())
-                        if (step != null && step.isActive) {
-                            feed.midiToFirmware(MidiNoteUtil.noteOnBytes(step.note, step.vel, ch))
-                            lastNote = step.note
-                        }
-                        delay((stepMs - nudgeMs).roundToInt().coerceAtLeast(35).toLong())
-                    }
-                }
-            } finally {
-                if (lastNote in 0..127) {
-                    feed.midiToFirmware(MidiNoteUtil.noteOffBytes(lastNote, ch))
-                }
-                isPlaying = false
-                playStep = -1
+            while (isActive) {
+                feed.sysexToFirmware(WorkstationSysEx.seqStateSync(trk))
+                playStep = ui.seqIdx % 16
+                delay(120L)
             }
         }
     }

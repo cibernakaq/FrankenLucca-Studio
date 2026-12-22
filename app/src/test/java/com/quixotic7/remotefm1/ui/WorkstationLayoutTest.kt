@@ -662,7 +662,7 @@ class WorkstationLayoutTest {
 
     @Test
     fun xyz3dModeAcrossAllFourFormFactorsAndFivePillSwitcherBudget() {
-        assertEquals(5, HostKeybedMode.entries.size)
+        assertEquals(6, HostKeybedMode.entries.size)
         assertEquals(HostKeybedMode.XYZ_3D, HostKeybedMode.of("xyz3d"))
         assertFalse(HostKeybedMode.XYZ_3D.isKeyboard)
 

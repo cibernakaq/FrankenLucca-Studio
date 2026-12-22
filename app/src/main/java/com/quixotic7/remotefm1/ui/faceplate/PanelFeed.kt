@@ -91,6 +91,19 @@ interface PanelEngine {
     fun userDspStatusJson(): JSONObject? = null
     fun neuralSet(model: Int, drive01: Float, bias01: Float) {}
     fun injectRaveLatent(track: Int, latent: FloatArray): Boolean = false
+    fun injectRaveSpectral64(track: Int, h64: FloatArray?, n16: FloatArray?, disp: Float): Boolean = false
+    fun injectNwdfProfile(track: Int, p6: FloatArray?): Boolean = false
+    fun genoCmd(track: Int, cmd: Int, argA: Int = 0, argB: Int = 0): Int = -1
+    fun genoStatus(track: Int, out12: IntArray): Int = 0
+    fun genoMatchWavLoad(track: Int, pcm: FloatArray, sr: Int): Int = 0
+    fun genoMatchWavStep(track: Int, mut01: Float): Int = 0
+    fun dslEvalPatch(track: Int, src: String): String = "ERR:Core unavailable"
+    fun dslCompileSynth(track: Int, src: String): String = "ERR:Core unavailable"
+    fun morphoRdSet(track: Int, impact: Int, traj: Int, manualPos: Int): Int = -1
+    fun xmorphSet(en: Boolean, ta: Int, tb: Int, mode: Int, traj: Int, mirror: Boolean, pos: Int, rate: Int, depth: Int): Int = -1
+    fun xmorphStatus(): IntArray = IntArray(10)
+    fun sarticSet(track: Int, tech: Int, pickPos: Int, depth: Int, flags: Int): Int = -1
+    fun sarticTrigger(track: Int, tech: Int): Int = -1
     /** v5.26: Lock-free 40-float 60 fps RT modulation telemetry (zero alloc). */
     fun rtTelem(out: FloatArray): Int = 0
     fun rtNotes(out: IntArray): Int = 0
@@ -138,6 +151,22 @@ class EnginePanel(
     override fun userDspStatusJson(): JSONObject? = e.userDspStatusJson()
     override fun neuralSet(model: Int, drive01: Float, bias01: Float) = e.neuralSet(model, drive01, bias01)
     override fun injectRaveLatent(track: Int, latent: FloatArray): Boolean = e.injectRaveLatent(track, latent)
+    override fun injectRaveSpectral64(track: Int, h64: FloatArray?, n16: FloatArray?, disp: Float): Boolean =
+        e.injectRaveSpectral64(track, h64, n16, disp)
+    override fun injectNwdfProfile(track: Int, p6: FloatArray?): Boolean = e.injectNwdfProfile(track, p6)
+    override fun genoCmd(track: Int, cmd: Int, argA: Int, argB: Int): Int = e.genoCmd(track, cmd, argA, argB)
+    override fun genoStatus(track: Int, out12: IntArray): Int = e.genoStatus(track, out12)
+    override fun genoMatchWavLoad(track: Int, pcm: FloatArray, sr: Int): Int = e.genoMatchWavLoad(track, pcm, sr)
+    override fun genoMatchWavStep(track: Int, mut01: Float): Int = e.genoMatchWavStep(track, mut01)
+    override fun dslEvalPatch(track: Int, src: String): String = e.dslEvalPatch(track, src)
+    override fun dslCompileSynth(track: Int, src: String): String = e.dslCompileSynth(track, src)
+    override fun morphoRdSet(track: Int, impact: Int, traj: Int, manualPos: Int): Int = e.morphoRdSet(track, impact, traj, manualPos)
+    override fun xmorphSet(en: Boolean, ta: Int, tb: Int, mode: Int, traj: Int, mirror: Boolean, pos: Int, rate: Int, depth: Int): Int =
+        e.xmorphSet(en, ta, tb, mode, traj, mirror, pos, rate, depth)
+    override fun xmorphStatus(): IntArray = e.xmorphStatus()
+    override fun sarticSet(track: Int, tech: Int, pickPos: Int, depth: Int, flags: Int): Int =
+        e.sarticSet(track, tech, pickPos, depth, flags)
+    override fun sarticTrigger(track: Int, tech: Int): Int = e.sarticTrigger(track, tech)
     override fun rtTelem(out: FloatArray): Int = e.rtTelem(out)
     override fun rtNotes(out: IntArray): Int = e.rtNotes(out)
 }
@@ -331,6 +360,10 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.VoxPro2State,
                 is WorkstationSysExReply.Hyper8V2State,
                 is WorkstationSysExReply.FaunaV2State,
+                is WorkstationSysExReply.ModxCordsState,
+                is WorkstationSysExReply.ModxCfgState,
+                is WorkstationSysExReply.Ffb914State,
+                is WorkstationSysExReply.ModxMutateAck,
                 is WorkstationSysExReply.LinearMidiStatus,
                 is WorkstationSysExReply.LinearMidiTransportAck,
                 is WorkstationSysExReply.LinearMidiSeekAck,
@@ -338,7 +371,13 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.LinearMidiRouteAck,
                 is WorkstationSysExReply.LinearMidiTrackInfo,
                 is WorkstationSysExReply.LinearMidiUploadAck,
-                is WorkstationSysExReply.LinearMidiUnloadAck -> {
+                is WorkstationSysExReply.LinearMidiUnloadAck,
+                is WorkstationSysExReply.TransportPausedAck,
+                is WorkstationSysExReply.SeqStateSyncReply,
+                is WorkstationSysExReply.SeqStep10PageSummary,
+                is WorkstationSysExReply.GrooveFeelReply,
+                is WorkstationSysExReply.ChordCondReply,
+                is WorkstationSysExReply.CanonPolyMpeReply -> {
                     onMidiFileReply?.invoke(reply)
                 }
                 is WorkstationSysExReply.SmartMutateState,
@@ -521,6 +560,14 @@ class PanelFeed(
     private var rtNotesRawSeq = 0
     var rtNotesSeq by mutableIntStateOf(0)
         internal set
+
+    /** Firmware `song.octave` (-3..+3) decoded reactively from `rtNotes[8]` bits 10..14 (bit 14 = valid). */
+    val fwOctave: Int
+        get() = if (rtNotesSeq > 0 && (rtNotes[8] and (1 shl 14)) != 0) {
+            (((rtNotes[8] ushr 10) and 0x0F) - 4).coerceIn(-3, 3)
+        } else {
+            0
+        }
 
     /** Call strictly inside Canvas DrawScope to avoid Composable recompositions. */
     fun readWsKnobModDelta(index: Int): Int {
@@ -712,6 +759,22 @@ class PanelFeed(
     fun userDspStatus(): JSONObject? = userDspStatusJson()
     fun neuralSet(model: Int, drive01: Float, bias01: Float) { host?.neuralSet(model, drive01, bias01) }
     fun injectRaveLatent(track: Int, latent: FloatArray): Boolean = host?.injectRaveLatent(track, latent) ?: false
+    fun injectRaveSpectral64(track: Int, h64: FloatArray?, n16: FloatArray?, disp: Float): Boolean =
+        host?.injectRaveSpectral64(track, h64, n16, disp) ?: false
+    fun injectNwdfProfile(track: Int, p6: FloatArray?): Boolean = host?.injectNwdfProfile(track, p6) ?: false
+    fun genoCmd(track: Int, cmd: Int, argA: Int = 0, argB: Int = 0): Int = host?.genoCmd(track, cmd, argA, argB) ?: -1
+    fun genoStatus(track: Int, out12: IntArray): Int = host?.genoStatus(track, out12) ?: 0
+    fun genoMatchWavLoad(track: Int, pcm: FloatArray, sr: Int): Int = host?.genoMatchWavLoad(track, pcm, sr) ?: 0
+    fun genoMatchWavStep(track: Int, mut01: Float): Int = host?.genoMatchWavStep(track, mut01) ?: 0
+    fun dslEvalPatch(track: Int, src: String): String = host?.dslEvalPatch(track, src) ?: "ERR:Core unavailable"
+    fun dslCompileSynth(track: Int, src: String): String = host?.dslCompileSynth(track, src) ?: "ERR:Core unavailable"
+    fun morphoRdSet(track: Int, impact: Int, traj: Int, manualPos: Int): Int = host?.morphoRdSet(track, impact, traj, manualPos) ?: -1
+    fun xmorphSet(en: Boolean, ta: Int, tb: Int, mode: Int, traj: Int, mirror: Boolean, pos: Int, rate: Int, depth: Int): Int =
+        host?.xmorphSet(en, ta, tb, mode, traj, mirror, pos, rate, depth) ?: -1
+    fun xmorphStatus(): IntArray = host?.xmorphStatus() ?: IntArray(10)
+    fun sarticSet(track: Int, tech: Int, pickPos: Int, depth: Int, flags: Int): Int =
+        host?.sarticSet(track, tech, pickPos, depth, flags) ?: -1
+    fun sarticTrigger(track: Int, tech: Int): Int = host?.sarticTrigger(track, tech) ?: -1
 
     /** one whole SysEx frame (F0 .. F7) straight to the firmware's MIDI in */
     fun sysexToFirmware(bytes: ByteArray): Boolean {

@@ -957,6 +957,22 @@ private fun SettingsPage(a: AppUi, onOpenStressBenchmark: (() -> Unit)? = null) 
             TabletStressBenchmarkRow(a)
         }
         SheetNote("Diagnostics has the link, the core, the unit's HELLO_R, the test pattern mode, and the live Oboe Stress Benchmark.")
+        SheetSectionTitle("Workspace & Storage")
+        val wsCtx = LocalContext.current
+        var wsLoc by remember { mutableStateOf(com.quixotic7.remotefm1.data.WorkspaceStorage.activeLocationLabel(wsCtx)) }
+        val wsSafLost = com.quixotic7.remotefm1.data.WorkspaceStorage.hasSafPermissionLost(wsCtx)
+        SheetList {
+            SheetRow("Change workspace folder…", value = if (wsSafLost) "Re-authorize" else "Safe copy", chevron = false, tag = "row-workspace-pick", enabled = a.pickFolder != null) {
+                a.pickFolder?.invoke()
+                wsLoc = com.quixotic7.remotefm1.data.WorkspaceStorage.activeLocationLabel(wsCtx)
+            }
+            SheetRow("Use recommended default folder", divider = false, chevron = false, tag = "row-workspace-default") {
+                com.quixotic7.remotefm1.data.WorkspaceStorage.selectDefaultWorkspace(wsCtx)
+                com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(wsCtx)
+                wsLoc = com.quixotic7.remotefm1.data.WorkspaceStorage.activeLocationLabel(wsCtx)
+            }
+        }
+        SheetNote("$wsLoc. Holds States/, Backups/, Config/, and RemoteFM1/data/ (projects, patterns, midi, presets, tunings). Switching copies files safely without deleting the source.")
         SheetSectionTitle("Your data")
         SheetList {
             SheetRow(if (d.backingUp) "Backing up…" else "Back up everything", chevron = false) { if (!d.backingUp) d.backUp() }
@@ -1411,7 +1427,7 @@ private fun KeybedThemePickerRow(
 private fun SoundLabSheetPage(a: AppUi) {
     SheetPage("Sound Lab", back = { a.page = null }) {
         Spacer(Modifier.height(6.dp))
-        SoundLabPanel(feed = a.feed, ui = a.ui, accent = a.themes.current.led.color)
+        SoundLabPanel(feed = a.feed, ui = a.ui, accent = a.themes.current.led.color, theme = a.themes.current)
     }
 }
 

@@ -66,11 +66,12 @@ import kotlin.math.roundToInt
 data class StepPLockUiState(
     val stepIndex: Int = 0,
     val note: Int = 60,
+    val notes: List<Int> = listOf(60, 0, 0, 0),
     val vel: Int = 100,
     val time: Int = 0, // 0 = NOTE, 1 = TIE, 2 = REST
     val accent: Boolean = false,
     val slide: Boolean = false,
-    val ratchet: Int = 1, // 1..4
+    val ratchet: Int = 1, // 1..8
     val probability: Int = 100, // 0..100
     val nudge: Int = 0, // -8..+7
     val noteCount: Int = 1,
@@ -105,18 +106,25 @@ fun commitStepPLock(
     sendSysEx: (ByteArray) -> Boolean,
 ): ByteArray {
     val count = if (state.time == 2) 0 else state.noteCount.coerceIn(1, 4)
+    val safeNotes = List(4) { i ->
+        when {
+            i == 0 -> state.note.coerceIn(0, 127)
+            i < count -> state.notes.getOrElse(i) { 0 }.coerceIn(0, 127)
+            else -> 0
+        }
+    }
     val frame = PresetCatalog.buildTrackStepSetFrame(
         trk = trk.coerceIn(0, 7),
         stepIndex = state.stepIndex.coerceIn(0, 63),
         noteCount = count,
-        notes = listOf(state.note.coerceIn(0, 127), 0, 0, 0),
+        notes = safeNotes,
         time = state.time.coerceIn(0, 2),
         flags = state.flagsByte,
         vel = state.vel.coerceIn(1, 127),
         hitMask = state.hitMask,
         accMask = state.accMask,
         chance = state.probability.coerceIn(0, 100),
-        ratchet = state.ratchet.coerceIn(1, 4),
+        ratchet = state.ratchet.coerceIn(1, 8),
         nudge = state.nudge.coerceIn(-8, 7),
         cond = state.cond.coerceIn(0, 11),
     )
@@ -234,11 +242,12 @@ fun StepPLockOverlay(
                         stepState = StepPLockUiState(
                             stepIndex = reply.stepIndex,
                             note = if (reply.noteCount > 0) firstNote else stepState.note,
+                            notes = List(4) { i -> if (i < reply.noteCount) reply.notes.getOrElse(i) { 0 }.coerceIn(0, 127) else 0 },
                             vel = reply.vel.coerceIn(1, 127),
                             time = reply.time.coerceIn(0, 2),
                             accent = (reply.flags and 1) != 0,
                             slide = (reply.flags and 2) != 0,
-                            ratchet = reply.ratchet.coerceIn(1, 4),
+                            ratchet = reply.ratchet.coerceIn(1, 8),
                             probability = reply.chance.coerceIn(0, 100),
                             nudge = reply.nudge.coerceIn(-8, 7),
                             noteCount = reply.noteCount,
@@ -517,10 +526,12 @@ private fun StepParamsCard(
                 style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12f), color = Palette.sheetText),
             )
             PLockPill("-OCT", "plock-note-oct-dn", Palette.sheetRaised, Palette.sheetText) {
-                onUpdate(stepState.copy(note = (stepState.note - 12).coerceIn(0, 127), time = 0, noteCount = 1))
+                val n0 = (stepState.note - 12).coerceIn(0, 127)
+                onUpdate(stepState.copy(note = n0, notes = stepState.notes.toMutableList().also { it[0] = n0 }, time = 0))
             }
             PLockPill("-1", "plock-note-dn", Palette.sheetRaised, Palette.sheetText) {
-                onUpdate(stepState.copy(note = (stepState.note - 1).coerceIn(0, 127), time = 0, noteCount = 1))
+                val n0 = (stepState.note - 1).coerceIn(0, 127)
+                onUpdate(stepState.copy(note = n0, notes = stepState.notes.toMutableList().also { it[0] = n0 }, time = 0))
             }
             Box(
                 Modifier
@@ -531,17 +542,20 @@ private fun StepParamsCard(
                     .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center,
             ) {
+                val chordTag = if (stepState.noteCount > 1) " +${stepState.noteCount - 1}v" else ""
                 BasicText(
-                    "${MidiNoteUtil.noteName(stepState.note)} (${stepState.note})",
+                    "${MidiNoteUtil.noteName(stepState.note)} (${stepState.note})$chordTag",
                     style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(11.5f), color = accent),
                     maxLines = 1,
                 )
             }
             PLockPill("+1", "plock-note-up", Palette.sheetRaised, Palette.sheetText) {
-                onUpdate(stepState.copy(note = (stepState.note + 1).coerceIn(0, 127), time = 0, noteCount = 1))
+                val n0 = (stepState.note + 1).coerceIn(0, 127)
+                onUpdate(stepState.copy(note = n0, notes = stepState.notes.toMutableList().also { it[0] = n0 }, time = 0))
             }
             PLockPill("+OCT", "plock-note-oct-up", Palette.sheetRaised, Palette.sheetText) {
-                onUpdate(stepState.copy(note = (stepState.note + 12).coerceIn(0, 127), time = 0, noteCount = 1))
+                val n0 = (stepState.note + 12).coerceIn(0, 127)
+                onUpdate(stepState.copy(note = n0, notes = stepState.notes.toMutableList().also { it[0] = n0 }, time = 0))
             }
         }
 
@@ -587,18 +601,18 @@ private fun StepParamsCard(
             }
         }
 
-        // Ratchet 1x..4x
+        // Ratchet 1x..8x + Trig Condition selector
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             BasicText(
                 "Ratchet",
                 Modifier.width(56.dp),
                 style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12f), color = Palette.sheetText),
             )
-            for (r in 1..4) {
+            for (r in 1..8) {
                 val active = stepState.ratchet == r
                 PLockPill(
                     "${r}x",
@@ -609,6 +623,34 @@ private fun StepParamsCard(
                 ) {
                     onUpdate(stepState.copy(ratchet = r))
                 }
+            }
+        }
+        val condLabels = listOf("ANY", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "FILL", "!FL")
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            BasicText(
+                "Cond",
+                Modifier.width(56.dp),
+                style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12f), color = Palette.sheetText),
+            )
+            PLockPill("◀", "plock-cond-prev", Palette.sheetRaised, Palette.sheetText) {
+                onUpdate(stepState.copy(cond = (stepState.cond + 11) % 12))
+            }
+            Box(
+                Modifier.weight(1f).height(28.dp).clip(RoundedCornerShape(8.dp))
+                    .background(Palette.sheetRaised).border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    condLabels.getOrElse(stepState.cond.coerceIn(0, 11)) { "ANY" },
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(11.5f), color = accent),
+                )
+            }
+            PLockPill("▶", "plock-cond-next", Palette.sheetRaised, Palette.sheetText) {
+                onUpdate(stepState.copy(cond = (stepState.cond + 1) % 12))
             }
         }
 

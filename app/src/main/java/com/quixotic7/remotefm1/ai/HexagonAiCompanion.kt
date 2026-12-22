@@ -16,11 +16,19 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+/** Unified NPU hardware tier (Snapdragon Hexagon HTP, MediaTek NeuroPilot APU, or CPU-only). */
+enum class NpuHardwareTier(val badge: String, val hasNpu: Boolean) {
+    NPU_HEXAGON("HEXAGON NPU", true),
+    NPU_MEDIATEK("MEDIATEK APU", true),
+    CPU_NO_NPU("NPU REQUIRED — OFF", false),
+}
+
 /** Runtime accelerator backend selected by [HexagonAiCompanion.detectCapabilities]. */
 enum class AiBackend(val label: String, val badge: String) {
     LITERT_QNN_HTP("Qualcomm Hexagon NPU (LiteRT + QNN HTP)", "HEXAGON NPU"),
+    LITERT_MEDIATEK_APU("MediaTek NeuroPilot APU (LiteRT)", "MEDIATEK APU"),
     LITERT_CPU_GPU("Google LiteRT On-Device Runtime", "LITERT"),
-    LOCAL_MARKOV_LSTM("On-Device Quantized Markov/LSTM", "LOCAL NN"),
+    LOCAL_MARKOV_LSTM("On-Device Quantized Markov/LSTM", "NPU REQUIRED — OFF"),
 }
 
 /** Musical accompaniment styles supported by [HexagonAiCompanion]. */
@@ -44,8 +52,19 @@ data class AiCapabilities(
     val hasLiteRt: Boolean,
     val hasQnnDelegate: Boolean,
     val backend: AiBackend,
+    val hasMediaTekApu: Boolean = false,
 ) {
-    val summary: String get() = "${backend.badge} · ${socModel.ifBlank { "ARM64/JVM" }}"
+    val npuTier: NpuHardwareTier get() = when {
+        hasHexagonNpu -> NpuHardwareTier.NPU_HEXAGON
+        hasMediaTekApu -> NpuHardwareTier.NPU_MEDIATEK
+        else -> NpuHardwareTier.CPU_NO_NPU
+    }
+    /** Explicit graceful-degradation feature gates: strictly OFF when no NPU is present. */
+    val raveNpu64hEnabled: Boolean get() = npuTier.hasNpu
+    val nwdfNeuralMorphEnabled: Boolean get() = npuTier.hasNpu
+    val genoNpuSeedEnabled: Boolean get() = npuTier.hasNpu
+    val statusBadge: String get() = npuTier.badge
+    val summary: String get() = "${npuTier.badge} · ${socModel.ifBlank { "ARM64/JVM" }}"
 }
 
 /** One generated MIDI step event for Bass (`trk=1`), Chords (`trk=2`), or Drums (`trk=3`). */
@@ -115,6 +134,11 @@ object HexagonAiCompanion {
         "SM8850", "SM8750", "SM8650", "SM8550", "SM8475", "SM8450",
         "QCS8550", "QCS8250", "SM7675", "SM7550", "SC8380",
         "KALAMA", "PINEAPPLE", "PAKALA", "SUN", "ORYON", "ELITE",
+    )
+
+    private val MEDIATEK_APU_PREFIXES = listOf(
+        "MT6991", "MT6989", "MT6985", "MT6983", "MT6897", "MT6896",
+        "DIMENSITY", "KOMPANIO", "NEUROPILOT",
     )
 
     private val LITERT_CLASSES = listOf(
@@ -249,6 +273,7 @@ object HexagonAiCompanion {
         val hasNpu = hasQualcommHardware ||
             HEXAGON_SOC_PREFIXES.any { soc.contains(it) } ||
             soc.contains("QTI") || soc.contains("SNAPDRAGON")
+        val hasMediaTek = !hasNpu && MEDIATEK_APU_PREFIXES.any { soc.contains(it) }
         val hasLiteRt = if (classExists != null) {
             LITERT_CLASSES.any { classExists(it) }
         } else {
@@ -264,6 +289,7 @@ object HexagonAiCompanion {
         }
         val backend = when {
             hasLiteRt && (hasQnn || hasNpu) -> AiBackend.LITERT_QNN_HTP
+            hasLiteRt && hasMediaTek -> AiBackend.LITERT_MEDIATEK_APU
             hasLiteRt -> AiBackend.LITERT_CPU_GPU
             else -> AiBackend.LOCAL_MARKOV_LSTM
         }
@@ -273,6 +299,7 @@ object HexagonAiCompanion {
             hasLiteRt = hasLiteRt,
             hasQnnDelegate = hasQnn,
             backend = backend,
+            hasMediaTekApu = hasMediaTek,
         )
     }
 
@@ -285,6 +312,33 @@ object HexagonAiCompanion {
             .firstOrNull { it.isNotEmpty() && !it.equals("unknown", ignoreCase = true) }
             .orEmpty()
     }.getOrDefault("")
+
+    /**
+     * Injects a 6-float Neural Wave Digital (`IT_NWDF` #56) circuit profile strictly when
+     * an NPU coprocessor is present (`nwdfNeuralMorphEnabled == true`). Gracefully no-ops on CPU-only devices.
+     */
+    fun applyNwdfNeuralProfile(
+        feed: com.quixotic7.remotefm1.ui.faceplate.PanelFeed,
+        track: Int,
+        modelIdx: Int,
+        morph01: Float,
+        caps: AiCapabilities = detectCapabilities(),
+    ): Boolean {
+        if (!caps.nwdfNeuralMorphEnabled) return false
+        val m = modelIdx.coerceIn(0, 4)
+        val t = morph01.coerceIn(0f, 1f)
+        val driveBase = floatArrayOf(0.32f, 0.56f, 0.44f, 0.38f, 0.78f)[m]
+        val asymBase = floatArrayOf(0.18f, 0.34f, 0.14f, 0.08f, 0.52f)[m]
+        val profile = floatArrayOf(
+            (driveBase + 0.35f * t).coerceIn(0f, 1f),
+            (asymBase + 0.25f * (1f - t)).coerceIn(0f, 1f),
+            (0.28f + 0.45f * t).coerceIn(0f, 1f),
+            (0.55f - 0.20f * t).coerceIn(0f, 1f),
+            (0.20f + 0.40f * t).coerceIn(0f, 1f),
+            1.0f,
+        )
+        return feed.injectNwdfProfile(track.coerceIn(0, 7), profile)
+    }
 
     private fun hasNativeLib(name: String): Boolean = runCatching {
         val libName = name.removePrefix("lib").removeSuffix(".so")

@@ -36,15 +36,16 @@ class PerformanceSurfacesTest {
 
     @Test
     fun hostKeybedModeAllFiveModesPersistenceRoundtrip() {
-        assertEquals(5, HostKeybedMode.entries.size)
+        assertEquals(6, HostKeybedMode.entries.size)
         assertEquals(HostKeybedMode.COMPACT_TEST, HostKeybedMode.DEFAULT)
         assertEquals("compact", HostKeybedMode.COMPACT_TEST.raw)
         assertEquals("dual8", HostKeybedMode.DUAL_ROW_8OCT.raw)
         assertEquals("pads4x4", HostKeybedMode.PERF_PADS_4X4.raw)
         assertEquals("skiff16", HostKeybedMode.STEP_STRIP_16.raw)
+        assertEquals("iso", HostKeybedMode.ISOMORPHIC.raw)
         assertEquals("xyz3d", HostKeybedMode.XYZ_3D.raw)
-        assertEquals(5, HostKeybedMode.entries.map { it.raw }.toSet().size)
-        assertEquals(5, HostKeybedMode.entries.map { it.label }.toSet().size)
+        assertEquals(6, HostKeybedMode.entries.map { it.raw }.toSet().size)
+        assertEquals(6, HostKeybedMode.entries.map { it.label }.toSet().size)
 
         assertTrue(HostKeybedMode.COMPACT_TEST.isKeyboard)
         assertTrue(HostKeybedMode.DUAL_ROW_8OCT.isKeyboard)
@@ -77,14 +78,14 @@ class PerformanceSurfacesTest {
 
     @Test
     fun pads4x4ScaleNotesTriadsAndVelocityCurve() {
-        // Y velocity curve: top = 56, bottom = 127, clamped outside
+        // Y velocity curve: top = 20, bottom = 127, clamped outside (v5.33 ghost notes)
         val padRect = PRect(10f, 20f, 80f, 40f)
-        assertEquals(56, Pads4x4Spec.velocityAtY(20f, padRect))
-        assertEquals(56, Pads4x4Spec.velocityAtY(0f, padRect))
+        assertEquals(20, Pads4x4Spec.velocityAtY(20f, padRect))
+        assertEquals(20, Pads4x4Spec.velocityAtY(0f, padRect))
         assertEquals(127, Pads4x4Spec.velocityAtY(60f, padRect))
         assertEquals(127, Pads4x4Spec.velocityAtY(90f, padRect))
         val mid = Pads4x4Spec.velocityAtY(40f, padRect)
-        assertTrue("midpoint vel=$mid in 90..93", mid in 90..93)
+        assertTrue("midpoint vel=$mid in 72..75", mid in 72..75)
 
         // C Major scale in octave 3: C3=48 .. C4=60
         val cMajNotes = (0..7).map { Pads4x4Spec.scaleNoteMidi(0, 3, PadScale.MAJOR, it) }
@@ -174,6 +175,25 @@ class PerformanceSurfacesTest {
         assertEquals("CRN A", wpPads[8].label)
         assertEquals("ORB OFF", wpPads[12].label)
         assertEquals("WANDER", wpPads[15].label)
+
+        // v5.33: Tracks 5..8 (activePart = 7) no longer clamped to 3
+        val t8Pads = Pads4x4Spec.describePads(Pads4x4SubMode.DRUMS, activePart = 7)
+        val t8Act = t8Pads.first().action as Pads4x4Spec.PadAction.Notes
+        assertEquals(7, t8Act.channel)
+
+        // v5.33: SLICES, LEVELS_16, MUTE_LAUNCH pad modes
+        val slicePads = Pads4x4Spec.describePads(Pads4x4SubMode.SLICES, activePart = 4)
+        assertEquals(16, slicePads.size)
+        assertTrue(slicePads.first().action is Pads4x4Spec.PadAction.SliceChop)
+        val lvlPads = Pads4x4Spec.describePads(Pads4x4SubMode.LEVELS_16, activePart = 2)
+        assertEquals(16, lvlPads.size)
+        val vels = lvlPads.map { (it.action as Pads4x4Spec.PadAction.FixedVelNote).fixedVel }.sorted()
+        assertEquals(20, vels.first())
+        assertEquals(127, vels.last())
+        val mutePads = Pads4x4Spec.describePads(Pads4x4SubMode.MUTE_LAUNCH)
+        assertEquals(16, mutePads.size)
+        assertTrue(mutePads.take(8).all { it.action is Pads4x4Spec.PadAction.TrackMuteToggle })
+        assertTrue(mutePads.drop(8).all { it.action is Pads4x4Spec.PadAction.SceneLaunch })
     }
 
     @Test
@@ -241,7 +261,7 @@ class PerformanceSurfacesTest {
             assertNull("${kind.name} header is not a step", g.stepAt(g.headerRect.midX, g.headerRect.midY))
 
             val c0 = g.steps[0]
-            assertEquals(56, g.velocityFor(c0, c0.rect.minY))
+            assertEquals(20, g.velocityFor(c0, c0.rect.minY))
             assertEquals(127, g.velocityFor(c0, c0.rect.maxY))
         }
     }

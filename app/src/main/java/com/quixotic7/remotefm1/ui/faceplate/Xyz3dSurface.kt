@@ -933,7 +933,7 @@ fun Xyz3dPadView(
                                     textAlign = TextAlign.Center,
                                 ),
                                 maxLines = 1,
-                                autoSize = TextAutoSize.StepBased(minFontSize = dsp(6f), maxFontSize = dsp(headerFont)),
+                                autoSize = TextAutoSize.StepBased(minFontSize = dsp(9.5f), maxFontSize = dsp(headerFont)),
                             )
                         }
                     }
@@ -1001,7 +1001,7 @@ fun Xyz3dPadView(
                         textAlign = TextAlign.Center,
                     ),
                     maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(headerFont * 0.95f)),
+                    autoSize = TextAutoSize.StepBased(minFontSize = dsp(9.5f), maxFontSize = dsp(headerFont * 0.95f)),
                 )
             }
 
@@ -1097,7 +1097,7 @@ fun Xyz3dPadView(
                             textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(headerFont)),
+                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(9.5f), maxFontSize = dsp(headerFont)),
                     )
                 }
             }
@@ -1753,7 +1753,7 @@ fun FloatingSquareXyzDrawer(
                 style = TextStyle(
                     fontFamily = RfmFonts.hardware,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(10f),
+                    fontSize = dsp(11f),
                     color = accent,
                 ),
                 maxLines = 1,
@@ -1826,25 +1826,25 @@ fun FloatingSquareXyzDrawer(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BasicText("X→", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = theme.label.color))
+                    BasicText("X→", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = theme.label.color))
                     for ((id, lbl) in dstLabels.take(4)) {
                         DrawerHeaderPill(lbl, xDst == id, accent, theme.label.color, "xyz-map-x-$lbl") { xDst = id; sendMap() }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BasicText("Y→", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = theme.label.color))
+                    BasicText("Y→", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = theme.label.color))
                     for ((id, lbl) in dstLabels.take(4)) {
                         DrawerHeaderPill(lbl, yDst == id, accent, theme.label.color, "xyz-map-y-$lbl") { yDst = id; sendMap() }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BasicText("Z→", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = theme.label.color))
+                    BasicText("Z→", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = theme.label.color))
                     for ((id, lbl) in dstLabels.drop(4)) {
                         DrawerHeaderPill(lbl, zDst == id, accent, theme.label.color, "xyz-map-z-$lbl") { zDst = id; sendMap() }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BasicText("AMT:", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = theme.label.color))
+                    BasicText("AMT:", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(11f), color = theme.label.color))
                     for (a in listOf(-65, 35, 65, 100)) {
                         DrawerHeaderPill("$a%", mapAmt == a, accent, theme.label.color, "xyz-map-amt-$a") { mapAmt = a; sendMap() }
                     }
@@ -1897,7 +1897,7 @@ private fun DrawerHeaderPill(
             style = TextStyle(
                 fontFamily = RfmFonts.hardware,
                 fontWeight = FontWeight.Bold,
-                fontSize = dsp(9f),
+                fontSize = dsp(11f),
                 color = if (active) accent else labelColor,
             ),
             maxLines = 1,

@@ -278,6 +278,12 @@ internal val DECK_ACCENT_OSC = Color(0xFF35E3C7)
 internal val DECK_ACCENT_FLT = Color(0xFF4AA8FF)
 internal val DECK_ACCENT_ENV = Color(0xFFF5A623)
 internal val DECK_ACCENT_MOD = Color(0xFFA97BFF)
+
+/* Unified medium typography scale across all Studio Deck tabs and drawers (v5.30 polish). */
+internal const val DECK_FONT_TITLE = 12.5f
+internal const val DECK_FONT_BODY = 11.5f
+internal const val DECK_FONT_CONTROL = 11.0f
+internal const val DECK_FONT_DENSE = 10.5f
 internal val DECK_ACCENT_FX = Color(0xFF2ED47A)
 internal val DECK_ACCENT_SEQ = Color(0xFFFF6B5A)
 internal val DECK_CYAN = DECK_ACCENT_OSC
@@ -354,6 +360,12 @@ internal enum class StudioDeckFloatingDrawer(
     DSP_AI("DSP / AI", StudioDeckTab.MUTATE_SEQ, "deck-seq-sub-dsp_ai", "soundlab-tab-dspai"),
     AUDIO_MIDI("AUDIO→MIDI", StudioDeckTab.MUTATE_SEQ, "deck-seq-sub-audio_midi", "soundlab-tab-audio-midi"),
     AI_SEQ("AI SEQ", StudioDeckTab.MUTATE_SEQ, "deck-seq-sub-ai_seq", "soundlab-tab-aiseq"),
+    GENO_DNA("GENO-DNA", StudioDeckTab.MUTATE_SEQ, "deck-drawer-geno-dna"),
+    DSL_SCRIPT("SCRIPT DSL", StudioDeckTab.MUTATE_SEQ, "deck-drawer-dsl-script"),
+    CROSS_MORPH("X-MORPH", StudioDeckTab.MUTATE_SEQ, "deck-drawer-cross-morph"),
+    MICROTONAL("MICROTONAL", StudioDeckTab.MUTATE_SEQ, "deck-drawer-microtonal"),
+    MIDI_LIB("MIDI LIB", StudioDeckTab.MUTATE_SEQ, "deck-drawer-midi-lib"),
+    SEQ_STUDIO("SEQ STUDIO", StudioDeckTab.MUTATE_SEQ, "deck-drawer-seq-studio"),
 }
 
 @Composable
@@ -441,7 +453,7 @@ internal fun DeckMiniBtn(
                 color = if (active) pal.keycapActiveText else pal.keycapText,
             ),
             maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = dsp(9f), maxFontSize = dsp(11.5f)),
+            autoSize = TextAutoSize.StepBased(minFontSize = dsp(9.5f), maxFontSize = dsp(11.5f)),
         )
     }
 }
@@ -612,7 +624,7 @@ internal fun DeckSliderRow(
                 style = TextStyle(
                     fontFamily = RfmFonts.mono,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(9.5f),
+                    fontSize = dsp(DECK_FONT_DENSE),
                     color = accent,
                     textAlign = TextAlign.End,
                 ),
@@ -772,7 +784,7 @@ internal fun DeckSegmentedRow(
                             textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(8f), maxFontSize = dsp(11f)),
+                        autoSize = TextAutoSize.StepBased(minFontSize = dsp(9.5f), maxFontSize = dsp(11f)),
                     )
                 }
             }

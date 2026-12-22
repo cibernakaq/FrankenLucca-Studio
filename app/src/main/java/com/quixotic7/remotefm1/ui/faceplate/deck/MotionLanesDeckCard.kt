@@ -49,7 +49,7 @@ internal fun MotionLanesDeckCard(
     val pal = LocalDeckTheme.current
     val trk = ui.activePart.coerceIn(0, 7)
     var activeLane by remember { mutableIntStateOf(0) }
-    val steps = remember { mutableStateListOf(*Array(16) { 0 }) }
+    val steps = remember(trk, activeLane) { mutableStateListOf(*Array(16) { 0 }) }
 
     LaunchedEffect(trk, activeLane) {
         feed.sysexToFirmware(WorkstationSysEx.encodeV527MotionLaneRead(trk, activeLane, 0))
@@ -126,7 +126,7 @@ internal fun MotionLanesDeckCard(
         }
         BasicText(
             "Drag across bars to draw bipolar modulation (-100%..+100%) synced to core motion lane ${activeLane + 1}.",
-            style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(9.5f), color = pal.textMuted),
+            style = TextStyle(fontFamily = RfmFonts.ui, fontSize = dsp(11f), color = pal.textMuted),
         )
     }
 }

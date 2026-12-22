@@ -213,6 +213,7 @@ fun StudioDeckScreen(
             61 -> StudioDeckFloatingDrawer.VITALIS
             62 -> StudioDeckFloatingDrawer.FAUNA_BIOLAB
             53 -> StudioDeckFloatingDrawer.SURGE
+            63 -> StudioDeckFloatingDrawer.DSP_AI
             else -> StudioDeckFloatingDrawer.VOICE_JN80
         }
         StudioDeckTab.MUTATE_SEQ -> StudioDeckFloatingDrawer.LINEAR_MIDI
@@ -221,29 +222,89 @@ fun StudioDeckScreen(
 
     @Composable
     fun DrawerSwitcherBar(drawer: StudioDeckFloatingDrawer?) {
-        Row(
+        // v5.33: Group 22 floating drawers into 4 clear categories (SOUND, MOD & FX, SEQ & PLAY, MIX & TOOLS)
+        val groups = listOf(
+            "SOUND" to listOf(
+                StudioDeckFloatingDrawer.VOX_PRO,
+                StudioDeckFloatingDrawer.HYPER8,
+                StudioDeckFloatingDrawer.SEEDS,
+                StudioDeckFloatingDrawer.VITALIS,
+                StudioDeckFloatingDrawer.SURGE,
+                StudioDeckFloatingDrawer.VOICE_JN80,
+                StudioDeckFloatingDrawer.FAUNA_BIOLAB,
+                StudioDeckFloatingDrawer.MODULAR_X,
+                StudioDeckFloatingDrawer.SAMPLE_KEYZONE,
+                StudioDeckFloatingDrawer.PARAM8,
+            ),
+            "MOD & FX" to listOf(
+                StudioDeckFloatingDrawer.CROSS_MORPH,
+                StudioDeckFloatingDrawer.MICROTONAL,
+                StudioDeckFloatingDrawer.MOTION_LANES,
+                StudioDeckFloatingDrawer.GENO_DNA,
+            ),
+            "SEQ & PLAY" to listOf(
+                StudioDeckFloatingDrawer.SEQ_STUDIO,
+                StudioDeckFloatingDrawer.LINEAR_MIDI,
+                StudioDeckFloatingDrawer.MIDI_LIB,
+                StudioDeckFloatingDrawer.SCENES,
+                StudioDeckFloatingDrawer.AI_SEQ,
+            ),
+            "MIX & TOOLS" to listOf(
+                StudioDeckFloatingDrawer.MIXER_8CH,
+                StudioDeckFloatingDrawer.DSP_AI,
+                StudioDeckFloatingDrawer.AUDIO_MIDI,
+                StudioDeckFloatingDrawer.DSL_SCRIPT,
+            ),
+        )
+        var drawerGroupIdx by remember(drawer) {
+            mutableIntStateOf(
+                groups.indexOfFirst { (_, list) -> drawer != null && drawer in list }.coerceAtLeast(0),
+            )
+        }
+        Column(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
                 .background(pal.bay)
                 .border(1.dp, pal.border, RoundedCornerShape(8.dp))
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            for (item in StudioDeckFloatingDrawer.entries) {
-                val selectedItem = drawer == item
-                val itemTag = item.legacyTag ?: item.btnTag
-                DeckMiniBtn(
-                    label = item.label,
-                    tag = itemTag,
-                    active = selectedItem,
-                    accent = item.tab.accent,
-                    modifier = Modifier.semantics { role = Role.Tab; selected = selectedItem },
-                ) {
-                    openDrawer = item
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                groups.forEachIndexed { idx, (label, _) ->
+                    DeckMiniBtn(
+                        label = label,
+                        tag = "drawer-group-$idx",
+                        active = drawerGroupIdx == idx,
+                        accent = sectionAccent,
+                    ) {
+                        drawerGroupIdx = idx
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (item in groups[drawerGroupIdx].second) {
+                    val selectedItem = drawer == item
+                    val itemTag = item.legacyTag ?: item.btnTag
+                    DeckMiniBtn(
+                        label = item.label,
+                        tag = itemTag,
+                        active = selectedItem,
+                        accent = item.tab.accent,
+                        modifier = Modifier.semantics { role = Role.Tab; selected = selectedItem },
+                    ) {
+                        openDrawer = item
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
                 }
             }
         }
@@ -269,6 +330,12 @@ fun StudioDeckScreen(
             StudioDeckFloatingDrawer.DSP_AI -> UserDspAndAiPanel(ui = ui, feed = feed)
             StudioDeckFloatingDrawer.AUDIO_MIDI -> AudioToMidiPanel(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
             StudioDeckFloatingDrawer.AI_SEQ -> SoundLabAiSeqPanel(ui = ui, feed = feed)
+            StudioDeckFloatingDrawer.GENO_DNA -> GenoDnaDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
+            StudioDeckFloatingDrawer.DSL_SCRIPT -> DslScriptDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
+            StudioDeckFloatingDrawer.CROSS_MORPH -> CrossMorphDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
+            StudioDeckFloatingDrawer.MICROTONAL -> MicrotonalDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
+            StudioDeckFloatingDrawer.MIDI_LIB -> MidiLibraryDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
+            StudioDeckFloatingDrawer.SEQ_STUDIO -> SeqStudioWorkspace(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
         }
     }
 
@@ -334,7 +401,7 @@ fun StudioDeckScreen(
                         "▸",
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
-                            fontSize = dsp(10f),
+                            fontSize = dsp(11f),
                             color = if (activeTab.ordinal >= idx) pal.textAccent(tab.accent).copy(alpha = 0.78f) else pal.ledOff,
                         ),
                     )
@@ -467,7 +534,7 @@ fun StudioDeckScreen(
             .then(if (!embeddedInSheet) Modifier.fillMaxHeight() else Modifier),
     ) {
         val outerMaxWidth = maxWidth
-        val wideHeader = outerMaxWidth >= 760.dp
+        val wideHeader = outerMaxWidth >= 980.dp
         val deckScrollState = rememberScrollState()
         val drawerScrollState = rememberScrollState()
         LaunchedEffect(activeTab, openDrawer, miniKbdOpen) {
@@ -512,7 +579,7 @@ fun StudioDeckScreen(
                         style = TextStyle(
                             fontFamily = RfmFonts.mono,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = dsp(10.5f),
+                            fontSize = dsp(11f),
                             color = pal.textAccent(sectionAccent),
                         ),
                         maxLines = 1,
@@ -539,6 +606,17 @@ fun StudioDeckScreen(
                     SignalChainRibbon(Modifier.weight(1f), scrollable = false)
                 } else {
                     Spacer(Modifier.weight(1f))
+                }
+
+                DeckMiniBtn("CMP A/B", "deck-cmp-ab", active = false, accent = DECK_ACCENT_ENV) {
+                    feed.sysexToFirmware(WorkstationSysEx.smartMutateAbToggle(trk))
+                    feed.requestTelemRefresh(immediate = true)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                DeckMiniBtn("UNDO", "deck-undo-btn", active = false, accent = DECK_ACCENT_FLT) {
+                    feed.sysexToFirmware(WorkstationSysEx.smartMutateUndo(trk))
+                    feed.requestTelemRefresh(immediate = true)
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
 
                 DeckMiniBtn(
@@ -582,6 +660,71 @@ fun StudioDeckScreen(
                 }
             }
 
+            // ---- v5.35 Persistent Global Transport + Bar:Beat:Step Bar (all 6 DECK tabs)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(DECK_BAY.copy(alpha = 0.88f))
+                    .border(1.dp, DECK_BORDER, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .testTag("deck-global-transport-bar"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                DeckMiniBtn(
+                    label = when {
+                        ui.dawPlaying -> "PAUSE"
+                        ui.transportPaused -> "RESUME"
+                        else -> "PLAY"
+                    },
+                    tag = "deck-tr-play-pause",
+                    active = ui.dawPlaying || ui.transportPaused,
+                    accent = if (ui.transportPaused) DECK_ACCENT_FLT else DECK_ACCENT_ENV,
+                ) {
+                    val cmd = when {
+                        ui.dawPlaying -> 4 // PAUSE
+                        ui.transportPaused -> 5 // RESUME
+                        else -> 1 // PLAY
+                    }
+                    feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(cmd))
+                    feed.sysexToFirmware(WorkstationSysEx.seqStateSync(trk))
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                DeckMiniBtn("STOP", "deck-tr-stop", active = false, accent = pal.textMuted) {
+                    feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(2))
+                    feed.sysexToFirmware(WorkstationSysEx.seqStateSync(trk))
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                val recArmed = ((ui.seqRecMask8 ushr trk) and 1) != 0
+                DeckMiniBtn("REC", "deck-tr-rec", active = recArmed, accent = Color(0xFFFF4D6A)) {
+                    feed.button(PanelLabel.REC, true)
+                    feed.button(PanelLabel.REC, false)
+                    feed.sysexToFirmware(WorkstationSysEx.seqStateSync(trk))
+                }
+                val bar = (ui.seqIdx / 16) + 1
+                val beat = ((ui.seqIdx % 16) / 4) + 1
+                val stp = (ui.seqIdx % 4) + 1
+                BasicText(
+                    "${ui.dawBpm} BPM · $bar:$beat:$stp",
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = pal.textPrimary),
+                )
+                BasicText(
+                    if (ui.npuGrooveActive) "NPU GROOVE" else "CPU GROOVE",
+                    style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(9.5f), color = if (ui.npuGrooveActive) DECK_ACCENT_ENV else pal.textMuted),
+                )
+                Spacer(Modifier.weight(1f))
+                DeckMiniBtn(
+                    label = "SEQ STUDIO",
+                    tag = "deck-open-seq-studio",
+                    active = openDrawer == StudioDeckFloatingDrawer.SEQ_STUDIO,
+                    accent = DECK_ACCENT_SEQ,
+                ) {
+                    openDrawer = if (openDrawer == StudioDeckFloatingDrawer.SEQ_STUDIO) null else StudioDeckFloatingDrawer.SEQ_STUDIO
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+            }
+
             if (!wideHeader || outerMaxWidth < 1040.dp) {
                 Row(
                     Modifier
@@ -613,7 +756,7 @@ fun StudioDeckScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .height(414.dp),
+                        .height(352.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     // Left Wing: Fixed Core Nav + Tab Bank A
@@ -725,17 +868,11 @@ fun StudioDeckScreen(
                     }
                 }
 
-                // ---- LOWER HALF: 8-Encoder Context Strip + Tactile Strip (Drawers open in Floating Popup Modal)
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .verticalScroll(deckScrollState),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (miniKbdOpen) {
-                        DeckMiniKeyboardStrip(feed = feed, ui = ui, accent = sectionAccent, height = 176.dp)
-                    } else {
+                // ---- v5.37 ZERO-SCROLL LOWER HALF: Always-visible 98dp 8-Encoder Context Strip + Sub-Tabbed Body
+                if (miniKbdOpen) {
+                    DeckMiniKeyboardStrip(feed = feed, ui = ui, accent = sectionAccent, height = 176.dp)
+                } else {
+                    Box(Modifier.fillMaxWidth().height(98.dp)) {
                         DeckContextEncoderStrip(
                             title = activeSpec.contextTitle,
                             accent = sectionAccent,
@@ -745,6 +882,14 @@ fun StudioDeckScreen(
                             ui = ui,
                             feed = feed,
                         )
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .verticalScroll(deckScrollState),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         activeSpec.lowerStripContent(this)
                     }
                 }
