@@ -3057,7 +3057,7 @@ private fun WorkstationPlayPauseButton(
                         val nowPaused = ui?.transportPaused == true
                         when {
                             nowPaused -> {
-                                ui?.transportPaused = false
+                                ui.transportPaused = false
                                 feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(5))
                             }
                             nowPlaying -> {
@@ -3066,8 +3066,7 @@ private fun WorkstationPlayPauseButton(
                             }
                             else -> {
                                 ui?.transportPaused = false
-                                feed.button(PanelLabel.PLAY, true)
-                                feed.button(PanelLabel.PLAY, false)
+                                feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(1))
                             }
                         }
                     }
@@ -3153,6 +3152,7 @@ fun WorkstationActionButton(
                             FaceplateLayout.ConsoleAction.PRESETS -> onOpenPresetBrowser()
                             FaceplateLayout.ConsoleAction.STOP -> {
                                 ui?.transportPaused = false
+                                ui?.seqPhrasePreviewId = -1
                                 feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(2))
                             }
                         }

@@ -61,13 +61,16 @@ object MidiLibrarySysEx {
     fun applyMap(): ByteArray =
         byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, WorkstationSysEx.CMD_C.toByte(), 92, 25, 0xF7.toByte())
 
-    fun exportToStepSeq(startBar: Int, endBar: Int, qdiv: Int): ByteArray =
-        byteArrayOf(
+    fun exportToStepSeq(startBar: Int, endBar: Int, qdiv: Int, mode: Int = 0): ByteArray {
+        val sb = startBar.coerceAtLeast(1)
+        val eb = if (endBar <= 0) 0 else endBar.coerceAtLeast(sb)
+        return byteArrayOf(
             0xF0.toByte(), 0x7D, 0x46, 0x4C, WorkstationSysEx.CMD_C.toByte(), 92, 26,
-            (startBar.coerceAtLeast(1) and 127).toByte(), ((startBar.coerceAtLeast(1) shr 7) and 127).toByte(),
-            (endBar.coerceAtLeast(startBar.coerceAtLeast(1)) and 127).toByte(), ((endBar.coerceAtLeast(startBar.coerceAtLeast(1)) shr 7) and 127).toByte(),
-            (qdiv and 3).toByte(), 0xF7.toByte(),
+            (sb and 127).toByte(), ((sb shr 7) and 127).toByte(),
+            (eb and 127).toByte(), ((eb shr 7) and 127).toByte(),
+            (qdiv and 3).toByte(), (mode.coerceIn(0, 2) and 3).toByte(), 0xF7.toByte(),
         )
+    }
 
     /** Linear MIDI transport delegated to canonical WorkstationSysEx (op 92 sub 1: 0=stop, 1=play, 2=pause). */
     fun transport(act: Int): ByteArray = when (act) {
@@ -203,9 +206,13 @@ fun MidiLibraryDeckCard(
                 DeckMiniBtn("Q ${MidiLibrarySysEx.QUANT_LABELS[qdiv]}", "mlib-qdiv-btn", active = false, accent = accent) {
                     qdiv = (qdiv + 1) % 4
                 }
-                DeckMiniBtn("EXPORT -> STEP SEQ", "mlib-export-seq-btn", active = true, accent = accent) {
-                    feed.sysexToFirmware(MidiLibrarySysEx.exportToStepSeq(startBar, endBar, qdiv))
-                    status = "Exported bars $startBar..$endBar (${MidiLibrarySysEx.QUANT_LABELS[qdiv]}) to Step Seq"
+                DeckMiniBtn("IMPORT ALL", "mlib-export-all-btn", active = true, accent = accent) {
+                    feed.sysexToFirmware(MidiLibrarySysEx.exportToStepSeq(startBar, endBar, qdiv, mode = 1))
+                    status = "Imported ALL tracks B$startBar..$endBar (${MidiLibrarySysEx.QUANT_LABELS[qdiv]}) -> Step Seq"
+                }
+                DeckMiniBtn("IMPORT ACT", "mlib-export-seq-btn", active = false, accent = accent) {
+                    feed.sysexToFirmware(MidiLibrarySysEx.exportToStepSeq(startBar, endBar, qdiv, mode = 0))
+                    status = "Imported ACTIVE tracks B$startBar..$endBar (${MidiLibrarySysEx.QUANT_LABELS[qdiv]}) -> Step Seq"
                 }
             }
 

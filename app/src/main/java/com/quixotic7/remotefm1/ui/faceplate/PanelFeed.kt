@@ -369,6 +369,7 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.LinearMidiSeekAck,
                 is WorkstationSysExReply.LinearMidiLoopAck,
                 is WorkstationSysExReply.LinearMidiRouteAck,
+                is WorkstationSysExReply.LinearMidiBatchMixAck,
                 is WorkstationSysExReply.LinearMidiTrackInfo,
                 is WorkstationSysExReply.LinearMidiUploadAck,
                 is WorkstationSysExReply.LinearMidiUnloadAck,

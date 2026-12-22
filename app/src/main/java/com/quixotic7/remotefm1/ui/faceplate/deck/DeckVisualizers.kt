@@ -724,7 +724,7 @@ internal fun DeckMutateSeqVisualizer(
             .testTag("deck-vis-mut-seq"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Canvas(Modifier.fillMaxWidth().height(98.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(72.dp)) {
             val w = size.width
             val h = size.height
             val splitX = w * 0.34f

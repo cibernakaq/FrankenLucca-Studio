@@ -825,6 +825,13 @@ sealed class WorkstationSysExReply {
         val ok: Boolean,
     ) : WorkstationSysExReply()
 
+    /** `ED_CRV op 92 sub 10` (`0x5C 0x0A`): v5.41 batch track-mix (ALL/SOLO_EXCL/SOLO_MULTI/MUTE_ALL) ack. */
+    data class LinearMidiBatchMixAck(
+        val ok: Boolean,
+        val muteMask: Int,
+        val soloMask: Int,
+    ) : WorkstationSysExReply()
+
     /** `ED_CRV op 70` (`0x46`): Arp Pro & `ARP -> STEP` capture/undo reply. */
     data class ArpProState(
         val trk: Int,
@@ -2748,9 +2755,14 @@ object WorkstationSysEx {
         cmdFrame(CMD_V524_CTRL, 3, trk.coerceIn(0, 7), lo.coerceIn(0, 127), hi.coerceIn(0, 127), (octOffset + 64).coerceIn(0, 127))
     /** v5.25 sub 5: Query active Bytebeat expression [94, 5]. */
     fun encodeV525GetBytebeatExpr(): ByteArray = cmdFrame(CMD_V524_CTRL, 5)
-    /** v5.25/v5.35 sub 6: Load built-in 32..128-step SEQ phrase [94, 6, trk, phraseIdx] (0..15). */
-    fun encodeV525LoadSeqPhrase(trk: Int, phraseIdx: Int): ByteArray =
-        cmdFrame(CMD_V524_CTRL, 6, trk.coerceIn(0, 7), phraseIdx.coerceIn(0, 71))
+    /** v5.25/v5.40 sub 6: Built-in 32..128-step SEQ phrase [94, 6, trk, phraseIdx, mode(0=LOAD,1=PREVIEW,2=STOP)]. */
+    fun encodeV525LoadSeqPhrase(trk: Int, phraseIdx: Int, mode: Int = 0): ByteArray =
+        if (mode == 0) cmdFrame(CMD_V524_CTRL, 6, trk.coerceIn(0, 7), phraseIdx.coerceIn(0, 71))
+        else cmdFrame(CMD_V524_CTRL, 6, trk.coerceIn(0, 7), phraseIdx.coerceIn(0, 71), mode.coerceIn(0, 2))
+    fun encodeV540PreviewSeqPhrase(trk: Int, phraseIdx: Int): ByteArray =
+        encodeV525LoadSeqPhrase(trk, phraseIdx, mode = 1)
+    fun encodeV540StopPhrasePreview(trk: Int): ByteArray =
+        encodeV525LoadSeqPhrase(trk, 0, mode = 2)
 
     // --- v5.36 Collision-Free SysEx Encoders (ED_CRV op 94 sub 36..43) ---
     fun fxRackSetIns(slot: Int, trk: Int, typeId: Int, a: Int, b: Int, c: Int, mix: Int): ByteArray =
@@ -3186,6 +3198,26 @@ object WorkstationSysEx {
 
     /** Op 92 (`0x5C`, sub=8): Unload active Linear MIDI track & release heap buffers. */
     fun lmidUnload(): ByteArray = cmdFrame(CMD_LINEAR_MIDI, 8)
+
+    /** Op 92 (`0x5C`, sub=10): v5.41 batch track-mix (0=ALL_ON, 1=SOLO_EXCL, 2=SOLO_MULTI, 3=MUTE_ALL, 4=UNMUTE_ALL). */
+    fun lmidBatchAction(action: Int, arg: Int = 0): ByteArray =
+        cmdFrame(CMD_LINEAR_MIDI, 10, action.coerceIn(0, 4), arg.coerceIn(0, 15))
+
+    /** Op 92 (`0x5C`, sub=26): v5.42 export Linear MIDI to Step Seq (mode: 0=ACTIVE, 1=ALL, 2=SEL->TSEL; endBar=0 auto-fits). */
+    fun lmidExportToStep(startBar: Int, endBar: Int, quantDiv: Int, mode: Int = 0): ByteArray {
+        val sb = startBar.coerceAtLeast(1)
+        val eb = if (endBar <= 0) 0 else endBar.coerceAtLeast(sb)
+        return cmdFrame(
+            CMD_LINEAR_MIDI,
+            26,
+            sb and 127,
+            (sb shr 7) and 127,
+            eb and 127,
+            (eb shr 7) and 127,
+            quantDiv.coerceIn(0, 3),
+            mode.coerceIn(0, 2),
+        )
+    }
 
     /** Op 70 (`0x46`, act=0): Query Arp Pro & `ARP -> STEP` status for [trk]. */
     fun arpProGet(trk: Int): ByteArray = cmdFrame(CMD_ARP_PRO, 0, trk.coerceIn(0, 7))
@@ -4175,6 +4207,20 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     )
                 }
                 8 -> WorkstationSysExReply.LinearMidiUnloadAck(ok = (msg[7].toInt() and 0x7F) == 0)
+                10 -> {
+                    if (msg.size < 15) return null
+                    val mm = (msg[8].toInt() and 0x7F) or
+                        ((msg[9].toInt() and 0x7F) shl 7) or
+                        ((msg[10].toInt() and 0x03) shl 14)
+                    val sm = (msg[11].toInt() and 0x7F) or
+                        ((msg[12].toInt() and 0x7F) shl 7) or
+                        ((msg[13].toInt() and 0x03) shl 14)
+                    WorkstationSysExReply.LinearMidiBatchMixAck(
+                        ok = (msg[7].toInt() and 0x7F) == 0,
+                        muteMask = mm,
+                        soloMask = sm,
+                    )
+                }
                 else -> null
             }
         }
@@ -4793,6 +4839,7 @@ class FaceplateUi {
     var activePresetId by mutableStateOf<String?>(null)
     var activePresetName by mutableStateOf("")
     var transportPaused by mutableStateOf(false)
+    var seqPhrasePreviewId by mutableIntStateOf(-1)
     // v5.35 unified sequencer telemetry (synced via ED_CRV op 94 sub 30..35)
     var seqBank by mutableIntStateOf(0)
     var seqPageActiveMask by mutableIntStateOf(0)
@@ -5416,6 +5463,18 @@ class FaceplateUi {
             is WorkstationSysExReply.LinearMidiUnloadAck -> {
                 if (reply.ok) {
                     linearMidi = LinearMidiUiState()
+                }
+            }
+            is WorkstationSysExReply.LinearMidiBatchMixAck -> {
+                if (reply.ok) {
+                    val updated = (0 until maxOf(linearMidi.numSources, linearMidi.sources.size).coerceIn(0, 16)).map { i ->
+                        val base = linearMidi.sources.firstOrNull { it.srcIdx == i } ?: LinearMidiSourceUiState(srcIdx = i)
+                        base.copy(
+                            mute = ((reply.muteMask ushr i) and 1) != 0,
+                            solo = ((reply.soloMask ushr i) and 1) != 0,
+                        )
+                    }
+                    linearMidi = linearMidi.copy(sources = updated)
                 }
             }
             is WorkstationSysExReply.ArpProState -> {

@@ -83,6 +83,7 @@ import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.ThemeTokens
+import kotlinx.coroutines.delay
 
 private fun resolveStartTab(startTab: Int): Pair<StudioDeckTab, StudioDeckFloatingDrawer?> = when (startTab) {
     1 -> StudioDeckTab.SRC_OSC to StudioDeckFloatingDrawer.VITALIS
@@ -166,6 +167,16 @@ fun StudioDeckScreen(
         feed.sysexToFirmware(WorkstationSysEx.smartMutateGet(trk))
         feed.sysexToFirmware(WorkstationSysEx.arpProGet(trk))
         feed.sysexToFirmware(WorkstationSysEx.faunaV2Get(trk))
+        feed.sysexToFirmware(WorkstationSysEx.seqStateSync(trk))
+    }
+
+    LaunchedEffect(feed, ui.activePart, ui.dawPlaying, ui.transportPaused) {
+        val trk = ui.activePart.coerceIn(0, 7)
+        feed.sysexToFirmware(WorkstationSysEx.seqStateSync(trk))
+        while (ui.dawPlaying) {
+            delay(120L)
+            feed.sysexToFirmware(WorkstationSysEx.seqStateSync(trk))
+        }
     }
 
     val trk = ui.activePart.coerceIn(0, 7)
@@ -687,11 +698,18 @@ fun StudioDeckScreen(
                         ui.transportPaused -> 5 // RESUME
                         else -> 1 // PLAY
                     }
+                    when (cmd) {
+                        4 -> { ui.dawPlaying = false; ui.transportPaused = true }
+                        5, 1 -> { ui.dawPlaying = true; ui.transportPaused = false }
+                    }
                     feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(cmd))
                     feed.sysexToFirmware(WorkstationSysEx.seqStateSync(trk))
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
                 DeckMiniBtn("STOP", "deck-tr-stop", active = false, accent = pal.textMuted) {
+                    ui.dawPlaying = false
+                    ui.transportPaused = false
+                    ui.seqPhrasePreviewId = -1
                     feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(2))
                     feed.sysexToFirmware(WorkstationSysEx.seqStateSync(trk))
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -706,7 +724,7 @@ fun StudioDeckScreen(
                 val beat = ((ui.seqIdx % 16) / 4) + 1
                 val stp = (ui.seqIdx % 4) + 1
                 BasicText(
-                    "${ui.dawBpm} BPM · $bar:$beat:$stp",
+                    "${ui.dawBpm} BPM · $bar:$beat:$stp · ST ${ui.seqIdx + 1}/${ui.seqSlen}",
                     style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = pal.textPrimary),
                 )
                 BasicText(

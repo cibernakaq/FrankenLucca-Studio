@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -303,7 +304,86 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
                 when (seqSubTab) {
                     1 -> DeckRackModule(title = "FACTORY SEQUENCES (72 · 8 GENRES · 32–128) · T${trk + 1}", accent = DECK_CYAN, modifier = Modifier.fillMaxWidth()) {
                         var genreSel by remember { mutableIntStateOf(0) }
+                        var selectedPhraseId by remember { mutableIntStateOf(0) }
+                        var autoPreview by remember { mutableStateOf(false) }
                         val filtered = if (genreSel == 0) FACTORY_SEQ_PHRASES else FACTORY_SEQ_PHRASES.filter { it.genre == genreSel - 1 }
+                        val selectedPhrase = FACTORY_SEQ_PHRASES.firstOrNull { it.id == selectedPhraseId } ?: FACTORY_SEQ_PHRASES.first()
+                        val isPreviewing = ui.seqPhrasePreviewId >= 0
+                        DisposableEffect(trk) {
+                            onDispose {
+                                if (ui.seqPhrasePreviewId >= 0) {
+                                    ui.seqPhrasePreviewId = -1
+                                    feed.sysexToFirmware(WorkstationSysEx.encodeV540StopPhrasePreview(trk))
+                                }
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DeckMiniBtn(
+                                label = if (autoPreview) "AUTO: ON" else "AUTO: OFF",
+                                tag = "deck-seq-phrase-auto",
+                                active = autoPreview,
+                                accent = DECK_CYAN,
+                            ) {
+                                autoPreview = !autoPreview
+                            }
+                            DeckMiniBtn(
+                                label = if (isPreviewing) "■ STOP" else "▶ PREVIEW",
+                                tag = "deck-seq-phrase-preview",
+                                active = isPreviewing,
+                                accent = if (isPreviewing) Color(0xFFF59E0B) else DECK_CYAN,
+                            ) {
+                                if (isPreviewing) {
+                                    ui.seqPhrasePreviewId = -1
+                                    feed.sysexToFirmware(WorkstationSysEx.encodeV540StopPhrasePreview(trk))
+                                } else {
+                                    ui.seqPhrasePreviewId = selectedPhrase.id
+                                    feed.sysexToFirmware(WorkstationSysEx.encodeV540PreviewSeqPhrase(trk, selectedPhrase.id))
+                                }
+                                feed.requestTelemRefresh(immediate = true)
+                                hapticStrip.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                            DeckMiniBtn(
+                                label = "LOAD → T${trk + 1}",
+                                tag = "deck-seq-phrase-load",
+                                active = true,
+                                accent = DECK_ACCENT_ENV,
+                            ) {
+                                ui.seqPhrasePreviewId = -1
+                                feed.sysexToFirmware(WorkstationSysEx.encodeV525LoadSeqPhrase(trk, selectedPhrase.id, mode = 0))
+                                feed.requestTelemRefresh(immediate = true)
+                                hapticStrip.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                feed.toast.show("Loaded ${selectedPhrase.name} -> T${trk + 1}", ToastCenter.Tone.OK, 1.5)
+                            }
+                            val statusText = if (isPreviewing) {
+                                val pName = FACTORY_SEQ_PHRASES.firstOrNull { it.id == ui.seqPhrasePreviewId }?.name ?: selectedPhrase.name
+                                "AUDITION: $pName"
+                            } else {
+                                "SELECTED: ${selectedPhrase.name} (${selectedPhrase.length} st)"
+                            }
+                            val statusAccent = if (isPreviewing) Color(0xFFF59E0B) else DECK_CYAN
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(LocalDeckTheme.current.keycapTop)
+                                    .border(1.dp, statusAccent.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BasicText(
+                                    statusText,
+                                    style = TextStyle(
+                                        fontFamily = RfmFonts.mono,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = dsp(10f),
+                                        color = statusAccent,
+                                    ),
+                                )
+                            }
+                        }
                         Row(
                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -326,16 +406,21 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             filtered.forEach { ph ->
+                                val isSel = ph.id == selectedPhraseId
+                                val isPrevThis = ph.id == ui.seqPhrasePreviewId
                                 DeckMiniBtn(
                                     label = ph.name,
                                     tag = "deck-seq-phrase-${ph.id}",
-                                    active = false,
-                                    accent = DECK_CYAN,
+                                    active = isSel || isPrevThis,
+                                    accent = if (isPrevThis) Color(0xFFF59E0B) else DECK_CYAN,
                                 ) {
-                                    feed.sysexToFirmware(WorkstationSysEx.encodeV525LoadSeqPhrase(trk, ph.id))
-                                    feed.requestTelemRefresh(immediate = true)
+                                    selectedPhraseId = ph.id
+                                    if (autoPreview) {
+                                        ui.seqPhrasePreviewId = ph.id
+                                        feed.sysexToFirmware(WorkstationSysEx.encodeV540PreviewSeqPhrase(trk, ph.id))
+                                        feed.requestTelemRefresh(immediate = true)
+                                    }
                                     hapticStrip.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                    feed.toast.show("Loaded ${ph.name} -> T${trk + 1}", ToastCenter.Tone.OK, 1.5)
                                 }
                             }
                         }
@@ -582,7 +667,15 @@ internal fun LinearMidiPlayerCard(
     val st = ui.linearMidi
     val trk = ui.activePart.coerceIn(0, 7)
     var uploadBusy by remember { mutableStateOf(false) }
+    var soloMulti by remember { mutableStateOf(false) } // v5.41: Exclusive Solo by default
     val pal = LocalDeckTheme.current
+
+    LaunchedEffect(feed, st.loaded, st.state) {
+        while (st.loaded && st.state == 1) {
+            delay(150L)
+            feed.sysexToFirmware(WorkstationSysEx.lmidGetStatus())
+        }
+    }
 
     fun resolveName(uri: Uri): String {
         runCatching {
@@ -800,6 +893,39 @@ internal fun LinearMidiPlayerCard(
             }
         }
 
+        // v5.41: Quick mix toolbar (ALL / ONLY SEL / MUTE ALL / SOLO: EXCL | MULTI)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            DeckMiniBtn("ALL TRACKS", "lmid-all-on", Modifier.weight(1f), active = false, accent = DECK_CYAN) {
+                val cleared = st.sources.map { it.copy(mute = false, solo = false) }
+                ui.linearMidi = st.copy(sources = cleared)
+                feed.sysexToFirmware(WorkstationSysEx.lmidBatchAction(0, 0))
+            }
+            DeckMiniBtn("ONLY SEL", "lmid-only-sel", Modifier.weight(1f), active = false, accent = Color(0xFFF5B731)) {
+                val sel = st.selectedSourceIdx.coerceIn(0, 15)
+                val updated = st.sources.map { it.copy(solo = it.srcIdx == sel, mute = if (it.srcIdx == sel) false else it.mute) }
+                ui.linearMidi = st.copy(sources = updated)
+                feed.sysexToFirmware(WorkstationSysEx.lmidBatchAction(1, sel))
+            }
+            DeckMiniBtn("MUTE ALL", "lmid-mute-all", Modifier.weight(0.9f), active = false, accent = Palette.recGlyph) {
+                val updated = st.sources.map { it.copy(mute = true, solo = false) }
+                ui.linearMidi = st.copy(sources = updated)
+                feed.sysexToFirmware(WorkstationSysEx.lmidBatchAction(3, 0))
+            }
+            DeckMiniBtn(
+                if (soloMulti) "SOLO: MULTI" else "SOLO: EXCL",
+                "lmid-solo-mode",
+                Modifier.weight(1.05f),
+                active = soloMulti,
+                accent = Color(0xFFF5B731),
+            ) {
+                soloMulti = !soloMulti
+            }
+        }
+
         // Scrollable 16-source Router Table
         val rowCount = maxOf(st.numSources, st.sources.size).coerceIn(1, 16)
         Column(
@@ -874,7 +1000,20 @@ internal fun LinearMidiPlayerCard(
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (src.solo) Color(0xFFF5B731) else pal.keycapTop)
                             .clickable(remember { MutableInteractionSource() }, null) {
-                                updateSourceRoute(src.copy(solo = !src.solo))
+                                if (!soloMulti) {
+                                    val alreadySole = src.solo && st.sources.count { it.solo } == 1
+                                    val nextList = (0 until rowCount).map { idx ->
+                                        val base = st.sources.firstOrNull { it.srcIdx == idx } ?: LinearMidiSourceUiState(srcIdx = idx)
+                                        base.copy(
+                                            solo = if (alreadySole) false else (idx == i),
+                                            mute = if (!alreadySole && idx == i) false else base.mute,
+                                        )
+                                    }
+                                    ui.linearMidi = st.copy(sources = nextList)
+                                    feed.sysexToFirmware(WorkstationSysEx.lmidBatchAction(1, i))
+                                } else {
+                                    updateSourceRoute(src.copy(solo = !src.solo, mute = if (!src.solo) false else src.mute))
+                                }
                             }
                             .testTag("lmid-src-solo-$i"),
                         contentAlignment = Alignment.Center,
@@ -904,14 +1043,72 @@ internal fun LinearMidiPlayerCard(
             }
         }
 
-        // Quantize + EXTRACT A-B -> STEP
+        // Quantize + v5.42 Multi-track Import (ALL / ACTIVE) + single-track EXTRACT A-B -> STEP
         DeckSegmentedRow("Quant", LMID_QDIV_NAMES, st.extractQuantDiv.coerceIn(0, 3), "lmid-qdiv", DECK_CYAN) { q ->
             ui.linearMidi = st.copy(extractQuantDiv = q)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val sb = if (st.loopEnabled) st.loopStartBar + 1 else 1
+            val eb = if (st.loopEnabled) st.loopEndBar + 1 else 0
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(DECK_CYAN)
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        feed.sysexToFirmware(WorkstationSysEx.lmidExportToStep(sb, eb, st.extractQuantDiv, mode = 1))
+                        feed.requestTelemRefresh(immediate = true)
+                        feed.toast.show(
+                            "Imported ALL tracks → Step Seq (${LMID_QDIV_NAMES[st.extractQuantDiv.coerceIn(0, 3)]})",
+                            ToastCenter.Tone.OK,
+                            1.8,
+                        )
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    .testTag("lmid-import-all"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    "IMPORT ALL → T1..T8",
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = Color(0xFF0A1014)),
+                    maxLines = 1,
+                )
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xFF1F2A33))
+                    .border(1.dp, DECK_CYAN, RoundedCornerShape(9.dp))
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        feed.sysexToFirmware(WorkstationSysEx.lmidExportToStep(sb, eb, st.extractQuantDiv, mode = 0))
+                        feed.requestTelemRefresh(immediate = true)
+                        feed.toast.show(
+                            "Imported ACTIVE tracks (Mute/Solo) → Step Seq",
+                            ToastCenter.Tone.OK,
+                            1.8,
+                        )
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    .testTag("lmid-import-active"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    "IMPORT ACTIVE → STEP",
+                    style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10.5f), color = DECK_CYAN),
+                    maxLines = 1,
+                )
+            }
         }
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(36.dp)
+                .height(34.dp)
                 .clip(RoundedCornerShape(9.dp))
                 .background(accent)
                 .clickable(remember { MutableInteractionSource() }, null) {

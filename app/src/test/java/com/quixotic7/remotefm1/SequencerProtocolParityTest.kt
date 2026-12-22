@@ -27,6 +27,30 @@ class SequencerProtocolParityTest {
     }
 
     @Test
+    fun phrasePreviewAndStopFramesEncodeCorrectModes() {
+        val fLoad = WorkstationSysEx.encodeV525LoadSeqPhrase(2, 7, mode = 0)
+        val fPrev = WorkstationSysEx.encodeV540PreviewSeqPhrase(2, 7)
+        val fStop = WorkstationSysEx.encodeV540StopPhrasePreview(2)
+        // Legacy load remains 4 payload bytes (op 94, sub 6, trk, idx)
+        assertEquals(6, fLoad[6].toInt() and 0x7F)
+        assertEquals(2, fLoad[7].toInt() and 0x7F)
+        assertEquals(7, fLoad[8].toInt() and 0x7F)
+        // Preview (mode=1) and stop (mode=2) append 5th byte mode
+        assertEquals(1, fPrev[9].toInt() and 0x7F)
+        assertEquals(2, fStop[9].toInt() and 0x7F)
+    }
+
+    @Test
+    fun transportPauseResumeCommandsAre7BitAndDistinct() {
+        val cmds = (1..5).map { WorkstationSysEx.encodeV524Transport(it) }
+        cmds.forEachIndexed { idx, frame ->
+            assertEquals(94, frame[5].toInt() and 0x7F)
+            assertEquals(0, frame[6].toInt() and 0x7F)
+            assertEquals(idx + 1, frame[7].toInt() and 0x7F)
+        }
+    }
+
+    @Test
     fun stepPLockPreservesAll4ChordVoicesAnd8xRatchet() {
         var sent: ByteArray? = null
         val st = StepPLockUiState(
@@ -101,5 +125,58 @@ class SequencerProtocolParityTest {
         assertEquals(120, syncRep.bpm)
         assertEquals(2, syncRep.grooveFeelIdx)
         assertEquals(80, syncRep.grooveIntensity)
+    }
+
+    @Test
+    fun lmidBatchActionEncodes7BitAndParsesMaskReply() {
+        val allFrame = WorkstationSysEx.lmidBatchAction(0, 0)
+        val soloFrame = WorkstationSysEx.lmidBatchAction(1, 5)
+        val muteFrame = WorkstationSysEx.lmidBatchAction(3, 0)
+        listOf(allFrame, soloFrame, muteFrame).forEach { f ->
+            assertEquals(0xF0.toByte(), f.first())
+            assertEquals(0xF7.toByte(), f.last())
+            assertEquals(92.toByte(), f[5])
+            assertEquals(10.toByte(), f[6])
+        }
+        assertEquals(1.toByte(), soloFrame[7])
+        assertEquals(5.toByte(), soloFrame[8])
+        val ack = byteArrayOf(
+            0xF0.toByte(), 0x7D, 0x46, 0x4C, 0x63, 92, 10, 0,
+            0x05, 0x00, 0x01, // muteMask = bit0 | bit2 | bit14
+            0x20, 0x00, 0x00, // soloMask = bit5
+            0xF7.toByte(),
+        )
+        val rep = parseWorkstationSysExReply(ack) as? WorkstationSysExReply.LinearMidiBatchMixAck
+        assertNotNull(rep)
+        assertTrue(rep!!.ok)
+        assertEquals((1 shl 0) or (1 shl 2) or (1 shl 14), rep.muteMask)
+        assertEquals(1 shl 5, rep.soloMask)
+    }
+
+    @Test
+    fun lmidExportToStepEncodes7BitBarsQuantAndMode() {
+        val fAll = WorkstationSysEx.lmidExportToStep(startBar = 1, endBar = 0, quantDiv = 2, mode = 1)
+        val fAct = WorkstationSysEx.lmidExportToStep(startBar = 2, endBar = 130, quantDiv = 3, mode = 0)
+        val fSel = WorkstationSysEx.lmidExportToStep(startBar = 1, endBar = 4, quantDiv = 1, mode = 2)
+        listOf(fAll, fAct, fSel).forEach { f ->
+            assertEquals(0xF0.toByte(), f.first())
+            assertEquals(0xF7.toByte(), f.last())
+            assertEquals(92.toByte(), f[5])
+            assertEquals(26.toByte(), f[6])
+        }
+        assertEquals(1.toByte(), fAll[7])  // sb_lo
+        assertEquals(0.toByte(), fAll[9])  // eb_lo = 0 (auto-fit)
+        assertEquals(2.toByte(), fAll[11]) // qdiv 1/16
+        assertEquals(1.toByte(), fAll[12]) // mode ALL
+        assertEquals(2.toByte(), fAct[7])
+        assertEquals(2.toByte(), fAct[9])  // 130 & 127 = 2
+        assertEquals(1.toByte(), fAct[10]) // 130 >> 7 = 1
+        assertEquals(3.toByte(), fAct[11]) // qdiv 1/32
+        assertEquals(0.toByte(), fAct[12]) // mode ACTIVE
+        assertEquals(2.toByte(), fSel[12]) // mode SELECTED
+        val mlib = com.quixotic7.remotefm1.ui.faceplate.deck.MidiLibrarySysEx.exportToStepSeq(1, 0, 2, mode = 1)
+        assertEquals(92.toByte(), mlib[5])
+        assertEquals(26.toByte(), mlib[6])
+        assertEquals(1.toByte(), mlib[12])
     }
 }
