@@ -124,7 +124,15 @@ class MainActivity : ComponentActivity() {
             }
             pick.launch(mimes)
         }
-        appUi.pickFolder = { folder.launch(null) }
+        appUi.pickFolder = {
+            val initDocs = runCatching {
+                android.provider.DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents",
+                    "primary:Documents",
+                )
+            }.getOrNull()
+            folder.launch(initDocs)
+        }
         appUi.pickBackground = {
             photo.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
@@ -171,6 +179,26 @@ class MainActivity : ComponentActivity() {
         model.mirrorSync()
         model.battery.becameActive()                    // (G: the battery) back: the firmware runs again if it stopped
         com.quixotic7.remotefm1.folder.RemoteFolderHost.noteChanged()   // (files may have come into the RemoteFM1 folder)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (com.quixotic7.remotefm1.data.WorkspaceStorage.mode(this) ==
+            com.quixotic7.remotefm1.data.WorkspaceMode.DEFAULT_APP_EXTERNAL
+        ) {
+            if (com.quixotic7.remotefm1.data.WorkspaceStorage.hasAllFilesAccess()) {
+                val target = com.quixotic7.remotefm1.data.WorkspaceStorage.defaultRoot(this)
+                com.quixotic7.remotefm1.data.WorkspaceStorage.ensureDefaultLayout(target)
+                val legacy = com.quixotic7.remotefm1.data.WorkspaceStorage.legacyAppExternalRoot(this)
+                if (legacy.isDirectory && legacy != target) {
+                    com.quixotic7.remotefm1.data.WorkspaceStorage.copyNonDestructive(
+                        com.quixotic7.remotefm1.data.FileTree(legacy),
+                        com.quixotic7.remotefm1.data.FileTree(target),
+                    )
+                }
+            }
+            com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(this)
+        }
     }
 
     // the app goes to the background: the flash saved (iOS's didEnterBackground); the sound and link go on

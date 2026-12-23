@@ -4,15 +4,15 @@
 
 # FrankenLucca Studio
 
-[![Version: 5.4.3](https://img.shields.io/badge/version-5.4.3-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v5.4.3)
-[![Paired Core: FrankenLucca Unleashed v5.43](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v5.43-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v5.4.3)
+[![Version: 5.4.4](https://img.shields.io/badge/version-5.4.4-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v5.4.4)
+[![Paired Core: FrankenLucca Unleashed v5.43](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v5.43-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v5.43)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** (`5.4.3`, `versionCode = 64`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v5.43`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` native **`800×600` HD** UI + ARM64 NEON `fl_simd.h` + end-to-end `float32` Multi-Core engine + **`73` engines (`97` total)** + **`CROSS-MORPH`** + **10 Guitar & String Articulations** + **`#96 MORPHO-RD` (`+10` A↔B presets)** + **`#51 PHYS 2` (`+5` articulated presets)** + **`77` microtonal scales + 72-deg Scala + Sethares coupling + 5-layout `Isomorphic` Grid (`ISO`)** + **`59` active insert FX (`60` slots incl. `IT_OFF`, featuring `#58 SPFRZ` & `#59 IT_HTUNE`)** + **Hip-Hop Beatmaking & Live MC Suite (`SLICE`/`16LVL`/`MUTE` pads, `MC BUS`, `VINYL`)** + **Full Linear MIDI Player & Library (`IMPORT -> STEP`, `SOLO: EXCL/MULTI`, `DECK › MIDI LIB` + `SEQ › 9D`)** + **Native Core `GR_PATS` 50/50 `PREVIEW`** + **Zero-Hijack `LAYER_REC`** + **`#58 FRODHES` / `#48 POLY-600` / `#72 WIND-BOW` DSP clarity polish** + **`3,473` ALL-CAPS EN factory presets** & **`420` Showcase rigs**). External `.rfm1` firmware cartridges remain retired.
+**FrankenLucca Studio** (`5.4.4`, `versionCode = 65`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v5.43`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` native **`800×600` HD** UI + ARM64 NEON `fl_simd.h` + end-to-end `float32` Multi-Core engine + **`73` engines (`97` total)** + **`CROSS-MORPH`** + **10 Guitar & String Articulations** + **`#96 MORPHO-RD` (`+10` A↔B presets)** + **`#51 PHYS 2` (`+5` articulated presets)** + **`77` microtonal scales + 72-deg Scala + Sethares coupling + 5-layout `Isomorphic` Grid (`ISO`)** + **`59` active insert FX (`60` slots incl. `IT_OFF`, featuring `#58 SPFRZ` & `#59 IT_HTUNE`)** + **Hip-Hop Beatmaking & Live MC Suite (`SLICE`/`16LVL`/`MUTE` pads, `MC BUS`, `VINYL`)** + **Full Linear MIDI Player & Library (`IMPORT -> STEP`, `+ .MID`, `SOLO: EXCL/MULTI`, flat `Documents/FrankenLuccaWorkspace/data/midi/`)** + **Native Core `GR_PATS` 50/50 `PREVIEW`** + **Zero-Hijack `LAYER_REC`** + **`#58 FRODHES` / `#48 POLY-600` / `#72 WIND-BOW` DSP clarity polish** + **`3,473` ALL-CAPS EN factory presets** & **`420` Showcase rigs**). External `.rfm1` firmware cartridges remain retired.
 
 Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning a capable Android 10+ (`arm64-v8a`, recommended `8 GB+` RAM / octa-core `2.4 GHz+` w/ Snapdragon Hexagon NPU / Android 13+ ADPF) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 8-track multi-timbral synthesizer studio. It ships with the **641-preset Surge XT Factory Base Pack pre-embedded** for instant first-boot play, and unlocks all **`3,563` Surge XT presets + `1,097` `.wt` wavetables + `200` Scala tunings** via 1-tap Expansion Pack install or original Surge folder mounting.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-5.4.3.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-5.4.4.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 
@@ -211,6 +211,7 @@ For physical FM-1 hardware linking (`1209:0001` USB or BLE-MIDI `03B80E5A-...`),
 - [Open-Source Sustainability & 4 Funding Modes (`#support`)](https://cibernakaq.github.io/FrankenLucca/#support)
 - [Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)
 - [Workstation User Manual (`docs/WORKSTATION-MANUAL.md`)](docs/WORKSTATION-MANUAL.md)
+- [Release Notes `5.4.4` (`docs/RELEASE-NOTES-v5.4.4.md`)](docs/RELEASE-NOTES-v5.4.4.md)
 - [Release Notes `5.4.3` (`docs/RELEASE-NOTES-v5.4.3.md`)](docs/RELEASE-NOTES-v5.4.3.md)
 - [Release Notes `5.3.9` (`docs/RELEASE-NOTES-v5.3.9.md`)](docs/RELEASE-NOTES-v5.3.9.md)
 - [Release Notes `5.2.9` (`docs/RELEASE-NOTES-v5.2.9.md`)](docs/RELEASE-NOTES-v5.2.9.md)

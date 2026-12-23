@@ -8,8 +8,12 @@
 package com.quixotic7.remotefm1.data
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.Settings
 import java.io.File
 
 enum class WorkspaceMode(val raw: String) {
@@ -32,22 +36,26 @@ object WorkspaceStorage {
     private const val PREFS = "rfm.data"
     private const val KEY_MODE = "workspace_mode"
     private const val DEFAULT_DIR_NAME = "FrankenLuccaWorkspace"
+    const val CORE_FW_ID = "felucca_unleashed"
+
+    private val CORE_DATA_AREAS = listOf(
+        "projects",
+        "patterns",
+        "songs",
+        "midi",
+        "presets",
+        "tunings",
+        "samples",
+        "wavetables",
+        "soundfonts",
+        "dsp",
+    )
 
     private val CORE_SUBDIRS = listOf(
         "States",
         "Backups",
         "Config",
-        "RemoteFM1/data/projects",
-        "RemoteFM1/data/patterns",
-        "RemoteFM1/data/songs",
-        "RemoteFM1/data/midi",
-        "RemoteFM1/data/presets",
-        "RemoteFM1/data/tunings",
-        "RemoteFM1/data/samples",
-        "RemoteFM1/data/wavetables",
-        "RemoteFM1/data/soundfonts",
-        "RemoteFM1/data/dsp",
-    )
+    ) + CORE_DATA_AREAS.map { "data/$it" }
 
     fun mode(ctx: Context): WorkspaceMode {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -59,14 +67,47 @@ object WorkspaceStorage {
         return raw
     }
 
-    fun defaultRoot(ctx: Context): File {
+    fun hasAllFilesAccess(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+            runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
+
+    fun publicDocumentsRoot(): File =
+        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), DEFAULT_DIR_NAME)
+
+    fun legacyAppExternalRoot(ctx: Context): File {
         val base = ctx.getExternalFilesDir(null) ?: ctx.filesDir
         return File(base, DEFAULT_DIR_NAME)
     }
 
+    fun defaultRoot(ctx: Context): File =
+        if (!isInstrumentationRunning() && hasAllFilesAccess()) publicDocumentsRoot()
+        else legacyAppExternalRoot(ctx)
+
+    fun allFilesAccessIntent(ctx: Context): Intent =
+        Intent(
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:${ctx.packageName}"),
+        )
+
     fun ensureDefaultLayout(root: File): File {
         for (sub in CORE_SUBDIRS) {
             File(root, sub).mkdirs()
+        }
+        // Non-destructively migrate any files placed in legacy RemoteFM1/data/... into clean top-level data/<area>/
+        for (area in CORE_DATA_AREAS) {
+            val targetDir = File(root, "data/$area")
+            for (legacyDir in listOf(File(root, "RemoteFM1/data/$CORE_FW_ID/$area"), File(root, "RemoteFM1/data/$area"))) {
+                if (legacyDir.isDirectory && legacyDir != targetDir) {
+                    legacyDir.listFiles()?.forEach { src ->
+                        if (src.isFile) {
+                            val dst = File(targetDir, src.name)
+                            if (!dst.exists()) {
+                                runCatching { src.copyTo(dst, overwrite = false) }
+                            }
+                        }
+                    }
+                }
+            }
         }
         return root
     }
@@ -84,12 +125,19 @@ object WorkspaceStorage {
         }.getOrDefault(false)
 
     fun selectDefaultWorkspace(ctx: Context): File {
-        val root = ensureDefaultLayout(defaultRoot(ctx))
+        val target = defaultRoot(ctx)
+        ensureDefaultLayout(target)
+        if (!isInstrumentationRunning() && hasAllFilesAccess()) {
+            val legacy = legacyAppExternalRoot(ctx)
+            if (legacy.isDirectory && legacy != target) {
+                copyNonDestructive(FileTree(legacy), FileTree(target))
+            }
+        }
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_MODE, WorkspaceMode.DEFAULT_APP_EXTERNAL.raw)
             .apply()
-        return root
+        return target
     }
 
     fun onSafFolderPicked(ctx: Context, tree: Uri, migrateExisting: Boolean = true): Pair<Boolean, WorkspaceMigrationReport?> {

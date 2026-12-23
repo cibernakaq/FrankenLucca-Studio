@@ -10,19 +10,30 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 
-class FileRemoteFolder(val root: File) : RemoteFolder {
+class FileRemoteFolder(val root: File, private val flatDataPrefix: String? = null) : RemoteFolder {
     override val location: String get() = root.path
 
-    private fun f(rel: String) = File(root, rel)
+    private fun mapRel(rel: String): String {
+        val pfx = flatDataPrefix ?: return rel
+        return when {
+            rel == pfx -> "data"
+            rel.startsWith("$pfx/") -> "data/" + rel.removePrefix("$pfx/")
+            else -> rel
+        }
+    }
+
+    private fun f(rel: String) = File(root, mapRel(rel))
 
     /** the area made on demand; then [rel] (or its nearest existing folder) inside it: else FS_EACCES */
     private fun inside(rel: String): Int {
-        val area = f(Fs.areaOf(rel))
+        val m = mapRel(rel)
+        val areaName = if (flatDataPrefix != null && (rel == flatDataPrefix || rel.startsWith("$flatDataPrefix/"))) "data" else Fs.areaOf(m)
+        val area = File(root, areaName)
         if (!area.isDirectory && !area.mkdirs() && !area.isDirectory) return Fs.EIO
         val rootC = root.canonicalFile
         val areaC = area.canonicalFile
         if (!under(areaC, rootC)) return Fs.EACCES
-        var t: File? = f(rel)
+        var t: File? = File(root, m)
         while (t != null && !t.exists() && t != area) t = t.parentFile
         val tc = (t ?: area).canonicalFile
         return if (under(tc, areaC)) 0 else Fs.EACCES

@@ -23,12 +23,17 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.util.concurrent.ConcurrentHashMap
 
-class SafRemoteFolder(private val cr: ContentResolver, val treeUri: Uri) : RemoteFolder {
+class SafRemoteFolder(
+    private val cr: ContentResolver,
+    val treeUri: Uri,
+    private val rootSubdir: String? = DIR,
+    private val flatDataPrefix: String? = null,
+) : RemoteFolder {
     private class Doc(val id: String, val dir: Boolean)
     private class Open(val pfd: ParcelFileDescriptor, val ch: FileChannel)
 
     private val treeRoot: String = DocumentsContract.getTreeDocumentId(treeUri)
-    /** folder path ("" RemoteFM1 itself) -> its document */
+    /** folder path ("" base folder itself) -> its document */
     private val docs = ConcurrentHashMap<String, Doc>()
     private val lock = Any()
     /** document id -> an open read handle (at most [OPEN_MAX], the oldest closed first) */
@@ -40,12 +45,25 @@ class SafRemoteFolder(private val cr: ContentResolver, val treeUri: Uri) : Remot
         }
     }
 
+    private fun mapRel(rel: String): String {
+        val pfx = flatDataPrefix ?: return rel
+        return when {
+            rel == pfx -> "data"
+            rel.startsWith("$pfx/") -> "data/" + rel.removePrefix("$pfx/")
+            else -> rel
+        }
+    }
+
+    private fun areaOf(m: String): String =
+        if (flatDataPrefix != null && (m == "data" || m.startsWith("data/"))) "data" else Fs.areaOf(m)
+
     override val location: String by lazy {
         val name = runCatching {
             cr.query(DocumentsContract.buildDocumentUriUsingTree(treeUri, treeRoot), arrayOf(Document.COLUMN_DISPLAY_NAME),
                      null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         }.getOrNull()
-        "${name ?: "Your folder"} › $DIR"
+        val tail = rootSubdir ?: "data"
+        "${name ?: "Your folder"} › $tail"
     }
 
     private fun uri(id: String): Uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
@@ -71,26 +89,31 @@ class SafRemoteFolder(private val cr: ContentResolver, val treeUri: Uri) : Remot
         return hit
     }
 
-    /** RemoteFM1/ itself, made when missing */
+    /** Base folder (RemoteFM1/ when [rootSubdir] is set, else treeRoot itself), made when missing */
     private fun base(): Doc {
         docs[""]?.let { return it }
         val top = Doc(treeRoot, true)
-        val have = child("\u0000", top, DIR)       // (the tree's children are not folder paths: cached under a key no path has)
-        val d = when {
-            have == null -> create(top, DIR, true)
-            have.dir -> have
-            else -> throw FileNotFoundException("$DIR is a file")
+        val sub = rootSubdir
+        val d = if (sub == null) {
+            top
+        } else {
+            val have = child("\u0000", top, sub)
+            when {
+                have == null -> create(top, sub, true)
+                have.dir -> have
+                else -> throw FileNotFoundException("$sub is a file")
+            }
         }
         docs[""] = d
         return d
     }
 
-    /** the document at [rel] (null: none); [makeArea]: the area (audio, code/<id>, data/<id>) made when missing */
+    /** the document at [rel] (null: none); [makeArea]: the area made when missing */
     private fun find(rel: String, makeArea: Boolean = true): Doc? {
         docs[rel]?.let { return it }
         var cur = base()
         var at = ""
-        val area = Fs.areaOf(rel)
+        val area = areaOf(rel)
         for (part in rel.split('/')) {
             val next = join(at, part)
             val d = docs[next] ?: child(at, cur, part)
@@ -128,10 +151,10 @@ class SafRemoteFolder(private val cr: ContentResolver, val treeUri: Uri) : Remot
     private inline fun <T> retry(rel: String, op: () -> T): T = try {
         op()
     } catch (e: FileNotFoundException) {
-        drop(Fs.areaOf(rel))
+        drop(areaOf(rel))
         op()
     } catch (e: IllegalArgumentException) {
-        drop(Fs.areaOf(rel))
+        drop(areaOf(rel))
         op()
     }
 
@@ -149,27 +172,29 @@ class SafRemoteFolder(private val cr: ContentResolver, val treeUri: Uri) : Remot
 
     override fun stat(path: String, out: LongArray): Int {
         guard()
-        return withDoc(path) { d ->
+        val m = mapRel(path)
+        return withDoc(m) { d ->
             d ?: return@withDoc Fs.ENOENT
             cr.query(uri(d.id), arrayOf(Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_MIME_TYPE),
                      null, null, null)?.use { c ->
-                if (!c.moveToFirst()) throw FileNotFoundException(path)
+                if (!c.moveToFirst()) throw FileNotFoundException(m)
                 val dir = c.getString(2) == Document.MIME_TYPE_DIR
                 out[0] = if (dir || c.isNull(0)) 0 else c.getLong(0)
                 out[1] = if (c.isNull(1)) 0 else c.getLong(1) / 1000
                 out[2] = if (dir) 1 else 0
                 0
-            } ?: throw FileNotFoundException(path)
+            } ?: throw FileNotFoundException(m)
         }
     }
 
     override fun list(path: String, out: Array<ByteArray?>): Int {
         guard()
-        return withDoc(path) { d ->
+        val m = mapRel(path)
+        return withDoc(m) { d ->
             d ?: return@withDoc Fs.ENOENT
             if (!d.dir) return@withDoc Fs.ENOENT
             val kids = children(d.id)
-            for ((id, n, dir) in kids) docs[join(path, n)] = Doc(id, dir)
+            for ((id, n, dir) in kids) docs[join(m, n)] = Doc(id, dir)
             val sorted = Fs.sortEntries(kids.map { it.second to it.third })
             out[0] = Fs.packAll(sorted)
             sorted.size
@@ -179,12 +204,13 @@ class SafRemoteFolder(private val cr: ContentResolver, val treeUri: Uri) : Remot
     override fun read(path: String, offset: Long, buf: ByteBuffer, len: Int): Int {
         guard()
         if (offset < 0 || len < 0) return Fs.EIO
-        return withDoc(path) { d ->
+        val m = mapRel(path)
+        return withDoc(m) { d ->
             d ?: return@withDoc Fs.ENOENT
             if (d.dir) return@withDoc Fs.EIO
             val o = synchronized(lock) {
                 reads[d.id] ?: run {
-                    val pfd = cr.openFileDescriptor(uri(d.id), "r") ?: throw FileNotFoundException(path)
+                    val pfd = cr.openFileDescriptor(uri(d.id), "r") ?: throw FileNotFoundException(m)
                     Open(pfd, FileInputStream(pfd.fileDescriptor).channel).also { reads[d.id] = it }
                 }
             }
@@ -200,15 +226,16 @@ class SafRemoteFolder(private val cr: ContentResolver, val treeUri: Uri) : Remot
     override fun write(path: String, offset: Long, buf: ByteBuffer, len: Int): Int {
         guard()
         if (offset < -1 || len < 0) return Fs.EIO
-        val parentRel = path.substringBeforeLast('/')
-        val name = path.substringAfterLast('/')
-        return retry(path) {
+        val m = mapRel(path)
+        val parentRel = m.substringBeforeLast('/')
+        val name = m.substringAfterLast('/')
+        return retry(m) {
             val parent = find(parentRel) ?: return Fs.ENOENT
             if (!parent.dir) return Fs.ENOENT
-            val d = docs[path] ?: child(parentRel, parent, name) ?: create(parent, name, false).also { docs[path] = it }
+            val d = docs[m] ?: child(parentRel, parent, name) ?: create(parent, name, false).also { docs[m] = it }
             if (d.dir) return Fs.EIO
             synchronized(lock) { reads.remove(d.id)?.let(::close) }
-            val pfd = cr.openFileDescriptor(uri(d.id), if (offset < 0) "rwt" else "rw") ?: throw FileNotFoundException(path)
+            val pfd = cr.openFileDescriptor(uri(d.id), if (offset < 0) "rwt" else "rw") ?: throw FileNotFoundException(m)
             pfd.use { p ->
                 FileOutputStream(p.fileDescriptor).channel.use { ch ->
                     if (offset < 0) ch.truncate(0)
@@ -220,20 +247,22 @@ class SafRemoteFolder(private val cr: ContentResolver, val treeUri: Uri) : Remot
 
     override fun delete(path: String): Int {
         guard()
-        val d = withDoc(path) { it } ?: return Fs.ENOENT
+        val m = mapRel(path)
+        val d = withDoc(m) { it } ?: return Fs.ENOENT
         if (d.dir && children(d.id).isNotEmpty()) return Fs.EIO           // (not empty)
-        drop(path)
+        drop(m)
         return if (DocumentsContract.deleteDocument(cr, uri(d.id))) 0 else Fs.EIO
     }
 
     override fun mkdir(path: String): Int {
         guard()
-        val have = withDoc(path) { it }
+        val m = mapRel(path)
+        val have = withDoc(m) { it }
         if (have != null) return if (have.dir) 0 else Fs.EIO
-        val parentRel = path.substringBeforeLast('/')
+        val parentRel = m.substringBeforeLast('/')
         val parent = find(parentRel) ?: return Fs.ENOENT
         if (!parent.dir) return Fs.ENOENT
-        docs[path] = create(parent, path.substringAfterLast('/'), true)
+        docs[m] = create(parent, m.substringAfterLast('/'), true)
         return 0
     }
 

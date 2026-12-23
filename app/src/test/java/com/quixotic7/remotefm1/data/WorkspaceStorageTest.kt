@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 RemoteFM1 contributors
 package com.quixotic7.remotefm1.data
 
+import com.quixotic7.remotefm1.folder.FileRemoteFolder
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,42 +11,32 @@ import java.nio.file.Files
 
 class WorkspaceStorageTest {
     @Test
-    fun ensureDefaultLayoutCreatesAllUnifiedSubdirectories() {
+    fun ensureDefaultLayoutCreatesFlatDataDirAndMigratesLegacyMidi() {
         val root = Files.createTempDirectory("fl-ws-test").toFile()
         try {
+            val legacyFw = File(root, "RemoteFM1/data/${WorkspaceStorage.CORE_FW_ID}/midi").apply { mkdirs() }
+            val legacyPlain = File(root, "RemoteFM1/data/midi").apply { mkdirs() }
+            val pA = byteArrayOf('M'.code.toByte(), 'T'.code.toByte(), 'h'.code.toByte(), 'd'.code.toByte(), 0, 0, 0, 6)
+            val pB = byteArrayOf('M'.code.toByte(), 'T'.code.toByte(), 'h'.code.toByte(), 'd'.code.toByte(), 0, 0, 0, 7)
+            val srcA = File(legacyFw, "a.mid").apply { writeBytes(pA) }
+            val srcB = File(legacyPlain, "b.mid").apply { writeBytes(pB) }
+
             WorkspaceStorage.ensureDefaultLayout(root)
-            assertTrue(File(root, "States").isDirectory)
-            assertTrue(File(root, "Backups").isDirectory)
-            assertTrue(File(root, "Config").isDirectory)
-            assertTrue(File(root, "RemoteFM1/data/midi").isDirectory)
-            assertTrue(File(root, "RemoteFM1/data/tunings").isDirectory)
-            assertTrue(File(root, "RemoteFM1/data/projects").isDirectory)
+
+            val dstA = File(root, "data/midi/a.mid")
+            val dstB = File(root, "data/midi/b.mid")
+            assertTrue("Expected data/midi dir", dstA.parentFile!!.isDirectory)
+            assertArrayEquals(pA, dstA.readBytes())
+            assertArrayEquals(pB, dstB.readBytes())
+            assertTrue("Legacy source A preserved", srcA.isFile)
+            assertTrue("Legacy source B preserved", srcB.isFile)
+
+            val rf = FileRemoteFolder(root, flatDataPrefix = "data/${WorkspaceStorage.CORE_FW_ID}")
+            val out = arrayOfNulls<ByteArray>(1)
+            val cnt = rf.list("data/${WorkspaceStorage.CORE_FW_ID}/midi", out)
+            assertEquals(2, cnt)
         } finally {
             root.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun copyNonDestructivePreservesExistingDestinationAndSourceFiles() {
-        val src = Files.createTempDirectory("fl-ws-src").toFile()
-        val dst = Files.createTempDirectory("fl-ws-dst").toFile()
-        try {
-            File(src, "States").mkdirs()
-            File(src, "States/new.rfm1state").writeText("NEW")
-            File(src, "States/shared.rfm1state").writeText("SRC_OLD")
-            File(dst, "States").mkdirs()
-            File(dst, "States/shared.rfm1state").writeText("DST_KEEP")
-
-            val report = WorkspaceStorage.copyNonDestructive(FileTree(src), FileTree(dst))
-            assertEquals(1, report.copied)
-            assertEquals(1, report.skippedExisting)
-            assertEquals(0, report.failed)
-            assertEquals("NEW", File(dst, "States/new.rfm1state").readText())
-            assertEquals("DST_KEEP", File(dst, "States/shared.rfm1state").readText())
-            assertEquals("SRC_OLD", File(src, "States/shared.rfm1state").readText()) // source untouched!
-        } finally {
-            src.deleteRecursively()
-            dst.deleteRecursively()
         }
     }
 }

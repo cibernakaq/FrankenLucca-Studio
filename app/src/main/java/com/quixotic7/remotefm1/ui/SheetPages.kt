@@ -966,13 +966,23 @@ private fun SettingsPage(a: AppUi, onOpenStressBenchmark: (() -> Unit)? = null) 
                 a.pickFolder?.invoke()
                 wsLoc = com.quixotic7.remotefm1.data.WorkspaceStorage.activeLocationLabel(wsCtx)
             }
-            SheetRow("Use recommended default folder", divider = false, chevron = false, tag = "row-workspace-default") {
+            SheetRow("Use recommended default folder", divider = com.quixotic7.remotefm1.data.WorkspaceStorage.mode(wsCtx) == com.quixotic7.remotefm1.data.WorkspaceMode.DEFAULT_APP_EXTERNAL && !com.quixotic7.remotefm1.data.WorkspaceStorage.hasAllFilesAccess(), chevron = false, tag = "row-workspace-default") {
                 com.quixotic7.remotefm1.data.WorkspaceStorage.selectDefaultWorkspace(wsCtx)
                 com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(wsCtx)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && !com.quixotic7.remotefm1.data.WorkspaceStorage.hasAllFilesAccess()) {
+                    runCatching { wsCtx.startActivity(com.quixotic7.remotefm1.data.WorkspaceStorage.allFilesAccessIntent(wsCtx)) }
+                        .onFailure { runCatching { wsCtx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
+                }
                 wsLoc = com.quixotic7.remotefm1.data.WorkspaceStorage.activeLocationLabel(wsCtx)
             }
+            if (com.quixotic7.remotefm1.data.WorkspaceStorage.mode(wsCtx) == com.quixotic7.remotefm1.data.WorkspaceMode.DEFAULT_APP_EXTERNAL && !com.quixotic7.remotefm1.data.WorkspaceStorage.hasAllFilesAccess()) {
+                SheetRow("Grant /Documents folder access…", divider = false, chevron = true, tag = "row-workspace-allfiles") {
+                    runCatching { wsCtx.startActivity(com.quixotic7.remotefm1.data.WorkspaceStorage.allFilesAccessIntent(wsCtx)) }
+                        .onFailure { runCatching { wsCtx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
+                }
+            }
         }
-        SheetNote("$wsLoc. Holds States/, Backups/, Config/, and RemoteFM1/data/ (projects, patterns, midi, presets, tunings). Switching copies files safely without deleting the source.")
+        SheetNote("$wsLoc. Holds States/, Backups/, Config/, and data/ (midi, projects, patterns, presets, tunings). With file access enabled, default is /sdcard/Documents/FrankenLuccaWorkspace; otherwise falls back to app-private Android/data/. Switching copies files safely without deleting the source.")
         SheetSectionTitle("Your data")
         SheetList {
             SheetRow(if (d.backingUp) "Backing up…" else "Back up everything", chevron = false) { if (!d.backingUp) d.backUp() }

@@ -175,12 +175,16 @@ object UserDspSafScanner {
         filesDir: File,
         sharedDir: File = File(UserDspNative.SHARED_DSP_DIR_PATH),
     ): ScanResult {
-        val wsDspDir = if (WorkspaceStorage.mode(ctx) == WorkspaceMode.DEFAULT_APP_EXTERNAL) {
-            File(WorkspaceStorage.defaultRoot(ctx), "RemoteFM1/data/dsp")
-        } else null
-        val wsEntries = if (wsDspDir != null && wsDspDir.isDirectory) {
-            UserDspNative.listUserWasmFiles(wsDspDir.parentFile ?: wsDspDir).filter { it.parentFile?.name == "dsp" }.mapNotNull { f ->
-                buildFileEntry(f, WasmSource.LOCAL, relativeFolder = "RemoteFM1/data/dsp")
+        val wsEntries = if (WorkspaceStorage.mode(ctx) == WorkspaceMode.DEFAULT_APP_EXTERNAL) {
+            val wsRoot = WorkspaceStorage.defaultRoot(ctx)
+            listOf(
+                File(wsRoot, "data/dsp") to "data/dsp",
+                File(wsRoot, "RemoteFM1/data/${WorkspaceStorage.CORE_FW_ID}/dsp") to "data/dsp",
+                File(wsRoot, "RemoteFM1/data/dsp") to "data/dsp",
+            ).filter { it.first.isDirectory }.flatMap { (dir, rel) ->
+                UserDspNative.listUserWasmFiles(dir.parentFile ?: dir).filter { it.parentFile?.name == "dsp" }.mapNotNull { f ->
+                    buildFileEntry(f, WasmSource.LOCAL, relativeFolder = rel)
+                }
             }
         } else emptyList()
         val localEntries = UserDspNative.listUserWasmFiles(filesDir).mapNotNull { f ->

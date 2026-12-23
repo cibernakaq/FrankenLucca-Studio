@@ -3,6 +3,10 @@
 // v5.32 MIDI Library Manager Deck Card (mirrored to Core C FAM_SEQ 9D via ED_CRV op 92 sub 20..26).
 package com.quixotic7.remotefm1.ui.faceplate.deck
 
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,12 +30,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.quixotic7.remotefm1.data.WorkspaceStorage
+import com.quixotic7.remotefm1.folder.Fs
+import com.quixotic7.remotefm1.folder.RemoteFolderHost
 import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINES
+import java.nio.ByteBuffer
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
@@ -102,7 +111,83 @@ fun MidiLibraryDeckCard(
     var startBar by remember { mutableIntStateOf(1) }
     var endBar by remember { mutableIntStateOf(8) }
     var qdiv by remember { mutableIntStateOf(2) }
-    var status by remember { mutableStateOf("Ready · /data/midi/ (SEQ › MIDI LIB / MIX / MIDI>SEQ)") }
+    var status by remember { mutableStateOf("Ready · data/midi/ (tap + .MID)") }
+    val ctx = LocalContext.current
+
+    fun resolveUriName(uri: Uri, fallback: String): String {
+        runCatching {
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val nm = c.getString(idx)
+                        if (!nm.isNullOrBlank()) return nm
+                    }
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { fallback } ?: fallback
+    }
+
+    val importMidiLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        var pending = 0
+        var saved = 0
+        var failed = 0
+        val targets = uris.mapIndexedNotNull { idx, uri ->
+            val rawName = resolveUriName(uri, "imported_${idx + 1}.mid")
+            val bytes = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            val isSmf = bytes != null && bytes.size >= 14 &&
+                bytes[0] == 'M'.code.toByte() && bytes[1] == 'T'.code.toByte() &&
+                bytes[2] == 'h'.code.toByte() && bytes[3] == 'd'.code.toByte()
+            val isExt = rawName.lowercase().endsWith(".mid") || rawName.lowercase().endsWith(".midi")
+            if (bytes != null && (isSmf || isExt)) (rawName to bytes) else { failed++; null }
+        }
+        if (targets.isEmpty()) {
+            status = "No valid .mid/.midi files selected"
+            return@rememberLauncherForActivityResult
+        }
+        pending = targets.size
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        targets.forEach { (name, bytes) ->
+            val safeName = name.trim().replace('/', '_').replace('\\', '_').replace(':', '_').let {
+                if (it.lowercase().endsWith(".mid") || it.lowercase().endsWith(".midi")) it else "$it.mid"
+            }
+            RemoteFolderHost.io.execute {
+                val ok = runCatching {
+                    val wsRoot = WorkspaceStorage.defaultRoot(ctx)
+                    if (WorkspaceStorage.mode(ctx) == com.quixotic7.remotefm1.data.WorkspaceMode.DEFAULT_APP_EXTERNAL) {
+                        WorkspaceStorage.ensureDefaultLayout(wsRoot)
+                    }
+                    RemoteFolderHost.refresh(ctx)
+                    val folder = RemoteFolderHost.folder
+                    if (folder != null) {
+                        folder.mkdir("data")
+                        folder.mkdir("data/${WorkspaceStorage.CORE_FW_ID}")
+                        folder.mkdir("data/${WorkspaceStorage.CORE_FW_ID}/midi")
+                        val rc = folder.write("data/${WorkspaceStorage.CORE_FW_ID}/midi/$safeName", -1L, ByteBuffer.wrap(bytes), bytes.size)
+                        if (rc < 0 && rc != Fs.PENDING) error("write rc=$rc")
+                    } else {
+                        val tree = WorkspaceStorage.activeTree(ctx) ?: error("No workspace")
+                        tree.write("data/midi/$safeName", bytes)
+                    }
+                    RemoteFolderHost.noteChanged()
+                }.isSuccess
+                mainHandler.post {
+                    if (ok) saved++ else failed++
+                    pending--
+                    if (pending == 0) {
+                        feed.sysexToFirmware(MidiLibrarySysEx.querySummary())
+                        status = if (failed == 0) {
+                            "Imported $saved .mid -> /data/midi/"
+                        } else {
+                            "Imported $saved .mid ($failed failed) -> /data/midi/"
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     val engines = FRANKENLUCCA_ENGINES
     val curEng = engines.getOrNull(engCursor) ?: engines.first()
@@ -119,6 +204,9 @@ fun MidiLibraryDeckCard(
                     style = TextStyle(fontFamily = RfmFonts.ui, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = accent),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DeckMiniBtn("+ .MID", "mlib-import-mid-btn", active = false, accent = accent) {
+                        importMidiLauncher.launch(arrayOf("audio/midi", "audio/x-midi", "application/octet-stream", "*/*"))
+                    }
                     DeckMiniBtn("PLAY", "mlib-play-btn", active = playingState == 1, accent = accent) {
                         playingState = 1; feed.sysexToFirmware(MidiLibrarySysEx.transport(0)); status = "Linear MIDI playing"
                     }

@@ -30,6 +30,11 @@
     <!-- (ain1) a firmware's audio input: asked when enabling Vocoder Mic -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Default visible workspace /sdcard/Documents/FrankenLuccaWorkspace (sideload APK builds) -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+
     <!-- Android 11+ (targetSdk 36): package visibility for Android System Neural TTS offline engine -->
     <queries>
         <intent>

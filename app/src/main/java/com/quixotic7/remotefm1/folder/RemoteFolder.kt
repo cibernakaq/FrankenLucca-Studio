@@ -74,10 +74,9 @@ object RemoteFolderHost {
             val root = com.quixotic7.remotefm1.data.WorkspaceStorage.ensureDefaultLayout(
                 com.quixotic7.remotefm1.data.WorkspaceStorage.defaultRoot(ctx),
             )
-            val rfDir = java.io.File(root, "RemoteFM1")
-            if (treeUri == null && folder is FileRemoteFolder && (folder as FileRemoteFolder).root == rfDir) return
+            if (treeUri == null && folder is FileRemoteFolder && (folder as FileRemoteFolder).root == root) return
             treeUri = null
-            folder = FileRemoteFolder(rfDir)
+            folder = FileRemoteFolder(root, flatDataPrefix = "data/${com.quixotic7.remotefm1.data.WorkspaceStorage.CORE_FW_ID}")
             bump()
             publish()
             listener?.folderSet(true)
@@ -86,7 +85,14 @@ object RemoteFolderHost {
         val u = com.quixotic7.remotefm1.data.DataFolder.uri(ctx)
         if (u == treeUri && (u == null) == (folder == null)) return
         treeUri = u
-        folder = u?.let { SafRemoteFolder(ctx.applicationContext.contentResolver, it) }
+        folder = u?.let {
+            SafRemoteFolder(
+                ctx.applicationContext.contentResolver,
+                it,
+                rootSubdir = null,
+                flatDataPrefix = "data/${com.quixotic7.remotefm1.data.WorkspaceStorage.CORE_FW_ID}",
+            )
+        }
         bump()
         publish()
         listener?.folderSet(folder != null)

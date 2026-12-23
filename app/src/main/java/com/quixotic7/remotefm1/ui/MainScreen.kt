@@ -160,6 +160,10 @@ fun MainScreen(a: AppUi, askNotifications: () -> Unit) {
                         com.quixotic7.remotefm1.data.WorkspaceStorage.selectDefaultWorkspace(wsCtx)
                         com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(wsCtx)
                         showWs = false
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && !com.quixotic7.remotefm1.data.WorkspaceStorage.hasAllFilesAccess()) {
+                            runCatching { wsCtx.startActivity(com.quixotic7.remotefm1.data.WorkspaceStorage.allFilesAccessIntent(wsCtx)) }
+                                .onFailure { runCatching { wsCtx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
+                        }
                         a.feed.toast.show(
                             "Default Workspace enabled",
                             com.quixotic7.remotefm1.ui.faceplate.ToastCenter.Tone.OK,

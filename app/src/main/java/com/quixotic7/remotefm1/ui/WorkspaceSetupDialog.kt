@@ -53,7 +53,7 @@ fun WorkspaceSetupDialog(
                 color = Palette.sheetText,
             )
             Text(
-                "• States/  (automatic session mirror)\n• Backups/  (full .zip archives)\n• Config/  (themes, skins & MIDI maps)\n• RemoteFM1/data/  (projects, patterns, midi, presets, tunings)",
+                "• States/  (automatic session mirror)\n• Backups/  (full .zip archives)\n• Config/  (themes, skins & MIDI maps)\n• data/  (midi, projects, patterns, presets, tunings)",
                 fontSize = 12.sp,
                 color = Palette.sheetMuted,
             )
@@ -67,13 +67,13 @@ fun WorkspaceSetupDialog(
                 )
             }
             SheetButton(
-                title = "Use Recommended Default Folder",
+                title = "Use Default (/Documents/FrankenLuccaWorkspace)",
                 accent = false,
                 tag = "workspace-use-default-btn",
                 action = onUseDefaultWorkspace,
             )
             Text(
-                "You can change this anytime in Settings › Workspace & Storage. Existing files are copied safely and never deleted.",
+                "Android 11+ asks once for file access so /Documents/FrankenLuccaWorkspace stays visible in all file managers. You can also use + .MID inside DECK › 6 · SEQ › MIDI LIB or change this anytime in Settings › Workspace & Storage.",
                 fontSize = 11.sp,
                 color = Palette.sheetMuted,
             )
