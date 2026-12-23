@@ -667,12 +667,13 @@ internal fun LinearMidiPlayerCard(
     val st = ui.linearMidi
     val trk = ui.activePart.coerceIn(0, 7)
     var uploadBusy by remember { mutableStateOf(false) }
+    var uploadPct by remember { mutableIntStateOf(0) }
     var soloMulti by remember { mutableStateOf(false) } // v5.41: Exclusive Solo by default
     val pal = LocalDeckTheme.current
 
-    LaunchedEffect(feed, st.loaded, st.state) {
-        while (st.loaded && st.state == 1) {
-            delay(150L)
+    LaunchedEffect(feed, st.loaded, st.state, uploadBusy) {
+        while (!uploadBusy && st.loaded && st.state == 1) {
+            delay(250L)
             feed.sysexToFirmware(WorkstationSysEx.lmidGetStatus())
         }
     }
@@ -692,13 +693,46 @@ internal fun LinearMidiPlayerCard(
         return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "track.mid" } ?: "track.mid"
     }
 
+    suspend fun sendUploadStep(
+        frame: ByteArray,
+        expectAct: Int,
+        expectSeq: Int = -1,
+    ): com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply.LinearMidiUploadAck? {
+        repeat(4) {
+            val gen0 = feed.lmidUploadAckGen
+            val sent = withContext(Dispatchers.Main) { feed.sysexToFirmware(frame) }
+            if (!sent) {
+                delay(8L)
+                return@repeat
+            }
+            var waited = 0L
+            while (waited < 250L) {
+                if (feed.lmidUploadAckGen != gen0) {
+                    val ack = feed.lastLmidUploadAck
+                    if (ack != null && ack.act == expectAct && (expectSeq < 0 || ack.seq == expectSeq)) {
+                        return ack
+                    }
+                }
+                delay(2L)
+                waited += 2L
+            }
+        }
+        return null
+    }
+
     fun uploadMidBytes(fileName: String, bytes: ByteArray) {
         if (bytes.isEmpty() || uploadBusy) return
         uploadBusy = true
+        uploadPct = 0
         scope.launch {
             try {
-                withContext(Dispatchers.Main) {
-                    feed.sysexToFirmware(WorkstationSysEx.lmidUploadBegin(bytes.size))
+                val beginAck = sendUploadStep(WorkstationSysEx.lmidUploadBegin(bytes.size), expectAct = 0)
+                if (beginAck == null || !beginAck.ok) {
+                    withContext(Dispatchers.Main) {
+                        ui.linearMidi = ui.linearMidi.copy(loaded = false, state = 0)
+                        feed.toast.show("Linear MIDI begin failed: $fileName", ToastCenter.Tone.NEUTRAL, 2.2)
+                    }
+                    return@launch
                 }
                 val chunkBytes = 192
                 var off = 0
@@ -706,24 +740,52 @@ internal fun LinearMidiPlayerCard(
                 while (off < bytes.size) {
                     val len = minOf(chunkBytes, bytes.size - off)
                     val frame = WorkstationSysEx.lmidUploadChunk(seq, bytes, off, len)
-                    withContext(Dispatchers.Main) {
-                        feed.sysexToFirmware(frame)
+                    val chunkAck = sendUploadStep(frame, expectAct = 1, expectSeq = seq)
+                    if (chunkAck == null || !chunkAck.ok) {
+                        withContext(Dispatchers.Main) {
+                            ui.linearMidi = ui.linearMidi.copy(loaded = false, state = 0)
+                            feed.toast.show("Linear MIDI upload failed at $uploadPct%: $fileName", ToastCenter.Tone.NEUTRAL, 2.4)
+                        }
+                        return@launch
                     }
                     off += len
                     seq++
-                    if (seq % 8 == 0) delay(4L)
+                    uploadPct = ((off * 100L) / bytes.size).toInt().coerceIn(0, 100)
+                }
+                val commitAck = sendUploadStep(WorkstationSysEx.lmidUploadCommit(), expectAct = 2)
+                if (commitAck == null || !commitAck.ok) {
+                    withContext(Dispatchers.Main) {
+                        ui.linearMidi = ui.linearMidi.copy(loaded = false, state = 0)
+                        feed.toast.show("Linear MIDI load failed: $fileName", ToastCenter.Tone.NEUTRAL, 2.4)
+                    }
+                    return@launch
                 }
                 withContext(Dispatchers.Main) {
-                    feed.sysexToFirmware(WorkstationSysEx.lmidUploadCommit())
-                    ui.linearMidi = ui.linearMidi.copy(loaded = true, fileName = fileName)
+                    ui.linearMidi = ui.linearMidi.copy(
+                        loaded = true,
+                        state = 0,
+                        fileName = fileName,
+                        numSources = commitAck.numSources,
+                        totalBars = commitAck.totalBars,
+                        sources = emptyList(),
+                    )
+                    feed.toast.show(
+                        "Loaded Linear MIDI: $fileName (${commitAck.numSources} trks, ${commitAck.totalBars} bars)",
+                        ToastCenter.Tone.OK,
+                        2.0,
+                    )
                     feed.sysexToFirmware(WorkstationSysEx.lmidGetStatus())
-                    for (si in 0 until 16) {
+                }
+                val nSrc = commitAck.numSources.coerceIn(1, 16)
+                for (si in 0 until nSrc) {
+                    delay(15L)
+                    withContext(Dispatchers.Main) {
                         feed.sysexToFirmware(WorkstationSysEx.lmidGetTrackInfo(si))
                     }
-                    feed.toast.show("Loaded Linear MIDI: $fileName", ToastCenter.Tone.OK, 1.8)
                 }
             } finally {
                 uploadBusy = false
+                uploadPct = 0
             }
         }
     }
@@ -777,7 +839,7 @@ internal fun LinearMidiPlayerCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(
-                        if (uploadBusy) "LOADING…" else "LOAD .MID",
+                        if (uploadBusy) "LOADING ${uploadPct}%" else "LOAD .MID",
                         style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = Color(0xFF0A1014)),
                         maxLines = 1,
                     )
@@ -830,6 +892,12 @@ internal fun LinearMidiPlayerCard(
             DeckMiniBtn("▶ PLAY", "lmid-play", Modifier.weight(1f), active = st.state == 1, accent = DECK_CYAN) {
                 ui.linearMidi = st.copy(state = 1)
                 feed.sysexToFirmware(WorkstationSysEx.lmidTransport(1))
+                scope.launch {
+                    delay(20L)
+                    withContext(Dispatchers.Main) {
+                        feed.sysexToFirmware(WorkstationSysEx.lmidGetStatus())
+                    }
+                }
                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
             }
             DeckMiniBtn("⏸ PAUSE", "lmid-pause", Modifier.weight(1f), active = st.state == 2, accent = Palette.orange) {

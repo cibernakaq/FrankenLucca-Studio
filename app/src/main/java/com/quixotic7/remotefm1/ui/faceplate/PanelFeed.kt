@@ -187,6 +187,10 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
         private set
     var v090Updates: Int = 0
         private set
+    @Volatile var lmidUploadAckGen: Long = 0L
+        private set
+    @Volatile var lastLmidUploadAck: WorkstationSysExReply.LinearMidiUploadAck? = null
+        private set
 
     private var telemEnabled = false
     private var lastBooted = false
@@ -371,7 +375,6 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.LinearMidiRouteAck,
                 is WorkstationSysExReply.LinearMidiBatchMixAck,
                 is WorkstationSysExReply.LinearMidiTrackInfo,
-                is WorkstationSysExReply.LinearMidiUploadAck,
                 is WorkstationSysExReply.LinearMidiUnloadAck,
                 is WorkstationSysExReply.TransportPausedAck,
                 is WorkstationSysExReply.SeqStateSyncReply,
@@ -379,6 +382,11 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.GrooveFeelReply,
                 is WorkstationSysExReply.ChordCondReply,
                 is WorkstationSysExReply.CanonPolyMpeReply -> {
+                    onMidiFileReply?.invoke(reply)
+                }
+                is WorkstationSysExReply.LinearMidiUploadAck -> {
+                    lastLmidUploadAck = reply
+                    lmidUploadAckGen++
                     onMidiFileReply?.invoke(reply)
                 }
                 is WorkstationSysExReply.SmartMutateState,
@@ -546,6 +554,8 @@ class PanelFeed(
     var onMidiFileReply: ((WorkstationSysExReply) -> Unit)?
         get() = telemPoller.onMidiFileReply
         set(value) { telemPoller.onMidiFileReply = value }
+    val lmidUploadAckGen: Long get() = telemPoller.lmidUploadAckGen
+    val lastLmidUploadAck: WorkstationSysExReply.LinearMidiUploadAck? get() = telemPoller.lastLmidUploadAck
 
     private val rgba: ByteBuffer = ByteBuffer.allocateDirect(RfmEngine.FB1_MAX_W * RfmEngine.FB1_MAX_H * 4).order(ByteOrder.nativeOrder())
     private val previewDims = IntArray(2) { 240 }
