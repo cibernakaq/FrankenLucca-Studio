@@ -333,7 +333,10 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
                     }
                 }
                 when (seqSubTab) {
-                    4 -> FlAutoDeckCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.fillMaxWidth())
+                    4 -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlAutoDeckCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.fillMaxWidth())
+                        Ola4DspDeckCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.fillMaxWidth())
+                    }
                     1 -> DeckRackModule(title = "FACTORY SEQUENCES (72 · 8 GENRES · 32–128) · T${trk + 1}", accent = DECK_CYAN, modifier = Modifier.fillMaxWidth()) {
                         var genreSel by remember { mutableIntStateOf(0) }
                         var selectedPhraseId by remember { mutableIntStateOf(0) }
