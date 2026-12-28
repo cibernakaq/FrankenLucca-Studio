@@ -384,7 +384,7 @@ fun StudioDeckScreen(
                 .then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 3.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             StudioDeckTab.entries.forEachIndexed { idx, tab ->
                 val active = activeTab == tab
@@ -413,7 +413,7 @@ fun StudioDeckScreen(
                             if (lcdSync) syncFirmwarePageForTab(tab)
                             haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         }
-                        .padding(horizontal = 4.dp)
+                        .padding(horizontal = 2.dp)
                         .testTag("studio-deck-tab-$idx")
                         .semantics { role = Role.Tab; selected = active },
                     contentAlignment = Alignment.Center,
@@ -423,12 +423,13 @@ fun StudioDeckScreen(
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
-                            fontSize = dsp(11.5f),
-                            letterSpacing = dsp(0.3f),
+                            fontSize = dsp(10.5f),
+                            letterSpacing = dsp(0.0f),
                             color = if (active) pal.keycapActiveText else pal.keycapText,
                             textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 if (idx < StudioDeckTab.entries.lastIndex) {
@@ -436,7 +437,7 @@ fun StudioDeckScreen(
                         "▸",
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
-                            fontSize = dsp(11f),
+                            fontSize = dsp(9.5f),
                             color = if (activeTab.ordinal >= idx) pal.textAccent(tab.accent).copy(alpha = 0.78f) else pal.ledOff,
                         ),
                     )

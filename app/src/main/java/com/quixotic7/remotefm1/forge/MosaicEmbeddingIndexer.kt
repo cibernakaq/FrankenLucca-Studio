@@ -181,30 +181,37 @@ object MosaicEmbeddingIndexer {
 
     /** Tries optional LiteRT NPU/GPU/CPU embedder for a single atom, returning null cleanly on miss. */
     fun runOptionalTfliteAtom(ctx: Context, modelFile: File, atom: FloatArray): Pair<FloatArray, String>? {
-        val env = runCatching { Environment.create(ctx) }.getOrNull() ?: return null
-        for ((acc, label) in listOf(Accelerator.NPU to "NPU", Accelerator.GPU to "GPU", Accelerator.CPU to "CPU")) {
-            val res = runCatching {
-                val opts = CompiledModel.Options(acc).apply {
-                    if (acc == Accelerator.NPU || acc == Accelerator.GPU) disableAutoFallbackToCpu()
-                }
-                CompiledModel.create(modelFile.absolutePath, opts, env).use { cm ->
-                    val inBufs = cm.createInputBuffers()
-                    val outBufs = cm.createOutputBuffers()
-                    try {
-                        val fitted = if (atom.size >= 512) atom.copyOf(512) else FloatArray(512) { atom.getOrElse(it) { 0f } }
-                        if (inBufs.isNotEmpty()) inBufs[0].writeFloat(fitted)
-                        cm.run(inBufs, outBufs)
-                        val raw = if (outBufs.isNotEmpty()) outBufs[0].readFloat() else return@use null
-                        val v16 = FloatArray(EMBED_DIM) { idx -> raw.getOrElse(idx) { 0f } }
-                        normalizeL2(v16) to label
-                    } finally {
-                        inBufs.forEach { runCatching { it.close() } }
-                        outBufs.forEach { runCatching { it.close() } }
+        val envOpts = LiteRtForgeBackend.buildEnvOptions(ctx.applicationInfo?.nativeLibraryDir)
+        val env = runCatching {
+            if (envOpts.isNotEmpty()) Environment.create(ctx, envOpts) else Environment.create(ctx)
+        }.getOrNull() ?: return null
+        try {
+            for ((acc, label) in listOf(Accelerator.NPU to "NPU", Accelerator.GPU to "GPU", Accelerator.CPU to "CPU")) {
+                val res = runCatching {
+                    val opts = CompiledModel.Options(acc).apply {
+                        if (acc == Accelerator.NPU || acc == Accelerator.GPU) disableAutoFallbackToCpu()
                     }
-                }
-            }.getOrNull()
-            if (res != null) return res
+                    CompiledModel.create(modelFile.absolutePath, opts, env).use { cm ->
+                        val inBufs = cm.createInputBuffers()
+                        val outBufs = cm.createOutputBuffers()
+                        try {
+                            val fitted = if (atom.size >= 512) atom.copyOf(512) else FloatArray(512) { atom.getOrElse(it) { 0f } }
+                            if (inBufs.isNotEmpty()) inBufs[0].writeFloat(fitted)
+                            cm.run(inBufs, outBufs)
+                            val raw = if (outBufs.isNotEmpty()) outBufs[0].readFloat() else return@use null
+                            val v16 = FloatArray(EMBED_DIM) { idx -> raw.getOrElse(idx) { 0f } }
+                            normalizeL2(v16) to label
+                        } finally {
+                            inBufs.forEach { runCatching { it.close() } }
+                            outBufs.forEach { runCatching { it.close() } }
+                        }
+                    }
+                }.getOrNull()
+                if (res != null) return res
+            }
+            return null
+        } finally {
+            runCatching { env.close() }
         }
-        return null
     }
 }

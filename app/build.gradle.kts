@@ -29,8 +29,8 @@ android {
         applicationId = "org.frankenlucca.studio"
         minSdk = 29
         targetSdk = 36
-        versionCode = 71
-        versionName = "5.5.0"
+        versionCode = 72
+        versionName = "5.5.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
@@ -109,6 +109,7 @@ dependencies {
     implementation(libs.oboe)
     implementation(libs.litert)
     implementation(libs.litert.api)
+    implementation(libs.litert.gpu)
     implementation(libs.litert.npu.runtime.qualcomm)
     implementation(libs.litert.npu.runtime.mediatek)
     // (A6) the firmwares' web managers: WebView's document-start script

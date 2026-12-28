@@ -30,7 +30,7 @@ class V549FlagshipAndDownloaderTest {
         assertEquals(listOf("mosaic_embed", "forge-oneshot-microflow-v1", "forge-singing-microdiff-v1"), ids)
         ForgeOfficialPackDownloader.OFFICIAL_PACKS.forEach { spec ->
             assertTrue(spec.latestUrl.startsWith("https://github.com/cibernakaq/FrankenLucca/releases/latest/download/"))
-            assertTrue(spec.pinnedUrl.contains("/v5.49/"))
+            assertTrue(spec.pinnedUrl.contains("/v5.50/"))
         }
     }
 
@@ -135,5 +135,21 @@ class V549FlagshipAndDownloaderTest {
         assertNotNull(mrReply)
         assertEquals(16, mrReply!!.deltas.size)
         assertEquals(31f / 63f, mrReply.deltas[0], 0.01f)
+    }
+
+    @Test
+    fun litertEnvOptionsIncludeNativeLibraryDirWhenPresent() {
+        val opts = com.quixotic7.remotefm1.forge.LiteRtForgeBackend.buildEnvOptions("/data/app/org.frankenlucca.studio/lib/arm64")
+        assertEquals(2, opts.size)
+        assertEquals(
+            "/data/app/org.frankenlucca.studio/lib/arm64",
+            opts[com.google.ai.edge.litert.Environment.Option.DispatchLibraryDir],
+        )
+        assertEquals(
+            "/data/app/org.frankenlucca.studio/lib/arm64",
+            opts[com.google.ai.edge.litert.Environment.Option.CompilerPluginLibraryDir],
+        )
+        assertTrue(com.quixotic7.remotefm1.forge.LiteRtForgeBackend.buildEnvOptions(null).isEmpty())
+        assertTrue(com.quixotic7.remotefm1.forge.LiteRtForgeBackend.buildEnvOptions("   ").isEmpty())
     }
 }

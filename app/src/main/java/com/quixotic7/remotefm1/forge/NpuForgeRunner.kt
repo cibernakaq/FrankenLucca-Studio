@@ -152,13 +152,30 @@ interface ForgeInferenceBackend {
     ): ForgeModelHandle
 }
 
-/** Real LiteRT 2.4.1 file-path mmap backend with honest NPU -> GPU -> CPU probing (no silent fallback lie). */
+/** Real LiteRT 2.4.1 file-path mmap backend with explicit NPU library dirs + ML Drift GPU + honest CPU probing. */
 class LiteRtForgeBackend(
     private val context: Context? = null,
 ) : ForgeInferenceBackend {
+    companion object {
+        /** Builds Environment.Option map pointing LiteRT to packaged NPU dispatch & compiler plugin libs. */
+        fun buildEnvOptions(nativeLibraryDir: String?): Map<Environment.Option, String> {
+            val dir = nativeLibraryDir?.trim().orEmpty()
+            if (dir.isEmpty()) return emptyMap()
+            return mapOf(
+                Environment.Option.DispatchLibraryDir to dir,
+                Environment.Option.CompilerPluginLibraryDir to dir,
+            )
+        }
+    }
+
     override fun openModel(modelFile: File, delegateOrder: List<ForgeDelegate>): ForgeModelHandle {
         require(modelFile.isFile) { "Model file missing: ${modelFile.absolutePath}" }
-        val env = context?.let { runCatching { Environment.create(it) }.getOrNull() }
+        val env = context?.let { ctx ->
+            val opts = buildEnvOptions(ctx.applicationInfo?.nativeLibraryDir)
+            runCatching {
+                if (opts.isNotEmpty()) Environment.create(ctx, opts) else Environment.create(ctx)
+            }.getOrNull()
+        }
         var lastErr: Throwable? = null
         for (del in delegateOrder) {
             val acc = when (del) {
@@ -182,16 +199,18 @@ class LiteRtForgeBackend(
                 } else {
                     CompiledModel.create(modelFile.absolutePath, opts)
                 }
-                LiteRtModelHandle(cm, del)
+                LiteRtModelHandle(cm, env, del)
             }
             if (res.isSuccess) return res.getOrThrow()
             lastErr = res.exceptionOrNull()
         }
+        runCatching { env?.close() }
         throw IllegalStateException("Unable to load LiteRT model ${modelFile.name}", lastErr)
     }
 
     private class LiteRtModelHandle(
         private val model: CompiledModel,
+        private val env: Environment?,
         override val delegate: ForgeDelegate,
     ) : ForgeModelHandle {
         override fun runTensor(input: FloatArray, step: Int, totalSteps: Int): FloatArray =
@@ -222,6 +241,7 @@ class LiteRtForgeBackend(
 
         override fun close() {
             runCatching { model.close() }
+            runCatching { env?.close() }
         }
     }
 }
