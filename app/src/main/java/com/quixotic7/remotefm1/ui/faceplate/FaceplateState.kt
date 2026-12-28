@@ -2819,7 +2819,7 @@ object WorkstationSysEx {
 
     // --- v5.36 Collision-Free SysEx Encoders (ED_CRV op 94 sub 36..43) ---
     fun fxRackSetIns(slot: Int, trk: Int, typeId: Int, a: Int, b: Int, c: Int, mix: Int): ByteArray =
-        cmdFrame(CMD_V524_CTRL, 36, slot.coerceIn(1, 3), trk.coerceIn(0, 7), typeId.coerceIn(0, 59), a.coerceIn(0, 127), b.coerceIn(0, 127), c.coerceIn(0, 127), mix.coerceIn(0, 127))
+        cmdFrame(CMD_V524_CTRL, 36, slot.coerceIn(1, 3), trk.coerceIn(0, 7), typeId.coerceIn(0, 61), a.coerceIn(0, 127), b.coerceIn(0, 127), c.coerceIn(0, 127), mix.coerceIn(0, 127))
 
     fun fxRackSetRoute(trk: Int, topo: Int, splitIdx: Int, sendPre: Int, dlyToRev: Int, choToDly: Int, masterWidth: Int): ByteArray =
         cmdFrame(CMD_V524_CTRL, 36, 4, trk.coerceIn(0, 7), topo.coerceIn(0, 3), splitIdx.coerceIn(0, 127), sendPre.coerceIn(0, 7), dlyToRev.coerceIn(0, 127), choToDly.coerceIn(0, 127), masterWidth.coerceIn(0, 127))

@@ -326,7 +326,7 @@ internal fun FxV530RackCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             BasicText(
-                "INSERT 1 · V5.36 FX RACK (SPRNG · NWDF · SHFDN · SPFRZ · HTUNE)",
+                "INSERT 1 · V5.51 FX RACK (SPRNG..DYNEQ)",
                 style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = accent),
             )
             val npuFg = if (caps.nwdfNeuralMorphEnabled) accent else pal.textMuted
@@ -365,6 +365,14 @@ internal fun FxV530RackCard(
                 loadFx(59, 96, 24, 100, 100)
             }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DeckMiniBtn("#60 DISPR", "fx-load-dispr", active = activeFx == 60, accent = accent, modifier = Modifier.weight(1f)) {
+                loadFx(60, 56, 72, 64, 127)
+            }
+            DeckMiniBtn("#61 DYNEQ", "fx-load-dyneq", active = activeFx == 61, accent = accent, modifier = Modifier.weight(1f)) {
+                loadFx(61, 64, 64, 56, 127)
+            }
+        }
         if (activeFx == 56) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 NWDF_MODELS.forEachIndexed { idx, label ->
@@ -387,6 +395,8 @@ internal fun FxV530RackCard(
                 57 -> Triple("SIZE", "SHIM", "DAMP")
                 58 -> Triple("FREZ", "BLUR", "SHFT")
                 59 -> Triple("RTUN", "HUMN", "MIX")
+                60 -> Triple("FREQ", "PNCH", "STAG")
+                61 -> Triple("DPTH", "FREQ", "SHRP")
                 else -> Triple("A", "B", "C")
             }
             DeckHardwareKnob(labels.first, pA, 0f..127f, "$pA", accent, "fx530-pa", knobSize = 40.dp, modifier = Modifier.weight(1f)) { v ->
@@ -434,7 +444,7 @@ internal fun FxRoutingV536Card(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             BasicText(
-                "FX ROUTING & 60-INSERT SELECTOR · T${trk + 1} (V5.36)",
+                "FX ROUTING & 62-INSERT SELECTOR · T${trk + 1} (V5.51)",
                 style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = accent),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -449,8 +459,8 @@ internal fun FxRoutingV536Card(
             topo = it; pushRoute()
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DeckHardwareKnob("INS #", insType, 0f..59f, "#$insType", accent, "fxr-ins-type", knobSize = 38.dp, modifier = Modifier.weight(1f)) { v ->
-                insType = v.coerceIn(0, 59)
+            DeckHardwareKnob("INS #", insType, 0f..61f, "#$insType", accent, "fxr-ins-type", knobSize = 38.dp, modifier = Modifier.weight(1f)) { v ->
+                insType = v.coerceIn(0, 61)
                 feed.sysexToFirmware(WorkstationSysEx.fxRackSetIns(slotSel, trk, insType, 64, 48, 64, 80))
             }
             DeckHardwareKnob("SPLIT", splitIdx, 0f..127f, "$splitIdx", DECK_ACCENT_FLT, "fxr-split", defaultValue = 48, knobSize = 38.dp, modifier = Modifier.weight(1f)) { v ->

@@ -18,6 +18,11 @@ class FxEnvLfoArpProtocolParityTest {
         assertEquals(36, ins[6].toInt() and 0x7F)
         assertEquals(59, ins[9].toInt() and 0x7F)
 
+        val insDispr = WorkstationSysEx.fxRackSetIns(1, 0, 60, 56, 72, 64, 127)
+        assertEquals(60, insDispr[9].toInt() and 0x7F)
+        val insDyneq = WorkstationSysEx.fxRackSetIns(3, 2, 61, 64, 64, 56, 127)
+        assertEquals(61, insDyneq[9].toInt() and 0x7F)
+
         val rt = WorkstationSysEx.fxRackSetRoute(1, 3, 48, 5, 64, 32, 88)
         assertEquals(36, rt[6].toInt() and 0x7F)
         assertEquals(4, rt[7].toInt() and 0x7F)
