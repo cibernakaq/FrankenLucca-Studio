@@ -736,6 +736,16 @@ sealed class WorkstationSysExReply {
         val arg3: Int = 0,
     ) : WorkstationSysExReply()
 
+    /** `ED_CRV op 62 act=2/3`: Engine-aware XYZ candidate list & current SM_DST assignments. */
+    data class XyzEngineSchema(
+        val trk: Int,
+        val engId: Int,
+        val xDst: Int,
+        val yDst: Int,
+        val zDst: Int,
+        val candidates: List<Pair<Int, String>>,
+    ) : WorkstationSysExReply()
+
     /** `ED_CRV op 91` (`0x5B`): Smart `MUTATE` bitmask / intensity / guardrails / A-B / undo reply. */
     data class SmartMutateState(
         val trk: Int,
@@ -2937,6 +2947,9 @@ object WorkstationSysEx {
         return cmdFrame(67, 2, slot.coerceIn(0, 3), ls and 0x7F, (ls ushr 7) and 0x7F, le and 0x7F, (le ushr 7) and 0x7F)
     }
     /** v5.27 op 62 act=1: XYZ Touch Matrix destination mapping & slew. */
+    fun xyzQuerySchema(trk: Int): ByteArray = cmdFrame(62, 2, trk.coerceIn(0, 7))
+    fun xyzAutoApply(trk: Int): ByteArray = cmdFrame(62, 3, trk.coerceIn(0, 7))
+
     fun encodeV527XyzMap(
         trk: Int, xOff: Int, yOff: Int, z: Int, hold: Boolean,
         xDst: Int, xAmt: Int, yDst: Int, yAmt: Int, zDst: Int, zAmt: Int, slew: Int,
@@ -4054,6 +4067,32 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 else -> null
             }
         }
+        62.toByte() -> {
+            if (msg.size < 14) return null
+            val act = msg[6].toInt() and 0x7F
+            if (act != 2 && act != 3) return null
+            val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+            val engId = msg[8].toInt() and 0x7F
+            val xDst = msg[9].toInt() and 0x7F
+            val yDst = msg[10].toInt() and 0x7F
+            val zDst = msg[11].toInt() and 0x7F
+            val nCand = (msg[12].toInt() and 0x1F)
+            val cands = ArrayList<Pair<Int, String>>(nCand)
+            var off = 13
+            for (i in 0 until nCand) {
+                if (off + 7 > msg.size - 1) break
+                val id = msg[off].toInt() and 0x7F
+                val sb = StringBuilder(6)
+                for (c in 0 until 6) {
+                    val ch = msg[off + 1 + c].toInt() and 0x7F
+                    if (ch in 32..126) sb.append(ch.toChar())
+                }
+                val lbl = sb.toString().trim().ifEmpty { "D$id" }
+                cands.add(id to lbl)
+                off += 7
+            }
+            WorkstationSysExReply.XyzEngineSchema(trk, engId, xDst, yDst, zDst, cands)
+        }
         WorkstationSysEx.CMD_SMART_MUTATE -> {
             if (msg.size < 16) return null
             val trk = (msg[6].toInt() and 0x7F).coerceIn(0, 7)
@@ -4810,6 +4849,7 @@ class FaceplateUi {
     var activePart by mutableIntStateOf(0)
     var arpLatchActive by mutableStateOf(false)
     var liveEngineId by mutableStateOf<Int?>(null)
+    var xyzSchema by mutableStateOf<WorkstationSysExReply.XyzEngineSchema?>(null)
     var compareHasA by mutableStateOf(false)
     var compareShowingA by mutableStateOf(false)
     var telemArmed by mutableStateOf(false)
@@ -5065,6 +5105,9 @@ class FaceplateUi {
                 activePart = reply.trk.coerceIn(0, 7)
                 compareHasA = reply.hasA
                 compareShowingA = reply.showingA
+            }
+            is WorkstationSysExReply.XyzEngineSchema -> {
+                xyzSchema = reply
             }
             is WorkstationSysExReply.Control -> {
                 if (reply.ok) {

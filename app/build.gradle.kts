@@ -29,8 +29,8 @@ android {
         applicationId = "org.frankenlucca.studio"
         minSdk = 29
         targetSdk = 36
-        versionCode = 67
-        versionName = "5.4.6"
+        versionCode = 68
+        versionName = "5.4.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {

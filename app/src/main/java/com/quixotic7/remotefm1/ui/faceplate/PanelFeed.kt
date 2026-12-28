@@ -317,6 +317,7 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                     dirty = true
                     v090Dirty = true
                 }
+                is WorkstationSysExReply.XyzEngineSchema -> Unit
                 is WorkstationSysExReply.ResetAck -> if (reply.ok) {
                     dirty = true
                     v090Dirty = true

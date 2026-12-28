@@ -57,6 +57,7 @@ data class AudioWant(
     val exclusive: Boolean = true,
     val bufferBursts: Int = 2,
     val usbSafe: Boolean = false,
+    val reopenNonce: Int = 0,
 )
 
 sealed class AudioState {
@@ -88,6 +89,7 @@ data class AudioTimeouts(
     val offGrace: Long = 300,           // sound off: silent at once, closed only after this (off/on spam: no reopen)
     val backoff: List<Long> = listOf(500, 1000, 2000, 4000, 8000),
     val maxOpensPending: Int = 2,       // abandoned opens still in Android: no new open while this many are
+    val btSettleMs: Long = 350,         // A2DP/BLE settle delay before opening Bluetooth sink
 )
 
 class AudioControl(
@@ -137,6 +139,7 @@ class AudioControl(
     fun join(ms: Long) = thread.join(ms)
 
     private class Live(val h: Long, val out: AudioOut, var frames: Long, var advancedAt: Long, var refreshedAt: Long,
+                       val exclusive: Boolean, val bufferBursts: Int, val usbSafe: Boolean, val reopenNonce: Int,
                        var played: Boolean = false, var silencedAt: Long = 0)
     private class Job { var done = false; var abandoned = false; var h = 0L; var err: String? = null }
 
@@ -215,10 +218,17 @@ class AudioControl(
                     c.silencedAt = n
                     report(AudioState.Off)
                 }
+                val effExcl = if (target?.isBluetooth == true) false else w.exclusive
+                val effBursts = if (target?.isBluetooth == true) maxOf(w.bufferBursts, 4) else w.bufferBursts
+                val effSafe = w.usbSafe || (target?.isBluetooth == true)
+                val deviceMismatch = target != null && target.id > 0 && i.deviceId > 0 && i.deviceId != target.id
                 val why = when {
                     !w.on -> if (n - c.silencedAt >= t.offGrace) "sound off" else null
                     target == null -> "no output to play on"
+                    w.reopenNonce != c.reopenNonce -> "reopen requested"
                     c.out.id != target.id -> "${target.title} wanted"
+                    deviceMismatch -> "routed to ${i.deviceId}, wanted ${target.id}"
+                    c.exclusive != effExcl || c.bufferBursts != effBursts || c.usbSafe != effSafe -> "stream config changed"
                     i.dead -> "disconnected"
                     stalled -> "no frames for ${n - c.advancedAt} ms"
                     else -> null
@@ -302,15 +312,22 @@ class AudioControl(
             var h = 0L
             var err: String?
             try {
-                var o = backend.open(out, forbidden, w.exclusive, w.bufferBursts, w.usbSafe)
+                val effExcl = if (out.isBluetooth) false else w.exclusive
+                val effBursts = if (out.isBluetooth) maxOf(w.bufferBursts, 4) else w.bufferBursts
+                val effSafe = w.usbSafe || out.isBluetooth
+                if (out.isBluetooth && attempt == 1 && t.btSettleMs > 0L) {
+                    // Brief settle allows A2DP/BLE transport to finish negotiating before Oboe opens the sink.
+                    Thread.sleep(t.btSettleMs)
+                }
+                var o = backend.open(out, forbidden, effExcl, effBursts, effSafe)
                 err = o.error
                 if (err == null) {
                     err = backend.start(o.handle)
                     if (err != null) backend.close(o.handle) else h = o.handle
                 }
-                if (err != null && out.usb && !w.usbSafe) {
+                if (err != null && out.usb && !effSafe) {
                     // Fallback to USB Safe Mode (Shared, MMAP off) if low-latency USB open/start failed
-                    o = backend.open(out, forbidden, exclusive = false, bufferBursts = w.bufferBursts, usbSafe = true)
+                    o = backend.open(out, forbidden, exclusive = false, bufferBursts = effBursts, usbSafe = true)
                     err = o.error
                     if (err == null) {
                         err = backend.start(o.handle)
@@ -358,7 +375,10 @@ class AudioControl(
         val i = backend.info(job.h, true)
         log("audio: playing on ${out.title} (device ${i.deviceId}, ${i.text}) after $el ms")
         report(AudioState.Playing(out, i.deviceId, i.text))
-        return Live(job.h, out, i.frames, n, n)
+        val effExcl = if (out.isBluetooth) false else w.exclusive
+        val effBursts = if (out.isBluetooth) maxOf(w.bufferBursts, 4) else w.bufferBursts
+        val effSafe = w.usbSafe || out.isBluetooth
+        return Live(job.h, out, i.frames, n, n, effExcl, effBursts, effSafe, w.reopenNonce)
     }
 
     // (under the lock) the latest want still has the sound on, with [out] among its outputs

@@ -4,8 +4,8 @@
 
 # FrankenLucca Studio
 
-[![Version: 5.4.6](https://img.shields.io/badge/version-5.4.6-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v5.4.6)
-[![Paired Core: FrankenLucca Unleashed v5.45](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v5.45-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v5.45)
+[![Version: 5.4.7](https://img.shields.io/badge/version-5.4.7-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v5.4.7)
+[![Paired Core: FrankenLucca Unleashed v5.46](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v5.46-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v5.46)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
 **FrankenLucca Studio** (`5.4.6`, `versionCode = 67`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v5.45`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` native **`800×600` HD** UI + ARM64 NEON `fl_simd.h` + end-to-end `float32` Multi-Core engine + **`73` engines (`97` total)** + **`CROSS-MORPH`** + **10 Guitar & String Articulations** + **`#96 MORPHO-RD` (`+10` A↔B presets)** + **`#51 PHYS 2` (`+5` articulated presets)** + **`77` microtonal scales + 72-deg Scala + Sethares coupling + 5-layout `Isomorphic` Grid (`ISO`)** + **`59` active insert FX (`60` slots incl. `IT_OFF`, featuring `#58 SPFRZ` & `#59 IT_HTUNE`)** + **Hip-Hop Beatmaking & Live MC Suite (`SLICE`/`16LVL`/`MUTE` pads, `MC BUS`, `VINYL`)** + **Full Linear MIDI Player & Library (`IMPORT -> STEP`, `+ .MID`, `SOLO: EXCL/MULTI`, flat `Documents/FrankenLuccaWorkspace/data/midi/`)** + **Native Core `GR_PATS` 50/50 `PREVIEW`** + **Zero-Hijack `LAYER_REC`** + **`#58 FRODHES` / `#48 POLY-600` / `#72 WIND-BOW` DSP clarity polish** + **`3,473` ALL-CAPS EN factory presets** & **`420` Showcase rigs**). External `.rfm1` firmware cartridges remain retired.

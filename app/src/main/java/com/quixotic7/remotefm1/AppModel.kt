@@ -577,19 +577,18 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         }
     }
 
-    // what the audio-control thread should do now (never waits): defaults to native Android system routing (deviceId = 0)
-    // when Automatic is selected so USB-C headphones and USB speakers route with zero overhead.
+    private var audioReopenNonce = 0
+
+    // what the audio-control thread should do now (never waits): resolves the real device id from AudioRoute.choose()
+    // so Bluetooth A2DP / BLE / USB additions trigger a clean stream reopen instead of staying masked by id == 0.
     private fun pushAudio() {
         val list = outputs.list
         val ok = if (usbAudio) list else list.filterNot { it.usb }
         val pick = if (!usbAudio && outputPick == AudioRoute.USB) AudioRoute.AUTO else outputPick
         val auto = AudioRoute.choose(ok, AudioRoute.AUTO)
-        val first = if (pick == AudioRoute.AUTO && usbAudio && ok.isNotEmpty()) {
-            AudioOut(0, AudioRoute.kindTitle(ok, AudioRoute.AUTO), android.media.AudioDeviceInfo.TYPE_UNKNOWN)
-        } else {
-            AudioRoute.choose(ok, pick)
-        }
-        val outs = listOfNotNull(first, auto?.takeIf { it.id != first?.id })
+        val first = AudioRoute.choose(ok, pick)
+            ?: AudioOut(0, AudioRoute.kindTitle(ok, AudioRoute.AUTO), android.media.AudioDeviceInfo.TYPE_UNKNOWN)
+        val outs = listOfNotNull(first, auto?.takeIf { it.id != first.id })
         val fm1Connected = state is LinkState.Connected && midiEntries.any {
             it.nativeId > 0 && it.desc.type == MidiDesc.TYPE_USB &&
                 it.desc.usbVid == Fm1Candidate.USB_VID && it.desc.usbPid == Fm1Candidate.USB_PID
@@ -603,7 +602,14 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
             exclusive = ms.audioSharingExclusive,
             bufferBursts = ms.audioBufferBursts,
             usbSafe = usbSafeMode || fm1Connected,
+            reopenNonce = audioReopenNonce,
         ))
+    }
+
+    /** Forces a clean stream reopen even when the user taps the already-selected output route. */
+    fun forceReopenAudio() {
+        audioReopenNonce++
+        pushAudio()
     }
 
     private fun outputsChanged(list: List<AudioOut>) {

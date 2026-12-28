@@ -94,12 +94,12 @@ class RibbonStripTest {
         val state = RibbonControllerState()
         assertEquals(RibbonMode.PITCH, state.mode)
         assertEquals(RibbonMode.MOD, state.cycleMode())
-        assertEquals(RibbonMode.XYZ, state.cycleMode())
+        assertEquals(RibbonMode.MORPH, state.cycleMode())
         assertEquals(RibbonMode.SPICE, state.cycleMode())
         assertEquals(RibbonMode.PITCH, state.cycleMode())
 
         assertEquals(RibbonMode.MOD, RibbonMode.of("MOD"))
-        assertEquals(RibbonMode.XYZ, RibbonMode.of(" xyz "))
+        assertEquals(RibbonMode.MORPH, RibbonMode.of(" morph "))
         assertEquals(RibbonMode.SPICE, RibbonMode.of("spice"))
         assertEquals(RibbonMode.PITCH, RibbonMode.of("unknown"))
         assertEquals(RibbonMode.PITCH, RibbonMode.of(null))
@@ -130,7 +130,7 @@ class RibbonStripTest {
         // Controller drag + spring release snaps back to 0 / 0x2000
         val sent = mutableListOf<ByteArray>()
         val state = RibbonControllerState(RibbonMode.PITCH)
-        state.applyDrag(xNorm = 0.9f, yNorm = 0.5f) { sent.add(it) }
+        state.applyDrag(xNorm = 0.9f, yNorm = 0.5f, sendMidi = { sent.add(it) })
         assertTrue("Expected positive pitch bend > 5000 (was ${state.pitchSigned})", state.pitchSigned > 5000)
         assertTrue(state.isDragging)
         assertEquals(1, sent.size)
@@ -157,7 +157,7 @@ class RibbonStripTest {
 
         val sent = mutableListOf<ByteArray>()
         val state = RibbonControllerState(RibbonMode.MOD)
-        state.applyDrag(xNorm = 0.75f, yNorm = 0.5f) { sent.add(it) }
+        state.applyDrag(xNorm = 0.75f, yNorm = 0.5f, sendMidi = { sent.add(it) })
         assertEquals(95, state.modCc1)
         assertArrayEquals(byteArrayOf(0xB0.toByte(), 0x01, 95), sent.last())
         assertEquals("CC1 95", state.readoutText())
@@ -168,9 +168,9 @@ class RibbonStripTest {
         assertEquals(1, sent.size)
 
         // Clamped extremes
-        state.applyDrag(xNorm = 1.5f, yNorm = 0.5f) { sent.add(it) }
+        state.applyDrag(xNorm = 1.5f, yNorm = 0.5f, sendMidi = { sent.add(it) })
         assertEquals(127, state.modCc1)
-        state.applyDrag(xNorm = -0.3f, yNorm = 0.5f) { sent.add(it) }
+        state.applyDrag(xNorm = -0.3f, yNorm = 0.5f, sendMidi = { sent.add(it) })
         assertEquals(0, state.modCc1)
     }
 
@@ -192,22 +192,24 @@ class RibbonStripTest {
         assertArrayEquals(byteArrayOf(0xB1.toByte(), 71, 64), msgsWithAt[1])
         assertArrayEquals(byteArrayOf(0xD1.toByte(), 64), msgsWithAt[2])
 
-        // Controller state tracks X and Z independently and resets aftertouch on release when enabled
-        val sent = mutableListOf<ByteArray>()
-        val state = RibbonControllerState(RibbonMode.XYZ)
-        assertTrue(state.toggleXyzAftertouch())
-        state.applyDrag(xNorm = 1.0f, yNorm = 0.8f) { sent.add(it) }
-        assertEquals(127, state.xyzXCc74)
-        assertEquals(102, state.xyzZCc71)
-        assertEquals("X127 Z102", state.readoutText())
-        assertTrue(sent.any { it.contentEquals(byteArrayOf(0xB0.toByte(), 74, 127)) })
-        assertTrue(sent.any { it.contentEquals(byteArrayOf(0xB0.toByte(), 71, 102)) })
-        assertTrue(sent.any { it.contentEquals(byteArrayOf(0xD0.toByte(), 102)) })
+        // v5.46: MORPH ribbon routes inline cross-morph/WaveScan via ED_CRV op 94 sub 53 (sticky on release)
+        val sentMidi = mutableListOf<ByteArray>()
+        val sentSysEx = mutableListOf<ByteArray>()
+        val state = RibbonControllerState(RibbonMode.MORPH)
+        state.applyDrag(
+            xNorm = 1.0f,
+            yNorm = 0.8f,
+            sendMidi = { sentMidi.add(it) },
+            sendSysEx = { sentSysEx.add(it); true },
+        )
+        assertEquals(127, state.morphCc)
+        assertEquals("MRP 127", state.readoutText())
+        assertTrue(sentMidi.isEmpty())
+        assertArrayEquals(RibbonStripSpec.morphPosSysEx(127), sentSysEx.last())
 
-        state.releaseDrag { sent.add(it) }
-        assertArrayEquals(byteArrayOf(0xD0.toByte(), 0), sent.last())
-        assertEquals(127, state.xyzXCc74)
-        assertEquals(102, state.xyzZCc71)
+        state.releaseDrag { sentMidi.add(it) }
+        assertEquals(127, state.morphCc)
+        assertTrue(sentMidi.isEmpty())
     }
 
     @Test
@@ -216,7 +218,7 @@ class RibbonStripTest {
         val sentSysEx = mutableListOf<ByteArray>()
         val state = RibbonControllerState(RibbonMode.SPICE)
 
-        state.applyDrag(xNorm = 0.6f, yNorm = 0.5f) { sentMidi.add(it) }
+        state.applyDrag(xNorm = 0.6f, yNorm = 0.5f, sendMidi = { sentMidi.add(it) })
         assertEquals(76, state.spiceCc16)
         assertEquals("SP 76", state.readoutText())
         // v5.35: SPICE routes via ED_CRV op 59 SysEx in host — zero CC 16 (EN_K1) hijack on MIDI stream.

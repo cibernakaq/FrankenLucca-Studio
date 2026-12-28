@@ -22,6 +22,10 @@ import android.util.Log
 /** One output Android offers. */
 data class AudioOut(val id: Int, val name: String, val type: Int) {
     val usb: Boolean get() = type in USB_TYPES
+    val isBluetooth: Boolean get() = type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+        type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+        type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+        type == AudioDeviceInfo.TYPE_BLE_BROADCAST
     val isFm1Usb: Boolean get() = usb && (Fm1Candidate.nameSaysFm1(name) || name.contains("remotefm1", ignoreCase = true))
     /** what the picker remembers: [AudioRoute.SPEAKER], HEADPHONES, BLUETOOTH, USB, OTHER */
     val pickKind: String get() = when (type) {

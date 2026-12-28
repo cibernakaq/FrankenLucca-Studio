@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 RemoteFM1 contributors
-// Horizontal Workstation Performance Ribbon Strip (Lote 4 Carril 4B):
+// Horizontal Workstation Performance Ribbon Strip:
 //   - PITCH: spring-back bipolar pitch bend (-8192..+8191, center detent 0 / 0x2000)
 //   - MOD:   sticky CC 1 modulation bar (0..127)
-//   - XYZ:   dual-axis X (CC 74 Brightness) + Z (CC 71 Resonance / optional Channel Aftertouch)
-//   - SPICE: MiniFreak-inspired SPICE intensity bar (CC 16, 0..127) + DICE tap (mutate) / long-press (undo)
+//   - MORPH: continuous inline CROSS-MORPH / WaveScan sweep (0..127; no overlap with XYZ 3D Matrix)
+//   - SPICE: MiniFreak-inspired SPICE bar (`ED_CRV op 59`, SEQ + ARP + live drift) + DICE tap/undo
 package com.quixotic7.remotefm1.ui.faceplate
 
 import androidx.compose.animation.core.Animatable
@@ -82,7 +82,7 @@ import kotlin.math.roundToInt
 enum class RibbonMode(val raw: String, val badge: String, val title: String) {
     PITCH("pitch", "PITCH", "Pitch Ribbon"),
     MOD("mod", "MOD", "Modulation CC 1"),
-    XYZ("xyz", "XYZ", "X CC74 / Z CC71"),
+    MORPH("morph", "MORPH", "Cross-Morph / WaveScan"),
     SPICE("spice", "SPICE", "Spice & Dice");
 
     fun next(): RibbonMode = entries[(ordinal + 1) % entries.size]
@@ -240,6 +240,12 @@ object RibbonStripSpec {
         "X${x7.coerceIn(CC_MIN, CC_MAX)} Z${z7.coerceIn(CC_MIN, CC_MAX)}"
 
     fun formatSpiceReadout(spice7: Int): String = "SP ${spice7.coerceIn(CC_MIN, CC_MAX)}"
+    fun formatMorphReadout(morph7: Int): String = "MRP ${morph7.coerceIn(CC_MIN, CC_MAX)}"
+    fun morphPosSysEx(pos7: Int): ByteArray = byteArrayOf(
+        0xF0.toByte(), 0x7D, 0x46, 0x4C, 99, 94, 53,
+        pos7.coerceIn(CC_MIN, CC_MAX).toByte(),
+        0xF7.toByte(),
+    )
 }
 
 /**
@@ -257,6 +263,9 @@ class RibbonControllerState(initialMode: RibbonMode = RibbonMode.PITCH) {
     var pitchRelativeMode by mutableStateOf(false)
     private var pitchAnchorX = 0.5f
     var spiceCc16 by mutableIntStateOf(0)
+    var morphCc by mutableIntStateOf(64)
+    private var lastSpiceSentMs = 0L
+    private var lastMorphSentMs = 0L
     var diceTriggerCount by mutableIntStateOf(0)
     var diceUndoCount by mutableIntStateOf(0)
     var isDragging by mutableStateOf(false)
@@ -293,6 +302,7 @@ class RibbonControllerState(initialMode: RibbonMode = RibbonMode.PITCH) {
         yNorm: Float,
         channel: Int = 0,
         sendMidi: (ByteArray) -> Unit,
+        sendSysEx: ((ByteArray) -> Boolean)? = null,
     ) {
         isDragging = true
         when (mode) {
@@ -311,32 +321,33 @@ class RibbonControllerState(initialMode: RibbonMode = RibbonMode.PITCH) {
                     sendMidi(RibbonStripSpec.modCcBytes(nextMod, channel))
                 }
             }
-            RibbonMode.XYZ -> {
-                val xyz = RibbonStripSpec.encodeXyz(xNorm, yNorm)
-                if (xyz.xCc74 != xyzXCc74) {
-                    xyzXCc74 = xyz.xCc74
-                    sendMidi(RibbonStripSpec.ccBytes(RibbonStripSpec.CC_BRIGHTNESS_X, xyz.xCc74, channel))
-                }
-                if (xyz.zCc71 != xyzZCc71) {
-                    xyzZCc71 = xyz.zCc71
-                    sendMidi(RibbonStripSpec.ccBytes(RibbonStripSpec.CC_RESONANCE_Z, xyz.zCc71, channel))
-                }
-                if (xyzAftertouchEnabled && xyz.aftertouch != lastSentAftertouch) {
-                    lastSentAftertouch = xyz.aftertouch
-                    sendMidi(RibbonStripSpec.channelAftertouchBytes(xyz.aftertouch, channel))
+            RibbonMode.MORPH -> {
+                val nextMorph = RibbonStripSpec.normalizedToCc7(xNorm)
+                if (nextMorph != morphCc) {
+                    morphCc = nextMorph
+                    val nowMs = System.nanoTime() / 1_000_000L
+                    if (nowMs - lastMorphSentMs >= 15L || nextMorph == 0 || nextMorph == 127) {
+                        lastMorphSentMs = nowMs
+                        sendSysEx?.invoke(RibbonStripSpec.morphPosSysEx(nextMorph))
+                    }
                 }
             }
             RibbonMode.SPICE -> {
                 val nextSpice = RibbonStripSpec.normalizedToCc7(xNorm)
                 if (nextSpice != spiceCc16) {
                     spiceCc16 = nextSpice
-                    // Note: routed via Pattern Spice SysEx (op 59) in host, zero CC 16 EN_K1 hijack.
+                    val spicePct = (nextSpice * 100) / 127
+                    val nowMs = System.nanoTime() / 1_000_000L
+                    if (nowMs - lastSpiceSentMs >= 15L || nextSpice == 0 || nextSpice == 127) {
+                        lastSpiceSentMs = nowMs
+                        sendSysEx?.invoke(RibbonStripSpec.patternSpiceSysEx(channel, spicePct))
+                    }
                 }
             }
         }
     }
 
-    /** Ends an active ribbon drag; spring-returns `PITCH` to center `0` (`0x2000`) while keeping `MOD`/`SPICE` sticky. */
+    /** Ends an active ribbon drag; spring-returns `PITCH` to center `0` (`0x2000`) while keeping `MOD`/`MORPH`/`SPICE` sticky. */
     fun releaseDrag(channel: Int = 0, sendMidi: (ByteArray) -> Unit) {
         isDragging = false
         when (mode) {
@@ -346,28 +357,24 @@ class RibbonControllerState(initialMode: RibbonMode = RibbonMode.PITCH) {
                     sendMidi(RibbonStripSpec.pitchBendBytes(RibbonStripSpec.PITCH_BEND_CENTER, channel))
                 }
             }
-            RibbonMode.XYZ -> {
-                if (xyzAftertouchEnabled && lastSentAftertouch != 0) {
-                    lastSentAftertouch = 0
-                    sendMidi(RibbonStripSpec.channelAftertouchBytes(0, channel))
-                }
-            }
-            RibbonMode.MOD, RibbonMode.SPICE -> Unit
+            RibbonMode.MORPH, RibbonMode.MOD, RibbonMode.SPICE -> Unit
         }
     }
 
-    /** Triggers MiniFreak-inspired `DICE` tap (`WorkstationSysEx.mutate()`). */
-    fun triggerDiceTap(sendSysEx: (ByteArray) -> Boolean): ByteArray {
+    /** Triggers MiniFreak-inspired `DICE` tap (`ED_CRV op 59 act=2`, auto-enabling 35% spice if zero). */
+    fun triggerDiceTap(channel: Int = 0, sendSysEx: (ByteArray) -> Boolean): ByteArray {
         diceTriggerCount++
-        val frame = RibbonStripSpec.diceMutateSysEx()
+        if (spiceCc16 == 0) spiceCc16 = (35 * 127) / 100
+        val frame = RibbonStripSpec.diceMutateSysEx(channel)
         sendSysEx(frame)
         return frame
     }
 
-    /** Triggers `DICE` long-press revert (`WorkstationSysEx.undo()`). */
-    fun triggerDiceUndo(sendSysEx: (ByteArray) -> Boolean): ByteArray {
+    /** Triggers `DICE` long-press revert (`ED_CRV op 59 act=3`). */
+    fun triggerDiceUndo(channel: Int = 0, sendSysEx: (ByteArray) -> Boolean): ByteArray {
         diceUndoCount++
-        val frame = RibbonStripSpec.diceUndoSysEx()
+        spiceCc16 = 0
+        val frame = RibbonStripSpec.diceUndoSysEx(channel)
         sendSysEx(frame)
         return frame
     }
@@ -375,12 +382,12 @@ class RibbonControllerState(initialMode: RibbonMode = RibbonMode.PITCH) {
     fun currentNormalizedX(): Float = when (mode) {
         RibbonMode.PITCH -> RibbonStripSpec.signedPitchToNormalized(pitchSigned)
         RibbonMode.MOD -> RibbonStripSpec.cc7ToNormalized(modCc1)
-        RibbonMode.XYZ -> RibbonStripSpec.cc7ToNormalized(xyzXCc74)
+        RibbonMode.MORPH -> RibbonStripSpec.cc7ToNormalized(morphCc)
         RibbonMode.SPICE -> RibbonStripSpec.cc7ToNormalized(spiceCc16)
     }
 
     fun currentNormalizedZ(): Float = when (mode) {
-        RibbonMode.XYZ -> RibbonStripSpec.cc7ToNormalized(xyzZCc71)
+        RibbonMode.MORPH -> RibbonStripSpec.cc7ToNormalized(morphCc)
         RibbonMode.SPICE -> RibbonStripSpec.cc7ToNormalized(spiceCc16)
         RibbonMode.MOD -> RibbonStripSpec.cc7ToNormalized(modCc1)
         RibbonMode.PITCH -> 0.5f
@@ -389,7 +396,7 @@ class RibbonControllerState(initialMode: RibbonMode = RibbonMode.PITCH) {
     fun readoutText(): String = when (mode) {
         RibbonMode.PITCH -> RibbonStripSpec.formatPitchReadout(pitchSigned)
         RibbonMode.MOD -> RibbonStripSpec.formatModReadout(modCc1)
-        RibbonMode.XYZ -> RibbonStripSpec.formatXyzReadout(xyzXCc74, xyzZCc71)
+        RibbonMode.MORPH -> RibbonStripSpec.formatMorphReadout(morphCc)
         RibbonMode.SPICE -> RibbonStripSpec.formatSpiceReadout(spiceCc16)
     }
 }
@@ -603,7 +610,7 @@ fun WorkstationRibbonStrip(
                                     ui?.externalModNorm = initX
                                     scope.launch { modAnim.snapTo(initX) }
                                 }
-                                controller.applyDrag(initX, initY, channel = activeChannel) { feed?.midiToFirmware(it) }
+                                controller.applyDrag(initX, initY, channel = activeChannel, sendMidi = { feed?.midiToFirmware(it) }, sendSysEx = { feed?.sysexToFirmware(it) == true })
                                 while (true) {
                                     val ev = awaitPointerEvent(PointerEventPass.Main)
                                     val c = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -618,7 +625,7 @@ fun WorkstationRibbonStrip(
                                         ui?.externalModNorm = nx
                                         scope.launch { modAnim.snapTo(nx) }
                                     }
-                                    controller.applyDrag(nx, ny, channel = activeChannel) { feed?.midiToFirmware(it) }
+                                    controller.applyDrag(nx, ny, channel = activeChannel, sendMidi = { feed?.midiToFirmware(it) }, sendSysEx = { feed?.sysexToFirmware(it) == true })
 
                                     if (activeMode == RibbonMode.PITCH) {
                                         val nowCenter = controller.pitchSigned == 0
@@ -630,7 +637,7 @@ fun WorkstationRibbonStrip(
                                         val v7 = when (activeMode) {
                                             RibbonMode.MOD -> controller.modCc1
                                             RibbonMode.SPICE -> controller.spiceCc16
-                                            RibbonMode.XYZ -> controller.xyzXCc74
+                                            RibbonMode.MORPH -> controller.morphCc
                                             RibbonMode.PITCH -> 64
                                         }
                                         val edge = if (v7 == 0 || v7 == 127) v7 else -1
@@ -702,27 +709,12 @@ fun WorkstationRibbonStrip(
                     .background(Color.Black.copy(alpha = 0.45f))
                     .border(
                         1.dp,
-                        if (activeMode == RibbonMode.XYZ && controller.xyzAftertouchEnabled) {
-                            glowAccent.copy(alpha = 0.60f)
+                        if (activeMode == RibbonMode.MORPH) {
+                            glowAccent.copy(alpha = 0.45f)
                         } else {
                             theme.label.color.copy(alpha = 0.18f)
                         },
                         RoundedCornerShape(50),
-                    )
-                    .then(
-                        if (activeMode == RibbonMode.XYZ) {
-                            Modifier.clickable(remember { MutableInteractionSource() }, null) {
-                                val at = controller.toggleXyzAftertouch()
-                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                feed?.toast?.show(
-                                    if (at) "XYZ Z-Axis: CC 71 + Aftertouch" else "XYZ Z-Axis: CC 71 Resonance",
-                                    ToastCenter.Tone.NEUTRAL,
-                                    1.5,
-                                )
-                            }
-                        } else {
-                            Modifier
-                        }
                     )
                     .padding(horizontal = if (tall) max(8f, 10f * scale).dp else max(5f, 7f * scale).dp)
                     .testTag("ribbon-readout"),
@@ -766,12 +758,12 @@ fun WorkstationRibbonStrip(
                             indication = null,
                             onClick = {
                                 diceFlash = true
-                                controller.triggerDiceTap { feed?.sysexToFirmware(it) == true }
+                                controller.triggerDiceTap(channel = activeChannel) { feed?.sysexToFirmware(it) == true }
                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             },
                             onLongClick = {
                                 diceFlash = true
-                                controller.triggerDiceUndo { feed?.sysexToFirmware(it) == true }
+                                controller.triggerDiceUndo(channel = activeChannel) { feed?.sysexToFirmware(it) == true }
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 feed?.toast?.show("Dice Undo", ToastCenter.Tone.NEUTRAL, 1.4)
                             },
@@ -912,7 +904,7 @@ private fun DrawScope.drawRibbonTrack(
             )
         }
 
-        RibbonMode.XYZ -> {
+        RibbonMode.MORPH -> {
             val z = zNorm.coerceIn(0f, 1f)
             val cy = (h - 2f * density) * (1f - z) + 1f * density
             // Vertical Z glow fill from bottom

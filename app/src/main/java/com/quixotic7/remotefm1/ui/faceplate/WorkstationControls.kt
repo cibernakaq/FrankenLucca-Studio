@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1132,8 +1133,38 @@ suspend fun stageVocoderAudioUri(
 /**
  * Left & Right OLED Flank Rails placed in the unused vertical margins inside `displayBay`:
  * - Left Rail: `PAGE −`, `PAGE +`, `PRST −`, `PRST +`, `STEP-1` lock toggle
- * - Right Rail: `VOC MIC` (Oboe Mic-In toggle), `AUD FILE` (SAF picker), `FINE`, `HOLD`, `SNAP`
+ * Curated daily-use OLED Side-Rail Quick Buttons (v5.46) with user-customizable slots persisted in SharedPreferences:
+ * - Left Rail defaults:  `PAGE −`, `PAGE +` (`op 85 sub=3`), `PRST −`, `PRST +`, `FAV ★` (`op 86`)
+ * - Right Rail defaults: `XYZ` (floating drawer), `MUTE` (active track), `CLICK` (metronome), `CMP` (Compare A/B), `VOC` (popover: Mic / File)
+ * Long-press any rail slot to customize its action from the full [RailSlotAction] catalog.
  */
+enum class RailSlotAction(val id: String, val label: String, val shortLabel: String, val tag: String) {
+    PAGE_PREV("page_prev", "PAGE −", "PG−", "rail-page-minus"),
+    PAGE_NEXT("page_next", "PAGE +", "PG+", "rail-page-plus"),
+    PRST_PREV("prst_prev", "PRST −", "PR−", "rail-preset-minus"),
+    PRST_NEXT("prst_next", "PRST +", "PR+", "rail-preset-plus"),
+    FAV_TOGGLE("fav", "FAV ★", "★", "rail-fav"),
+    XYZ_DRAWER("xyz", "XYZ 3D", "XYZ", "rail-xyz"),
+    TRACK_MUTE("mute", "MUTE", "MUTE", "rail-mute"),
+    CLICK_TOGGLE("click", "CLICK", "CLK", "rail-click"),
+    COMPARE_AB("cmp", "CMP A/B", "CMP", "rail-cmp"),
+    VOC_POPOVER("voc", "VOC", "VOC", "rail-voc"),
+    VOC_MIC("voc_mic", "VOC MIC", "MIC", "rail-voc-mic"),
+    VOC_FILE("voc_file", "VOC FILE", "FILE", "rail-aud-file"),
+    FINE_TOGGLE("fine", "FINE", "FINE", "rail-fine"),
+    STEP1_LOCK("step1", "STEP-1", "1-ST", "rail-step-lock"),
+    HOLD_LATCH("hold", "LATCH", "HOLD", "rail-hold"),
+    MANUAL_SNAP("snap", "MANUAL", "MAN", "rail-snap"),
+    PANIC("panic", "PANIC", "PNC", "rail-panic");
+
+    companion object {
+        val DEFAULT_LEFT = listOf(PAGE_PREV, PAGE_NEXT, PRST_PREV, PRST_NEXT, FAV_TOGGLE)
+        val DEFAULT_RIGHT = listOf(XYZ_DRAWER, TRACK_MUTE, CLICK_TOGGLE, COMPARE_AB, VOC_POPOVER)
+        fun of(raw: String?, fallback: RailSlotAction): RailSlotAction =
+            entries.firstOrNull { it.id == raw } ?: fallback
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WorkstationOledFlankRails(
@@ -1147,6 +1178,27 @@ fun WorkstationOledFlankRails(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
+
+    val leftSlots = remember {
+        mutableStateListOf<RailSlotAction>().apply {
+            RailSlotAction.DEFAULT_LEFT.forEachIndexed { idx, def ->
+                add(RailSlotAction.of(prefs.getString("rail_left_$idx", def.id), def))
+            }
+        }
+    }
+    val rightSlots = remember {
+        mutableStateListOf<RailSlotAction>().apply {
+            RailSlotAction.DEFAULT_RIGHT.forEachIndexed { idx, def ->
+                add(RailSlotAction.of(prefs.getString("rail_right_$idx", def.id), def))
+            }
+        }
+    }
+    var favOn by remember { mutableStateOf(false) }
+    var clickOn by remember { mutableStateOf(false) }
+    var trackMuted by remember { mutableStateOf(false) }
+    var vocMenuOpen by remember { mutableStateOf(false) }
+    var editingSlot by remember { mutableStateOf<Pair<Boolean, Int>?>(null) } // (isRight, index)
 
     fun toggleMicAfterPermission() {
         val model = AppModel.peek()
@@ -1191,229 +1243,196 @@ fun WorkstationOledFlankRails(
         }
     }
 
-    if (leftRect != null) {
-        val mapped = m.rect(leftRect)
-        val compact = mapped.h < 160f
-        val fontSize = max(6.8f, min(10f, mapped.w * 0.19f))
-        Column(
-            Modifier
-                .place(mapped)
-                .testTag("oled-left-rail"),
-            verticalArrangement = Arrangement.spacedBy(max(3f, 5f * m.s).dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            val pillMod = Modifier.fillMaxWidth().weight(1f)
-            if (compact) {
-                Row(pillMod, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    RailStepperPill("PG−", "rail-page-minus", "Previous page", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PAGE-", feed = feed) {
-                        feed.turn(PanelKnob.SELECT, -1)
-                    }
-                    RailStepperPill("PG+", "rail-page-plus", "Next page", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PAGE+", feed = feed) {
-                        feed.turn(PanelKnob.SELECT, 1)
-                    }
-                }
-                Row(pillMod, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    RailStepperPill("PR−", "rail-preset-minus", "Previous preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PRST-", feed = feed) {
-                        ui.resetModWheel(feed)
-                        feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
-                        feed.requestTelemRefresh(immediate = true)
-                    }
-                    RailStepperPill("PR+", "rail-preset-plus", "Next preset", theme, fontSize, Modifier.weight(1f).fillMaxHeight(), learnTargetId = "PRST+", feed = feed) {
-                        ui.resetModWheel(feed)
-                        feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
-                        feed.requestTelemRefresh(immediate = true)
-                    }
-                }
-                RailTogglePill(
-                    label = "STEP-1",
-                    active = ui.knobStepLock || feed.effectivePrecision == KnobPrecision.STEP_ONE,
-                    accent = Palette.sheetAccent,
-                    theme = theme,
-                    fontSize = fontSize,
-                    tag = "rail-step-lock",
-                    spoken = "Toggle 1-step knob lock",
-                    modifier = pillMod,
-                ) {
-                    ui.knobStepLock = !ui.knobStepLock
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    feed.toast.show(
-                        if (ui.knobStepLock) "STEP-1 Lock ON (PRESETS & SELECT)" else "STEP-1 Lock OFF",
-                        ToastCenter.Tone.NEUTRAL,
-                        1.5,
-                    )
-                }
-            } else {
-                RailStepperPill("PAGE −", "rail-page-minus", "Previous page", theme, fontSize, pillMod, learnTargetId = "PAGE-", feed = feed) {
-                    feed.turn(PanelKnob.SELECT, -1)
-                }
-                RailStepperPill("PAGE +", "rail-page-plus", "Next page", theme, fontSize, pillMod, learnTargetId = "PAGE+", feed = feed) {
-                    feed.turn(PanelKnob.SELECT, 1)
-                }
-                RailStepperPill("PRST −", "rail-preset-minus", "Previous preset", theme, fontSize, pillMod, learnTargetId = "PRST-", feed = feed) {
-                    ui.resetModWheel(feed)
-                    feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
-                    feed.requestTelemRefresh(immediate = true)
-                }
-                RailStepperPill("PRST +", "rail-preset-plus", "Next preset", theme, fontSize, pillMod, learnTargetId = "PRST+", feed = feed) {
-                    ui.resetModWheel(feed)
-                    feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
-                    feed.requestTelemRefresh(immediate = true)
-                }
-                RailTogglePill(
-                    label = "STEP-1",
-                    active = ui.knobStepLock || feed.effectivePrecision == KnobPrecision.STEP_ONE,
-                    accent = Palette.sheetAccent,
-                    theme = theme,
-                    fontSize = fontSize,
-                    tag = "rail-step-lock",
-                    spoken = "Toggle 1-step knob lock",
-                    modifier = pillMod,
-                ) {
-                    ui.knobStepLock = !ui.knobStepLock
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    feed.toast.show(
-                        if (ui.knobStepLock) "STEP-1 Lock ON (PRESETS & SELECT)" else "STEP-1 Lock OFF",
-                        ToastCenter.Tone.NEUTRAL,
-                        1.5,
-                    )
-                }
+    val micGranted = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    val model = AppModel.peek()
+    val micActive = if (model != null) {
+        val fid = model.current?.firmwareID ?: "frankenlucca"
+        model.audioIn.isOn(fid) && model.audioIn.granted
+    } else {
+        ui.vocoderDeck.micActive
+    }
+    val fineActive = feed.effectivePrecision == KnobPrecision.FINE || feed.effectivePrecision == KnobPrecision.SUPER_FINE
+
+    fun invokeAction(act: RailSlotAction) {
+        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        when (act) {
+            RailSlotAction.PAGE_PREV -> feed.sysexToFirmware(WorkstationSysEx.pageStep(-1))
+            RailSlotAction.PAGE_NEXT -> feed.sysexToFirmware(WorkstationSysEx.pageStep(1))
+            RailSlotAction.PRST_PREV -> {
+                ui.resetModWheel(feed)
+                feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(-1))
+                feed.requestTelemRefresh(immediate = true)
+            }
+            RailSlotAction.PRST_NEXT -> {
+                ui.resetModWheel(feed)
+                feed.sysexToFirmware(WorkstationSysEx.presetStepInEngine(1))
+                feed.requestTelemRefresh(immediate = true)
+            }
+            RailSlotAction.FAV_TOGGLE -> {
+                favOn = !favOn
+                val eng = ui.liveEngineId ?: 0
+                feed.sysexToFirmware(WorkstationSysEx.favoriteSet(eng, 0, favOn))
+                feed.toast.show(if (favOn) "Preset ★ Favorite ON" else "Preset ★ Favorite OFF", ToastCenter.Tone.NEUTRAL, 1.3)
+            }
+            RailSlotAction.XYZ_DRAWER -> ui.xyzDrawerOpen = !ui.xyzDrawerOpen
+            RailSlotAction.TRACK_MUTE -> {
+                trackMuted = !trackMuted
+                feed.sysexToFirmware(WorkstationSysEx.partMute(ui.activePart, 2))
+            }
+            RailSlotAction.CLICK_TOGGLE -> {
+                clickOn = !clickOn
+                feed.sysexToFirmware(WorkstationSysEx.skiffStep(2, 0))
+                feed.toast.show(if (clickOn) "Metronome ON" else "Metronome OFF", ToastCenter.Tone.NEUTRAL, 1.2)
+            }
+            RailSlotAction.COMPARE_AB -> {
+                feed.sysexToFirmware(
+                    if (ui.compareHasA) WorkstationSysEx.compareToggle() else WorkstationSysEx.compareSnapshot(),
+                )
+            }
+            RailSlotAction.VOC_POPOVER -> vocMenuOpen = true
+            RailSlotAction.VOC_MIC -> {
+                if (!micGranted && AppModel.peek() != null) micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                else toggleMicAfterPermission()
+            }
+            RailSlotAction.VOC_FILE -> audioFileLauncher.launch(arrayOf("audio/*", "audio/wav", "audio/x-wav", "audio/mpeg", "audio/flac", "audio/ogg"))
+            RailSlotAction.FINE_TOGGLE -> {
+                val next = if (feed.knobPrecision == KnobPrecision.FINE) KnobPrecision.NORMAL else KnobPrecision.FINE
+                feed.knobPrecision = next
+                feed.toast.show("Knob precision: ${next.label}", ToastCenter.Tone.NEUTRAL, 1.5)
+            }
+            RailSlotAction.STEP1_LOCK -> {
+                ui.knobStepLock = !ui.knobStepLock
+                feed.toast.show(if (ui.knobStepLock) "STEP-1 Lock ON" else "STEP-1 Lock OFF", ToastCenter.Tone.NEUTRAL, 1.5)
+            }
+            RailSlotAction.HOLD_LATCH -> {
+                ui.arpLatchActive = !ui.arpLatchActive
+                feed.sysexToFirmware(WorkstationSysEx.arpLatch(null))
+            }
+            RailSlotAction.MANUAL_SNAP -> triggerManualSnapshot(feed)
+            RailSlotAction.PANIC -> {
+                feed.midiToFirmware(byteArrayOf((0xB0 or (ui.activePart and 0x0F)).toByte(), 123, 0))
+                feed.toast.show("All Notes Off (Panic)", ToastCenter.Tone.NEUTRAL, 1.2)
             }
         }
     }
 
-    if (rightRect != null) {
-        val mapped = m.rect(rightRect)
+    fun isActive(act: RailSlotAction): Boolean = when (act) {
+        RailSlotAction.FAV_TOGGLE -> favOn
+        RailSlotAction.XYZ_DRAWER -> ui.xyzDrawerOpen
+        RailSlotAction.TRACK_MUTE -> trackMuted
+        RailSlotAction.CLICK_TOGGLE -> clickOn
+        RailSlotAction.COMPARE_AB -> ui.compareHasA
+        RailSlotAction.VOC_POPOVER -> micActive || ui.vocoderDeck.fileLoaded
+        RailSlotAction.VOC_MIC -> micActive
+        RailSlotAction.VOC_FILE -> ui.vocoderDeck.fileLoaded
+        RailSlotAction.FINE_TOGGLE -> fineActive
+        RailSlotAction.STEP1_LOCK -> ui.knobStepLock || feed.effectivePrecision == KnobPrecision.STEP_ONE
+        RailSlotAction.HOLD_LATCH -> ui.arpLatchActive
+        else -> false
+    }
+
+    fun accentFor(act: RailSlotAction): Color = when (act) {
+        RailSlotAction.FAV_TOGGLE -> Color(0xFFFFB020)
+        RailSlotAction.XYZ_DRAWER, RailSlotAction.VOC_FILE -> Color(0xFF3EE8C8)
+        RailSlotAction.TRACK_MUTE, RailSlotAction.VOC_MIC, RailSlotAction.PANIC -> Palette.recGlyph
+        RailSlotAction.CLICK_TOGGLE, RailSlotAction.COMPARE_AB, RailSlotAction.HOLD_LATCH -> theme.led.color
+        else -> Palette.sheetAccent
+    }
+
+    @Composable
+    fun RenderRailColumn(
+        rect: PRect,
+        slots: List<RailSlotAction>,
+        isRight: Boolean,
+        railTag: String,
+    ) {
+        val mapped = m.rect(rect)
         val compact = mapped.h < 160f
         val fontSize = max(6.8f, min(10f, mapped.w * 0.19f))
-        val micGranted = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val model = AppModel.peek()
-        val micActive = if (model != null) {
-            val fid = model.current?.firmwareID ?: "frankenlucca"
-            model.audioIn.isOn(fid) && model.audioIn.granted
-        } else {
-            ui.vocoderDeck.micActive
-        }
-        val fineActive = feed.effectivePrecision == KnobPrecision.FINE || feed.effectivePrecision == KnobPrecision.SUPER_FINE
         Column(
             Modifier
                 .place(mapped)
-                .testTag("oled-right-rail"),
+                .testTag(railTag),
             verticalArrangement = Arrangement.spacedBy(max(3f, 5f * m.s).dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val pillMod = Modifier.fillMaxWidth().weight(1f)
-            RailTogglePill(
-                label = if (compact) "MIC" else "VOC MIC",
-                active = micActive,
-                accent = Palette.recGlyph,
-                theme = theme,
-                fontSize = fontSize,
-                tag = "rail-voc-mic",
-                spoken = "Toggle Vocoder live microphone",
-                modifier = pillMod,
-            ) {
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                if (!micGranted && AppModel.peek() != null) {
-                    micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                } else {
-                    toggleMicAfterPermission()
-                }
-            }
-            RailTogglePill(
-                label = if (compact) "FILE" else "AUD FILE",
-                active = ui.vocoderDeck.fileLoaded,
-                accent = Color(0xFF3EE8C8),
-                theme = theme,
-                fontSize = fontSize,
-                tag = "rail-aud-file",
-                spoken = "Load Vocoder modulator audio file",
-                modifier = pillMod,
-            ) {
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                audioFileLauncher.launch(arrayOf("audio/*", "audio/wav", "audio/x-wav", "audio/mpeg", "audio/flac", "audio/ogg"))
-            }
-            RailTogglePill(
-                label = "FINE",
-                active = fineActive,
-                accent = Palette.sheetAccent,
-                theme = theme,
-                fontSize = fontSize,
-                tag = "rail-fine",
-                spoken = "Toggle Fine knob precision",
-                modifier = pillMod,
-            ) {
-                val next = if (feed.knobPrecision == KnobPrecision.FINE) KnobPrecision.NORMAL else KnobPrecision.FINE
-                feed.knobPrecision = next
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                feed.toast.show("Knob precision: ${next.label}", ToastCenter.Tone.NEUTRAL, 1.5)
-            }
-            if (mapped.h >= 210f) {
-                RailTogglePill(
-                    label = "HOLD",
-                    active = ui.arpLatchActive,
-                    accent = theme.led.color,
-                    theme = theme,
-                    fontSize = fontSize,
-                    tag = "rail-hold",
-                    spoken = "Toggle Arp Hold",
-                    modifier = pillMod,
-                    learnTargetId = "HOLD",
-                    feed = feed,
-                ) {
-                    ui.arpLatchActive = !ui.arpLatchActive
-                    feed.sysexToFirmware(WorkstationSysEx.arpLatch(null))
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                }
-                RailTogglePill(
-                    label = "SNAP",
-                    active = ui.compareHasA,
-                    accent = theme.led.color,
-                    theme = theme,
-                    fontSize = fontSize,
-                    tag = "rail-snap",
-                    spoken = "Capture MANUAL panel snapshot",
-                    modifier = pillMod,
-                ) {
-                    triggerManualSnapshot(feed)
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                }
-            } else {
+            slots.forEachIndexed { idx, act ->
+                val active = isActive(act)
+                val accent = accentFor(act)
+                val lbl = if (compact) act.shortLabel else act.label
+                val bg = if (active) lerp(theme.bed.color, theme.hi.color, 0.72f) else theme.bed.color.copy(alpha = 0.65f)
+                val brd = if (active) accent.copy(alpha = 0.80f) else theme.label.color.copy(alpha = 0.18f)
                 Box(
-                    pillMod
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
                         .clip(RoundedCornerShape(9.dp))
-                        .background(if (ui.arpLatchActive) lerp(theme.bed.color, theme.hi.color, 0.72f) else theme.bed.color.copy(alpha = 0.65f))
-                        .border(1.dp, if (ui.arpLatchActive) theme.led.color.copy(alpha = 0.75f) else theme.label.color.copy(alpha = 0.16f), RoundedCornerShape(9.dp))
+                        .background(bg)
+                        .border(1.dp, brd, RoundedCornerShape(9.dp))
                         .combinedClickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = {
-                                ui.arpLatchActive = !ui.arpLatchActive
-                                feed.sysexToFirmware(WorkstationSysEx.arpLatch(null))
-                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            },
+                            onClick = { invokeAction(act) },
                             onLongClick = {
-                                triggerManualSnapshot(feed)
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                editingSlot = isRight to idx
                             },
                         )
-                        .testTag("rail-hold")
-                        .semantics { contentDescription = "Hold arp latch or long press for snapshot"; role = Role.Button },
+                        .testTag(act.tag)
+                        .semantics { contentDescription = "$lbl (long press to customize)"; role = Role.Button },
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(
-                        "HOLD",
+                        lbl,
                         Modifier.padding(horizontal = 2.dp),
                         style = TextStyle(
                             fontFamily = RfmFonts.hardware,
                             fontWeight = FontWeight.Bold,
                             fontSize = dsp(fontSize),
-                            color = if (ui.arpLatchActive) theme.led.color else theme.keyText.color,
+                            color = if (active) accent else theme.keyText.color,
                             textAlign = TextAlign.Center,
                         ),
                         maxLines = 1,
                         autoSize = TextAutoSize.StepBased(minFontSize = dsp(5.5f), maxFontSize = dsp(fontSize)),
                     )
+                    if (act == RailSlotAction.VOC_POPOVER) {
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = vocMenuOpen,
+                            onDismissRequest = { vocMenuOpen = false },
+                        ) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { BasicText(if (micActive) "VOC MIC: ON" else "VOC MIC: OFF", style = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.hardware)) },
+                                onClick = { vocMenuOpen = false; invokeAction(RailSlotAction.VOC_MIC) },
+                            )
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { BasicText(if (ui.vocoderDeck.fileLoaded) "LOAD VOC FILE (loaded)" else "LOAD VOC FILE…", style = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.hardware)) },
+                                onClick = { vocMenuOpen = false; invokeAction(RailSlotAction.VOC_FILE) },
+                            )
+                        }
+                    }
                 }
+            }
+        }
+    }
+
+    if (leftRect != null) RenderRailColumn(leftRect, leftSlots, isRight = false, railTag = "oled-left-rail")
+    if (rightRect != null) RenderRailColumn(rightRect, rightSlots, isRight = true, railTag = "oled-right-rail")
+
+    editingSlot?.let { (isRight, idx) ->
+        androidx.compose.material3.DropdownMenu(
+            expanded = true,
+            onDismissRequest = { editingSlot = null },
+        ) {
+            RailSlotAction.entries.forEach { candidate ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { BasicText(candidate.label, style = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.hardware)) },
+                    onClick = {
+                        val key = if (isRight) "rail_right_$idx" else "rail_left_$idx"
+                        prefs.edit().putString(key, candidate.id).apply()
+                        if (isRight) rightSlots[idx] = candidate else leftSlots[idx] = candidate
+                        editingSlot = null
+                    },
+                )
             }
         }
     }

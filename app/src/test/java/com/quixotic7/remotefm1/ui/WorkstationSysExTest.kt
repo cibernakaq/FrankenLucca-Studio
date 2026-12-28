@@ -8,9 +8,12 @@ import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_ENGINE_FAMILIES
 import com.quixotic7.remotefm1.ui.faceplate.FRANKENLUCCA_RETIRED_ENGINE_IDS
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.ModxCfgUiState
+import com.quixotic7.remotefm1.ui.faceplate.RailSlotAction
+import com.quixotic7.remotefm1.ui.faceplate.RibbonStripSpec
 import com.quixotic7.remotefm1.ui.faceplate.VaproTriVcoUiState
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
+import com.quixotic7.remotefm1.ui.faceplate.XyzZSource
 import com.quixotic7.remotefm1.ui.faceplate.frankenLuccaEngineById
 import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
 import com.quixotic7.remotefm1.ui.faceplate.stepFrankenLuccaEngineId
@@ -339,8 +342,19 @@ class WorkstationSysExTest {
 
     @Test
     fun buildConfigMatchesHostVersionMetadata() {
-        assertEquals(67, BuildConfig.VERSION_CODE)
-        assertEquals("5.4.6", BuildConfig.VERSION_NAME)
+        assertEquals(68, BuildConfig.VERSION_CODE)
+        assertEquals("5.4.7", BuildConfig.VERSION_NAME)
+        val xyzQ = WorkstationSysEx.xyzQuerySchema(0)
+        assertEquals(62, xyzQ[5].toInt() and 0x7F)
+        assertEquals(2, xyzQ[6].toInt() and 0x7F)
+        val morph = RibbonStripSpec.morphPosSysEx(96)
+        assertEquals(94, morph[5].toInt() and 0x7F)
+        assertEquals(53, morph[6].toInt() and 0x7F)
+        assertEquals(XyzZSource.SLIDER, XyzZSource.of(null))
+        assertEquals(5, RailSlotAction.DEFAULT_LEFT.size)
+        assertEquals(5, RailSlotAction.DEFAULT_RIGHT.size)
+        assertTrue(RailSlotAction.FAV_TOGGLE in RailSlotAction.DEFAULT_LEFT)
+        assertTrue(RailSlotAction.VOC_POPOVER in RailSlotAction.DEFAULT_RIGHT)
     }
 
     @Test

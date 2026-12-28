@@ -129,13 +129,14 @@ class Xyz3dSurfaceTest {
         assertArrayEquals(byteArrayOf(0xB2.toByte(), 86, 64), midi[1])
         assertArrayEquals(byteArrayOf(0xB2.toByte(), 87, 32), midi[2])
 
-        // 2. GRIDS on track T2 (channel index 1): CC 16, 17, 18
+        // 2. GRIDS on track T2 (channel index 1): v5.46 steers GEN LAB Grids via ED_CRV op 87 ns=2 (zero CC 16..18 hijack)
         midi.clear()
+        sysex.clear()
         ctrl.selectTarget(Xyz3dTarget.GRIDS)
         ctrl.applyPoint(0.0f, 1.0f, 0.5f, activePart = 1, nowMs = 120L, sendMidi = { midi.add(it) }, sendSysEx = { sysex.add(it); true })
-        assertArrayEquals(byteArrayOf(0xB1.toByte(), 16, 0), midi[0])
-        assertArrayEquals(byteArrayOf(0xB1.toByte(), 17, 127), midi[1])
-        assertArrayEquals(byteArrayOf(0xB1.toByte(), 18, 64), midi[2])
+        assertTrue(midi.isEmpty())
+        assertEquals(1, sysex.size)
+        assertArrayEquals(WorkstationSysEx.genLabXyzSteer(1, modeSel = 2, x7 = 0, y7 = 127, z7 = 64), sysex[0])
 
         // 3. WAYPNTS on track T4 (channel index 3): ED_CRV op 108 WP_ACT_SET_XY >=12ms throttle + CC 87 Z
         midi.clear()
@@ -237,7 +238,7 @@ class Xyz3dSurfaceTest {
             sysex[0],
         )
 
-        // 9. PLATE_2D on track T1 (channel index 0): CC 85-87 + ED_SET P_E0..P_E2
+        // 9. PLATE_2D on track T1 (channel index 0): v5.46 non-destructive CC 85-87 only (no ED_SET P_E0..P_E2)
         sysex.clear()
         midi.clear()
         ctrl.selectTarget(Xyz3dTarget.PLATE_2D)
@@ -246,10 +247,7 @@ class Xyz3dSurfaceTest {
         assertArrayEquals(byteArrayOf(0xB0.toByte(), 85, 95), midi[0])
         assertArrayEquals(byteArrayOf(0xB0.toByte(), 86, 32), midi[1])
         assertArrayEquals(byteArrayOf(0xB0.toByte(), 87, 64), midi[2])
-        assertEquals(3, sysex.size)
-        assertEquals(WorkstationSysEx.P_E0.toByte(), sysex[0][6])
-        assertEquals(WorkstationSysEx.P_E1.toByte(), sysex[1][6])
-        assertEquals(WorkstationSysEx.P_E2.toByte(), sysex[2][6])
+        assertTrue(sysex.isEmpty())
 
         // 10. SUPER_MORPH on track T2 (channel index 1): CC 85, CC 74, CC 87
         midi.clear()
@@ -307,7 +305,7 @@ class Xyz3dSurfaceTest {
         val ribbon = RibbonControllerState(RibbonMode.PITCH)
 
         // Pitch Bend on channel 2 (T3)
-        ribbon.applyDrag(0.95f, 0.5f, channel = 2) { sent.add(it) }
+        ribbon.applyDrag(0.95f, 0.5f, channel = 2, sendMidi = { sent.add(it) })
         assertEquals(0xE2, sent.last()[0].toInt() and 0xFF)
         ribbon.releaseDrag(channel = 2) { sent.add(it) }
         assertArrayEquals(byteArrayOf(0xE2.toByte(), 0x00, 0x40), sent.last())
@@ -315,24 +313,25 @@ class Xyz3dSurfaceTest {
         // MOD CC 1 on channel 3 (T4)
         sent.clear()
         ribbon.selectMode(RibbonMode.MOD)
-        ribbon.applyDrag(0.5f, 0.5f, channel = 3) { sent.add(it) }
+        ribbon.applyDrag(0.5f, 0.5f, channel = 3, sendMidi = { sent.add(it) })
         assertArrayEquals(byteArrayOf(0xB3.toByte(), 1, 64), sent.last())
 
-        // XYZ CC 74 + CC 71 + 0xD1 AT on channel 1 (T2)
+        // v5.46: MORPH ribbon routes via ED_CRV op 94 sub 53 SysEx (sticky on release)
         sent.clear()
-        ribbon.selectMode(RibbonMode.XYZ)
-        ribbon.toggleXyzAftertouch()
-        ribbon.applyDrag(0.25f, 0.75f, channel = 1) { sent.add(it) }
-        assertArrayEquals(byteArrayOf(0xB1.toByte(), 74, 32), sent[0])
-        assertArrayEquals(byteArrayOf(0xB1.toByte(), 71, 95), sent[1])
-        assertArrayEquals(byteArrayOf(0xD1.toByte(), 95), sent[2])
+        val sysex = mutableListOf<ByteArray>()
+        ribbon.selectMode(RibbonMode.MORPH)
+        ribbon.applyDrag(0.0f, 0.75f, channel = 1, sendMidi = { sent.add(it) }, sendSysEx = { sysex.add(it); true })
+        assertEquals(0, ribbon.morphCc)
+        assertTrue(sent.isEmpty())
+        assertEquals(94, sysex.last()[5].toInt() and 0x7F)
+        assertEquals(53, sysex.last()[6].toInt() and 0x7F)
         ribbon.releaseDrag(channel = 1) { sent.add(it) }
-        assertArrayEquals(byteArrayOf(0xD1.toByte(), 0), sent.last())
+        assertTrue(sent.isEmpty())
 
-        // v5.35: SPICE no longer hijacks CC 16 (EN_K1); updates state cleanly without sending CC 16.
+        // v5.35/v5.46: SPICE no longer hijacks CC 16 (EN_K1); updates state cleanly without sending CC 16.
         sent.clear()
         ribbon.selectMode(RibbonMode.SPICE)
-        ribbon.applyDrag(1.0f, 0.5f, channel = 2) { sent.add(it) }
+        ribbon.applyDrag(1.0f, 0.5f, channel = 2, sendMidi = { sent.add(it) })
         assertEquals(127, ribbon.spiceCc16)
         assertTrue(sent.isEmpty())
     }

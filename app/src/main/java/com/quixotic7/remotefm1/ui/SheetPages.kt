@@ -832,7 +832,9 @@ private fun AudioOutputPage(a: AppUi) {
         SheetList(Modifier.padding(top = 12.dp)) {
             kinds.forEachIndexed { i, k ->
                 SheetRow(AudioRoute.kindTitle(outs, k), chevron = false, check = m.outputPick == k, divider = i < kinds.size - 1,
-                         tag = "output-$k") { m.chooseOutput(k) }
+                         tag = "output-$k") {
+                    if (m.outputPick == k) m.forceReopenAudio() else m.chooseOutput(k)
+                }
             }
         }
         if (m.soundOn) Live { SheetNote("Playing on ${AudioRoute.name(m.outputList, m.playingOn)}.") }

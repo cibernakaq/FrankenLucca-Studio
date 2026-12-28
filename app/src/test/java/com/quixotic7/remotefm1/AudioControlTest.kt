@@ -82,7 +82,7 @@ class AudioControlTest {
     }
 
     private val fast = AudioTimeouts(close = 150, openBusy = 150, openGiveUp = 600, stall = 200, poll = 10, refresh = 50,
-                                     backoff = listOf(30, 60, 120), offGrace = 100)
+                                     backoff = listOf(30, 60, 120), offGrace = 100, btSettleMs = 0)
     private val fake = Fake()
     private val notices = Collections.synchronizedList(ArrayList<String>())
     private val states = Collections.synchronizedList(ArrayList<AudioState>())

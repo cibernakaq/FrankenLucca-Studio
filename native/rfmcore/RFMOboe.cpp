@@ -288,6 +288,16 @@ rfmo_stream_t *rfmo_open_ex(rfmo_t *o, int32_t device_id, int usb_safe, int excl
             return nullptr;
         }
     }
+    if (device_id > 0 && st->device > 0 && st->device != device_id) {
+        char e[96];
+        std::snprintf(e, sizeof e, "output mismatch: asked %d, got %d (retrying)", (int)device_id, (int)st->device);
+        sh->fail((int32_t)oboe::Result::ErrorDisconnected, e);
+        putErr(err, n, e);
+        LOGW("%s", e);
+        s->close();
+        st->s.reset();
+        return nullptr;
+    }
     // Clamp buffer bursts [2..6] within device burst * 2 .. min(capacity, burst * 6).
     // (The USB careful stream keeps the size Android gave it.)
     if (!usb_safe && st->burst > 0) {

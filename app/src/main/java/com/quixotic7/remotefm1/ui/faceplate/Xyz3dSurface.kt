@@ -121,6 +121,7 @@ enum class Xyz3dTarget(
 
 /** Capacitive Z-axis calibration source for [Xyz3dPadView]. */
 enum class XyzZSource(val raw: String, val badge: String, val label: String) {
+    SLIDER("slider", "Z:BAR", "Right Vertical Slider"),
     AUTO("auto", "Z:AUTO", "Auto (Pressure / Area)"),
     AREA("area", "Z:AREA", "Contact Area"),
     PRESSURE("pressure", "Z:PRES", "Touch Pressure"),
@@ -130,7 +131,7 @@ enum class XyzZSource(val raw: String, val badge: String, val label: String) {
 
     companion object {
         fun of(raw: String?): XyzZSource =
-            entries.firstOrNull { it.raw.equals(raw?.trim(), ignoreCase = true) } ?: AUTO
+            entries.firstOrNull { it.raw.equals(raw?.trim(), ignoreCase = true) } ?: SLIDER
     }
 }
 
@@ -230,6 +231,7 @@ object Xyz3dPadSpec {
         XyzZSource.AREA -> normalizeContactArea(size, touchMajorPx, density)
         XyzZSource.PRESSURE -> if (pressure.isFinite()) pressure.coerceIn(0f, 1f) else 0f
         XyzZSource.PINCH -> (pinchNorm ?: prevZ).coerceIn(0f, 1f)
+        XyzZSource.SLIDER -> prevZ.coerceIn(0f, 1f)
     }
 
     /** Exponential smoothing filter `prev + alpha * (raw - prev)` clamped to `0f..1f`. */
@@ -317,7 +319,7 @@ class Xyz3dPadGeometry(val size: PSize) {
         val headerH = (h * 0.17f).coerceIn(24f, 36f)
         headerRect = PRect(pad, pad, max(40f, w - 2f * pad), headerH)
 
-        val zMeterW = (w * 0.045f).coerceIn(22f, 38f)
+        val zMeterW = (w * 0.085f).coerceIn(36f, 48f)
         val bodyY = headerRect.maxY + gap
         val bodyH = max(32f, h - bodyY - pad)
         val padW = max(40f, w - 2f * pad - zMeterW - gap)
@@ -346,7 +348,7 @@ class Xyz3dPadGeometry(val size: PSize) {
  */
 class Xyz3dControllerState(
     initialTarget: Xyz3dTarget = Xyz3dTarget.VECTOR,
-    initialZSource: XyzZSource = XyzZSource.AUTO,
+    initialZSource: XyzZSource = XyzZSource.SLIDER,
 ) {
     var target by mutableStateOf(initialTarget)
     var zSource by mutableStateOf(initialZSource)
@@ -462,17 +464,26 @@ class Xyz3dControllerState(
                 }
             }
             Xyz3dTarget.GRIDS -> {
-                if (x7 != lastSentX7) {
-                    lastSentX7 = x7
-                    sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_GRIDS_X, x7, ch))
-                }
-                if (y7 != lastSentY7) {
-                    lastSentY7 = y7
-                    sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_GRIDS_Y, y7, ch))
-                }
-                if (z7 != lastSentZ7) {
-                    lastSentZ7 = z7
-                    sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_GRIDS_Z, z7, ch))
+                // v5.46 fix: steer GEN LAB Grids via ED_CRV op 87 ns=2 instead of CC 16..18 (which hijacked EN_K1..K3!)
+                if (x7 != lastSentWpX7 || y7 != lastSentWpY7 || z7 != lastSentWpZ7) {
+                    val elapsed = if (lastWaypointsSysExMs == Long.MIN_VALUE) {
+                        Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS
+                    } else {
+                        nowMs - lastWaypointsSysExMs
+                    }
+                    if (elapsed >= Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS) {
+                        lastWaypointsSysExMs = nowMs
+                        lastSentWpX7 = x7
+                        lastSentWpY7 = y7
+                        lastSentWpZ7 = z7
+                        hasPendingWp = false
+                        sendSysEx(WorkstationSysEx.genLabXyzSteer(ch, modeSel = 2, x7 = x7, y7 = y7, z7 = z7))
+                    } else {
+                        pendingWpX7 = x7
+                        pendingWpY7 = y7
+                        pendingWpZ7 = z7
+                        hasPendingWp = true
+                    }
                 }
             }
             Xyz3dTarget.WAYPNTS -> {
@@ -563,6 +574,7 @@ class Xyz3dControllerState(
                 }
             }
             Xyz3dTarget.PLATE_2D -> {
+                // v5.46 fix: route PLATE-2D non-destructively via ul_xyz_cfg (CC 85/86/87) instead of overwriting P_E0..E2!
                 if (x7 != lastSentX7) {
                     lastSentX7 = x7
                     sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_X, x7, ch))
@@ -574,35 +586,6 @@ class Xyz3dControllerState(
                 if (z7 != lastSentZ7) {
                     lastSentZ7 = z7
                     sendMidi(Xyz3dPadSpec.ccBytes(Xyz3dPadSpec.CC_VECTOR_Z, z7, ch))
-                }
-                val mat = (cz * 7.99f).toInt().coerceIn(0, 7)
-                if (x7 != lastSentWpX7 || y7 != lastSentWpY7 || mat != lastSentWpZ7) {
-                    val elapsed = if (lastWaypointsSysExMs == Long.MIN_VALUE) {
-                        Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS
-                    } else {
-                        nowMs - lastWaypointsSysExMs
-                    }
-                    if (elapsed >= Xyz3dPadSpec.WAYPOINTS_THROTTLE_MS) {
-                        lastWaypointsSysExMs = nowMs
-                        if (mat != lastSentWpZ7) {
-                            lastSentWpZ7 = mat
-                            sendSysEx(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E0, mat))
-                        }
-                        if (x7 != lastSentWpX7) {
-                            lastSentWpX7 = x7
-                            sendSysEx(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E1, x7))
-                        }
-                        if (y7 != lastSentWpY7) {
-                            lastSentWpY7 = y7
-                            sendSysEx(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E2, y7))
-                        }
-                        hasPendingWp = false
-                    } else {
-                        pendingWpX7 = x7
-                        pendingWpY7 = y7
-                        pendingWpZ7 = mat
-                        hasPendingWp = true
-                    }
                 }
             }
         }
@@ -807,6 +790,11 @@ fun Xyz3dPadView(
     val ripples = remember { mutableStateListOf<XyzTrailRipple>() }
     var rippleFrameMs by remember { mutableLongStateOf(0L) }
     var lastRippleSpawnMs by remember { mutableLongStateOf(0L) }
+
+    // Auto-query engine-aware valid XYZ destinations (ED_CRV op 62 act=2) whenever engine or track changes
+    LaunchedEffect(ui.liveEngineId, activePartState) {
+        feed.sysexToFirmware(WorkstationSysEx.xyzQuerySchema(activePartState))
+    }
 
     // Animate trail ripples smoothly while any ripple is still alive
     val hasRipples = ripples.isNotEmpty()
@@ -1168,7 +1156,7 @@ fun Xyz3dPadView(
                                 val orb = ownedOrbs.first()
                                 leadX = orb.xNorm
                                 leadY = orb.yNorm
-                                leadZ = orb.zNorm
+                                leadZ = if (controller.zSource == XyzZSource.SLIDER) controller.zNorm else orb.zNorm
                             }
                             controller.applyPoint(
                                 nextX = leadX,
@@ -1228,7 +1216,7 @@ fun Xyz3dPadView(
                                 val orb = ownedOrbs.first()
                                 leadX = orb.xNorm
                                 leadY = orb.yNorm
-                                leadZ = orb.zNorm
+                                leadZ = if (controller.zSource == XyzZSource.SLIDER) controller.zNorm else orb.zNorm
                             }
                             controller.applyPoint(
                                 nextX = leadX,
@@ -1293,10 +1281,13 @@ fun Xyz3dPadView(
                 )
             }
 
-            // Corner HUD axis labels & live readout
+            // Corner HUD axis labels: prefer real engine parameter labels from ED_CRV op 62 act=2
             val hudFont = if (compact) 7.5f else 9f
+            val schemaNow = ui.xyzSchema?.takeIf { it.trk == activePartState }
+            val hudX = schemaNow?.let { s -> s.candidates.firstOrNull { it.first == s.xDst }?.second } ?: controller.target.xLabel
+            val hudY = schemaNow?.let { s -> s.candidates.firstOrNull { it.first == s.yDst }?.second } ?: controller.target.yLabel
             BasicText(
-                "${controller.target.yLabel} ↑ · ${controller.target.xLabel} →",
+                "$hudY ↑ · $hudX →",
                 Modifier
                     .align(Alignment.TopStart)
                     .padding(horizontal = 8.dp, vertical = 5.dp),
@@ -1348,37 +1339,59 @@ fun Xyz3dPadView(
             )
         }
 
-        // 3. Live Z-depth meter bar on the right
+        // 3. Interactive right-side vertical Z-intensity slider bar (independent multi-touch!)
         Box(
             Modifier
                 .offset(geo.zMeterRect.x.dp, geo.zMeterRect.y.dp)
                 .size(geo.zMeterRect.w.dp, geo.zMeterRect.h.dp)
                 .clip(padCorner)
                 .background(Color(0xFF070A0F))
-                .border(1.dp, theme.hi.color.copy(alpha = 0.20f), padCorner)
+                .border(1.2.dp, if (controller.zSource == XyzZSource.SLIDER) targetAccent.copy(alpha = 0.55f) else theme.hi.color.copy(alpha = 0.25f), padCorner)
+                .pointerInteropFilter { ev ->
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                            val hPx = max(1f, geo.zMeterRect.h * density)
+                            val nz = (1f - (ev.y / hPx)).coerceIn(0f, 1f)
+                            controller.zNorm = nz
+                            controller.applyPoint(
+                                nextX = controller.xNorm,
+                                nextY = controller.yNorm,
+                                nextZ = nz,
+                                activePart = activePartState,
+                                nowMs = SystemClock.uptimeMillis(),
+                                sendMidi = { feed.midiToFirmware(it) },
+                                sendSysEx = { feed.sysexToFirmware(it) },
+                            )
+                            true
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                        else -> false
+                    }
+                }
                 .testTag("xyz3d-zmeter")
-                .semantics { contentDescription = "Live Z depth meter ${Xyz3dPadSpec.normalizedToCc7(controller.zNorm)}" },
+                .semantics { contentDescription = "Interactive Z intensity slider ${Xyz3dPadSpec.normalizedToCc7(controller.zNorm)}" },
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 drawZDepthMeter(
                     zNorm = controller.zNorm,
-                    active = controller.isDragging || controller.holdEnabled,
+                    active = controller.isDragging || controller.holdEnabled || controller.zSource == XyzZSource.SLIDER,
                     accent = targetAccent,
                     labelColor = theme.label.color,
                 )
             }
             BasicText(
-                "Z",
+                "Z\n${(controller.zNorm * 100f).toInt()}",
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp),
+                    .padding(bottom = 3.dp),
                 style = TextStyle(
-                    fontFamily = RfmFonts.hardware,
+                    fontFamily = RfmFonts.mono,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(if (compact) 7.5f else 9f),
-                    color = theme.label.color.copy(alpha = 0.78f),
+                    fontSize = dsp(if (compact) 6.5f else 8f),
+                    color = theme.label.color.copy(alpha = 0.90f),
+                    textAlign = TextAlign.Center,
                 ),
-                maxLines = 1,
+                maxLines = 2,
             )
         }
     }
@@ -1800,8 +1813,14 @@ fun FloatingSquareXyzDrawer(
         }
 
         if (mapMode) {
-            // v5.27: XYZ destination/amount/slew picker wired to existing ED_CRV op 62 + jump to SMAT 40
-            val dstLabels = listOf(0 to "OFF", 1 to "CUT", 2 to "RES", 3 to "SHP", 4 to "PITCH", 5 to "AMP", 6 to "PAN", 8 to "FM")
+            // v5.46: Engine-aware XYZ destination/amount/slew picker using TRUE SM_DST_* indices from Core op 62 act=2
+            val trueFallback = listOf(
+                0 to "OFF", 1 to "PITCH", 2 to "CUT", 3 to "SHP",
+                4 to "AMP", 5 to "PAN", 7 to "DIST", 10 to "REV",
+            )
+            val dstLabels = ui.xyzSchema?.takeIf { it.trk == ui.activePart && it.candidates.isNotEmpty() }
+                ?.candidates?.take(8)
+                ?: trueFallback
             Column(
                 Modifier
                     .size(padDp.dp)
