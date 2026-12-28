@@ -199,6 +199,7 @@ class MainActivity : ComponentActivity() {
             }
             com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(this)
         }
+        com.quixotic7.remotefm1.folder.RemoteFolderHost.noteChanged()
     }
 
     // the app goes to the background: the flash saved (iOS's didEnterBackground); the sound and link go on

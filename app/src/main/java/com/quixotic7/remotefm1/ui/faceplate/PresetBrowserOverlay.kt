@@ -215,6 +215,10 @@ fun PresetBrowserOverlay(
     var query by remember { mutableStateOf("") }
     var selectedSource by remember { mutableStateOf(SourceFilter.ALL) }
     var selectedCat2 by remember { mutableStateOf<Cat2?>(null) }
+    var selectedCatTop by remember { mutableStateOf<String?>(null) }
+    var selectedSubcat by remember { mutableStateOf<String?>(null) }
+    var selectedTag by remember { mutableStateOf<String?>(null) }
+    var keepOpen by remember { mutableStateOf(true) }
     var selectedFamily by remember { mutableStateOf<WorkstationEngineFamily?>(null) }
     var selectedEngineId by remember { mutableStateOf<Int?>(ui.selectedEngineId?.takeIf { it >= 0 }) }
     var activeSetlistId by remember { mutableStateOf<String?>(null) }
@@ -245,6 +249,9 @@ fun PresetBrowserOverlay(
         revision,
         selectedSource,
         selectedCat2,
+        selectedCatTop,
+        selectedSubcat,
+        selectedTag,
         selectedEngineId,
         selectedFamily,
         query,
@@ -257,7 +264,21 @@ fun PresetBrowserOverlay(
             family = selectedFamily,
             query = query,
             sortAz = sortAz,
+            catTop = selectedCatTop,
+            subcat = selectedSubcat,
+            tag = selectedTag,
         )
+    }
+
+    val catTopCounts = remember(allPresets, favorites, revision, selectedSource, selectedEngineId, selectedFamily, query, selectedTag) {
+        catalog.countByCatTop(selectedSource, selectedEngineId, selectedFamily, query, selectedTag)
+    }
+    val subcatCounts = remember(allPresets, favorites, revision, selectedSource, selectedCatTop, selectedEngineId, selectedFamily, query, selectedTag) {
+        if (selectedCatTop == null) emptyMap()
+        else catalog.countBySubcat(selectedSource, selectedCatTop, selectedEngineId, selectedFamily, query, selectedTag)
+    }
+    val tagCounts = remember(allPresets, favorites, revision, selectedSource, selectedCatTop, selectedSubcat, selectedEngineId, selectedFamily, query) {
+        catalog.countByTag(selectedSource, selectedCatTop, selectedSubcat, selectedEngineId, selectedFamily, query)
     }
 
     val activeSetlist = remember(setlists, activeSetlistId) {
@@ -406,6 +427,10 @@ fun PresetBrowserOverlay(
                 val msg = "T${trk + 1}: ${preset.name} (${preset.engineName}$wtNote)"
                 statusBanner = msg
                 feed.toast.show(msg, ToastCenter.Tone.OK, 1.8)
+                if (!keepOpen) {
+                    ui.presetBrowserOpen = false
+                    onDismiss()
+                }
             } else {
                 val err = res.error.ifBlank { "Failed to load ${preset.name}" }
                 statusBanner = err
@@ -647,12 +672,79 @@ fun PresetBrowserOverlay(
                     onToggleEngOnly = {
                         selectedEngineId = if (selectedEngineId != null) null else ui.selectedEngineId?.takeIf { it >= 0 }
                     },
+                    keepOpen = keepOpen,
+                    onToggleKeepOpen = { keepOpen = !keepOpen },
                     onTogglePackPanel = {
                         packPanelOpen = !packPanelOpen
                         ui.presetBrowserPackExpanded = packPanelOpen
                     },
                     onDismiss = onDismiss,
                 )
+
+                // ---- Surge XT-style Hierarchical Taxonomy v2 Strip (CAT_TOP -> SUBCAT + Character Tags)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("preset-taxonomy-strip"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    ActionPillButton(
+                        "ALL",
+                        "preset-tax-cat-all",
+                        if (selectedCatTop == null) accent.copy(alpha = 0.24f) else Palette.sheetRaised,
+                        if (selectedCatTop == null) accent else Palette.sheetMuted2,
+                        border = if (selectedCatTop == null) accent else Palette.sheetBorder,
+                        onClick = { selectedCatTop = null; selectedSubcat = null },
+                    )
+                    for (ct in com.quixotic7.remotefm1.preset.CatalogTaxonomy.TOP_ORDER) {
+                        val c = catTopCounts[ct] ?: 0
+                        if (c > 0 || selectedCatTop == ct) {
+                            val active = selectedCatTop == ct
+                            ActionPillButton(
+                                "$ct ($c)",
+                                "preset-tax-cat-${ct.lowercase().replace('/', '-')}",
+                                if (active) accent.copy(alpha = 0.26f) else Palette.sheetSurface,
+                                if (active) accent else Palette.sheetText,
+                                border = if (active) accent else Palette.sheetBorder,
+                                onClick = {
+                                    selectedCatTop = if (active) null else ct
+                                    selectedSubcat = null
+                                },
+                            )
+                        }
+                    }
+                    if (selectedCatTop != null && subcatCounts.isNotEmpty()) {
+                        BasicText("›", style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(14f), color = Palette.sheetMuted))
+                        for ((sc, c) in subcatCounts.entries.sortedByDescending { it.value }.take(8)) {
+                            val active = selectedSubcat == sc
+                            ActionPillButton(
+                                "$sc ($c)",
+                                "preset-tax-sub-${sc.lowercase().replace(Regex("[^a-z0-9]+"), "-")}",
+                                if (active) cyan.copy(alpha = 0.24f) else Palette.sheetSurface,
+                                if (active) cyan else Palette.sheetMuted2,
+                                border = if (active) cyan else Palette.sheetBorder,
+                                onClick = { selectedSubcat = if (active) null else sc },
+                            )
+                        }
+                    }
+                    val topTags = tagCounts.entries.sortedByDescending { it.value }.take(8)
+                    if (topTags.isNotEmpty()) {
+                        BasicText("│", style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(13f), color = Palette.sheetBorder))
+                        for ((tg, c) in topTags) {
+                            val active = selectedTag == tg
+                            ActionPillButton(
+                                "#$tg $c",
+                                "preset-tax-tag-${tg.lowercase()}",
+                                if (active) cyan.copy(alpha = 0.22f) else Color.Transparent,
+                                if (active) cyan else Palette.sheetMuted2,
+                                border = if (active) cyan.copy(alpha = 0.7f) else Palette.sheetBorder.copy(alpha = 0.6f),
+                                onClick = { selectedTag = if (active) null else tg },
+                            )
+                        }
+                    }
+                }
 
                 if (saveMetaDialogOpen) {
                     SaveMetaPresetDialog(
@@ -1020,6 +1112,8 @@ private fun BrowserTopBar(
     onToggleSortAz: () -> Unit,
     engOnly: Boolean,
     onToggleEngOnly: () -> Unit,
+    keepOpen: Boolean = true,
+    onToggleKeepOpen: () -> Unit = {},
     onTogglePackPanel: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1168,6 +1262,14 @@ private fun BrowserTopBar(
                 if (engOnly) cyan else Palette.sheetText,
                 border = if (engOnly) cyan.copy(alpha = 0.65f) else Palette.sheetBorder,
                 onClick = onToggleEngOnly,
+            )
+            ActionPillButton(
+                if (keepOpen) "KEEP OPEN" else "AUTO CLOSE",
+                "preset-browser-keep-open",
+                if (keepOpen) accent.copy(alpha = 0.20f) else Palette.sheetRaised,
+                if (keepOpen) accent else Palette.sheetMuted2,
+                border = if (keepOpen) accent.copy(alpha = 0.65f) else Palette.sheetBorder,
+                onClick = onToggleKeepOpen,
             )
             ActionPillButton("◀ PREV", "preset-browser-prev", Palette.sheetRaised, Palette.sheetText, onClick = onStepPrev)
             ActionPillButton("NEXT ▶", "preset-browser-next", Palette.sheetRaised, Palette.sheetText, onClick = onStepNext)

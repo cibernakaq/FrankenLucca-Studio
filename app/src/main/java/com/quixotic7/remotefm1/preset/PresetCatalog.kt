@@ -123,6 +123,10 @@ data class CatalogPreset(
     val author: String = "",
     val categoryRaw: String = "",
     val tags: String = "",
+    val catTop: String = "",
+    val subcat: String = "",
+    val tagsList: List<String> = emptyList(),
+    val tagsMask: Int = 0,
     val factoryIndex: Int = -1,
     val bankFile: String = "",
     val bankIndex: Int = -1,
@@ -466,6 +470,10 @@ class PresetCatalog(
                 val cat2 = Cat2.fromId(cat2Id).let {
                     if (it == Cat2.NONE && catName.isNotBlank()) Cat2.fromSurgeCategory(catName) else it
                 }
+                val catTop = obj.optString("cat_top", "").ifBlank { CatalogTaxonomy.fromCat2(cat2).first }
+                val subcat = obj.optString("subcat", "").ifBlank { CatalogTaxonomy.fromCat2(cat2).second }
+                val tagsList = jsonStringList(obj.optJSONArray("tags"))
+                val tagsMask = obj.optInt("tags_mask", 0)
                 parsedPresets.add(
                     CatalogPreset(
                         id = "rom:$engId:$idx",
@@ -477,6 +485,11 @@ class PresetCatalog(
                         family = fam,
                         cat2 = cat2,
                         categoryRaw = catName,
+                        tags = tagsList.joinToString(" "),
+                        catTop = catTop,
+                        subcat = subcat,
+                        tagsList = tagsList,
+                        tagsMask = tagsMask,
                         factoryIndex = idx,
                     )
                 )
@@ -524,6 +537,8 @@ class PresetCatalog(
                 if (it == Cat2.NONE && categoryRaw.isNotBlank()) Cat2.fromSurgeCategory(categoryRaw) else it
             }
             val tags = obj.optString("tags", "")
+            val (inferredTop, inferredSub) = CatalogTaxonomy.fromSurgeCategory(categoryRaw, cat2)
+            val tagsList = tags.split(Regex("[,;\\s]+")).map { it.trim().uppercase() }.filter { it.isNotEmpty() }.distinct()
             val sceneMode = obj.optInt("scene_mode", 0)
             val smatCount = obj.optInt("smat_count", 0)
             val wtList = jsonStringList(obj.optJSONArray("wt"))
@@ -543,6 +558,9 @@ class PresetCatalog(
                     author = author,
                     categoryRaw = categoryRaw,
                     tags = tags,
+                    catTop = inferredTop,
+                    subcat = inferredSub,
+                    tagsList = tagsList,
                     bankFile = bank,
                     bankIndex = index,
                     filePath = if (bank.isNotEmpty()) "presets/$bank" else "",
@@ -1265,12 +1283,15 @@ class PresetCatalog(
         family: WorkstationEngineFamily? = null,
         query: String = "",
         sortAz: Boolean = true,
+        catTop: String? = null,
+        subcat: String? = null,
+        tag: String? = null,
     ): List<CatalogPreset> {
         val snapshot = _presets.value
         val favs = _favorites.value
         val parsedQuery = parseQuery(query)
         val filtered = snapshot.filter { p ->
-            matches(p, source, favs, cat2, engineId, family, parsedQuery)
+            matches(p, source, favs, cat2, engineId, family, parsedQuery, catTop, subcat, tag)
         }
         return if (!sortAz) filtered else filtered.sortedWith(
             compareBy<CatalogPreset>(
@@ -1280,6 +1301,73 @@ class PresetCatalog(
                 { it.factoryIndex },
             ),
         )
+    }
+
+    /** Returns live preset counts per top-level Surge-style taxonomy category. */
+    fun countByCatTop(
+        source: SourceFilter = SourceFilter.ALL,
+        engineId: Int? = null,
+        family: WorkstationEngineFamily? = null,
+        query: String = "",
+        tag: String? = null,
+    ): Map<String, Int> {
+        val snapshot = _presets.value
+        val favs = _favorites.value
+        val parsedQuery = parseQuery(query)
+        val counts = LinkedHashMap<String, Int>()
+        for (p in snapshot) {
+            if (matches(p, source, favs, cat2 = null, engineId = engineId, family = family, query = parsedQuery, tag = tag)) {
+                val key = p.catTop.ifBlank { CatalogTaxonomy.fromCat2(p.cat2).first }
+                counts[key] = (counts[key] ?: 0) + 1
+            }
+        }
+        return counts
+    }
+
+    /** Returns live preset counts per subcategory inside [catTop]. */
+    fun countBySubcat(
+        source: SourceFilter = SourceFilter.ALL,
+        catTop: String? = null,
+        engineId: Int? = null,
+        family: WorkstationEngineFamily? = null,
+        query: String = "",
+        tag: String? = null,
+    ): Map<String, Int> {
+        val snapshot = _presets.value
+        val favs = _favorites.value
+        val parsedQuery = parseQuery(query)
+        val counts = LinkedHashMap<String, Int>()
+        for (p in snapshot) {
+            if (matches(p, source, favs, cat2 = null, engineId = engineId, family = family, query = parsedQuery, catTop = catTop, tag = tag)) {
+                val key = p.subcat.ifBlank { CatalogTaxonomy.fromCat2(p.cat2).second }
+                counts[key] = (counts[key] ?: 0) + 1
+            }
+        }
+        return counts
+    }
+
+    /** Returns live preset counts per character tag under active filters. */
+    fun countByTag(
+        source: SourceFilter = SourceFilter.ALL,
+        catTop: String? = null,
+        subcat: String? = null,
+        engineId: Int? = null,
+        family: WorkstationEngineFamily? = null,
+        query: String = "",
+    ): Map<String, Int> {
+        val snapshot = _presets.value
+        val favs = _favorites.value
+        val parsedQuery = parseQuery(query)
+        val counts = LinkedHashMap<String, Int>()
+        for (p in snapshot) {
+            if (!matches(p, source, favs, cat2 = null, engineId = engineId, family = family, query = parsedQuery, catTop = catTop, subcat = subcat)) {
+                continue
+            }
+            for (t in p.tagsList) {
+                counts[t] = (counts[t] ?: 0) + 1
+            }
+        }
+        return counts
     }
 
     /** Returns live preset counts per [Cat2] under the remaining active filters. */
@@ -1650,9 +1738,25 @@ class PresetCatalog(
         engineId: Int?,
         family: WorkstationEngineFamily?,
         query: ParsedQuery,
+        catTop: String? = null,
+        subcat: String? = null,
+        tag: String? = null,
     ): Boolean {
         if (!source.matches(p, favs)) return false
         if (cat2 != null && cat2 != Cat2.NONE && p.cat2 != cat2) return false
+        if (!catTop.isNullOrBlank()) {
+            val pt = p.catTop.ifBlank { CatalogTaxonomy.fromCat2(p.cat2).first }
+            if (!pt.equals(catTop, ignoreCase = true)) return false
+        }
+        if (!subcat.isNullOrBlank()) {
+            val ps = p.subcat.ifBlank { CatalogTaxonomy.fromCat2(p.cat2).second }
+            if (!ps.equals(subcat, ignoreCase = true)) return false
+        }
+        if (!tag.isNullOrBlank()) {
+            val hit = p.tagsList.any { it.equals(tag, ignoreCase = true) } ||
+                p.tags.contains(tag, ignoreCase = true)
+            if (!hit) return false
+        }
         if (engineId != null && p.engineId != engineId) return false
         if (family != null && p.family != family) return false
         if (!query.isEmpty) {
@@ -2957,5 +3061,61 @@ class PresetCatalog(
             91 to "WASSERSTEIN", 92 to "PHISEM", 93 to "ITER-MOD", 94 to "QUANTUM",
             95 to "PORT-HAM", 96 to "MORPHO-RD",
         )
+    }
+}
+
+/** Surge XT-style hierarchical Preset Taxonomy v2 helpers (12 top categories, 54 subcategories). */
+object CatalogTaxonomy {
+    val TOP_ORDER: List<String> = listOf(
+        "BASS", "LEAD", "PAD", "KEYS", "PLUCK", "BRASS/WIND",
+        "STRINGS", "VOCAL", "DRUM/PERC", "SEQ/ARP", "FX/ATMOS", "INIT",
+    )
+
+    fun fromCat2(cat2: Cat2): Pair<String, String> = when (cat2) {
+        Cat2.BASS -> "BASS" to "ANALOG BASS"
+        Cat2.LEAD, Cat2.POLY -> "LEAD" to "SOLO LEAD"
+        Cat2.PAD, Cat2.CHORD -> "PAD" to "WARM PAD"
+        Cat2.KEYS, Cat2.ORGAN -> "KEYS" to if (cat2 == Cat2.ORGAN) "ORGAN" else "SYNTH KEYS"
+        Cat2.PLUCK -> "PLUCK" to "PLUCK"
+        Cat2.BRASS -> "BRASS/WIND" to "BRASS"
+        Cat2.WIND -> "BRASS/WIND" to "FLUTE/REED"
+        Cat2.STRING -> "STRINGS" to "STRINGS"
+        Cat2.VOCAL -> "VOCAL" to "FORMANT"
+        Cat2.DRUM, Cat2.PERC -> "DRUM/PERC" to if (cat2 == Cat2.PERC) "PERCUSSION" else "KIT"
+        Cat2.SEQ -> "SEQ/ARP" to "SEQUENCE"
+        Cat2.FX -> "FX/ATMOS" to "TEXTURE"
+        Cat2.INIT -> "INIT" to "INIT"
+        else -> "KEYS" to "SYNTH KEYS"
+    }
+
+    fun fromSurgeCategory(raw: String, fallbackCat2: Cat2 = Cat2.NONE): Pair<String, String> {
+        val s = raw.trim().lowercase()
+        if (s.isEmpty()) return fromCat2(fallbackCat2)
+        val top = when {
+            s.contains("bass") -> "BASS"
+            s.contains("lead") -> "LEAD"
+            s.contains("pad") || s.contains("drone") -> "PAD"
+            s.contains("key") || s.contains("piano") || s.contains("organ") || s.contains("bell") || s.contains("mallet") -> "KEYS"
+            s.contains("pluck") || s.contains("guitar") || s.contains("harp") -> "PLUCK"
+            s.contains("brass") || s.contains("horn") || s.contains("wind") || s.contains("flute") || s.contains("reed") -> "BRASS/WIND"
+            s.contains("string") || s.contains("cello") || s.contains("violin") -> "STRINGS"
+            s.contains("vox") || s.contains("vocal") || s.contains("choir") || s.contains("voice") -> "VOCAL"
+            s.contains("drum") || s.contains("perc") || s.contains("kick") || s.contains("snare") || s.contains("hat") -> "DRUM/PERC"
+            s.contains("seq") || s.contains("arp") || s.contains("rhythmic") -> "SEQ/ARP"
+            s.contains("fx") || s.contains("sfx") || s.contains("atmos") || s.contains("texture") || s.contains("noise") -> "FX/ATMOS"
+            s.contains("init") || s.contains("template") -> "INIT"
+            else -> fromCat2(fallbackCat2).first
+        }
+        val sub = when {
+            s.contains("/") -> raw.substringAfter("/").trim().uppercase().take(16).ifBlank { fromCat2(fallbackCat2).second }
+            s.contains("acid") -> "ACID"
+            s.contains("sub") -> "SUB"
+            s.contains("reese") -> "REESE"
+            s.contains("sync") -> "SYNC LEAD"
+            s.contains("ambient") -> "AMBIENT PAD"
+            s.contains("e-piano") || s.contains("rhodes") -> "E-PIANO"
+            else -> fromCat2(fallbackCat2).second
+        }
+        return top to sub
     }
 }

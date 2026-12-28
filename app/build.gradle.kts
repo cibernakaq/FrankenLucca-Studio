@@ -29,8 +29,8 @@ android {
         applicationId = "org.frankenlucca.studio"
         minSdk = 29
         targetSdk = 36
-        versionCode = 66
-        versionName = "5.4.5"
+        versionCode = 67
+        versionName = "5.4.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
@@ -102,8 +102,10 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
+    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
+    debugImplementation("androidx.compose.ui:ui-tooling")
     implementation(libs.oboe)
     implementation(libs.litert)
     implementation(libs.litert.api)

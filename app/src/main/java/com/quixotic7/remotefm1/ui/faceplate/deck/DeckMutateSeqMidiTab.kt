@@ -244,6 +244,37 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
                     feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_SLEN, v.coerceIn(1, 1024)))
                 }
             }
+            var cleanAllArmed by remember { mutableStateOf(false) }
+            LaunchedEffect(cleanAllArmed) {
+                if (cleanAllArmed) {
+                    delay(3000L)
+                    cleanAllArmed = false
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DeckMiniBtn("CLEAN T${trk + 1}", "seq-clean-trk", Modifier.weight(1f), active = false, accent = DECK_ACCENT_SEQ) {
+                    feed.sysexToFirmware(WorkstationSysEx.seqClearTrack(trk))
+                    feed.requestTelemRefresh(immediate = true)
+                    feed.toast.show("Cleared T${trk + 1} steps (sound kept)", ToastCenter.Tone.OK, 1.4)
+                }
+                DeckMiniBtn(
+                    if (cleanAllArmed) "CONFIRM ALL!" else "CLEAN ALL",
+                    "seq-clean-all",
+                    Modifier.weight(1f),
+                    active = cleanAllArmed,
+                    accent = Color(0xFFEF4444),
+                ) {
+                    if (!cleanAllArmed) {
+                        cleanAllArmed = true
+                        feed.toast.show("Tap CLEAN ALL again to clear T1..T8 steps", ToastCenter.Tone.NEUTRAL, 2.2)
+                    } else {
+                        cleanAllArmed = false
+                        feed.sysexToFirmware(WorkstationSysEx.seqClearAll())
+                        feed.requestTelemRefresh(immediate = true)
+                        feed.toast.show("Cleared ALL tracks' steps (sounds kept)", ToastCenter.Tone.OK, 1.8)
+                    }
+                }
+            }
         },
         bankB1Title = "MUTATE RADAR · NPU STATUS",
         bankB1LedOn = isActiveTab,
@@ -357,6 +388,16 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
                                 feed.requestTelemRefresh(immediate = true)
                                 hapticStrip.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 feed.toast.show("Loaded ${selectedPhrase.name} -> T${trk + 1}", ToastCenter.Tone.OK, 1.5)
+                            }
+                            DeckMiniBtn(
+                                label = "SAVE → USR",
+                                tag = "deck-seq-phrase-save-usr",
+                                active = false,
+                                accent = DECK_ACCENT_OSC,
+                            ) {
+                                feed.sysexToFirmware(WorkstationSysEx.encodeV545SaveUsrPhrase(trk))
+                                hapticStrip.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                feed.toast.show("Saved T${trk + 1} pattern -> USR phrase", ToastCenter.Tone.OK, 1.8)
                             }
                             val statusText = if (isPreviewing) {
                                 val pName = FACTORY_SEQ_PHRASES.firstOrNull { it.id == ui.seqPhrasePreviewId }?.name ?: selectedPhrase.name

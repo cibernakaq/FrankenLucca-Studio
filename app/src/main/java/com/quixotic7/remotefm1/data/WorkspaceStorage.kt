@@ -43,6 +43,7 @@ object WorkspaceStorage {
         "patterns",
         "songs",
         "midi",
+        "phrases",
         "presets",
         "tunings",
         "samples",

@@ -81,6 +81,9 @@ object MidiLibrarySysEx {
         )
     }
 
+    fun splitToSongChain(qdiv: Int, mode: Int = 1): ByteArray =
+        byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, WorkstationSysEx.CMD_C.toByte(), 92, 27, (qdiv and 3).toByte(), (mode.coerceIn(0, 2) and 3).toByte(), 0xF7.toByte())
+
     /** Linear MIDI transport delegated to canonical WorkstationSysEx (op 92 sub 1: 0=stop, 1=play, 2=pause). */
     fun transport(act: Int): ByteArray = when (act) {
         0 -> WorkstationSysEx.lmidTransport(1)
@@ -301,6 +304,10 @@ fun MidiLibraryDeckCard(
                 DeckMiniBtn("IMPORT ACT", "mlib-export-seq-btn", active = false, accent = accent) {
                     feed.sysexToFirmware(MidiLibrarySysEx.exportToStepSeq(startBar, endBar, qdiv, mode = 0))
                     status = "Imported ACTIVE tracks B$startBar..$endBar (${MidiLibrarySysEx.QUANT_LABELS[qdiv]}) -> Step Seq"
+                }
+                DeckMiniBtn("SPLIT→SONG", "mlib-split-song-btn", active = false, accent = DECK_ACCENT_ENV) {
+                    feed.sysexToFirmware(MidiLibrarySysEx.splitToSongChain(qdiv, mode = 1))
+                    status = "Split long MIDI (${MidiLibrarySysEx.QUANT_LABELS[qdiv]}) -> SONG CHAIN"
                 }
             }
 

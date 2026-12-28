@@ -2763,6 +2763,18 @@ object WorkstationSysEx {
         encodeV525LoadSeqPhrase(trk, phraseIdx, mode = 1)
     fun encodeV540StopPhrasePreview(trk: Int): ByteArray =
         encodeV525LoadSeqPhrase(trk, 0, mode = 2)
+    /** v5.45 sub 6 mode=3: Save track [trk]'s current STEP sequence as a custom USR phrase in `/data/phrases/`. */
+    fun encodeV545SaveUsrPhrase(trk: Int, name: String = ""): ByteArray {
+        val clean = name.trim().take(20).map { ch -> (ch.code and 0x7F).coerceIn(32, 126) }
+        val args = IntArray(4 + clean.size)
+        args[0] = 6; args[1] = trk.coerceIn(0, 7); args[2] = 0; args[3] = 3
+        clean.forEachIndexed { idx, b -> args[4 + idx] = b }
+        return cmdFrame(CMD_V524_CTRL, *args)
+    }
+    /** v5.45 op 94 sub 30 cmd 9: Clear single track [trk] STEP sequence (preserving sound/engine/FX). */
+    fun seqClearTrack(trk: Int): ByteArray = cmdFrame(CMD_V524_CTRL, 30, 9, trk.coerceIn(0, 7))
+    /** v5.45 op 94 sub 30 cmd 9 scope=127: Clear ALL tracks T1..T8 STEP sequences (preserving sounds/engines/FX). */
+    fun seqClearAll(): ByteArray = cmdFrame(CMD_V524_CTRL, 30, 9, 127)
 
     // --- v5.36 Collision-Free SysEx Encoders (ED_CRV op 94 sub 36..43) ---
     fun fxRackSetIns(slot: Int, trk: Int, typeId: Int, a: Int, b: Int, c: Int, mix: Int): ByteArray =
