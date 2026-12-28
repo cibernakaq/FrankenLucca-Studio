@@ -1657,6 +1657,7 @@ fun UserDspAndAiPanel(
         // ---- v5.24 Live Bytebeat RPN Expression Editor + Offline Lightweight TTS (EN/ES)
         BytebeatExprEditorCard(feed = feed, ui = ui)
         OfflineTtsCard(feed = feed, ui = ui)
+        NpuForgeDeckCard(feed = feed, ui = ui)
         // ---- #63 USER DSP (.wasm) Card
         V100Card {
             Row(

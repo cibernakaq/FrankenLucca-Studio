@@ -323,6 +323,7 @@ val SMAT_DESTS: List<String> = listOf(
     "ARPENT", "ARPOFF", "SLFORT", "SCDUCK",
 ) + (25..40).map { "M$it A" } + listOf(
     "KMPX M", "KMPX E", "FLAVR", "SCNMRP",
+    "WSCAN", "TUBE", "FEM", "XMORPH", "SPATAZ",
 )
 
 fun smatSourceLabel(index: Int): String = SMAT_SOURCES.getOrElse(index) { "SRC $index" }
@@ -710,6 +711,21 @@ sealed class WorkstationSysExReply {
         val trk: Int,
         val activeCount: Int,
     ) : WorkstationSysExReply()
+
+    /** v5.48 Parity replies (`op 94 sub 46/52/64..68`, `op 96`, `op 98`, `op 112 sub 9..11`). */
+    data class WaveScanState(val state: com.quixotic7.remotefm1.ui.faceplate.deck.WaveScanUiState) : WorkstationSysExReply()
+    data class MosaicEmbedStatus(val ready: Boolean, val count: Int) : WorkstationSysExReply()
+    data class WseqCfgState(val trk: Int, val usrIdx: Int, val syncDiv: Int, val seqLen: Int) : WorkstationSysExReply()
+    data class WseqStepState(val trk: Int, val usrIdx: Int, val step: Int, val wave: Int, val semi: Int, val lvl: Int, val xf: Int, val durQ4: Int) : WorkstationSysExReply()
+    data class SeedsCfgState(val trk: Int, val customWpEn: Boolean, val autoTraj: Boolean, val loopMode: Int, val envMode: Int, val decay: Int, val spread: Int, val ms4: List<Int>) : WorkstationSysExReply()
+    data class SeedsWpState(val trk: Int, val wpIdx: Int, val r4: List<Int>, val a4: List<Int>, val modDepth: Int, val color: Int) : WorkstationSysExReply()
+    data class VectorEnvState(val state: com.quixotic7.remotefm1.ui.faceplate.deck.VectorEnvUiState) : WorkstationSysExReply()
+    data class TonewheelB3State(val state: com.quixotic7.remotefm1.ui.faceplate.deck.TonewheelB3UiState) : WorkstationSysExReply()
+    data class SubharmDivState(val state: com.quixotic7.remotefm1.ui.faceplate.deck.SubharmDivUiState) : WorkstationSysExReply()
+    data class MorphoRdState(val state: com.quixotic7.remotefm1.ui.faceplate.deck.MorphoRdUiState) : WorkstationSysExReply()
+    data class GuitarArticState(val state: com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticUiState) : WorkstationSysExReply()
+    data class CoreEngPagesState(val trk: Int, val engId: Int, val pages: List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>) : WorkstationSysExReply()
+    data class CorePageSlotsState(val pageIndex: Int, val slots: List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSlot>) : WorkstationSysExReply()
 
     /** `ED_CRV op 88` (`0x58`): Global `PRESET FX` mode (`0=AUTHENTIC, 1=FULL, 2=DRY`). */
     data class PresetFxState(
@@ -1420,6 +1436,13 @@ object WorkstationSysEx {
 
     /** ED_CRV op 94 (`0x5E`): v5.24 Control Hub (transport pause/resume, MW range, SMAT key-range, PARTS DIVIDE). */
     const val CMD_V524_CTRL: Byte = 94.toByte()
+
+    /** v5.47 NPU Studio Forge: pause active playback before high-RAM offline inference (`op 94 sub 0 act 4`). */
+    fun forgePausePlayback(): ByteArray = cmdFrame(CMD_V524_CTRL, 0, 4)
+
+    /** v5.47 NPU Studio Forge WAV auto-load: `[94, 54, target(0..3), slot(0..3), filename_ascii...]`. */
+    fun forgeAutoLoadWav(payload: ByteArray): ByteArray =
+        cmdFrame(CMD_V524_CTRL, *payload.drop(1).map { it.toInt() and 0x7F }.toIntArray())
     /** ED_CRV op 86 (`0x56`): persistent Favorites query/set/toggle across all NENGINES + external hashes. */
     const val CMD_FAV_SYNC: Byte = 0x56
     /** ED_CRV op 87 (`0x57`): multiplexer (ns=2 GEN LAB, ns=4 track config & per-track enable/disable). */
@@ -1658,6 +1681,10 @@ object WorkstationSysEx {
         val step = if (dir < 0) -1 else if (dir > 0) 1 else 0
         return frame(SUBOP_PRESET_STEP_IN_ENGINE, step + 64)
     }
+
+    /** Subop 8: Set/cycle HOME 8-control mode (0=8ENG, 1=4P4, 2=MIX, 127=cycle). */
+    fun homeKnobMode(mode: Int): ByteArray =
+        frame(8, mode.coerceIn(0, 127))
 
     /** Op 113 (`0x71`): Request live Workstation telemetry (`arm = true` -> mode 0 arm+snapshot, `false` -> mode 1 one-shot). */
     fun requestTelem(arm: Boolean = true): ByteArray =
@@ -3401,6 +3428,37 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
             )
         }
         WorkstationSysEx.CMD_P -> {
+            val subPre = msg[6].toInt() and 0x7F
+            if (subPre == 9 && msg.size >= 11) {
+                val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                val engId = msg[8].toInt() and 0x7F
+                val cnt = (msg[9].toInt() and 0x7F).coerceAtMost(12)
+                val pages = ArrayList<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>(cnt)
+                var o = 10
+                for (i in 0 until cnt) {
+                    if (o + 8 >= msg.size) break
+                    val pi = (msg[o].toInt() and 0x7F) or ((msg[o + 1].toInt() and 1) shl 7)
+                    val chars = CharArray(6) { j -> (msg[o + 2 + j].toInt() and 0x7F).let { if (it in 0x20..0x7E) it.toChar() else ' ' } }
+                    pages.add(com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary(pi, String(chars).trim()))
+                    o += 8
+                }
+                return WorkstationSysExReply.CoreEngPagesState(trk, engId, pages)
+            }
+            if ((subPre == 10 || subPre == 11) && msg.size >= 10) {
+                val pi = (msg[7].toInt() and 0x7F) or ((msg[8].toInt() and 1) shl 7)
+                val cnt = (msg[9].toInt() and 0x7F).coerceAtMost(4)
+                val slots = ArrayList<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSlot>(cnt)
+                var o = 10
+                for (i in 0 until cnt) {
+                    if (o + 13 >= msg.size) break
+                    val v7 = msg[o].toInt() and 0x7F
+                    val lb = String(CharArray(6) { j -> (msg[o + 1 + j].toInt() and 0x7F).let { if (it in 0x20..0x7E) it.toChar() else ' ' } }).trim()
+                    val vt = String(CharArray(6) { j -> (msg[o + 7 + j].toInt() and 0x7F).let { if (it in 0x20..0x7E) it.toChar() else ' ' } }).trim()
+                    slots.add(com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSlot(v7, lb, vt))
+                    o += 13
+                }
+                return WorkstationSysExReply.CorePageSlotsState(pi, slots)
+            }
             if (msg.size < WorkstationSysEx.CONTROL_REPLY_BYTES) return null
             val sub = msg[6].toInt() and 0x7F
             val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
@@ -4475,8 +4533,117 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                         activeCount = msg[8].toInt() and 0x7F,
                     )
                 }
+                46 -> {
+                    if (msg.size < 11) return null
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                    val en = (msg[8].toInt() and 1) != 0
+                    val pos = msg[9].toInt() and 0x7F
+                    val hasExt = msg.size >= 21
+                    val modAmt = if (hasExt) (msg[10].toInt() and 0x7F) - 64 else 0
+                    val tgtVtl = hasExt && (msg[11].toInt() and 1) != 0
+                    val slots = if (hasExt) List(8) { i -> msg[12 + i].toInt() and 0x7F } else List(8) { it * 4 }
+                    WorkstationSysExReply.WaveScanState(
+                        com.quixotic7.remotefm1.ui.faceplate.deck.WaveScanUiState(
+                            trk = trk, targetVtl = tgtVtl, enabled = en, pos = pos, modAmt = modAmt, slots = slots, synced = true,
+                        )
+                    )
+                }
+                52 -> {
+                    if (msg.size < 10) return null
+                    WorkstationSysExReply.MosaicEmbedStatus(ready = (msg[7].toInt() and 1) != 0, count = msg[8].toInt() and 0x7F)
+                }
+                64 -> {
+                    if (msg.size < 12) return null
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                    val act = msg[8].toInt() and 3
+                    if (act == 1 && msg.size >= 17) {
+                        WorkstationSysExReply.WseqStepState(
+                            trk = trk, usrIdx = msg[9].toInt() and 3, step = msg[10].toInt() and 15,
+                            wave = msg[11].toInt() and 0x7F, semi = (msg[12].toInt() and 0x7F) - 24,
+                            lvl = msg[13].toInt() and 15, xf = msg[14].toInt() and 3, durQ4 = msg[15].toInt() and 0x7F,
+                        )
+                    } else {
+                        WorkstationSysExReply.WseqCfgState(
+                            trk = trk, usrIdx = msg[9].toInt() and 3,
+                            syncDiv = msg[10].toInt() and 7, seqLen = (msg[11].toInt() and 0x7F).coerceIn(1, 16),
+                        )
+                    }
+                }
+                65 -> {
+                    if (msg.size < 10) return null
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                    val act = msg[8].toInt() and 3
+                    if (act == 1 && msg.size >= 21) {
+                        WorkstationSysExReply.SeedsWpState(
+                            trk = trk, wpIdx = msg[9].toInt() and 3,
+                            r4 = List(4) { i -> msg[10 + i].toInt() and 0x7F },
+                            a4 = List(4) { i -> msg[14 + i].toInt() and 0x7F },
+                            modDepth = msg[18].toInt() and 0x7F, color = msg[19].toInt() and 0x7F,
+                        )
+                    } else if (msg.size >= 24) {
+                        val ms4 = List(4) { i -> (msg[15 + i * 2].toInt() and 0x7F) or ((msg[16 + i * 2].toInt() and 0x7F) shl 7) }
+                        WorkstationSysExReply.SeedsCfgState(
+                            trk = trk, customWpEn = (msg[9].toInt() and 1) != 0, autoTraj = (msg[10].toInt() and 1) != 0,
+                            loopMode = msg[11].toInt() and 3, envMode = msg[12].toInt() and 3,
+                            decay = msg[13].toInt() and 0x7F, spread = msg[14].toInt() and 0x7F, ms4 = ms4,
+                        )
+                    } else null
+                }
+                66 -> {
+                    if (msg.size < 28) return null
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                    WorkstationSysExReply.VectorEnvState(
+                        com.quixotic7.remotefm1.ui.faceplate.deck.VectorEnvUiState(
+                            trk = trk, enabled = (msg[9].toInt() and 1) != 0, loopMode = msg[10].toInt() and 3,
+                            xs = List(4) { i -> (msg[11 + i].toInt() and 0x7F) - 64 },
+                            ys = List(4) { i -> (msg[15 + i].toInt() and 0x7F) - 64 },
+                            ms = List(4) { i -> (msg[19 + i * 2].toInt() and 0x7F) or ((msg[20 + i * 2].toInt() and 0x7F) shl 7) },
+                            synced = true,
+                        )
+                    )
+                }
+                67 -> {
+                    if (msg.size < 20) return null
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                    WorkstationSysExReply.TonewheelB3State(
+                        com.quixotic7.remotefm1.ui.faceplate.deck.TonewheelB3UiState(
+                            trk = trk, customEn = (msg[8].toInt() and 1) != 0,
+                            bars = List(9) { i -> (msg[9 + i].toInt() and 0x7F).coerceIn(0, 8) },
+                            cvOverride = msg[18].toInt() and 7, leslieMic = msg[19].toInt() and 3, synced = true,
+                        )
+                    )
+                }
+                68 -> {
+                    if (msg.size < 18) return null
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                    WorkstationSysExReply.SubharmDivState(
+                        com.quixotic7.remotefm1.ui.faceplate.deck.SubharmDivUiState(
+                            trk = trk, customEn = (msg[8].toInt() and 1) != 0,
+                            divs = List(4) { i -> (msg[9 + i].toInt() and 0x7F).coerceIn(1, 16) },
+                            lvls = List(4) { i -> msg[13 + i].toInt() and 0x7F }, synced = true,
+                        )
+                    )
+                }
                 else -> null
             }
+        }
+        96.toByte() -> {
+            if (msg.size < 12) return null
+            WorkstationSysExReply.MorphoRdState(
+                com.quixotic7.remotefm1.ui.faceplate.deck.MorphoRdUiState(
+                    trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
+                    impact = msg[8].toInt() and 0x7F, traj = msg[9].toInt() and 3, manualPos = msg[10].toInt() and 0x7F, synced = true,
+                )
+            )
+        }
+        98.toByte() -> {
+            if (msg.size < 13) return null
+            WorkstationSysExReply.GuitarArticState(
+                com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticUiState(
+                    trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
+                    tech = msg[8].toInt() and 0x7F, pickPos = msg[9].toInt() and 0x7F, depth = msg[10].toInt() and 0x7F, flags = msg[11].toInt() and 15, synced = true,
+                )
+            )
         }
         else -> null
     }
@@ -4946,6 +5113,18 @@ class FaceplateUi {
     var faunaV2State by mutableStateOf(FaunaV2UiState())
     var modxCords by mutableStateOf<List<ModxCordUiState>>(emptyList())
     var modxCfg by mutableStateOf(ModxCfgUiState())
+    var waveScanH8 by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.WaveScanUiState(targetVtl = false))
+    var waveScanVtl by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.WaveScanUiState(targetVtl = true))
+    var mosaicEmbedReady by mutableStateOf(false)
+    var mosaicEmbedCount by mutableIntStateOf(0)
+    var wseqState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.WseqCfgUiState())
+    var seedsState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.SeedsCfgUiState())
+    var vectorEnvState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.VectorEnvUiState())
+    var b3State by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.TonewheelB3UiState())
+    var subharmState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.SubharmDivUiState())
+    var morphoRdState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.MorphoRdUiState())
+    var guitarArticState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticUiState())
+    var corePagesState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.CorePagesUiState())
     var modxSyncSeq by mutableIntStateOf(0)
     var ffb914State by mutableStateOf(Ffb914UiState())
     var smartMutate by mutableStateOf(SmartMutateUiState())
@@ -5385,6 +5564,36 @@ class FaceplateUi {
             }
             is WorkstationSysExReply.ModxMutateAck -> {
                 modxSyncSeq++
+            }
+            is WorkstationSysExReply.WaveScanState -> {
+                if (reply.state.targetVtl) waveScanVtl = reply.state else waveScanH8 = reply.state
+            }
+            is WorkstationSysExReply.MosaicEmbedStatus -> {
+                mosaicEmbedReady = reply.ready
+                mosaicEmbedCount = reply.count
+            }
+            is WorkstationSysExReply.WseqCfgState -> {
+                wseqState = wseqState.copy(trk = reply.trk, usrIdx = reply.usrIdx, syncDiv = reply.syncDiv, seqLen = reply.seqLen, synced = true)
+            }
+            is WorkstationSysExReply.WseqStepState -> {
+                wseqState = wseqState.copy(trk = reply.trk, usrIdx = reply.usrIdx, stepIdx = reply.step, wave = reply.wave, semi = reply.semi, lvl = reply.lvl, xfShape = reply.xf, durQ4 = reply.durQ4, synced = true)
+            }
+            is WorkstationSysExReply.SeedsCfgState -> {
+                seedsState = seedsState.copy(trk = reply.trk, customWpEn = reply.customWpEn, autoTraj = reply.autoTraj, loopMode = reply.loopMode, envMode = reply.envMode, decay = reply.decay, spread = reply.spread, wpMs = reply.ms4, synced = true)
+            }
+            is WorkstationSysExReply.SeedsWpState -> {
+                seedsState = seedsState.copy(trk = reply.trk, wpIdx = reply.wpIdx, wpRatios = reply.r4, wpAmps = reply.a4, wpModDepth = reply.modDepth, wpColor = reply.color, synced = true)
+            }
+            is WorkstationSysExReply.VectorEnvState -> vectorEnvState = reply.state
+            is WorkstationSysExReply.TonewheelB3State -> b3State = reply.state
+            is WorkstationSysExReply.SubharmDivState -> subharmState = reply.state
+            is WorkstationSysExReply.MorphoRdState -> morphoRdState = reply.state
+            is WorkstationSysExReply.GuitarArticState -> guitarArticState = reply.state
+            is WorkstationSysExReply.CoreEngPagesState -> {
+                corePagesState = corePagesState.copy(trk = reply.trk, engId = reply.engId, pages = reply.pages)
+            }
+            is WorkstationSysExReply.CorePageSlotsState -> {
+                corePagesState = corePagesState.copy(activePageIndex = reply.pageIndex, slots = reply.slots)
             }
             is WorkstationSysExReply.VoxPro2State -> {
                 if (reply.ok) {

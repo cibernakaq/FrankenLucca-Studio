@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 FrankenLucca Studio Contributors
+// Offline NPU Studio Forge — Flagship Compose Card inside DECK > DSP/AI (UserDspAndAiPanel).
+package com.quixotic7.remotefm1.ui.faceplate
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.quixotic7.remotefm1.ai.HexagonAiCompanion
+import com.quixotic7.remotefm1.data.WorkspaceStorage
+import com.quixotic7.remotefm1.forge.ForgeDeviceGuard
+import com.quixotic7.remotefm1.forge.ForgeLoadTarget
+import com.quixotic7.remotefm1.forge.ForgeModelKind
+import com.quixotic7.remotefm1.forge.ForgeModelManifest
+import com.quixotic7.remotefm1.forge.ForgeModelPackImporter
+import com.quixotic7.remotefm1.forge.ForgeOneShotRequest
+import com.quixotic7.remotefm1.forge.ForgeSingingRequest
+import com.quixotic7.remotefm1.forge.ForgeWavExporter
+import com.quixotic7.remotefm1.forge.InstalledForgePack
+import com.quixotic7.remotefm1.forge.LiteRtForgeBackend
+import com.quixotic7.remotefm1.forge.NpuForgeRunner
+import com.quixotic7.remotefm1.ui.theme.Palette
+import com.quixotic7.remotefm1.ui.theme.RfmFonts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.sin
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NpuForgeDeckCard(
+    feed: PanelFeed,
+    ui: FaceplateUi,
+    modifier: Modifier = Modifier,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val caps = remember { HexagonAiCompanion.detectCapabilities() }
+    val runner = remember(ctx) { NpuForgeRunner(LiteRtForgeBackend(ctx)) }
+    val cancelFlag = remember { AtomicBoolean(false) }
+
+    var mode by remember { mutableStateOf(ForgeModelKind.P5_ONESHOT) }
+    var packs by remember { mutableStateOf(ForgeModelPackImporter.scanInstalledPacks(ctx)) }
+    var selectedPack by remember { mutableStateOf<InstalledForgePack?>(packs.firstOrNull()) }
+    var pendingLicensePack by remember { mutableStateOf<InstalledForgePack?>(null) }
+    var steps by remember { mutableIntStateOf(4) }
+    var target by remember { mutableStateOf(ForgeLoadTarget.SAMPLE) }
+    var slot by remember { mutableIntStateOf(0) }
+    var p5Prompt by remember { mutableStateOf("warm metallic pluck") }
+    var p5Seed by remember { mutableStateOf("1337") }
+    var p6Lyrics by remember { mutableStateOf("la lu le") }
+    var p6MidiNote by remember { mutableIntStateOf(60) }
+    var p6Bpm by remember { mutableIntStateOf(120) }
+    var busy by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0f) }
+    var statusText by remember {
+        mutableStateOf(
+            if (caps.forgeNpuAccelEnabled) "Ready — import SAF model pack"
+            else "NPU REQUIRED — OFF (CPU/GPU fallback if pack imported)"
+        )
+    }
+
+    val zipImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            statusText = "Importing model pack..."
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    ForgeModelPackImporter.importZipFromUri(ctx, uri) { msg ->
+                        statusText = msg
+                    }
+                }
+            }.onSuccess { installed ->
+                packs = ForgeModelPackImporter.scanInstalledPacks(ctx)
+                selectedPack = installed
+                if (!installed.licenseAccepted) pendingLicensePack = installed
+                statusText = "Imported ${installed.manifest.displayName} (${installed.manifest.licenseSpdx})"
+            }.onFailure { ex ->
+                statusText = "Import failed: ${ex.message}"
+            }
+            busy = false
+        }
+    }
+
+    val treeImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            statusText = "Copying model folder..."
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    ForgeModelPackImporter.importTreeFromUri(ctx, uri) { msg ->
+                        statusText = msg
+                    }
+                }
+            }.onSuccess { installed ->
+                packs = ForgeModelPackImporter.scanInstalledPacks(ctx)
+                selectedPack = installed
+                if (!installed.licenseAccepted) pendingLicensePack = installed
+                statusText = "Imported ${installed.manifest.displayName}"
+            }.onFailure { ex ->
+                statusText = "Folder import failed: ${ex.message}"
+            }
+            busy = false
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Palette.sheetRaised)
+            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                text = "NPU STUDIO FORGE",
+                style = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.ui, fontWeight = FontWeight.Bold, fontSize = 13.sp),
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (caps.forgeNpuAccelEnabled) Palette.sheetAccent.copy(alpha = 0.22f) else Palette.sheetBorder)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                BasicText(
+                    text = caps.forgeNpuBackendLabel,
+                    style = TextStyle(
+                        color = if (caps.forgeNpuAccelEnabled) Palette.sheetAccent else Palette.sheetMuted,
+                        fontFamily = RfmFonts.hardware,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                    ),
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ForgeChip("ONE-SHOT (P5)", mode == ForgeModelKind.P5_ONESHOT) {
+                mode = ForgeModelKind.P5_ONESHOT
+                selectedPack = packs.firstOrNull { it.manifest.kind == mode } ?: selectedPack
+            }
+            ForgeChip("SINGING (P6)", mode == ForgeModelKind.P6_SINGING) {
+                mode = ForgeModelKind.P6_SINGING
+                selectedPack = packs.firstOrNull { it.manifest.kind == mode } ?: selectedPack
+            }
+        }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ForgeChip("IMPORT .ZIP (SAF)", false) { if (!busy) zipImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
+            ForgeChip("IMPORT FOLDER (SAF)", false) { if (!busy) treeImportLauncher.launch(null) }
+            ForgeChip("REFRESH", false) {
+                packs = ForgeModelPackImporter.scanInstalledPacks(ctx)
+                if (selectedPack == null) selectedPack = packs.firstOrNull()
+                statusText = "${packs.size} pack(s) in data/ai_models/"
+            }
+        }
+
+        val matchingPacks = packs.filter { it.manifest.kind == mode }
+        if (matchingPacks.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                matchingPacks.forEach { p ->
+                    ForgeChip(p.manifest.displayName, selectedPack?.manifest?.packId == p.manifest.packId) {
+                        selectedPack = p
+                        if (!p.licenseAccepted) pendingLicensePack = p
+                    }
+                }
+            }
+        }
+
+        pendingLicensePack?.let { lp ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Palette.sheetBorder.copy(alpha = 0.45f))
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BasicText(
+                    text = "External pack license: ${lp.manifest.licenseSpdx}. ${lp.manifest.licenseNotice}",
+                    style = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.ui, fontSize = 11.sp),
+                )
+                ForgeChip("ACCEPT LICENSE", true) {
+                    ForgeModelPackImporter.acceptLicense(ctx, lp.manifest.packId)
+                    packs = ForgeModelPackImporter.scanInstalledPacks(ctx)
+                    selectedPack = packs.firstOrNull { it.manifest.packId == lp.manifest.packId }
+                    pendingLicensePack = null
+                }
+            }
+        }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ForgeLoadTarget.entries.forEach { t ->
+                ForgeChip(t.label, target == t) { target = t }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText("SLOT:", style = TextStyle(color = Palette.sheetMuted, fontFamily = RfmFonts.hardware, fontSize = 11.sp))
+            (0..3).forEach { s ->
+                ForgeChip("${s + 1}", slot == s) { slot = s }
+            }
+            BasicText("STEPS:", style = TextStyle(color = Palette.sheetMuted, fontFamily = RfmFonts.hardware, fontSize = 11.sp))
+            listOf(2, 4, 6, 8).forEach { st ->
+                ForgeChip("$st", steps == st) { steps = st }
+            }
+        }
+        val activeKind = selectedPack?.manifest?.kind ?: mode
+        if (activeKind == ForgeModelKind.P5_ONESHOT) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = p5Prompt,
+                    onValueChange = { p5Prompt = it.take(80) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.ui, fontSize = 11.sp),
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(Palette.sheetBorder.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+                ForgeChip("SEED $p5Seed", false) { p5Seed = ((System.nanoTime() xor 0x5A3C9EL) and 0xFFFFL).toString() }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = p6Lyrics,
+                    onValueChange = { p6Lyrics = it.take(64) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.ui, fontSize = 11.sp),
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(Palette.sheetBorder.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+                ForgeChip("N:$p6MidiNote", false) { p6MidiNote = if (p6MidiNote >= 72) 48 else p6MidiNote + 2 }
+                ForgeChip("${p6Bpm}BPM", false) { p6Bpm = if (p6Bpm >= 160) 80 else p6Bpm + 20 }
+            }
+        }
+
+        if (busy || progress > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Palette.sheetBorder),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .height(6.dp)
+                        .background(Palette.sheetAccent),
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ForgeChip(if (busy) "RUNNING..." else "GENERATE", !busy && selectedPack != null) {
+                val pack = selectedPack
+                if (busy || pack == null) return@ForgeChip
+                if (!ForgeModelPackImporter.isLicenseAccepted(ctx, pack.manifest.packId)) {
+                    pendingLicensePack = pack
+                    return@ForgeChip
+                }
+                val guard = ForgeDeviceGuard.checkDevice(ctx, pack.manifest.estimatedPeakRamMb)
+                if (!guard.allowed) {
+                    statusText = guard.reason
+                    return@ForgeChip
+                }
+                if (guard.shouldPausePlayback) {
+                    feed.sysexToFirmware(WorkstationSysEx.forgePausePlayback())
+                }
+                cancelFlag.set(false)
+                busy = true
+                progress = 0f
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val seedNum = p5Seed.toLongOrNull() ?: 1337L
+                            val clampedSt = steps.coerceIn(ForgeModelManifest.MIN_STEPS, ForgeModelManifest.MAX_STEPS)
+                            val gen = if (pack.manifest.kind == ForgeModelKind.P5_ONESHOT) {
+                                runner.runP5OneShotPrompt(
+                                    pack.manifest, pack.directory,
+                                    ForgeOneShotRequest(prompt = p5Prompt, seed = seedNum, steps = clampedSt),
+                                    cancelFlag,
+                                ) { p, msg ->
+                                    progress = p
+                                    statusText = msg
+                                }
+                            } else {
+                                runner.runP6SingingLyrics(
+                                    pack.manifest, pack.directory,
+                                    ForgeSingingRequest(lyrics = p6Lyrics, baseMidiNote = p6MidiNote, bpm = p6Bpm, seed = seedNum, steps = clampedSt),
+                                    cancelFlag,
+                                ) { p, msg ->
+                                    progress = p
+                                    statusText = msg
+                                }
+                            }
+                            val wavBytes = ForgeWavExporter.encodePcm16Wav(gen.pcm, channels = 1, sampleRate = ForgeWavExporter.SAMPLE_RATE_44K, rootMidiNote = 60)
+                            val fname = "forge_${System.currentTimeMillis() % 1_000_000L}.wav"
+                            val samplesDir = File(WorkspaceStorage.defaultRoot(ctx), "data/samples")
+                            ForgeWavExporter.writeToWorkspace(samplesDir, fname, wavBytes)
+                            // v5.48: also mirror into active SAF_USER_TREE if configured
+                            if (WorkspaceStorage.mode(ctx) == com.quixotic7.remotefm1.data.WorkspaceMode.SAF_USER_TREE) {
+                                runCatching {
+                                    WorkspaceStorage.activeTree(ctx)?.write("data/samples/$fname", wavBytes)
+                                }
+                            }
+                            val payload = ForgeWavExporter.buildAutoLoadSysexPayload(target, slot, fname)
+                            feed.sysexToFirmware(WorkstationSysEx.forgeAutoLoadWav(payload))
+                            fname to gen.delegateUsed.label
+                        }
+                    }.onSuccess { (fname, del) ->
+                        statusText = "Loaded $fname -> ${target.label} slot ${slot + 1} ($del)"
+                        progress = 1f
+                    }.onFailure { ex ->
+                        statusText = if (ex is InterruptedException) "Cancelled" else "Forge error: ${ex.message}"
+                        progress = 0f
+                    }
+                    busy = false
+                }
+            }
+            if (busy) {
+                ForgeChip("CANCEL", false) { cancelFlag.set(true) }
+            }
+        }
+
+        BasicText(
+            text = statusText,
+            style = TextStyle(color = Palette.sheetMuted, fontFamily = RfmFonts.hardware, fontSize = 10.sp),
+        )
+    }
+}
+
+@Composable
+private fun ForgeChip(label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) Palette.sheetAccent else Palette.sheetBorder.copy(alpha = 0.65f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+    ) {
+        BasicText(
+            text = label,
+            style = TextStyle(
+                color = if (active) Palette.sheetBackground else Palette.sheetText,
+                fontFamily = RfmFonts.hardware,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+            ),
+        )
+    }
+}

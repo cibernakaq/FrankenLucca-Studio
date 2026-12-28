@@ -718,6 +718,13 @@ internal fun VitalisWavetablePanel(
     }
     Spacer(Modifier.height(12.dp))
     VitalisDualWarpCard(ui = ui, feed = feed)
+    Spacer(Modifier.height(10.dp))
+    com.quixotic7.remotefm1.ui.faceplate.deck.WaveScanDeckSection(
+        ui = ui,
+        feed = feed,
+        targetVtl = true,
+        accent = Color(0xFF3EE8C8),
+    )
 }
 
 @Composable

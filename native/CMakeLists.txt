@@ -71,8 +71,15 @@ target_sources(rfmcore PRIVATE ${R}/SymbolicGrooveEngine.cpp ${R}/rfm_ai_seq_jni
 target_sources(rfmcore PRIVATE ${R}/UserDspWasm.cpp ${R}/RtNeuralInsert.cpp ${R}/rfm_v100_jni.cpp)
 
 # (Track G / Lote 3B) FrankenLucca Unleashed native ARM64 ABI 6 core (libfm1core_frankenlucca.so)
-get_filename_component(FL_ROOT "${RFM_ROOT}/../Felucca Unleashed" ABSOLUTE)
-get_filename_component(FM1_CFW_ROOT "${RFM_ROOT}/../FM-1 CFW 2 RFM1" ABSOLUTE)
+if(NOT DEFINED FL_ROOT OR NOT EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
+    get_filename_component(_FL_CAND_NEW "${RFM_ROOT}/../FrankenLucca" ABSOLUTE)
+    get_filename_component(_FL_CAND_OLD "${RFM_ROOT}/../Felucca Unleashed" ABSOLUTE)
+    if(EXISTS "${_FL_CAND_NEW}/daw/src/fl_android_native.c")
+        set(FL_ROOT "${_FL_CAND_NEW}")
+    else()
+        set(FL_ROOT "${_FL_CAND_OLD}")
+    endif()
+endif()
 if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
     set(FL_MI_DIR "${FL_ROOT}/firmware/src/unleashed/mi")
     add_library(fl_mi_dsp STATIC
@@ -164,7 +171,7 @@ if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
     add_library(fm1core_frankenlucca SHARED
         "${FL_ROOT}/daw/src/fl_android_native.c"
         "${FL_ROOT}/firmware/src/unleashed/userdsp_wasm.cpp"
-        "${FM1_CFW_ROOT}/refs/FM1VST/core-glue/common/nor.c"
+        "${FM1VST}/core-glue/common/nor.c"
     )
     set_target_properties(fm1core_frankenlucca PROPERTIES
         C_STANDARD 11
@@ -174,9 +181,8 @@ if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
     )
     target_include_directories(fm1core_frankenlucca PRIVATE
         "${FM1VST}/core-api"
-        "${FM1_CFW_ROOT}/refs/FM1VST/core-glue/common"
-        "${FM1_CFW_ROOT}/refs/FM1VST/core-glue/felucca_web"
-        "${FM1_CFW_ROOT}/glue/felucca_unleashed"
+        "${FM1VST}/core-glue/common"
+        "${FM1VST}/core-glue/felucca_web"
         "${FL_ROOT}"
         "${FL_ROOT}/build/gen"
         "${FL_ROOT}/firmware/src"

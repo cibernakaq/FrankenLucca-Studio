@@ -240,9 +240,11 @@ class BundledDataPackInstaller(
         internalRoot.mkdirs()
         val sha: String
         try {
-            opener(BASE_PACK_ASSET_PATH)?.use { input ->
+            val stream = BASE_PACK_ASSET_CANDIDATES.firstNotNullOfOrNull { cand -> opener(cand) }
+                ?: throw IOException("Missing bundled asset: ${BASE_PACK_ASSET_CANDIDATES.joinToString(" or ")}")
+            stream.use { input ->
                 sha = copyStreamWithSha256(input, tempZip, null)
-            } ?: throw IOException("Missing bundled asset: $BASE_PACK_ASSET_PATH")
+            }
 
             val internalAlreadyCurrent = readStamp(STAMP_BASE_INTERNAL) == sha &&
                 File(internalRoot, "presets").isDirectory &&
@@ -865,8 +867,12 @@ class BundledDataPackInstaller(
     }
 
     companion object {
+        const val PRIMARY_BASE_PACK_ASSET_PATH = "packs/frankenlucca-surge_data_pack.zip"
         const val BASE_PACK_ASSET_PATH = "packs/felucca_unleashed-surge_data_pack.zip"
+        const val PRIMARY_FULL_EXPANSION_FILENAME = "frankenlucca-surge_full_expansion_pack.zip"
         const val FULL_EXPANSION_FILENAME = "felucca_unleashed-surge_full_expansion_pack.zip"
+        val BASE_PACK_ASSET_CANDIDATES = listOf(PRIMARY_BASE_PACK_ASSET_PATH, BASE_PACK_ASSET_PATH)
+        val FULL_EXPANSION_CANDIDATES = listOf(PRIMARY_FULL_EXPANSION_FILENAME, FULL_EXPANSION_FILENAME)
         const val FULL_EXPANSION_EXPECTED_BYTES = 30_448_371L
         const val FULL_EXPANSION_EXPECTED_SHA256 = "0c2ff3c0ee147046ee5dc677fbc9c75c60616ff6b4ee6b361b341e8b5a5e2897"
         const val FULL_EXPANSION_RELEASE_URL =

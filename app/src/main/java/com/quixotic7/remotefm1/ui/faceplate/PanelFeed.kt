@@ -317,7 +317,20 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                     dirty = true
                     v090Dirty = true
                 }
-                is WorkstationSysExReply.XyzEngineSchema -> Unit
+                is WorkstationSysExReply.XyzEngineSchema,
+                is WorkstationSysExReply.WaveScanState,
+                is WorkstationSysExReply.MosaicEmbedStatus,
+                is WorkstationSysExReply.WseqCfgState,
+                is WorkstationSysExReply.WseqStepState,
+                is WorkstationSysExReply.SeedsCfgState,
+                is WorkstationSysExReply.SeedsWpState,
+                is WorkstationSysExReply.VectorEnvState,
+                is WorkstationSysExReply.TonewheelB3State,
+                is WorkstationSysExReply.SubharmDivState,
+                is WorkstationSysExReply.MorphoRdState,
+                is WorkstationSysExReply.GuitarArticState,
+                is WorkstationSysExReply.CoreEngPagesState,
+                is WorkstationSysExReply.CorePageSlotsState -> Unit
                 is WorkstationSysExReply.ResetAck -> if (reply.ok) {
                     dirty = true
                     v090Dirty = true

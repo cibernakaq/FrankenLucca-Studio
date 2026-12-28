@@ -51,7 +51,7 @@ jobs:
           if len(desc) > 350:
               raise RuntimeError(f"About description exceeds 350 chars ({len(desc)})")
 
-          repo = os.environ.get("GITHUB_REPOSITORY", "cibernakaq/RemoteFM1Android")
+          repo = os.environ.get("GITHUB_REPOSITORY", "cibernakaq/FrankenLucca-Studio")
           print(f"Syncing GitHub About for {repo} ({len(desc)} chars): {desc}")
           subprocess.run(["gh", "repo", "edit", repo, "--description", desc], check=True)
           PY

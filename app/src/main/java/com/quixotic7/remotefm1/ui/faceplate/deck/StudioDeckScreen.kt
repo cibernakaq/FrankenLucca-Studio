@@ -145,6 +145,12 @@ fun StudioDeckScreen(
         feed.button(btn, false)
     }
 
+    LaunchedEffect(Unit) {
+        // v5.48: sync live 8-slot telemetry cleanly on mount (and align LCD if lcdSync enabled)
+        if (lcdSync) syncFirmwarePageForTab(activeTab)
+        feed.sysexToFirmware(WorkstationSysEx.requestTelem(arm = true))
+    }
+
     LaunchedEffect(ui.soundLabStartTab) {
         val next = resolveStartTab(ui.soundLabStartTab)
         activeTab = next.first
@@ -218,6 +224,10 @@ fun StudioDeckScreen(
 
     fun defaultDrawerForContext(): StudioDeckFloatingDrawer = when (activeTab) {
         StudioDeckTab.SRC_OSC -> when (resolveFrankenLuccaEngineAlias(engId)) {
+            7 -> StudioDeckFloatingDrawer.TONEWHEEL
+            13 -> StudioDeckFloatingDrawer.SLICE_PRO
+            17 -> StudioDeckFloatingDrawer.WSEQ
+            22 -> StudioDeckFloatingDrawer.VECTOR_ENV
             52 -> StudioDeckFloatingDrawer.VOX_PRO
             55 -> StudioDeckFloatingDrawer.HYPER8
             57 -> StudioDeckFloatingDrawer.SEEDS
@@ -225,6 +235,8 @@ fun StudioDeckScreen(
             62 -> StudioDeckFloatingDrawer.FAUNA_BIOLAB
             53 -> StudioDeckFloatingDrawer.SURGE
             63 -> StudioDeckFloatingDrawer.DSP_AI
+            75 -> StudioDeckFloatingDrawer.SUBHARM
+            88 -> StudioDeckFloatingDrawer.MODULAR_X
             else -> StudioDeckFloatingDrawer.VOICE_JN80
         }
         StudioDeckTab.MUTATE_SEQ -> StudioDeckFloatingDrawer.LINEAR_MIDI
@@ -244,6 +256,12 @@ fun StudioDeckScreen(
                 StudioDeckFloatingDrawer.VOICE_JN80,
                 StudioDeckFloatingDrawer.FAUNA_BIOLAB,
                 StudioDeckFloatingDrawer.MODULAR_X,
+                StudioDeckFloatingDrawer.TONEWHEEL,
+                StudioDeckFloatingDrawer.SUBHARM,
+                StudioDeckFloatingDrawer.WSEQ,
+                StudioDeckFloatingDrawer.SLICE_PRO,
+                StudioDeckFloatingDrawer.VECTOR_ENV,
+                StudioDeckFloatingDrawer.CORE_PAGES,
                 StudioDeckFloatingDrawer.SAMPLE_KEYZONE,
                 StudioDeckFloatingDrawer.PARAM8,
             ),
@@ -333,6 +351,12 @@ fun StudioDeckScreen(
             StudioDeckFloatingDrawer.PARAM8 -> Param8UniversalDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
             StudioDeckFloatingDrawer.FAUNA_BIOLAB -> FaunaBioLabDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
             StudioDeckFloatingDrawer.MODULAR_X -> ModularXPatchBayCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
+            StudioDeckFloatingDrawer.TONEWHEEL -> TonewheelDrawbarDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
+            StudioDeckFloatingDrawer.SUBHARM -> SubharmDivDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
+            StudioDeckFloatingDrawer.WSEQ -> WseqDeepDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
+            StudioDeckFloatingDrawer.SLICE_PRO -> SliceProDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
+            StudioDeckFloatingDrawer.VECTOR_ENV -> VectorEnvDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
+            StudioDeckFloatingDrawer.CORE_PAGES -> DynamicCorePagesDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)
             StudioDeckFloatingDrawer.MIXER_8CH -> Mixer8ChDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
             StudioDeckFloatingDrawer.MOTION_LANES -> MotionLanesDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
             StudioDeckFloatingDrawer.SAMPLE_KEYZONE -> SampleKeyzoneDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.SRC_OSC.accent)

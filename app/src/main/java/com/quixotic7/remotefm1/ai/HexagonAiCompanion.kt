@@ -63,6 +63,8 @@ data class AiCapabilities(
     val raveNpu64hEnabled: Boolean get() = npuTier.hasNpu
     val nwdfNeuralMorphEnabled: Boolean get() = npuTier.hasNpu
     val genoNpuSeedEnabled: Boolean get() = npuTier.hasNpu
+    val forgeNpuAccelEnabled: Boolean get() = npuTier.hasNpu
+    val forgeNpuBackendLabel: String get() = npuTier.badge
     val statusBadge: String get() = npuTier.badge
     val summary: String get() = "${npuTier.badge} · ${socModel.ifBlank { "ARM64/JVM" }}"
 }
@@ -273,7 +275,18 @@ object HexagonAiCompanion {
         val hasNpu = hasQualcommHardware ||
             HEXAGON_SOC_PREFIXES.any { soc.contains(it) } ||
             soc.contains("QTI") || soc.contains("SNAPDRAGON")
-        val hasMediaTek = !hasNpu && MEDIATEK_APU_PREFIXES.any { soc.contains(it) }
+        val hasMediaTekHardware = socModelOverride == null && runCatching {
+            val fld = NpuCompatibilityChecker::class.java.getField("MediaTek")
+            val checker = fld.get(null)
+            val m = checker?.javaClass?.getMethod("isDeviceSupported")
+            (m?.invoke(checker) as? Boolean) == true
+        }.getOrDefault(false)
+        val hasMediaTek = !hasNpu && (
+            hasMediaTekHardware ||
+                MEDIATEK_APU_PREFIXES.any { soc.contains(it) } ||
+                hasNativeLib("libLiteRtDispatch_MediaTek.so") ||
+                hasNativeLib("libLiteRtCompilerPlugin_MediaTek.so")
+            )
         val hasLiteRt = if (classExists != null) {
             LITERT_CLASSES.any { classExists(it) }
         } else {

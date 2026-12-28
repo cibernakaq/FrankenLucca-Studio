@@ -50,6 +50,7 @@ object WorkspaceStorage {
         "wavetables",
         "soundfonts",
         "dsp",
+        "ai_models",
     )
 
     private val CORE_SUBDIRS = listOf(
@@ -112,6 +113,9 @@ object WorkspaceStorage {
         }
         return root
     }
+
+    fun forgeModelSearchDirs(root: File): List<File> =
+        listOf(File(root, "data/ai_models"), File(root, "data/models"))
 
     fun needsOnboarding(ctx: Context): Boolean {
         if (isInstrumentationRunning()) return false

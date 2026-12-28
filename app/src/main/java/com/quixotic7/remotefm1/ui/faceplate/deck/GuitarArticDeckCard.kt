@@ -68,10 +68,12 @@ internal fun GuitarArticDeckCard(
 ) {
     val trk = ui.activePart.coerceIn(0, 7)
     val pal = LocalDeckTheme.current
-    var tech by remember(trk) { mutableIntStateOf(0) }
-    var pickPos by remember(trk) { mutableIntStateOf(48) }
-    var depth by remember(trk) { mutableIntStateOf(96) }
-    var flags by remember(trk) { mutableIntStateOf(0x0F) } // Latch + AT->PM + MW->Pinch + KS C1..A1
+    val gs = ui.guitarArticState
+    val syncedHere = gs.synced && gs.trk == trk
+    var tech by remember(trk, syncedHere, gs.tech) { mutableIntStateOf(if (syncedHere) gs.tech else 0) }
+    var pickPos by remember(trk, syncedHere, gs.pickPos) { mutableIntStateOf(if (syncedHere) gs.pickPos else 48) }
+    var depth by remember(trk, syncedHere, gs.depth) { mutableIntStateOf(if (syncedHere) gs.depth else 96) }
+    var flags by remember(trk, syncedHere, gs.flags) { mutableIntStateOf(if (syncedHere) gs.flags else 0x0F) } // Latch + AT->PM + MW->Pinch + KS C1..A1
 
     fun push() {
         val rc = feed.sarticSet(trk, tech, pickPos, depth, flags)

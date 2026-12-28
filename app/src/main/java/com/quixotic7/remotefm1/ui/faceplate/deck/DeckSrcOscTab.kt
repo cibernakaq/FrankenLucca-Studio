@@ -103,14 +103,24 @@ internal fun rememberDeckSrcOscTabSpec(
     LaunchedEffect(trk, engId) {
         if (engId == 52) feed.sysexToFirmware(WorkstationSysEx.voxproGet(trk))
         if (engId == 55) feed.sysexToFirmware(WorkstationSysEx.hyper8V2Get(trk))
+        if (engId == 96) feed.sysexToFirmware(V548ParitySysEx.morphoRdGet(trk))
+        if (GuitarArticSpec.isStringEngine(engId)) feed.sysexToFirmware(V548ParitySysEx.guitarArticGet(trk))
     }
 
     val defaultEngineDrawer = when (engId) {
+        7 -> StudioDeckFloatingDrawer.TONEWHEEL
+        13 -> StudioDeckFloatingDrawer.SLICE_PRO
+        17 -> StudioDeckFloatingDrawer.WSEQ
+        22 -> StudioDeckFloatingDrawer.VECTOR_ENV
         52 -> StudioDeckFloatingDrawer.VOX_PRO
         55 -> StudioDeckFloatingDrawer.HYPER8
         57 -> StudioDeckFloatingDrawer.SEEDS
         61 -> StudioDeckFloatingDrawer.VITALIS
+        62 -> StudioDeckFloatingDrawer.FAUNA_BIOLAB
         53 -> StudioDeckFloatingDrawer.SURGE
+        63 -> StudioDeckFloatingDrawer.DSP_AI
+        75 -> StudioDeckFloatingDrawer.SUBHARM
+        88 -> StudioDeckFloatingDrawer.MODULAR_X
         else -> StudioDeckFloatingDrawer.VOICE_JN80
     }
 
@@ -139,15 +149,15 @@ internal fun rememberDeckSrcOscTabSpec(
 
     return DeckGeometryATabSpec(
         lcdPageLabel = "LCD: EDIT > SRC",
-        bankATitle = "OSC CORE · $engName",
+        bankATitle = "OSC CORE · $engName (E1–E8)",
         bankAContent = {
             if (slotBump < 0) Unit
             for (row in 0..1) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    for (c in 0..1) {
-                        val i = row * 2 + c
+                    for (c in 0..3) {
+                        val i = row * 4 + c
                         val slot = ui.slotTelem.getOrNull(i)
-                        val lbl = (slot?.label?.takeIf { it.isNotBlank() } ?: "KN${i + 1}").uppercase()
+                        val lbl = (slot?.label?.takeIf { it.isNotBlank() } ?: "E${i + 1}").uppercase()
                         val v = slot?.normVal?.takeIf { it in 0..127 } ?: 64
                         DeckHardwareKnob(
                             label = lbl,
@@ -157,12 +167,13 @@ internal fun rememberDeckSrcOscTabSpec(
                             accent = accent,
                             tag = "deck-osc-banka-$i",
                             defaultValue = 64,
-                            knobSize = 31.dp,
+                            knobSize = 27.dp,
                             modifier = Modifier.weight(1f),
                         ) { next ->
                             val d = (next - v).coerceIn(-16, 16)
                             if (d != 0) {
-                                feed.turn(row1Knobs[i], d)
+                                if (i < 4) feed.turn(row1Knobs[i], d)
+                                else feed.sysexToFirmware(WorkstationSysEx.knobRow2(i - 4, d))
                                 ui.slotTelem[i] = SlotTelem(label = lbl, normVal = next)
                                 slotBump++
                             }
@@ -231,15 +242,19 @@ internal fun rememberDeckSrcOscTabSpec(
                         DeckMiniBtn("PARAM 8 ↗", "deck-src-open-param8", active = false, accent = DECK_ACCENT_FLT) {
                             onOpenDrawer(StudioDeckFloatingDrawer.PARAM8)
                         }
+                        DeckMiniBtn("CORE PAGES ↗", "deck-src-open-core-pages", active = false, accent = accent) {
+                            onOpenDrawer(StudioDeckFloatingDrawer.CORE_PAGES)
+                        }
                     }
                 },
             ) {
                 DeckSrcOscVisualizer(ui = ui, feed = feed, accent = accent, isActiveTab = isActiveTab, height = 128.dp)
             }
             if (ui.liveEngineId == 96) {
-                var mrdImp by remember(ui.activePart) { mutableIntStateOf(88) }
-                var mrdTraj by remember(ui.activePart) { mutableIntStateOf(0) }
-                var mrdPos by remember(ui.activePart) { mutableIntStateOf(64) }
+                val ms = ui.morphoRdState
+                var mrdImp by remember(ui.activePart, ms.synced, ms.impact) { mutableIntStateOf(if (ms.synced && ms.trk == ui.activePart) ms.impact else 88) }
+                var mrdTraj by remember(ui.activePart, ms.synced, ms.traj) { mutableIntStateOf(if (ms.synced && ms.trk == ui.activePart) ms.traj else 0) }
+                var mrdPos by remember(ui.activePart, ms.synced, ms.manualPos) { mutableIntStateOf(if (ms.synced && ms.trk == ui.activePart) ms.manualPos else 64) }
                 fun pushMrd() {
                     val rc = feed.morphoRdSet(ui.activePart, mrdImp, mrdTraj, mrdPos)
                     if (rc < 0) {
@@ -484,46 +499,18 @@ internal fun Hyper8V2OscDeckCard(
                 updateOp(op.copy(pan = it), syncExt = true, syncCore = false)
             }
         }
+        WaveScanDeckSection(ui = ui, feed = feed, targetVtl = false, accent = accent)
     }
 }
 
-/** `#57 SEEDS` Deep Macro / Particle / Resonator / Kernels encoder bank (`E1..E8`). */
+/** `#57 SEEDS` Deep 4-waypoint trajectory, seed envelope & spread deck (`ED_CRV op 94 sub 65`). */
 @Composable
 internal fun SeedsDeepDeckCard(
     ui: FaceplateUi,
     feed: PanelFeed,
     accent: Color,
 ) {
-    val localVals = remember(ui.activePart) {
-        androidx.compose.runtime.mutableStateListOf<Int>().apply {
-            for (i in 0 until 8) add(ui.slotTelem.getOrNull(i)?.normVal?.takeIf { it in 0..127 } ?: 64)
-        }
-    }
-    DeckRackModule(title = "#57 SEEDS · GRANULAR & KERNELS (E1–E8)", accent = accent) {
-        for (row in 0..1) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                for (c in 0..3) {
-                    val i = row * 4 + c
-                    val slotLbl = ui.slotTelem.getOrNull(i)?.label?.takeIf { it.isNotBlank() } ?: SEEDS_PARAM_LABELS[i]
-                    DeckHardwareKnob(
-                        label = slotLbl.uppercase(),
-                        value = localVals[i],
-                        range = 0f..127f,
-                        display = "${localVals[i]}",
-                        accent = if (i < 4) accent else DECK_ACCENT_MOD,
-                        tag = "seeds-e$i",
-                        defaultValue = 64,
-                        knobSize = 50.dp,
-                        modifier = Modifier.weight(1f),
-                    ) { next ->
-                        localVals[i] = next
-                        feed.sysexToFirmware(WorkstationSysEx.trackParamSet(WorkstationSysEx.P_E0 + i, next))
-                        feed.requestTelemRefresh()
-                    }
-                }
-            }
-        }
-    }
+    SeedsDeepDeckCardV2(ui = ui, feed = feed, accent = accent)
 }
 
 /** Universal live `PARAM 8` (`KN1..KN8`) 4×2 hardware encoder bank for all 69 engines. */
