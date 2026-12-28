@@ -328,11 +328,12 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
             var seqSubTab by remember { mutableIntStateOf(0) }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth().height(32.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf("MUTATE / COPY", "72 PHRASES", "ARP PRO", "LOOPER / MORPH").forEachIndexed { idx, lbl ->
+                    listOf("MUTATE / COPY", "72 PHRASES", "ARP PRO", "LOOPER / MORPH", "FL-AUTO").forEachIndexed { idx, lbl ->
                         DeckMiniBtn(lbl, "seq-subtab-$idx", active = seqSubTab == idx, accent = accent) { seqSubTab = idx }
                     }
                 }
                 when (seqSubTab) {
+                    4 -> FlAutoDeckCard(ui = ui, feed = feed, accent = accent, modifier = Modifier.fillMaxWidth())
                     1 -> DeckRackModule(title = "FACTORY SEQUENCES (72 · 8 GENRES · 32–128) · T${trk + 1}", accent = DECK_CYAN, modifier = Modifier.fillMaxWidth()) {
                         var genreSel by remember { mutableIntStateOf(0) }
                         var selectedPhraseId by remember { mutableIntStateOf(0) }
