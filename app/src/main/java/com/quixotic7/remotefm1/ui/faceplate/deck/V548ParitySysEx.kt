@@ -103,6 +103,28 @@ data class CorePagesUiState(
     val slots: List<CorePageSlot> = emptyList(),
 )
 
+data class ConvlIrUiState(
+    val trk: Int = 0,
+    val selectedIr: Int = 0,   // 0..7 factory, 8..11 USR1..USR4
+    val loadedMask: Int = 0,   // 4-bit mask for USR1..USR4
+)
+
+data class NoteLockEntry(
+    val enabled: Boolean = false,
+    val cut: Int = 0,          // -64..+63
+    val shp: Int = 0,          // -64..+63
+    val pan: Int = 0,          // -64..+63
+    val dec: Int = 0,          // -64..+63
+)
+
+data class FlavourLocksUiState(
+    val trk: Int = 0,
+    val flavour: Int = 0,      // 0..100%
+    val sssEnabled: Boolean = true,
+    val lockMask: Int = 0,     // 12-bit C..B mask
+    val locks: List<NoteLockEntry> = List(12) { NoteLockEntry() },
+)
+
 object V548ParitySysEx {
     private fun frame(op: Int, vararg data: Int): ByteArray {
         val out = ByteArray(data.size + 7)
@@ -223,4 +245,30 @@ object V548ParitySysEx {
     fun corePageSlotsGet(pageIdx: Int): ByteArray = frame(112, 10, pageIdx and 0x7F, (pageIdx ushr 7) and 1)
     fun corePageSlotSet(pageIdx: Int, slot: Int, absMode: Boolean, val7: Int): ByteArray =
         frame(112, 11, pageIdx and 0x7F, (pageIdx ushr 7) and 1, slot.coerceIn(0, 3), if (absMode) 1 else 0, val7.coerceIn(0, 127))
+
+    // v5.49 op 112 sub 12: Live Modulation Rings (16 bytes, 64 = neutral)
+    fun modRingsGet(trk: Int): ByteArray = frame(112, 12, trk and 7)
+
+    // v5.49 op 94 sub 69: IT_CONVL UPOLS User IR select / file load from data/irs/<fname>
+    fun convlIrGet(trk: Int): ByteArray = frame(94, 69, trk and 7, 0)
+    fun convlIrSelect(trk: Int, irId: Int): ByteArray = frame(94, 69, trk and 7, 1, irId.coerceIn(0, 11))
+    fun convlIrLoadWav(trk: Int, usrSlot: Int, fileName: String): ByteArray {
+        val clean = fileName.trim().filter { it.code in 0x20..0x7E && it != '/' && it != '\\' }.take(40)
+        val args = IntArray(4 + clean.length)
+        args[0] = 69; args[1] = trk and 7; args[2] = 2; args[3] = usrSlot.coerceIn(0, 3)
+        for (i in clean.indices) args[4 + i] = clean[i].code and 0x7F
+        return frame(94, *args)
+    }
+
+    // v5.49 op 94 sub 70: Global Voice FLAVOUR, Per-Note Parameter Locks & SSS toggle
+    fun flavourGet(trk: Int): ByteArray = frame(94, 70, trk and 7, 0)
+    fun flavourSet(trk: Int, flavourPct: Int, sssEnabled: Boolean): ByteArray =
+        frame(94, 70, trk and 7, 1, flavourPct.coerceIn(0, 100), if (sssEnabled) 1 else 0)
+    fun noteLockGet(trk: Int, pc12: Int): ByteArray = frame(94, 70, trk and 7, 2, pc12.coerceIn(0, 11))
+    fun noteLockSet(trk: Int, pc12: Int, enabled: Boolean, cut: Int, shp: Int, pan: Int, dec: Int): ByteArray =
+        frame(
+            94, 70, trk and 7, 3, pc12.coerceIn(0, 11), if (enabled) 1 else 0,
+            (cut + 64).coerceIn(0, 127), (shp + 64).coerceIn(0, 127),
+            (pan + 64).coerceIn(0, 127), (dec + 64).coerceIn(0, 127),
+        )
 }

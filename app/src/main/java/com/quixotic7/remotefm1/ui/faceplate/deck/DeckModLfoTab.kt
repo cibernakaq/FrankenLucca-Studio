@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -252,9 +253,53 @@ internal fun rememberDeckModLfoTabSpec(
                 }
             }
                 CoreLfoProCard(ui = ui, feed = feed, accent = accent)
+                TapToMapQuickBar(ui = ui, feed = feed, accent = accent)
+                MsegTouchCanvasCard(ui = ui, feed = feed, accent = accent)
+                FlavourAndNoteLocksCard(ui = ui, feed = feed, accent = accent)
             }
         },
     )
+}
+
+@Composable
+internal fun TapToMapQuickBar(
+    ui: FaceplateUi,
+    feed: PanelFeed,
+    accent: Color,
+) {
+    val trk = ui.activePart.coerceIn(0, 7)
+    val pal = LocalDeckTheme.current
+    val sources = listOf(1 to "LFO1", 2 to "LFO2", 3 to "ENV2", 5 to "MSEG", 10 to "VEL", 11 to "AT", 12 to "MOD")
+    val dests = listOf(1 to "CUT", 2 to "RES", 3 to "SHP", 4 to "PIT", 5 to "PAN", 6 to "AMP", 8 to "E1", 9 to "E2")
+    var armSrc by remember { mutableIntStateOf(0) }
+    var status by remember { mutableStateOf("Tap source -> tap dest to bind SMAT 40") }
+
+    DeckCard(Modifier.fillMaxWidth().testTag("tap-to-map-bar")) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            BasicText("TAP-TO-MAP (SMAT 40)", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(10f), color = pal.textAccent(accent)))
+            BasicText(status, style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(9.5f), color = pal.textMuted))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            sources.forEach { (id, lbl) ->
+                DeckMiniBtn(lbl, "t2m-src-$id", active = armSrc == id, accent = accent, modifier = Modifier.weight(1f)) {
+                    armSrc = if (armSrc == id) 0 else id
+                    status = if (armSrc != 0) "Armed $lbl -> pick destination" else "Cancelled"
+                }
+            }
+        }
+        if (armSrc != 0) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                dests.forEach { (id, lbl) ->
+                    DeckMiniBtn(lbl, "t2m-dst-$id", active = false, accent = DECK_ACCENT_ENV, modifier = Modifier.weight(1f)) {
+                        val freeSlot = ui.smatSlots.indexOfFirst { it.src == 0 || it.dst == 0 }.takeIf { it >= 0 } ?: 0
+                        feed.sysexToFirmware(WorkstationSysEx.smatWriteSlot(trk, freeSlot, armSrc, id, 0, 0, 45, false))
+                        status = "Mapped slot M${freeSlot + 1} -> $lbl (+45%)"
+                        armSrc = 0
+                    }
+                }
+            }
+        }
+    }
 }
 
 private val CORE_LFO_WAVES = listOf("SIN", "TRI", "SAW", "SQR", "S&H", "CHAO", "SHPR", "PRLN", "LRNZ", "RSLR", "PATH")

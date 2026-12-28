@@ -330,7 +330,11 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.MorphoRdState,
                 is WorkstationSysExReply.GuitarArticState,
                 is WorkstationSysExReply.CoreEngPagesState,
-                is WorkstationSysExReply.CorePageSlotsState -> Unit
+                is WorkstationSysExReply.CorePageSlotsState,
+                is WorkstationSysExReply.ConvlIrStatus,
+                is WorkstationSysExReply.FlavourStatus,
+                is WorkstationSysExReply.NoteLockStatus,
+                is WorkstationSysExReply.ModRingsStatus -> Unit
                 is WorkstationSysExReply.ResetAck -> if (reply.ok) {
                     dirty = true
                     v090Dirty = true
@@ -932,6 +936,8 @@ class PanelFeed(
         }
     }
 
+    private var lastModRingsPoll = 0L
+
     private fun pollWorkstationTelem(h: PanelEngine, namesGenNow: Int, now: Long) {
         val got = telemPoller.poll(
             booted = lights.booted,
@@ -943,6 +949,15 @@ class PanelFeed(
             takeSysEx = { h.takeSysEx() },
         )
         if (got) telemSeq++
+        if (lights.booted && now - lastModRingsPoll >= 120L) {
+            lastModRingsPoll = now
+            // Omit track byte -> core returns GET_MOD_RINGS for the active song.sel track
+            h.sysexIn(byteArrayOf(
+                WorkstationSysEx.SYSEX_START, WorkstationSysEx.ID_NON_COMMERCIAL,
+                WorkstationSysEx.HDR_F, WorkstationSysEx.HDR_L, WorkstationSysEx.CMD_C,
+                112, 12, WorkstationSysEx.SYSEX_END,
+            ))
+        }
     }
 
     private fun pollPanel(h: PanelEngine) {

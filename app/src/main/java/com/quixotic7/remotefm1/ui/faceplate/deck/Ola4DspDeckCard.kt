@@ -198,6 +198,26 @@ fun Ola4DspDeckCard(
                     mosaicStatus = "Uploaded: $label"
                 }
             }
+            DeckMiniBtn("DL P4", "ola6-mosaic-dl", active = false, accent = accent) {
+                val spec = com.quixotic7.remotefm1.forge.ForgeOfficialPackDownloader.specForId("mosaic_embed") ?: return@DeckMiniBtn
+                mosaicStatus = "Downloading P4 MOSAIC..."
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val root = java.io.File(com.quixotic7.remotefm1.data.WorkspaceStorage.defaultRoot(ctx), "data/ai_models")
+                            com.quixotic7.remotefm1.forge.ForgeOfficialPackDownloader.downloadAndInstall(
+                                aiModelsRoot = root,
+                                spec = spec,
+                                onProgress = { _, msg -> mosaicStatus = msg },
+                            )
+                        }
+                    }.onSuccess {
+                        mosaicStatus = "P4 installed (${spec.licenseSpdx}) — tap INDEX"
+                    }.onFailure { ex ->
+                        mosaicStatus = "P4 DL err: ${ex.message}"
+                    }
+                }
+            }
             DeckMiniBtn("CLR", "ola6-mosaic-clear", active = false, accent = accent) {
                 feed.sysexToFirmware(Ola4DspSysEx.mosaicEmbedReset())
                 feed.sysexToFirmware(Ola4DspSysEx.mosaicEmbedStatus())

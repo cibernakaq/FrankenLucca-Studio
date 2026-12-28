@@ -186,6 +186,58 @@ fun NpuForgeDeckCard(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ForgeChip("IMPORT .ZIP (SAF)", false) { if (!busy) zipImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
             ForgeChip("IMPORT FOLDER (SAF)", false) { if (!busy) treeImportLauncher.launch(null) }
+            ForgeChip(
+                if (mode == ForgeModelKind.P5_ONESHOT) "DL P5 (GITHUB)" else "DL P6 (GITHUB)",
+                true,
+            ) {
+                if (busy) return@ForgeChip
+                val specId = if (mode == ForgeModelKind.P5_ONESHOT) "forge-oneshot-microflow-v1" else "forge-singing-microdiff-v1"
+                val spec = com.quixotic7.remotefm1.forge.ForgeOfficialPackDownloader.specForId(specId) ?: return@ForgeChip
+                cancelFlag.set(false)
+                busy = true
+                progress = 0.05f
+                statusText = "Downloading ${spec.title}..."
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val root = File(WorkspaceStorage.defaultRoot(ctx), "data/ai_models")
+                            com.quixotic7.remotefm1.forge.ForgeOfficialPackDownloader.downloadAndInstall(
+                                aiModelsRoot = root,
+                                spec = spec,
+                                onProgress = { p, msg -> progress = p; statusText = msg },
+                                isCancelled = { cancelFlag.get() },
+                            )
+                        }
+                    }.onSuccess {
+                        packs = ForgeModelPackImporter.scanInstalledPacks(ctx)
+                        selectedPack = packs.firstOrNull { it.manifest.packId == spec.id }
+                        if (selectedPack != null && !selectedPack!!.licenseAccepted) pendingLicensePack = selectedPack
+                        statusText = "Installed ${spec.title} (${spec.licenseSpdx})"
+                        progress = 1f
+                    }.onFailure { ex ->
+                        statusText = "Download failed: ${ex.message}"
+                        progress = 0f
+                    }
+                    busy = false
+                }
+            }
+            ForgeChip("VERIFY PACK", false) {
+                val p = selectedPack
+                if (p == null) {
+                    statusText = "Select or download a pack first"
+                    return@ForgeChip
+                }
+                scope.launch {
+                    val msg = withContext(Dispatchers.IO) {
+                        val bad = p.manifest.files.firstOrNull { mf ->
+                            !ForgeModelManifest.verifyTfl3File(File(p.directory, mf.path))
+                        }
+                        if (bad != null) "INVALID TFL3: ${bad.path}"
+                        else "OK: ${p.manifest.packId} TFL3 valid (${caps.forgeNpuBackendLabel})"
+                    }
+                    statusText = msg
+                }
+            }
             ForgeChip("REFRESH", false) {
                 packs = ForgeModelPackImporter.scanInstalledPacks(ctx)
                 if (selectedPack == null) selectedPack = packs.firstOrNull()

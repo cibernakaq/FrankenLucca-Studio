@@ -169,6 +169,7 @@ internal fun rememberDeckSrcOscTabSpec(
                             defaultValue = 64,
                             knobSize = 27.dp,
                             modifier = Modifier.weight(1f),
+                            modDeltaProvider = { ui.modRings.getOrElse(i) { 0f } },
                         ) { next ->
                             val d = (next - v).coerceIn(-16, 16)
                             if (d != 0) {
@@ -553,6 +554,7 @@ internal fun Param8UniversalDeckCard(
                         defaultValue = 64,
                         knobSize = 52.dp,
                         modifier = Modifier.weight(1f),
+                        modDeltaProvider = { ui.modRings.getOrElse(i) { 0f } },
                     ) { next ->
                         val delta = (next - val7).coerceIn(-16, 16)
                         if (delta != 0) {

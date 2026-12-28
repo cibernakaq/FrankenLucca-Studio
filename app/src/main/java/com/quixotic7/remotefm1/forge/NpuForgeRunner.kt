@@ -202,7 +202,10 @@ class LiteRtForgeBackend(
             val outBufs = model.createOutputBuffers()
             return try {
                 for ((idx, arr) in inputs) {
-                    if (idx in inBufs.indices) inBufs[idx].writeFloat(arr)
+                    if (idx in inBufs.indices) {
+                        val fitted = fitBuffer(arr, arr.size)
+                        inBufs[idx].writeFloat(fitted)
+                    }
                 }
                 model.run(inBufs, outBufs)
                 if (outBufs.isNotEmpty()) outBufs[0].readFloat() else FloatArray(0)
@@ -210,6 +213,11 @@ class LiteRtForgeBackend(
                 inBufs.forEach { runCatching { it.close() } }
                 outBufs.forEach { runCatching { it.close() } }
             }
+        }
+
+        private fun fitBuffer(src: FloatArray, target: Int): FloatArray {
+            if (src.size == target || target <= 0) return src
+            return FloatArray(target) { i -> if (i < src.size) src[i] else 0f }
         }
 
         override fun close() {
@@ -298,7 +306,26 @@ class NpuForgeRunner(
             }
         }
         onProgress(1f, "P5 complete")
-        return ForgeGenerationResult(state, manifest.sampleRate, usedDelegate, doneSteps)
+        return ForgeGenerationResult(expandToAudiblePcm(state, manifest.sampleRate, 0.55f), manifest.sampleRate, usedDelegate, doneSteps)
+    }
+
+    /** Upsample compact latent waveform outputs (<4096 samples) into a smooth playable one-shot/stem. */
+    private fun expandToAudiblePcm(raw: FloatArray, sr: Int, targetSec: Float): FloatArray {
+        if (raw.size >= 4096 || raw.isEmpty()) return raw
+        val targetN = (sr * targetSec).toInt().coerceIn(4096, 65536)
+        val out = FloatArray(targetN)
+        val last = (raw.size - 1).coerceAtLeast(1)
+        for (i in 0 until targetN) {
+            val u = (i.toFloat() / targetN.toFloat())
+            val p = u * last
+            val i0 = p.toInt().coerceIn(0, last)
+            val i1 = (i0 + 1).coerceAtMost(last)
+            val frac = p - i0
+            val sample = raw[i0] * (1f - frac) + raw[i1] * frac
+            val env = kotlin.math.exp(-u * 2.6f) * (if (i < 128) i / 128f else 1f)
+            out[i] = sample * env
+        }
+        return out
     }
 
     /** Backwards-compatible v1 P6 Neural Singing entrypoint (strict sequential close). */
@@ -385,6 +412,6 @@ class NpuForgeRunner(
             vocoderHandle.close()
         }
         onProgress(1f, "P6 complete")
-        return ForgeGenerationResult(pcm, manifest.sampleRate, usedDelegate, doneSteps)
+        return ForgeGenerationResult(expandToAudiblePcm(pcm, manifest.sampleRate, 0.80f), manifest.sampleRate, usedDelegate, doneSteps)
     }
 }

@@ -726,6 +726,10 @@ sealed class WorkstationSysExReply {
     data class GuitarArticState(val state: com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticUiState) : WorkstationSysExReply()
     data class CoreEngPagesState(val trk: Int, val engId: Int, val pages: List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>) : WorkstationSysExReply()
     data class CorePageSlotsState(val pageIndex: Int, val slots: List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSlot>) : WorkstationSysExReply()
+    data class ConvlIrStatus(val trk: Int, val selectedIr: Int, val loadedMask: Int) : WorkstationSysExReply()
+    data class FlavourStatus(val trk: Int, val flavour: Int, val sssEnabled: Boolean, val lockMask: Int) : WorkstationSysExReply()
+    data class NoteLockStatus(val trk: Int, val pc12: Int, val entry: com.quixotic7.remotefm1.ui.faceplate.deck.NoteLockEntry) : WorkstationSysExReply()
+    data class ModRingsStatus(val trk: Int, val deltas: FloatArray) : WorkstationSysExReply()
 
     /** `ED_CRV op 88` (`0x58`): Global `PRESET FX` mode (`0=AUTHENTIC, 1=FULL, 2=DRY`). */
     data class PresetFxState(
@@ -3459,6 +3463,11 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 }
                 return WorkstationSysExReply.CorePageSlotsState(pi, slots)
             }
+            if (msg.size >= 25 && (msg[6].toInt() and 0x7F) == 12) {
+                val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                val deltas = FloatArray(16) { i -> ((msg[8 + i].toInt() and 0x7F) - 64) / 63f }
+                return WorkstationSysExReply.ModRingsStatus(trk, deltas)
+            }
             if (msg.size < WorkstationSysEx.CONTROL_REPLY_BYTES) return null
             val sub = msg[6].toInt() and 0x7F
             val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
@@ -4624,6 +4633,39 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                         )
                     )
                 }
+                69 -> {
+                    if (msg.size < 12) return null
+                    WorkstationSysExReply.ConvlIrStatus(
+                        trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
+                        selectedIr = msg[9].toInt() and 0x7F,
+                        loadedMask = msg[10].toInt() and 0x0F,
+                    )
+                }
+                70 -> {
+                    if (msg.size < 13) return null
+                    val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                    val act = msg[8].toInt() and 0x7F
+                    if (act == 2 && msg.size >= 16) {
+                        WorkstationSysExReply.NoteLockStatus(
+                            trk = trk,
+                            pc12 = (msg[9].toInt() and 0x7F).coerceIn(0, 11),
+                            entry = com.quixotic7.remotefm1.ui.faceplate.deck.NoteLockEntry(
+                                enabled = (msg[10].toInt() and 1) != 0,
+                                cut = (msg[11].toInt() and 0x7F) - 64,
+                                shp = (msg[12].toInt() and 0x7F) - 64,
+                                pan = (msg[13].toInt() and 0x7F) - 64,
+                                dec = (msg[14].toInt() and 0x7F) - 64,
+                            ),
+                        )
+                    } else {
+                        WorkstationSysExReply.FlavourStatus(
+                            trk = trk,
+                            flavour = (msg[9].toInt() and 0x7F).coerceIn(0, 100),
+                            sssEnabled = (msg[10].toInt() and 1) != 0,
+                            lockMask = (msg[11].toInt() and 0x7F) or ((msg[12].toInt() and 0x1F) shl 7),
+                        )
+                    }
+                }
                 else -> null
             }
         }
@@ -5125,6 +5167,9 @@ class FaceplateUi {
     var morphoRdState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.MorphoRdUiState())
     var guitarArticState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticUiState())
     var corePagesState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.CorePagesUiState())
+    var convlIrState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.ConvlIrUiState())
+    var flavourLocksState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.FlavourLocksUiState())
+    var modRings by mutableStateOf(FloatArray(16))
     var modxSyncSeq by mutableIntStateOf(0)
     var ffb914State by mutableStateOf(Ffb914UiState())
     var smartMutate by mutableStateOf(SmartMutateUiState())
@@ -5594,6 +5639,20 @@ class FaceplateUi {
             }
             is WorkstationSysExReply.CorePageSlotsState -> {
                 corePagesState = corePagesState.copy(activePageIndex = reply.pageIndex, slots = reply.slots)
+            }
+            is WorkstationSysExReply.ConvlIrStatus -> {
+                convlIrState = com.quixotic7.remotefm1.ui.faceplate.deck.ConvlIrUiState(reply.trk, reply.selectedIr, reply.loadedMask)
+            }
+            is WorkstationSysExReply.FlavourStatus -> {
+                flavourLocksState = flavourLocksState.copy(trk = reply.trk, flavour = reply.flavour, sssEnabled = reply.sssEnabled, lockMask = reply.lockMask)
+            }
+            is WorkstationSysExReply.NoteLockStatus -> {
+                val updated = flavourLocksState.locks.toMutableList().also { it[reply.pc12] = reply.entry }
+                val m = if (reply.entry.enabled) (flavourLocksState.lockMask or (1 shl reply.pc12)) else (flavourLocksState.lockMask and (1 shl reply.pc12).inv())
+                flavourLocksState = flavourLocksState.copy(trk = reply.trk, lockMask = m, locks = updated)
+            }
+            is WorkstationSysExReply.ModRingsStatus -> {
+                modRings = reply.deltas
             }
             is WorkstationSysExReply.VoxPro2State -> {
                 if (reply.ok) {

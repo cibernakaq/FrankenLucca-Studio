@@ -466,5 +466,48 @@ internal fun FxRoutingV536Card(
                 width = v; pushRoute()
             }
         }
+        // v5.49 IT_CONVL UPOLS User .wav IR picker (USR1..USR4 + 8 factory incl. CHARCAB)
+        val irCtx = androidx.compose.ui.platform.LocalContext.current
+        val irSt = ui.convlIrState
+        var irUsrSlot by remember(trk) { mutableIntStateOf(0) }
+        val irPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            runCatching {
+                val resolver = irCtx.contentResolver
+                val rawName = uri.lastPathSegment?.substringAfterLast('/')?.replace(Regex("[^a-zA-Z0-9._-]"), "_") ?: "user_ir.wav"
+                val safeName = if (rawName.endsWith(".wav", true)) rawName else "$rawName.wav"
+                val irDir = java.io.File(com.quixotic7.remotefm1.data.WorkspaceStorage.defaultRoot(irCtx), "data/irs").apply { mkdirs() }
+                resolver.openInputStream(uri)?.use { inp ->
+                    java.io.FileOutputStream(java.io.File(irDir, safeName)).use { out -> inp.copyTo(out) }
+                }
+                feed.sysexToFirmware(V548ParitySysEx.convlIrLoadWav(trk, irUsrSlot, safeName))
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            BasicText("CONVL IR:", style = TextStyle(fontFamily = RfmFonts.hardware, fontSize = dsp(9.5f), color = LocalDeckTheme.current.textMuted))
+            listOf("HALL", "PLT", "SPR", "CHAR").forEachIndexed { idx, lbl ->
+                DeckMiniBtn(lbl, "ir-fac-$idx", active = irSt.selectedIr == idx, accent = accent) {
+                    ui.convlIrState = irSt.copy(selectedIr = idx)
+                    feed.sysexToFirmware(V548ParitySysEx.convlIrSelect(trk, idx))
+                }
+            }
+            (0..3).forEach { s ->
+                val isLoaded = ((irSt.loadedMask shr s) and 1) != 0
+                DeckMiniBtn("U${s + 1}${if (isLoaded) "*" else ""}", "ir-usr-$s", active = irSt.selectedIr == (8 + s), accent = DECK_ACCENT_ENV) {
+                    irUsrSlot = s
+                    ui.convlIrState = irSt.copy(selectedIr = 8 + s)
+                    feed.sysexToFirmware(V548ParitySysEx.convlIrSelect(trk, 8 + s))
+                }
+            }
+            DeckMiniBtn("LOAD .WAV", "ir-load-wav", active = false, accent = accent) {
+                irPicker.launch(arrayOf("audio/wav", "audio/x-wav", "application/octet-stream"))
+            }
+        }
     }
 }

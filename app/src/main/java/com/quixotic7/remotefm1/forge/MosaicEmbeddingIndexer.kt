@@ -191,7 +191,8 @@ object MosaicEmbeddingIndexer {
                     val inBufs = cm.createInputBuffers()
                     val outBufs = cm.createOutputBuffers()
                     try {
-                        if (inBufs.isNotEmpty()) inBufs[0].writeFloat(atom)
+                        val fitted = if (atom.size >= 512) atom.copyOf(512) else FloatArray(512) { atom.getOrElse(it) { 0f } }
+                        if (inBufs.isNotEmpty()) inBufs[0].writeFloat(fitted)
                         cm.run(inBufs, outBufs)
                         val raw = if (outBufs.isNotEmpty()) outBufs[0].readFloat() else return@use null
                         val v16 = FloatArray(EMBED_DIM) { idx -> raw.getOrElse(idx) { 0f } }
