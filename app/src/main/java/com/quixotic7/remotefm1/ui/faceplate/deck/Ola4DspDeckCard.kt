@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Ola 4 DSP Deck Card: WaveScan (#55/#61), TUBE RACK (+4 HellRaiser macros), DUELL VA, Additive 64/256/512.
+// Ola 4+5+6 DSP Deck Card: WaveScan (#55/#61), TUBE RACK (+4 HellRaiser macros),
+// DUELL VA, Additive 64/256/512, Ambisonics FOA/VBAP, 3D FEM Cavities & MOSAIC Embeddings.
 package com.quixotic7.remotefm1.ui.faceplate.deck
 
 import androidx.compose.foundation.background
@@ -51,7 +52,19 @@ object Ola4DspSysEx {
 
     fun additiveDensity(trk: Int, mode: Int): ByteArray =
         frame(49, trk and 7, mode.coerceIn(0, 2))
+
+    fun spatialMode(trk: Int, mode: Int, az: Int = 64, el: Int = 64): ByteArray =
+        frame(50, trk and 7, mode.coerceIn(0, 2), az and 127, el and 127)
+
+    fun femCavity(trk: Int, enabled: Boolean, cavId: Int, scale: Int = 64, damp: Int = 64, mix: Int = 64): ByteArray =
+        frame(51, trk and 7, if (enabled) 1 else 0, cavId.coerceIn(0, 5), scale and 127, damp and 127, mix and 127)
+
+    fun mosaicEmbedStatus(): ByteArray = frame(52, 0)
+    fun mosaicEmbedReset(): ByteArray = frame(52, 1)
 }
+
+private val FEM_LABELS = listOf("OFF", "VIOLIN", "DREAD", "BELL", "ORGAN", "HALL", "MARIMBA")
+private val SPATIAL_LABELS = listOf("STD", "FOA", "VBAP")
 
 @Composable
 fun Ola4DspDeckCard(
@@ -62,12 +75,16 @@ fun Ola4DspDeckCard(
 ) {
     val pal = LocalDeckTheme.current
     val trk = ui.activePart.coerceIn(0, 7)
+    var wsTargetVtl by remember { mutableStateOf(true) }
     var wsOn by remember { mutableStateOf(false) }
     var wsPos by remember { mutableIntStateOf(0) }
     var activeMacro by remember { mutableIntStateOf(-1) }
     var addMode by remember { mutableIntStateOf(0) }
     var duellOn by remember { mutableStateOf(false) }
     var duellUni by remember { mutableIntStateOf(1) }
+    var spatialMode by remember { mutableIntStateOf(0) }
+    var femIdx by remember { mutableIntStateOf(0) }
+    var mosaicNpu by remember { mutableStateOf(false) }
 
     Column(
         modifier
@@ -79,17 +96,21 @@ fun Ola4DspDeckCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         BasicText(
-            "WAVE SCAN · TUBE RACK · DUELL VA · ADD 512",
+            "WAVE SCAN · TUBE RACK · DUELL VA · ADD 512 · FOA/FEM",
             style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = pal.textAccent(accent)),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            DeckMiniBtn(if (wsTargetVtl) "VTL" else "H8", "ola4-wstgt", active = wsOn, accent = accent) {
+                wsTargetVtl = !wsTargetVtl
+                feed.sysexToFirmware(Ola4DspSysEx.waveScanCfg(wsTargetVtl, trk, wsOn, wsPos, 32))
+            }
             DeckMiniBtn(if (wsOn) "WSCAN: ON" else "WSCAN: OFF", "ola4-wscan", active = wsOn, accent = accent) {
                 wsOn = !wsOn
-                feed.sysexToFirmware(Ola4DspSysEx.waveScanCfg(true, trk, wsOn, wsPos, 32))
+                feed.sysexToFirmware(Ola4DspSysEx.waveScanCfg(wsTargetVtl, trk, wsOn, wsPos, 32))
             }
             DeckMiniBtn("POS $wsPos", "ola4-wpos", active = wsOn, accent = accent) {
                 wsPos = (wsPos + 32) % 128
-                feed.sysexToFirmware(Ola4DspSysEx.waveScanCfg(true, trk, wsOn, wsPos, 32))
+                feed.sysexToFirmware(Ola4DspSysEx.waveScanCfg(wsTargetVtl, trk, wsOn, wsPos, 32))
             }
             DeckMiniBtn(listOf("64P", "256P", "512P")[addMode], "ola4-add", active = addMode > 0, accent = accent) {
                 addMode = (addMode + 1) % 3
@@ -104,10 +125,24 @@ fun Ola4DspDeckCard(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("ABYSS", "WARP", "FRACTURE", "SPYRAL").forEachIndexed { i, lbl ->
                 val act = activeMacro == i
-                DeckMiniBtn(lbl, "ola4-hr-$i", active = act, accent = Color(0xFFFF8631), modifier = Modifier.weight(1f)) {
+                DeckMiniBtn(lbl, "ola4-hr-$i", active = act, accent = pal.textAccent(Color(0xFFFF8631)), modifier = Modifier.weight(1f)) {
                     activeMacro = if (act) -1 else i
                     feed.sysexToFirmware(Ola4DspSysEx.tubeMacro(trk, i, if (act) 0 else 96))
                 }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            DeckMiniBtn("SPAT: ${SPATIAL_LABELS[spatialMode]}", "ola5-spatial", active = spatialMode > 0, accent = pal.textAccent(Color(0xFF2DD4BF)), modifier = Modifier.weight(1f)) {
+                spatialMode = (spatialMode + 1) % SPATIAL_LABELS.size
+                feed.sysexToFirmware(Ola4DspSysEx.spatialMode(trk, spatialMode))
+            }
+            DeckMiniBtn("FEM: ${FEM_LABELS[femIdx]}", "ola5-fem", active = femIdx > 0, accent = accent, modifier = Modifier.weight(1.2f)) {
+                femIdx = (femIdx + 1) % FEM_LABELS.size
+                feed.sysexToFirmware(Ola4DspSysEx.femCavity(trk, femIdx > 0, (femIdx - 1).coerceAtLeast(0)))
+            }
+            DeckMiniBtn(if (mosaicNpu) "MOSAIC: NPU" else "MOSAIC: SPEC", "ola6-mosaic", active = mosaicNpu, accent = pal.textAccent(Color(0xFF2DD4BF)), modifier = Modifier.weight(1.1f)) {
+                mosaicNpu = !mosaicNpu
+                feed.sysexToFirmware(if (mosaicNpu) Ola4DspSysEx.mosaicEmbedStatus() else Ola4DspSysEx.mosaicEmbedReset())
             }
         }
     }

@@ -77,6 +77,7 @@ internal fun CrossMorphDeckCard(
     accent: Color,
 ) {
     val pal = LocalDeckTheme.current
+    val teal = pal.textAccent(Color(0xFF2DD4BF))
     var enabled by remember { mutableStateOf(false) }
     var trkA by remember { mutableIntStateOf(ui.activePart.coerceIn(0, 7)) }
     var trkB by remember { mutableIntStateOf(((ui.activePart + 1) % 8).coerceIn(0, 7)) }
@@ -123,7 +124,7 @@ internal fun CrossMorphDeckCard(
                 label = if (enabled) "ACTIVE" else "BYPASS",
                 tag = "xmorph-enable",
                 active = enabled,
-                accent = Color(0xFF2DD4BF),
+                accent = teal,
             ) {
                 enabled = !enabled
                 push()
@@ -178,7 +179,7 @@ internal fun CrossMorphDeckCard(
                 BasicText("TARGET TRACK B (AUTO-ENABLED)", style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = pal.textMuted))
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     for (t in 0..7) {
-                        DeckMiniBtn("T${t + 1}", "xmorph-b-$t", active = trkB == t, accent = Color(0xFF2DD4BF), modifier = Modifier.weight(1f)) {
+                        DeckMiniBtn("T${t + 1}", "xmorph-b-$t", active = trkB == t, accent = teal, modifier = Modifier.weight(1f)) {
                             if (t != trkA) {
                                 trkB = t
                                 push()
@@ -193,7 +194,7 @@ internal fun CrossMorphDeckCard(
             mode = it
             push()
         }
-        DeckSegmentedRow("Traj", CrossMorphSpec.TRAJ_LABELS, traj, "xmorph-traj", Color(0xFF2DD4BF), compactTitleWidth = true) {
+        DeckSegmentedRow("Traj", CrossMorphSpec.TRAJ_LABELS, traj, "xmorph-traj", teal, compactTitleWidth = true) {
             traj = it
             push()
         }
@@ -203,7 +204,7 @@ internal fun CrossMorphDeckCard(
                 pos = it
                 push()
             }
-            DeckHardwareKnob("RATE", rate, 0f..127f, "$rate", Color(0xFF2DD4BF), "xmorph-rate", defaultValue = 44, knobSize = 40.dp, modifier = Modifier.weight(1f)) {
+            DeckHardwareKnob("RATE", rate, 0f..127f, "$rate", teal, "xmorph-rate", defaultValue = 44, knobSize = 40.dp, modifier = Modifier.weight(1f)) {
                 rate = it
                 push()
             }

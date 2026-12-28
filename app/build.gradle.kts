@@ -110,6 +110,7 @@ dependencies {
     implementation(libs.litert)
     implementation(libs.litert.api)
     implementation(libs.litert.npu.runtime.qualcomm)
+    implementation(libs.litert.npu.runtime.mediatek)
     // (A6) the firmwares' web managers: WebView's document-start script
     implementation("androidx.webkit:webkit:1.14.0")
 

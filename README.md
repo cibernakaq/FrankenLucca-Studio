@@ -19,7 +19,7 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 ## Core Architecture & Workstation Capabilities
 
 ### 1. Pure Native ARM64 Multi-Core (`NATIVE MC`, `float32`) + ADPF `PerformanceHintManager`
-- **Adaptive ARM64 Multi-Core (`libfm1core_frankenlucca.so`):** Embeds **FrankenLucca Unleashed `v5.44`** directly as native `arm64-v8a` machine code with end-to-end `float32` audio (`fm1core_audio_f32`), zero-THD master bus linearity (`<= -0.5 dBTP`), adaptive POSIX/futex worker threads (`mc_workers`, `mc_cores`), Big/Prime cluster pinning (`mc_big_cores`, `mc_big_pinned`), and Android **ADPF `PerformanceHintManager`** (`APerformanceHint_createSession` / `APerformanceHint_reportActualWorkDuration` on Android 13+) for sustained low-latency polyphony, alongside 16 KB ELF page alignment, `fs1` storage hooks, **`800×600` (`4:3`) HD** `fb1` framebuffer (`AF_S=16`, `AF_M=21`, `AF_L=38` fonts, simultaneous `T1..T8` HOME console), `touch1` screen input, and `ain1` stereo audio input.
+- **Adaptive ARM64 Multi-Core (`libfm1core_frankenlucca.so`):** Embeds **FrankenLucca Unleashed `v5.45`** directly as native `arm64-v8a` machine code with end-to-end `float32` audio (`fm1core_audio_f32`), zero-THD master bus linearity (`<= -0.5 dBTP`), adaptive POSIX/futex worker threads (`mc_workers`, `mc_cores`), Big/Prime cluster pinning (`mc_big_cores`, `mc_big_pinned`), **Dual-Vendor NPU runtimes** (Qualcomm Hexagon HTP + MediaTek NeuroPilot APU w/ graceful auto-disable), and Android **ADPF `PerformanceHintManager`** (`APerformanceHint_createSession` / `APerformanceHint_reportActualWorkDuration` on Android 13+) for sustained low-latency polyphony, alongside 16 KB ELF page alignment, `fs1` storage hooks, **`800×600` (`4:3`) HD** `fb1` framebuffer (`AF_S=16`, `AF_M=21`, `AF_L=38` fonts, simultaneous `T1..T8` HOME console), `touch1` screen input, and `ain1` stereo audio input.
 - **Dedicated `UserDspWasm` (`wasm3` v0.5.0) 3-ABI Sandbox:** `wasm3` v0.5.0 (`-O3 -ffast-math -fno-math-errno` + zero-alloc `env.*` ARM64 fast-math imports) auto-detects **Extended Felucca ABI (`fl_dsp_*`)**, **Heavy / Plugdata (`hvcc`)**, and **Official Faust (`faust -lang wasm`)** modules in **`DECK` › `DSP/AI`** with full parity across Core, DAW plugins, and Android, lock-free MIDI/MPE/Bend/CC routing (`ALL | ACTIVE | CH 1 | MPE`, configurable `MPE Bend ±2..±48 st`), **`1V / 2V / 4V / 8V / 16V`** Faust voice allocation, direct `UDSP1..8` **`LRN`/`CC`** mapping, **`UserDspSafScanner`** recursive `.wasm` + `.json` scanning (`MOUNT SAF` / `RESCAN SAF` + `/sdcard/Documents/felucca_unleashed/dsp/`), `3`-stage output safety + `8 ms` watchdog (`RESET TRAP`), and **`12` bundled Faust & PlugData `hvcc` `.wasm` instruments (`#63 USER DSP` presets `22..33`)** alongside `demo_sine.wasm`. External `.rfm1` cartridges remain retired.
 
 ### 2. Unified `WS`-Only Ergonomics, `DECK` Toggle, `Display Tone` & Hardware Themes
@@ -114,9 +114,9 @@ FrankenLucca Studio for Android is distributed via GitHub Releases (see **[Tutor
 
 Verify download integrity and release signature (optional):
 
-    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-5.4.3.apk
-    # Windows: certutil -hashfile FrankenLuccaStudio-5.4.3.apk SHA256
-    apksigner verify --print-certs FrankenLuccaStudio-5.4.3.apk
+    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-5.4.6.apk
+    # Windows: certutil -hashfile FrankenLuccaStudio-5.4.6.apk SHA256
+    apksigner verify --print-certs FrankenLuccaStudio-5.4.6.apk
 
 Expected fork release certificate digest:
 `Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`
@@ -125,14 +125,15 @@ Expected fork release certificate digest:
 
 ## Storage & Virtual Carts
 
-FrankenLucca Studio maps Virtual Carts storage (`fs1` / SAF `RemoteFM1/` and `/sdcard/Documents/felucca_unleashed`) so external patches, wavetables, microtunings, and multi-samples sync cleanly:
+FrankenLucca Studio maps unified workspace storage to **`/sdcard/Documents/FrankenLuccaWorkspace/data/`** (with non-destructive legacy read fallback for `States/` and `RemoteFM1/`), so external patches, wavetables, microtunings, MIDI songs, custom phrases, and multi-samples sync cleanly:
 
 - **Presets (`presets/*.u1p`):** Surge XT banks (`SX_*.u1p`) and user patches (`ULP1`).
 - **Wavetables (`wavetables/*.wt`):** Surge XT `"vawt"` multi-frame wavetables for `#49 DWAVE`.
 - **Tunings (`tunings/*.scl`, `*.kbm`):** Scala microtuning scales and keyboard maps.
 - **SoundFonts (`soundfonts/*.sf2`):** 19 `CC0 1.0` SoundFont 2.04 instruments (`felucca_unleashed-soundfont_pack.zip` Data Pack 2) for **`#12 SAMPLE` (`SAMPLE PRO`)** auto-load and `SAVE > FILES > SAMP`.
 - **Samples (`samples/*.wav`, `*.sfz`):** User WAV samples and SFZ multi-sample instruments for `#12 SAMPLE`, `#50 GRNSM`, and the `4×4 RGB Pads` `SMPL` mode.
-- **MIDI Files (`midi/*.mid`, `*.midi`):** Standard MIDI Files for `SAVE > FILES > MIDI` and `MIDI Files (.mid)` Studio import/export.
+- **Custom Phrases (`phrases/*.fpt`):** User-saved `USR` pattern phrases persisted across reboots.
+- **MIDI Files (`midi/*.mid`, `*.midi`):** Standard MIDI Files (up to `256` songs, A–Z sorted, live rescan) for `MIDI LIB`, `MIDI MIX`, `MIDI>SEQ`, and Studio import/export.
 - **Projects, Patterns, Songs, Text, P600:** `projects/*.f11`, `patterns/*.fpt`, `songs/*.fsg`, `text/*.txt`, and `p600/*.syx`.
 
 ---

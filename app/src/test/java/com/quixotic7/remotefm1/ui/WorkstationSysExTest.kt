@@ -344,6 +344,29 @@ class WorkstationSysExTest {
     }
 
     @Test
+    fun v545FlAutoOla4Ola5SysExAndTaxonomyAre7BitSafe() {
+        fun assert7Bit(frame: ByteArray) {
+            assertEquals(0xF0.toByte(), frame.first())
+            assertEquals(0xF7.toByte(), frame.last())
+            for (i in 1 until frame.size - 1) assertTrue("byte $i not 7-bit", (frame[i].toInt() and 0x80) == 0)
+        }
+        assert7Bit(com.quixotic7.remotefm1.ui.faceplate.deck.FlAutoSysEx.setEnabled(true))
+        assert7Bit(com.quixotic7.remotefm1.ui.faceplate.deck.FlAutoSysEx.setRule(0, true, 0, false, 4, 0))
+        assert7Bit(com.quixotic7.remotefm1.ui.faceplate.deck.FlAutoSysEx.compileScript("EVERY 4 BARS TRK 1 NEXT_PRST\n"))
+        assert7Bit(com.quixotic7.remotefm1.ui.faceplate.deck.Ola4DspSysEx.waveScanCfg(false, 0, true, 64, 32))
+        assert7Bit(com.quixotic7.remotefm1.ui.faceplate.deck.Ola4DspSysEx.waveScanCfg(true, 0, true, 96, -16))
+        assert7Bit(com.quixotic7.remotefm1.ui.faceplate.deck.Ola4DspSysEx.tubeMacro(0, 2, 100))
+        assert7Bit(com.quixotic7.remotefm1.ui.faceplate.deck.Ola4DspSysEx.duellVa(0, true, 120, 48, 80, 5, 22))
+        assert7Bit(com.quixotic7.remotefm1.ui.faceplate.deck.Ola4DspSysEx.additiveDensity(0, 2))
+        assert7Bit(com.quixotic7.remotefm1.ui.faceplate.deck.Ola4DspSysEx.spatialMode(0, 1, 64, 64))
+        assert7Bit(com.quixotic7.remotefm1.ui.faceplate.deck.Ola4DspSysEx.femCavity(0, true, 2, 64, 64, 96))
+        assert7Bit(com.quixotic7.remotefm1.ui.faceplate.deck.Ola4DspSysEx.mosaicEmbedStatus())
+        val (top, sub) = com.quixotic7.remotefm1.preset.CatalogTaxonomy.fromSurgeCategory("Basses/Acid")
+        assertEquals("BASS", top)
+        assertEquals("ACID", sub)
+    }
+
+    @Test
     fun v530ModxAndFfb914SysExAre7BitSafeAndRoundTrip() {
         fun assert7Bit(frame: ByteArray) {
             assertEquals(0xF0.toByte(), frame.first())
