@@ -10,6 +10,7 @@ import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.Environment
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.cos
@@ -220,6 +221,27 @@ private fun preloadVendorLiteRtLibs(vendor: SiliconVendor): String {
     }
 }
 
+private val LITERT_LOG_REGEX = Regex("litert|qnn|htp|hexagon|compiler|dispatch|delegate|cdsp", RegexOption.IGNORE_CASE)
+
+/** Captures the last matching LiteRT/QNN/HTP lines from this app's own logcat ring buffer. */
+fun captureOwnLiteRtLogcat(maxLines: Int = 8): List<String> = runCatching {
+    val proc = ProcessBuilder("logcat", "-d", "-v", "brief", "-t", "150")
+        .redirectErrorStream(true)
+        .start()
+    try {
+        val text = proc.inputStream.bufferedReader().use { it.readText() }
+        proc.waitFor(1500L, TimeUnit.MILLISECONDS)
+        text.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && LITERT_LOG_REGEX.containsMatchIn(it) }
+            .toList()
+            .takeLast(maxLines.coerceIn(1, 24))
+            .map { it.take(200) }
+    } finally {
+        proc.destroy()
+    }
+}.getOrDefault(emptyList())
+
 data class SiliconProbeReport(
     val socLabel: String,
     val nativeLibDir: String,
@@ -227,6 +249,8 @@ data class SiliconProbeReport(
     val results: List<SiliconDelegateProbe>,
     val preloadDiag: String = "",
     val vendorLibsDiag: String = "",
+    val fp32Summary: String = "",
+    val nativeLogLines: List<String> = emptyList(),
 ) {
     fun formatClipboardText(): String = buildString {
         appendLine("FrankenLucca Silicon Probe (LiteRT 2.4.1)")
@@ -238,6 +262,11 @@ data class SiliconProbeReport(
         results.forEach { r ->
             val status = if (r.available) "OK (${r.compileMs}ms compile, ${r.inferMs}ms infer)" else "UNAVAILABLE"
             appendLine("  ${r.delegate.label}: $status — ${r.detail}")
+        }
+        if (fp32Summary.isNotBlank()) appendLine("FP32: $fp32Summary")
+        if (nativeLogLines.isNotEmpty()) {
+            appendLine("NativeLog:")
+            nativeLogLines.forEach { appendLine("  $it") }
         }
     }.trimEnd()
 }
@@ -335,6 +364,33 @@ class LiteRtForgeBackend(
         )
     }
 
+    /** Probes pure-INT8 model first (with own-process native logcat), plus optional FP32 comparison summary. */
+    fun probeAcceleratorsDual(
+        int8ModelFile: File,
+        fp32ModelFile: File?,
+        inputSize: Int = 16,
+    ): SiliconProbeReport {
+        val int8Rep = probeAccelerators(int8ModelFile, inputSize)
+        val logLines = captureOwnLiteRtLogcat(maxLines = 8)
+        val fp32Summary = if (fp32ModelFile != null && fp32ModelFile.isFile) {
+            val fp32Rep = runSiliconAcceleratorProbe(
+                backend = this,
+                modelFile = fp32ModelFile,
+                socLabel = int8Rep.socLabel,
+                nativeLibDir = int8Rep.nativeLibDir,
+                inputSize = inputSize,
+                preloadDiag = int8Rep.preloadDiag,
+                vendorLibsDiag = int8Rep.vendorLibsDiag,
+            )
+            "${fp32ModelFile.name} — " + fp32Rep.results.joinToString(" | ") { r ->
+                "${r.delegate.label}:${if (r.available) "OK ${r.inferMs}ms" else "OFF"}"
+            }
+        } else {
+            ""
+        }
+        return int8Rep.copy(fp32Summary = fp32Summary, nativeLogLines = logLines)
+    }
+
     override fun openModel(modelFile: File, delegateOrder: List<ForgeDelegate>): ForgeModelHandle {
         require(modelFile.isFile) { "Model file missing: ${modelFile.absolutePath}" }
         val vendor = detectSiliconVendor(currentSocLabel())
@@ -413,11 +469,24 @@ class LiteRtForgeBackend(
                 for ((idx, arr) in inputs) {
                     if (idx in inBufs.indices) {
                         val fitted = fitBuffer(arr, arr.size)
-                        inBufs[idx].writeFloat(fitted)
+                        val wroteFloat = runCatching { inBufs[idx].writeFloat(fitted) }.isSuccess
+                        if (!wroteFloat) {
+                            val q = ByteArray(fitted.size) { i ->
+                                (fitted[i] * 64f).toInt().coerceIn(-127, 127).toByte()
+                            }
+                            inBufs[idx].writeInt8(q)
+                        }
                     }
                 }
                 model.run(inBufs, outBufs)
-                if (outBufs.isNotEmpty()) outBufs[0].readFloat() else FloatArray(0)
+                if (outBufs.isNotEmpty()) {
+                    runCatching { outBufs[0].readFloat() }.getOrElse {
+                        val q = outBufs[0].readInt8()
+                        FloatArray(q.size) { i -> q[i].toFloat() / 64f }
+                    }
+                } else {
+                    FloatArray(0)
+                }
             } finally {
                 inBufs.forEach { runCatching { it.close() } }
                 outBufs.forEach { runCatching { it.close() } }

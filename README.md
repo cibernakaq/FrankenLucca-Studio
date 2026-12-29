@@ -4,15 +4,15 @@
 
 # FrankenLucca Studio
 
-[![Version: 5.5.5](https://img.shields.io/badge/version-5.5.5-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v5.5.5)
+[![Version: 5.5.6](https://img.shields.io/badge/version-5.5.6-brightgreen.svg)](https://github.com/cibernakaq/FrankenLucca-Studio/releases/tag/v5.5.6)
 [![Paired Core: FrankenLucca Unleashed v5.53](https://img.shields.io/badge/core-FrankenLucca%20Unleashed%20v5.53-blue.svg)](https://github.com/cibernakaq/FrankenLucca/releases/tag/v5.53)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-**FrankenLucca Studio** (`5.5.5`, `versionCode = 76`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v5.53`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` native **`800×600` HD** UI w/ `185` pages / `157` `GR_*` incl. `GR_FLAV_LOCK` + flagship `8 ENG | 4+4 | MIX` `HOME` + ARM64 NEON `fl_simd.h` + end-to-end `float32` Multi-Core engine + **`73` engines (`97` total)** + **`SMAT 40` (`117` destinations `0..116`)** + **Seamless Sound Switching (`SSS`)** + **`UPOLS` NEON `IT_CONVL` w/ `USR1..USR4` `.wav` IRs** + **Global Voice `FLAVOUR` & `Per-Note Parameter Locks`** + **Live Modulation Rings + `Tap-to-Map` + Touch `MSEG`** + **`NPU Studio Forge v2` w/ 1-tap GitHub downloads for official `P4`/`P5`/`P6` `.tflite` packs** + **`FDN8` Ambisonics `FOA`/`HOA2`** + **`#54 LYRIC-VOX` `72`-harmonic Fant-LF/5F vocal overhaul** + **engine-aware `XYZ 3D` (`op 62 act=2/3`) + interactive `Z:BAR` slider** + **curated customizable 10-slot OLED Side Rails** + **`MORPH`/`SPICE`/`DICE` ribbon (`op 94 sub 53`)** + **automatic Bluetooth A2DP/BLE speaker routing** + **`61` active insert FX (`62` slots incl. `IT_OFF`, `#60 IT_DISPR`, `#61 IT_DYNEQ`, ITU-R BS.1770-4 49-tap 4× FIR True-Peak limiter)** + **`3,473` ALL-CAPS EN factory presets** & **`420` Showcase rigs**). External `.rfm1` firmware cartridges remain retired. See **[Tutorial 36](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/36_phase_dispersion_dynamic_eq_and_true_peak_mastering.md)**.
+**FrankenLucca Studio** (`5.5.6`, `versionCode = 77`) is an Android **tablet-first** Synthesizer Workstation host built on the heritage of [Quixotic7/RemoteFM1Android](https://github.com/Quixotic7/RemoteFM1Android) and directly embedding **[FrankenLucca Unleashed (`v5.53`)](https://github.com/cibernakaq/FrankenLucca)** (`libfm1core_frankenlucca.so` native **`800×600` HD** UI w/ `185` pages / `157` `GR_*` incl. `GR_FLAV_LOCK` + flagship `8 ENG | 4+4 | MIX` `HOME` + ARM64 NEON `fl_simd.h` + end-to-end `float32` Multi-Core engine + **`73` engines (`97` total)** + **`SMAT 40` (`117` destinations `0..116`)** + **Seamless Sound Switching (`SSS`)** + **`UPOLS` NEON `IT_CONVL` w/ `USR1..USR4` `.wav` IRs** + **Global Voice `FLAVOUR` & `Per-Note Parameter Locks`** + **Live Modulation Rings + `Tap-to-Map` + Touch `MSEG`** + **`NPU Studio Forge v2` w/ 1-tap GitHub downloads for official `P4`/`P5`/`P6` `.tflite` packs** + **`FDN8` Ambisonics `FOA`/`HOA2`** + **`#54 LYRIC-VOX` `72`-harmonic Fant-LF/5F vocal overhaul** + **engine-aware `XYZ 3D` (`op 62 act=2/3`) + interactive `Z:BAR` slider** + **curated customizable 10-slot OLED Side Rails** + **`MORPH`/`SPICE`/`DICE` ribbon (`op 94 sub 53`)** + **automatic Bluetooth A2DP/BLE speaker routing** + **`61` active insert FX (`62` slots incl. `IT_OFF`, `#60 IT_DISPR`, `#61 IT_DYNEQ`, ITU-R BS.1770-4 49-tap 4× FIR True-Peak limiter)** + **`3,473` ALL-CAPS EN factory presets** & **`420` Showcase rigs**). External `.rfm1` firmware cartridges remain retired. See **[Tutorial 36](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/36_phase_dispersion_dynamic_eq_and_true_peak_mastering.md)**.
 
 Its mission is simple: deliver a **Flagship Workstation on an Android Tablet + Budget 3+ Octave MIDI Controller**—turning a capable Android 10+ (`arm64-v8a`, recommended `8 GB+` RAM / octa-core `2.4 GHz+` w/ Snapdragon Hexagon NPU / Android 13+ ADPF) tablet and an affordable USB or Bluetooth MIDI keyboard into a tactile, low-latency, 8-track multi-timbral synthesizer studio. It ships with the **641-preset Surge XT Factory Base Pack pre-embedded** for instant first-boot play, and unlocks all **`3,563` Surge XT presets + `1,097` `.wt` wavetables + `200` Scala tunings** via 1-tap Expansion Pack install or original Surge folder mounting.
 
-FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-5.5.5.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
+FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.studio"`** and standalone release packaging (**`FrankenLuccaStudio-5.5.6.apk`**), so it installs and updates cleanly **side-by-side** with upstream `Quixotic7/RemoteFM1Android` (`com.quixotic7.remotefm1`) without package collisions.
 
 ---
 
@@ -95,7 +95,7 @@ FrankenLucca Studio uses an independent **`applicationId = "org.frankenlucca.stu
 | :---: | :---: | :---: | :---: |
 | ![Grimm engine](docs/images/fw_grimm.png) | ![Noise Pro engine](docs/images/fw_noisepro.png) | ![Fauna engine](docs/images/fw_fauna.png) | ![Vitalis engine](docs/images/fw_vitalis.png) |
 
-See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide, [docs/RELEASE-NOTES-v5.5.5.md](docs/RELEASE-NOTES-v5.5.5.md) for the `5.5.5` release notes, **[Tutorial 11 — Ordered Installation Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, **[Tutorials 33a–33c (`800×600` LCD Pages & `SMAT 40`, `NPU Studio Forge`, Spatial `FOA`/`VBAP`)](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/33a_core_800x600_lcd_pages_and_smat_bridges.md)**, **[Tutorials 34a–34d (`HOME` 8-Control, `WaveScan`, `ADDITIVE-512` & `HOA2`)](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/34a_home_8control_surface_and_scopes.md)**, **[Tutorials 35a–35c (`SSS`, `UPOLS` IRs, `FLAVOUR`, `Mod Rings` & Touch `MSEG`)](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/35a_seamless_sound_switching_and_convolution_ir.md)**, the **[Turbo `800×600` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, and the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)** for full synthesis tutorials and Cookbook recipes.
+See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete control-by-control guide, [docs/RELEASE-NOTES-v5.5.6.md](docs/RELEASE-NOTES-v5.5.6.md) for the `5.5.6` release notes, **[Tutorial 11 — Ordered Installation Guide](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)**, **[Tutorials 33a–33c (`800×600` LCD Pages & `SMAT 40`, `NPU Studio Forge`, Spatial `FOA`/`VBAP`)](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/33a_core_800x600_lcd_pages_and_smat_bridges.md)**, **[Tutorials 34a–34d (`HOME` 8-Control, `WaveScan`, `ADDITIVE-512` & `HOA2`)](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/34a_home_8control_surface_and_scopes.md)**, **[Tutorials 35a–35c (`SSS`, `UPOLS` IRs, `FLAVOUR`, `Mod Rings` & Touch `MSEG`)](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/35a_seamless_sound_switching_and_convolution_ir.md)**, the **[Turbo `800×600` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)**, and the **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)** for full synthesis tutorials and Cookbook recipes.
 
 ---
 
@@ -103,10 +103,10 @@ See [docs/WORKSTATION-MANUAL.md](docs/WORKSTATION-MANUAL.md) for the complete co
 
 FrankenLucca Studio for Android is distributed via GitHub Releases (see **[Tutorial 11](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md)** for the full ordered setup including Data Packs 1 & 2):
 
-1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-5.5.5.apk`** from [**cibernakaq/FrankenLucca-Studio Releases**](https://github.com/cibernakaq/FrankenLucca-Studio/releases).
+1. On your Android 10+ (`arm64-v8a`) tablet or phone, download **`FrankenLuccaStudio-5.5.6.apk`** from [**cibernakaq/FrankenLucca-Studio Releases**](https://github.com/cibernakaq/FrankenLucca-Studio/releases).
 2. Allow your browser or file manager to install unknown apps if prompted (**Settings › Apps › Special app access › Install unknown apps**).
 3. **Samsung devices:** temporarily turn off **Auto Blocker** while installing (**Settings › Security and privacy › Auto Blocker**), then turn it back on.
-4. Open **`FrankenLuccaStudio-5.5.5.apk`** and tap **Install** — the `v5.53` native `arm64-v8a` engine boots out of the box with no separate `.rfm1` firmware import needed.
+4. Open **`FrankenLuccaStudio-5.5.6.apk`** and tap **Install** — the `v5.53` native `arm64-v8a` engine boots out of the box with no separate `.rfm1` firmware import needed.
 
 > [!IMPORTANT]
 > **Side-by-Side Coexistence with Upstream `Quixotic7/RemoteFM1Android`:**
@@ -114,9 +114,9 @@ FrankenLucca Studio for Android is distributed via GitHub Releases (see **[Tutor
 
 Verify download integrity and release signature (optional):
 
-    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-5.5.5.apk
-    # Windows: certutil -hashfile FrankenLuccaStudio-5.5.5.apk SHA256
-    apksigner verify --print-certs FrankenLuccaStudio-5.5.5.apk
+    # macOS / Linux: shasum -a 256 FrankenLuccaStudio-5.5.6.apk
+    # Windows: certutil -hashfile FrankenLuccaStudio-5.5.6.apk SHA256
+    apksigner verify --print-certs FrankenLuccaStudio-5.5.6.apk
 
 Expected fork release certificate digest:
 `Signer #1 certificate SHA-256 digest: 60ee8f057c44037b88963bcc4a63fae24508857f48e60d57e2e86504c8981c58`

@@ -53,6 +53,32 @@ class ForgeSiliconProbeTest {
     }
 
     @Test
+    fun embeddedInt8ProbeAssetHasValidTfl3Header() {
+        val asset = File("src/main/assets/forge/probe_int8.tflite")
+        assertTrue("Missing embedded INT8 probe TFLite asset: ${asset.absolutePath}", asset.isFile)
+        assertTrue("INT8 probe asset unexpectedly large: ${asset.length()} bytes", asset.length() < 4096L)
+        assertTrue("Invalid TFL3 magic header", ForgeModelManifest.verifyTfl3File(asset))
+    }
+
+    @Test
+    fun clipboardReportIncludesFp32SummaryAndNativeLogLines() {
+        val rep = SiliconProbeReport(
+            socLabel = "SM8850P (OPD2514 / qcom / QTI)",
+            nativeLibDir = "/lib/arm64",
+            modelUsed = "probe_int8.tflite",
+            results = emptyList(),
+            fp32Summary = "microflow_oneshot_v2.tflite — NPU:OFF | GPU:OK 1ms | CPU:OK 1ms",
+            nativeLogLines = listOf("E/LiteRt: HTP skel version mismatch", "W/QNN: fallback disabled"),
+        )
+        val txt = rep.formatClipboardText()
+        assertTrue(txt.contains("Model: probe_int8.tflite"))
+        assertTrue(txt.contains("FP32: microflow_oneshot_v2.tflite — NPU:OFF | GPU:OK 1ms | CPU:OK 1ms"))
+        assertTrue(txt.contains("NativeLog:"))
+        assertTrue(txt.contains("HTP skel version mismatch"))
+        assertTrue(txt.contains("W/QNN: fallback disabled"))
+    }
+
+    @Test
     fun formatThrowableChainUnwrapsNestedNativeCause() {
         val root = UnsatisfiedLinkError("dlopen failed: library \"libQnnHtp.so\" not found")
         val wrapped = IllegalStateException("Unable to load LiteRT model microflow_oneshot_v2.tflite", root)

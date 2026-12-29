@@ -417,15 +417,21 @@ fun NpuForgeDeckCard(
             style = TextStyle(color = Palette.sheetMuted, fontFamily = RfmFonts.hardware, fontSize = 10.sp),
         )
 
-        // v5.52 1-Tap Silicon Delegate Probe (NPU / GPU / CPU) + Copy Report
+        // v5.56 1-Tap Dual Silicon Delegate Probe (pure-INT8 + FP32 comparison + NativeLog) + Copy Report
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             ForgeChip("PROBE SILICON", false) {
                 if (busy) return@ForgeChip
                 busy = true
-                statusText = "Probing NPU / GPU / CPU delegates..."
+                statusText = "Probing INT8 + FP32 NPU / GPU / CPU..."
                 scope.launch {
                     val rep = withContext(Dispatchers.IO) {
-                        val candidate = selectedPack?.let { p ->
+                        val int8File = File(ctx.cacheDir, "probe_int8.tflite")
+                        runCatching {
+                            ctx.assets.open("forge/probe_int8.tflite").use { inp ->
+                                int8File.outputStream().use { out -> inp.copyTo(out) }
+                            }
+                        }
+                        val fp32Candidate = selectedPack?.let { p ->
                             p.manifest.files.firstOrNull()?.let { File(p.directory, it.path) }
                         }?.takeIf { it.isFile } ?: run {
                             val probeFile = File(ctx.cacheDir, "probe_identity.tflite")
@@ -436,10 +442,10 @@ fun NpuForgeDeckCard(
                             }
                             probeFile
                         }
-                        LiteRtForgeBackend(ctx).probeAccelerators(candidate, inputSize = 16)
+                        LiteRtForgeBackend(ctx).probeAcceleratorsDual(int8File, fp32Candidate, inputSize = 16)
                     }
                     probeReport = rep
-                    statusText = rep.results.joinToString(" | ") { r ->
+                    statusText = "INT8 " + rep.results.joinToString(" | ") { r ->
                         "${r.delegate.label}:${if (r.available) "OK ${r.inferMs}ms" else "OFF"}"
                     }
                     busy = false
@@ -490,6 +496,24 @@ fun NpuForgeDeckCard(
                             fontSize = 9.5.sp,
                         ),
                     )
+                }
+                if (rep.fp32Summary.isNotBlank()) {
+                    BasicText(
+                        text = "FP32: ${rep.fp32Summary}",
+                        style = TextStyle(color = Palette.sheetMuted, fontFamily = RfmFonts.mono, fontSize = 8.5.sp),
+                    )
+                }
+                if (rep.nativeLogLines.isNotEmpty()) {
+                    BasicText(
+                        text = "NativeLog (last ${minOf(4, rep.nativeLogLines.size)} of ${rep.nativeLogLines.size}; full in COPY):",
+                        style = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = 8.5.sp),
+                    )
+                    rep.nativeLogLines.takeLast(4).forEach { ln ->
+                        BasicText(
+                            text = ln,
+                            style = TextStyle(color = Palette.sheetMuted, fontFamily = RfmFonts.mono, fontSize = 8.sp),
+                        )
+                    }
                 }
             }
         }
