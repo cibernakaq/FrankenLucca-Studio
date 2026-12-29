@@ -168,6 +168,7 @@ private fun SeqStudioStepPLockTab(ui: FaceplateUi, feed: PanelFeed, trk: Int, ac
     var modType by remember(trk) { mutableIntStateOf(0) }
     var mpeCc74 by remember(trk) { mutableIntStateOf(64) }
     var mpePress by remember(trk) { mutableIntStateOf(0) }
+    var stepNoteCache by remember(trk, ui.seqBank) { mutableStateOf(IntArray(16) { 60 }) }
 
     DeckCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -257,9 +258,10 @@ private fun SeqStudioStepPLockTab(ui: FaceplateUi, feed: PanelFeed, trk: Int, ac
                         .clickable {
                             selStep = i
                             val nextTime = if (isActive) 2 else 0
+                            val cachedNote = stepNoteCache[i].coerceIn(12, 108)
                             feed.sysexToFirmware(
                                 WorkstationSysEx.seqStep10Set(
-                                    trk, absStep, nextTime, if (isActive) 0 else 1, listOf(60, 0, 0, 0),
+                                    trk, absStep, nextTime, if (isActive) 0 else 1, listOf(cachedNote, 0, 0, 0),
                                     0, 0, 0, 100, 100, 1, 0,
                                 ),
                             )
@@ -386,16 +388,29 @@ private fun SeqStudioPianoRollTab(ui: FaceplateUi, feed: PanelFeed, trk: Int, ac
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            BasicText("CANON 4-PLAYHEAD", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = pal.textPrimary))
+        var canonSpeedIdx by remember(trk) { mutableIntStateOf(3) } // 1x default
+        var canonDriftPct by remember(trk) { mutableIntStateOf(0) }
+        val canonSpdLabels = listOf("1/4×", "1/2×", "3/4×", "1×", "1.5×", "2×", "4:5", "5:4", "√2", "φ")
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            BasicText("CANON 4-HEAD", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = pal.textPrimary))
             DeckMiniBtn(if (ui.canonOn) "CANON ON" else "CANON OFF", "seq-canon-toggle", active = ui.canonOn, accent = DECK_ACCENT_MOD) {
                 val next = !ui.canonOn
                 ui.canonOn = next
                 feed.sysexToFirmware(WorkstationSysEx.canonSetMaster(trk, next))
                 if (next) {
-                    feed.sysexToFirmware(WorkstationSysEx.canonSetHead(trk, 0, true, 3, 0, 0, 0))
-                    feed.sysexToFirmware(WorkstationSysEx.canonSetHead(trk, 1, true, 1, 1, 7, 2))
+                    feed.sysexToFirmware(WorkstationSysEx.canonSetHead(trk, 0, true, canonSpeedIdx, 0, 0, 0))
+                    feed.sysexToFirmware(WorkstationSysEx.canonSetHead(trk, 1, true, 4, 1, 7, 2))
                 }
+            }
+            canonSpdLabels.forEachIndexed { sIdx, lbl ->
+                DeckMiniBtn(lbl, "seq-canon-spd-$sIdx", active = canonSpeedIdx == sIdx, accent = DECK_CYAN) {
+                    canonSpeedIdx = sIdx
+                    feed.sysexToFirmware(WorkstationSysEx.seqProV555CanonDrift(trk, 0, sIdx, canonDriftPct))
+                }
+            }
+            DeckHardwareKnob("DRIFT", canonDriftPct, -50f..50f, "$canonDriftPct%", DECK_ACCENT_MOD, "seq-canon-drift", defaultValue = 0, knobSize = 26.dp) {
+                canonDriftPct = it
+                feed.sysexToFirmware(WorkstationSysEx.seqProV555CanonDrift(trk, 0, canonSpeedIdx, it))
             }
         }
     }
@@ -405,20 +420,58 @@ private fun SeqStudioPianoRollTab(ui: FaceplateUi, feed: PanelFeed, trk: Int, ac
 private fun SeqStudioDrumGrooveTab(ui: FaceplateUi, feed: PanelFeed, trk: Int, accent: Color) {
     val pal = LocalDeckTheme.current
     val laneNames = listOf("BD", "SN", "CP", "HH", "OH", "LT", "MT", "HT")
+    val aksakLabels = listOf("ISO", "2+2+3", "3+2+2", "2+3+2", "2223", "3222", "3+3+2", "22322")
     var selLane by remember(trk) { mutableIntStateOf(0) }
     var nrRate by remember { mutableIntStateOf(0) }
+    var aksakMode by remember(trk) { mutableIntStateOf(0) }
+    var adaptiveSwing by remember(trk) { mutableStateOf(false) }
+    var midiClkOut by remember { mutableStateOf(false) }
+    var midiNoteOut by remember(trk) { mutableStateOf(false) }
+    var drumMaskCache by remember(trk, ui.seqBank) { mutableStateOf(IntArray(16) { 0 }) }
+
+    fun pushV555Cfg() {
+        val outMask = if (midiNoteOut) (1 shl trk) else 0
+        feed.sysexToFirmware(WorkstationSysEx.seqProV555Cfg(trk, aksakMode, adaptiveSwing, false, midiClkOut, outMask))
+    }
 
     DeckCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             BasicText("GROOVE FEEL", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11.5f), color = pal.textPrimary))
             BasicText(
-                if (ui.npuGrooveActive) "[NPU LIVE]" else "[CPU FALLBACK]",
+                if (ui.npuGrooveActive) "[GPU AI]" else "[CPU CORE]",
                 style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = if (ui.npuGrooveActive) DECK_ACCENT_ENV else pal.textMuted),
             )
+            DeckMiniBtn(if (adaptiveSwing) "FS2002 ON" else "LIN SWG", "seq-fs2002-toggle", active = adaptiveSwing, accent = DECK_CYAN) {
+                adaptiveSwing = !adaptiveSwing
+                pushV555Cfg()
+            }
+            DeckMiniBtn(if (midiClkOut) "CLK OUT" else "CLK OFF", "seq-midi-clk-toggle", active = midiClkOut, accent = DECK_ACCENT_OSC) {
+                midiClkOut = !midiClkOut
+                pushV555Cfg()
+            }
+            DeckMiniBtn(if (midiNoteOut) "MIDI OUT" else "INT ONLY", "seq-midi-note-toggle", active = midiNoteOut, accent = DECK_ACCENT_OSC) {
+                midiNoteOut = !midiNoteOut
+                pushV555Cfg()
+            }
             Spacer(Modifier.weight(1f))
             DeckHardwareKnob("INT", ui.grooveIntensity, 0f..100f, "${ui.grooveIntensity}%", accent, "seq-groove-int", defaultValue = 0, knobSize = 28.dp) {
                 ui.grooveIntensity = it
                 feed.sysexToFirmware(WorkstationSysEx.grooveFeelSet(ui.grooveFeelIdx, it))
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText("AKSAK:", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = pal.textMuted))
+            aksakLabels.forEachIndexed { idx, nm ->
+                DeckMiniBtn(nm, "seq-aksak-$idx", active = aksakMode == idx, accent = DECK_CYAN) {
+                    aksakMode = idx
+                    pushV555Cfg()
+                }
+            }
+            BasicText("METRIC:", style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(10f), color = pal.textMuted))
+            listOf("3:2", "2:3", "4:3", "3:4").forEachIndexed { ri, nm ->
+                DeckMiniBtn(nm, "seq-metric-mod-$ri", accent = DECK_ACCENT_MOD) {
+                    feed.sysexToFirmware(WorkstationSysEx.seqProV555MetricMod(ri))
+                }
             }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -431,14 +484,22 @@ private fun SeqStudioDrumGrooveTab(ui: FaceplateUi, feed: PanelFeed, trk: Int, a
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            BasicText("POLYRHYTHM M:N", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = pal.textPrimary))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            BasicText("POLY M:N:", style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11f), color = pal.textPrimary))
             POLY_RATIOS.forEach { (num, den) ->
                 val active = ui.polyNum == num && ui.polyDen == den
                 DeckMiniBtn("$num:$den", "seq-poly-$num-$den", active = active, accent = DECK_ACCENT_OSC) {
                     ui.polyNum = num; ui.polyDen = den
                     feed.sysexToFirmware(WorkstationSysEx.polyrhythmSet(trk, num, den))
                 }
+            }
+            DeckMiniBtn("M${ui.polyNum}+", "seq-poly-m-inc", accent = DECK_ACCENT_OSC) {
+                ui.polyNum = (ui.polyNum % 16) + 1
+                feed.sysexToFirmware(WorkstationSysEx.polyrhythmSet(trk, ui.polyNum, ui.polyDen))
+            }
+            DeckMiniBtn("N${ui.polyDen}+", "seq-poly-n-inc", accent = DECK_ACCENT_OSC) {
+                ui.polyDen = (ui.polyDen % 16) + 1
+                feed.sysexToFirmware(WorkstationSysEx.polyrhythmSet(trk, ui.polyNum, ui.polyDen))
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -456,18 +517,30 @@ private fun SeqStudioDrumGrooveTab(ui: FaceplateUi, feed: PanelFeed, trk: Int, a
                     )
                     for (s in 0 until 16) {
                         val absStep = ui.seqBank * 16 + s
+                        val laneOn = ((drumMaskCache[s] ushr li) and 1) != 0
                         Box(
                             Modifier
                                 .weight(1f)
                                 .height(18.dp)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(if (ui.dawPlaying && ui.seqIdx == absStep) DECK_ACCENT_ENV.copy(alpha = 0.55f) else pal.keycapTop)
+                                .background(
+                                    when {
+                                        ui.dawPlaying && ui.seqIdx == absStep -> DECK_ACCENT_ENV.copy(alpha = 0.55f)
+                                        laneOn -> accent.copy(alpha = 0.78f)
+                                        else -> pal.keycapTop
+                                    }
+                                )
                                 .border(0.5.dp, pal.border, RoundedCornerShape(3.dp))
                                 .clickable {
+                                    // Non-destructive bit toggle: preserves all 7 other drum lanes!
+                                    val nextMask = drumMaskCache[s] xor (1 shl li)
+                                    val updated = drumMaskCache.copyOf()
+                                    updated[s] = nextMask
+                                    drumMaskCache = updated
                                     feed.sysexToFirmware(
                                         WorkstationSysEx.seqStep10Set(
-                                            trk, absStep, 0, 0, listOf(0, 0, 0, 0),
-                                            1 shl li, 0, 0, 108, 100, 1, 0,
+                                            trk, absStep, if (nextMask == 0) 2 else 0, 0, listOf(0, 0, 0, 0),
+                                            nextMask, 0, 0, 108, 100, 1, 0,
                                         ),
                                     )
                                 },

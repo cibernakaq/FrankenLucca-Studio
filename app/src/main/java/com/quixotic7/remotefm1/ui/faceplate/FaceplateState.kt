@@ -3408,7 +3408,7 @@ object WorkstationSysEx {
     fun canonSetMaster(trk: Int, on: Boolean): ByteArray =
         cmdFrame(CMD_V524_CTRL, 33, 0, trk.coerceIn(0, 7), if (on) 1 else 0)
     fun canonSetHead(trk: Int, head: Int, enabled: Boolean, speedIdx: Int, dir: Int, transpose: Int, offset: Int): ByteArray =
-        cmdFrame(CMD_V524_CTRL, 33, 1, trk.coerceIn(0, 7), head.coerceIn(0, 3), if (enabled) 1 else 0, speedIdx.coerceIn(0, 5), dir.coerceIn(0, 2), (transpose + 24).coerceIn(0, 48), offset.coerceIn(0, 127))
+        cmdFrame(CMD_V524_CTRL, 33, 1, trk.coerceIn(0, 7), head.coerceIn(0, 3), if (enabled) 1 else 0, speedIdx.coerceIn(0, 9), dir.coerceIn(0, 2), (transpose + 24).coerceIn(0, 48), offset.coerceIn(0, 127))
     fun polyrhythmSet(trk: Int, num: Int, den: Int): ByteArray =
         cmdFrame(CMD_V524_CTRL, 33, 2, trk.coerceIn(0, 7), num.coerceIn(1, 16), den.coerceIn(1, 16))
     fun stepMpeSet(trk: Int, stepIdx: Int, pitchSemi: Int, cc74: Int, pressure: Int): ByteArray {
@@ -3429,6 +3429,45 @@ object WorkstationSysEx {
         cmdFrame(CMD_V524_CTRL, 35, 0, trk.coerceIn(0, 7), role.coerceIn(0, 3), genre.coerceIn(0, 7), density.coerceIn(0, 100), root.coerceIn(0, 11), seed.coerceIn(0, 127), slen.coerceIn(16, 64))
     fun grooveFeelSet(feelIdx: Int, intensity: Int): ByteArray =
         cmdFrame(CMD_V524_CTRL, 35, 1, feelIdx.coerceIn(0, 11), intensity.coerceIn(0, 100))
+    fun aiSeqPushGrooveTensor(gpuFlag: Boolean, intensity: Int, nudges16: IntArray, velOffs16: IntArray): ByteArray {
+        val args = IntArray(3 + 32)
+        args[0] = 5
+        args[1] = if (gpuFlag) 1 else 0
+        args[2] = intensity.coerceIn(0, 100)
+        for (i in 0 until 16) {
+            args[3 + i] = ((nudges16.getOrElse(i) { 0 }) + 64).coerceIn(0, 127)
+            args[19 + i] = ((velOffs16.getOrElse(i) { 0 }) + 64).coerceIn(0, 127)
+        }
+        return cmdFrame(CMD_V524_CTRL, 35, *args)
+    }
+    fun aiSeqCoreInpaint(trk: Int, maskStart: Int, maskEnd: Int, density: Int, seed: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 35, 6, trk.coerceIn(0, 7), maskStart.coerceIn(0, 63), maskEnd.coerceIn(0, 63), density.coerceIn(10, 100), seed.coerceIn(0, 127))
+    fun aiSeqCoreHumanize(trk: Int, style: Int, strength: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 35, 7, trk.coerceIn(0, 7), style.coerceIn(0, 4), strength.coerceIn(0, 100))
+
+    /** `ED_CRV op 94 sub 55`: v5.55 Aksak, FS2002 Swing, Step Gate, Motion Smooth, MIDI Clock/Note Out, Canon Drift, Metric Mod. */
+    fun seqProV555Cfg(trk: Int, aksakMode: Int, adaptiveSwing: Boolean, motionSmooth: Boolean, midiClkOut: Boolean, midiOutMask: Int): ByteArray =
+        cmdFrame(
+            CMD_V524_CTRL, 55, 1, trk.coerceIn(0, 7), aksakMode.coerceIn(0, 7),
+            if (adaptiveSwing) 1 else 0, if (motionSmooth) 1 else 0,
+            if (midiClkOut) 1 else 0, midiOutMask and 0x7F,
+        )
+    fun seqProV555StepGate(trk: Int, stepIdx: Int, gate: Int): ByteArray {
+        val s = stepIdx.coerceIn(0, 1023)
+        return cmdFrame(CMD_V524_CTRL, 55, 2, trk.coerceIn(0, 7), s and 0x7F, (s ushr 7) and 7, gate.coerceIn(0, 127))
+    }
+    fun seqProV555CanonDrift(trk: Int, head: Int, speedIdx: Int, driftPct: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 55, 3, trk.coerceIn(0, 7), head.coerceIn(0, 3), speedIdx.coerceIn(0, 9), (driftPct + 64).coerceIn(0, 127))
+    fun seqProV555MetricMod(ratioIdx: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 55, 4, ratioIdx.coerceIn(0, 3))
+
+    /** `ED_CRV op 94 sub 56`: v5.55 Tessera Suite direct host bridge. */
+    fun tesseraSetTrk(trk: Int, mode: Int, p0: Int, p1: Int, p2: Int, p3: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 56, 1, trk.coerceIn(0, 7), mode.coerceIn(0, 13), p0.coerceIn(0, 127), p1.coerceIn(0, 127), p2.coerceIn(0, 127), p3.coerceIn(0, 127))
+    fun tesseraGeneratePiece(style: Int, seed: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 56, 2, style.coerceIn(0, 14), seed.coerceIn(1, 127))
+    fun tesseraCommitToSteps(trk: Int): ByteArray =
+        cmdFrame(CMD_V524_CTRL, 56, 3, trk.coerceIn(0, 7))
 
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }

@@ -225,6 +225,35 @@ fun NpuForgeDeckCard(
                     busy = false
                 }
             }
+            ForgeChip("DL P7 (GROOVE)", false) {
+                if (busy) return@ForgeChip
+                val spec = com.quixotic7.remotefm1.forge.ForgeOfficialPackDownloader.specForId("symbolic-groove-v2") ?: return@ForgeChip
+                cancelFlag.set(false)
+                busy = true
+                progress = 0.05f
+                statusText = "Downloading ${spec.title}..."
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val root = File(WorkspaceStorage.defaultRoot(ctx), "data/ai_models")
+                            com.quixotic7.remotefm1.forge.ForgeOfficialPackDownloader.downloadAndInstall(
+                                aiModelsRoot = root,
+                                spec = spec,
+                                onProgress = { p, msg -> progress = p; statusText = msg },
+                                isCancelled = { cancelFlag.get() },
+                            )
+                        }
+                    }.onSuccess {
+                        packs = ForgeModelPackImporter.scanInstalledPacks(ctx)
+                        statusText = "Installed ${spec.title} (${spec.licenseSpdx}) — active in AI SEQ"
+                        progress = 1f
+                    }.onFailure { ex ->
+                        statusText = "P7 download failed: ${ex.message}"
+                        progress = 0f
+                    }
+                    busy = false
+                }
+            }
             ForgeChip("VERIFY PACK", false) {
                 val p = selectedPack
                 if (p == null) {

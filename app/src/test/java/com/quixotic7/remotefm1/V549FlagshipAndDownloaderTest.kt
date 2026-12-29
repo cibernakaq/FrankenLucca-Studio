@@ -25,12 +25,12 @@ import java.util.zip.ZipOutputStream
 class V549FlagshipAndDownloaderTest {
 
     @Test
-    fun officialPackCatalogHasP4P5P6() {
+    fun officialPackCatalogHasP4P5P6P7() {
         val ids = ForgeOfficialPackDownloader.OFFICIAL_PACKS.map { it.id }
-        assertEquals(listOf("mosaic_embed", "forge-oneshot-microflow-v1", "forge-singing-microdiff-v1"), ids)
+        assertEquals(listOf("mosaic_embed", "forge-oneshot-microflow-v1", "forge-singing-microdiff-v1", "symbolic-groove-v2"), ids)
         ForgeOfficialPackDownloader.OFFICIAL_PACKS.forEach { spec ->
             assertTrue(spec.latestUrl.startsWith("https://github.com/cibernakaq/FrankenLucca/releases/latest/download/"))
-            assertTrue(spec.pinnedUrl.contains("/v5.53/"))
+            assertTrue(spec.pinnedUrl.contains("/v5.55/"))
         }
     }
 

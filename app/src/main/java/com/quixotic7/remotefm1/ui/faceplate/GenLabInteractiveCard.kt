@@ -55,7 +55,9 @@ import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.color
 import kotlin.math.roundToInt
 
-/** All 18 `G3:GEN LAB` generative sequencer modes aligned 1:1 with `seq_gen.c` (`SGEN_GRIDS..SGEN_GENETIC`). */
+/** All 31 `G3:GEN LAB` generative sequencer modes aligned 1:1 with `seq_gen.c` (`SGEN_GRIDS..SGEN_PETRI_NET`). */
+enum class GenLabFamily(val label: String) { ALL("ALL 31"), CLASSIC("CLASSIC"), THEORY("THEORY"), ACADEMIC("ACADEMIC"), FRONTIER("FRONTIER") }
+
 enum class GenLabMode(
     val id: Int,
     val shortLabel: String,
@@ -66,25 +68,41 @@ enum class GenLabMode(
     val p1Max: Int = 127,
     val p2Max: Int = 127,
     val p3Max: Int = 127,
+    val family: GenLabFamily = GenLabFamily.CLASSIC,
 ) {
-    GRIDS(0, "GRIDS", "Grids Drum Map", "MAP X", "MAP Y", "FILL"),
-    MARBL(1, "MARBL", "Marbles Deja Vu", "DEJA", "BIAS", "STEPS", 127, 127, 32),
-    TB3PO(2, "TB3PO", "TB-3PO Acid 303", "DENS", "ACCENT", "SLIDE"),
-    HARM(3, "HARM", "Harmony Composer", "PROG", "DENS", "OCT", 5, 100, 5),
-    CA1D(4, "CA 1D", "Wolfram 1D CA", "RULE", "DENS", "OCT", 3, 100, 3),
-    EUCMK(5, "EUCMK", "Euclidean + Markov", "STEPS", "PULSES", "LEAP", 32, 32, 100),
-    CNTPT(6, "CNTPT", "Counterpoint & Canon", "MOTION", "REF TRK", "DENS", 3, 8, 100),
-    TONNTZ(7, "TONNTZ", "Tonnetz Lattice", "ROOT", "RULE", "VOICING", 11, 5, 3),
-    L_SYS(8, "L-SYS", "Lindenmayer L-System", "AXIOM", "GEN", "ANGLE", 5, 4, 7),
-    TINTN(9, "TINTN", "Tintinnabuli 2-Voice", "MODE", "M-DIR", "T-CHRD", 5, 4, 3),
-    SIEVE(10, "SIEVE", "Xenakis Sieves", "EXPR", "MOD 1", "MOD 2", 5, 13, 13),
-    MESSN(11, "MESSN", "Messiaen Symmetric", "MODE", "TRANSP", "PALIN", 6, 11, 5),
-    V_LDR(12, "V-LDR", "Voice-Leading Graph", "PROG", "ORN %", "BASS", 5, 100, 1),
-    LIFE2(13, "LIFE2", "Conway Life 2D 16x16", "PRESET", "RULE", "GENS", 5, 3, 32),
-    PENDL(14, "PENDL", "Coupled Pendulums", "COUNT", "SPREAD", "GRAV", 8, 127, 127),
-    BOIDS(15, "BOIDS", "Boids 3D Flock", "SEP", "ALIGN", "COHES"),
-    RUNGL(16, "RUNGL", "Benjolin Rungler", "CHAOS", "RATIO", "BITS", 127, 16, 16),
-    GENET(17, "GENET", "Genetic Breeder", "TARGET", "MUT %", "XOVER %", 5, 100, 100);
+    GRIDS(0, "GRIDS", "Grids Drum Map", "MAP X", "MAP Y", "FILL", family = GenLabFamily.CLASSIC),
+    MARBL(1, "MARBL", "Marbles Deja Vu", "DEJA", "BIAS", "STEPS", 127, 127, 32, GenLabFamily.CLASSIC),
+    TB3PO(2, "TB3PO", "TB-3PO Acid 303", "DENS", "ACCENT", "SLIDE", family = GenLabFamily.CLASSIC),
+    HARM(3, "HARM", "Harmony Composer", "PROG", "DENS", "OCT", 5, 100, 5, GenLabFamily.CLASSIC),
+    CA1D(4, "CA 1D", "Wolfram 1D CA", "RULE", "DENS", "OCT", 3, 100, 3, GenLabFamily.CLASSIC),
+    EUCMK(5, "EUCMK", "Euclidean + Markov", "STEPS", "PULSES", "LEAP", 32, 32, 100, GenLabFamily.CLASSIC),
+    CNTPT(6, "CNTPT", "Counterpoint & Canon", "MOTION", "REF TRK", "DENS", 3, 8, 100, GenLabFamily.CLASSIC),
+    TONNTZ(7, "TONNTZ", "Tonnetz Lattice", "ROOT", "RULE", "VOICING", 11, 5, 3, GenLabFamily.THEORY),
+    L_SYS(8, "L-SYS", "Lindenmayer L-System", "AXIOM", "GEN", "ANGLE", 5, 4, 7, GenLabFamily.THEORY),
+    TINTN(9, "TINTN", "Tintinnabuli 2-Voice", "MODE", "M-DIR", "T-CHRD", 5, 4, 3, GenLabFamily.THEORY),
+    SIEVE(10, "SIEVE", "Xenakis Sieves", "EXPR", "MOD 1", "MOD 2", 5, 13, 13, GenLabFamily.THEORY),
+    MESSN(11, "MESSN", "Messiaen Symmetric", "MODE", "TRANSP", "PALIN", 6, 11, 5, GenLabFamily.THEORY),
+    V_LDR(12, "V-LDR", "Voice-Leading Graph", "PROG", "ORN %", "BASS", 5, 100, 1, GenLabFamily.THEORY),
+    LIFE2(13, "LIFE2", "Conway Life 2D 16x16", "PRESET", "RULE", "GENS", 5, 3, 32, GenLabFamily.THEORY),
+    PENDL(14, "PENDL", "Coupled Pendulums", "COUNT", "SPREAD", "GRAV", 8, 127, 127, GenLabFamily.THEORY),
+    BOIDS(15, "BOIDS", "Boids 3D Flock", "SEP", "ALIGN", "COHES", family = GenLabFamily.THEORY),
+    RUNGL(16, "RUNGL", "Benjolin Rungler", "CHAOS", "RATIO", "BITS", 127, 16, 16, GenLabFamily.THEORY),
+    GENET(17, "GENET", "Genetic Breeder", "TARGET", "MUT %", "XOVER %", 5, 100, 100, GenLabFamily.THEORY),
+    // v5.55 Wave 4A Academic Expansion (18..26)
+    ORACL(18, "ORACL", "Factor Oracle (OMax)", "RECOMB %", "MIN LRS", "REF TRK", 100, 8, 7, GenLabFamily.ACADEMIC),
+    VITER(19, "VITER", "HMM + Viterbi Harmonizer", "REF TRK", "STYLE", "CCOND", 7, 1, 1, GenLabFamily.ACADEMIC),
+    PCFG(20, "PCFG", "Rohrmeier PCFG Harmony", "DEPTH", "SEC DOM%", "BARS", 3, 100, 16, GenLabFamily.ACADEMIC),
+    WITEK(21, "WITEK", "Witek Inverted-U Syncop.", "SYNC %", "BARS", "MODE", 100, 4, 1, GenLabFamily.ACADEMIC),
+    XRONO(22, "XRONO", "XronoMorph MOS / Balance", "MODE", "A", "B", 2, 32, 16, GenLabFamily.ACADEMIC),
+    SCHIL(23, "SCHIL", "Schillinger Resultants", "GEN A", "GEN B", "KIND", 9, 9, 1, GenLabFamily.ACADEMIC),
+    HAWKS(24, "HAWKS", "Hawkes Self-Exciting", "BASE %", "EXCITE%", "DECAY %", 100, 100, 100, GenLabFamily.ACADEMIC),
+    XENAK(25, "XENAK", "Xenakis Poisson/Weibull", "DIST", "SHAPE %", "RATE %", 1, 100, 100, GenLabFamily.ACADEMIC),
+    PINK(26, "1/F", "Voss-McCartney 1/f Pink", "BETA %", "OCT", "DENS %", 100, 3, 100, GenLabFamily.ACADEMIC),
+    // v5.55 Wave 4B Frontier Expansion (27..30)
+    MAPEL(27, "MAPEL", "MAP-Elites 6x6 Archive", "DENS BIN", "SYNC BIN", "ITERS", 5, 5, 127, GenLabFamily.FRONTIER),
+    CHIMR(28, "CHIMR", "Kuramoto Chimera / Izhk", "MODE", "PRESET", "DRIVE", 1, 3, 127, GenLabFamily.FRONTIER),
+    HILBR(29, "HILBR", "Hilbert Curve Tonnetz", "ORDER", "VEL %", "CUT %", 4, 100, 100, GenLabFamily.FRONTIER),
+    PETRI(30, "PETRI", "Haus Petri Net Tokens", "TOPO", "TOKENS", "PROB %", 2, 8, 100, GenLabFamily.FRONTIER);
 
     companion object {
         fun fromId(id: Int): GenLabMode = entries.getOrElse(id.coerceIn(0, entries.lastIndex)) { TONNTZ }
@@ -225,28 +243,9 @@ class GenLabControllerState(
         return (nextRow and bit) != 0
     }
 
+    // Thin-host trigger: Conway CA evolution runs strictly in portable C11 core via op 87 ns=2 sub=4 act=1
     fun stepLifeGeneration(trk: Int, sendSysEx: (ByteArray) -> Boolean) {
         mode = GenLabMode.LIFE2
-        val next = IntArray(16)
-        for (y in 0 until 16) {
-            var rowBits = 0
-            for (x in 0 until 16) {
-                var n = 0
-                for (dy in -1..1) {
-                    for (dx in -1..1) {
-                        if (dx == 0 && dy == 0) continue
-                        val nx = (x + dx + 16) and 15
-                        val ny = (y + dy + 16) and 15
-                        if (((lifeRows[ny] ushr nx) and 1) != 0) n++
-                    }
-                }
-                val alive = ((lifeRows[y] ushr x) and 1) != 0
-                val survives = if (alive) (n == 2 || n == 3) else (n == 3)
-                if (survives) rowBits = rowBits or (1 shl x)
-            }
-            next[y] = rowBits
-        }
-        for (y in 0 until 16) lifeRows[y] = next[y]
         lifeGeneration++
         sendSysEx(WorkstationSysEx.genLabLife2dStepGen(trk))
     }
@@ -261,13 +260,10 @@ class GenLabControllerState(
         sendSysEx(WorkstationSysEx.genLabLife2dReset(trk))
     }
 
+    // Thin-host trigger: Genetic fitness & breeding run strictly in portable C11 core via op 87 ns=2 sub=5 act=0
     fun evolveGenetic(trk: Int, sendSysEx: (ByteArray) -> Boolean) {
         mode = GenLabMode.GENET
         geneticGen = (geneticGen % 32) + 1
-        for (i in 0 until 8) {
-            val blended = ((geneticFitness[i] * 7 + geneticRatings[i] * 3) / 10 + (8 - i)).coerceIn(12, 100)
-            geneticFitness[i] = blended
-        }
         sendSysEx(WorkstationSysEx.genLabGeneticEvolve(trk))
     }
 
@@ -361,7 +357,32 @@ fun GenLabInteractiveCard(
             }
         }
 
-        // Scrollable 18-mode selector strip (GRIDS .. GENETIC)
+        // Family filter pills + scrollable 31-mode selector strip (GRIDS .. PETRI)
+        var familyFilter by remember { mutableStateOf(GenLabFamily.ALL) }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (fam in GenLabFamily.entries) {
+                val active = familyFilter == fam
+                Box(
+                    Modifier
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (active) violet else Palette.sheetRaised)
+                        .border(1.dp, if (active) violet else Palette.sheetBorder, RoundedCornerShape(6.dp))
+                        .clickable(remember { MutableInteractionSource() }, null) { familyFilter = fam }
+                        .padding(horizontal = 7.dp)
+                        .testTag("genlab-family-${fam.name.lowercase()}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        fam.label,
+                        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(8f), color = if (active) Color.White else Palette.sheetMuted2),
+                    )
+                }
+            }
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -369,7 +390,8 @@ fun GenLabInteractiveCard(
                 .testTag("genlab-mode-strip"),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            for (m in GenLabMode.entries) {
+            val shown = if (familyFilter == GenLabFamily.ALL) GenLabMode.entries else GenLabMode.entries.filter { it.family == familyFilter }
+            for (m in shown) {
                 val selected = controller.mode == m
                 Box(
                     Modifier
@@ -411,6 +433,7 @@ fun GenLabInteractiveCard(
                 GenLabMode.TONNTZ -> TonnetzLatticeSection(controller, trk, feed, cyan, violet)
                 GenLabMode.LIFE2 -> Life2dGridSection(controller, trk, feed, cyan)
                 GenLabMode.GENET -> GeneticBreederSection(controller, trk, feed, accent, cyan)
+                GenLabMode.MAPEL -> MapElitesGridSection(controller, trk, feed, cyan, violet)
                 else -> GenericGenLabParamsSection(controller, trk, feed, cyan)
             }
         }
@@ -706,6 +729,70 @@ private fun GeneticBreederSection(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun MapElitesGridSection(
+    controller: GenLabControllerState,
+    trk: Int,
+    feed: PanelFeed,
+    cyan: Color,
+    violet: Color,
+) {
+    val selDens = controller.param1.coerceIn(0, 5)
+    val selSync = controller.param2.coerceIn(0, 5)
+    BasicText(
+        "MAP-ELITES 6×6 · DENS $selDens × SYNC $selSync (Mouret & Clune 2015)",
+        style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = cyan),
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF0B0E14))
+            .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
+            .padding(4.dp)
+            .testTag("genlab-mapel-grid"),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        for (sy in 5 downTo 0) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (dx in 0..5) {
+                    val active = dx == selDens && sy == selSync
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (active) cyan else violet.copy(alpha = 0.14f + (dx + sy) * 0.03f))
+                            .border(1.dp, if (active) Color.White else Palette.sheetBorder, RoundedCornerShape(4.dp))
+                            .clickable(remember(dx, sy) { MutableInteractionSource() }, null) {
+                                controller.updateParamsAndPreview(trk, p1 = dx, p2 = sy, p3 = controller.param3.coerceIn(16, 127)) {
+                                    feed.sysexToFirmware(it)
+                                }
+                            }
+                            .testTag("genlab-mapel-$dx-$sy"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            "$dx,$sy",
+                            style = TextStyle(
+                                fontFamily = RfmFonts.mono,
+                                fontSize = dsp(7.5f),
+                                color = if (active) Color(0xFF0A1014) else Palette.sheetText,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    GenLabParamSlider("ITERS", controller.param3.coerceIn(16, 127), 127, cyan, "genlab-mapel-iters", min = 16) { v ->
+        controller.updateParamsAndPreview(trk, p1 = selDens, p2 = selSync, p3 = v) { feed.sysexToFirmware(it) }
+    }
+    GenLabParamSlider("SEED", controller.seed, 127, Palette.sheetAccent, "genlab-seed", min = 1) { v ->
+        controller.updateParamsAndPreview(trk, nextSeed = v) { feed.sysexToFirmware(it) }
     }
 }
 

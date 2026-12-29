@@ -319,6 +319,9 @@ internal fun rememberDeckMutateSeqMidiTabSpec(
                 DeckMiniBtn("MIDI LIB (PLAYLISTS)", "deck-open-midi-lib", active = false, accent = accent, modifier = Modifier.weight(1f)) {
                     onOpenDrawer(StudioDeckFloatingDrawer.MIDI_LIB)
                 }
+                DeckMiniBtn("TESSERA (13)", "deck-open-tessera", active = false, accent = DECK_CYAN, modifier = Modifier.weight(0.85f)) {
+                    onOpenDrawer(StudioDeckFloatingDrawer.TESSERA)
+                }
             }
         },
         contextTitle = "LIVE SEQUENCER & USERDSP WASM P1–P4 ENCODER STRIP (6 · SEQ / AI)",

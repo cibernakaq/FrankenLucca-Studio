@@ -25,7 +25,7 @@ data class OfficialAiPackSpec(
     val latestUrl: String
         get() = "https://github.com/cibernakaq/FrankenLucca/releases/latest/download/$fileName"
     val pinnedUrl: String
-        get() = "https://github.com/cibernakaq/FrankenLucca/releases/download/v5.53/$fileName"
+        get() = "https://github.com/cibernakaq/FrankenLucca/releases/download/v5.55/$fileName"
 }
 
 object ForgeOfficialPackDownloader {
@@ -56,6 +56,15 @@ object ForgeOfficialPackDownloader {
             licenseSpdx = "Apache-2.0",
             estimatedBytes = 300_000L,
             kindLabel = "P6",
+        ),
+        OfficialAiPackSpec(
+            id = "symbolic-groove-v2",
+            title = "P7 Symbolic Groove AI",
+            fileName = "frankenlucca-ai_pack-p7_symbolic_groove.zip",
+            targetSubdir = "symbolic-groove-v2",
+            licenseSpdx = "Apache-2.0",
+            estimatedBytes = 8_500L,
+            kindLabel = "P7",
         ),
     )
 

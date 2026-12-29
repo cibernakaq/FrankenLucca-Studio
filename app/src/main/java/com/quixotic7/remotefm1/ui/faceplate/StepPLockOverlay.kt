@@ -78,6 +78,7 @@ data class StepPLockUiState(
     val hitMask: Int = 0,
     val accMask: Int = 0,
     val cond: Int = 0,
+    val gateOvr: Int = 0, // 0 = inherit P_SGATE, 1..126 = %, 127 = TIE
     val synced: Boolean = false,
 ) {
     val flagsByte: Int
@@ -113,22 +114,42 @@ fun commitStepPLock(
             else -> 0
         }
     }
-    val frame = PresetCatalog.buildTrackStepSetFrame(
-        trk = trk.coerceIn(0, 7),
-        stepIndex = state.stepIndex.coerceIn(0, 63),
-        noteCount = count,
-        notes = safeNotes,
-        time = state.time.coerceIn(0, 2),
-        flags = state.flagsByte,
-        vel = state.vel.coerceIn(1, 127),
-        hitMask = state.hitMask,
-        accMask = state.accMask,
-        chance = state.probability.coerceIn(0, 100),
-        ratchet = state.ratchet.coerceIn(1, 8),
-        nudge = state.nudge.coerceIn(-8, 7),
-        cond = state.cond.coerceIn(0, 11),
-    )
+    val frame = if (state.stepIndex >= 64) {
+        WorkstationSysEx.seqStep10Set(
+            trk = trk.coerceIn(0, 7),
+            stepIdx = state.stepIndex.coerceIn(0, 1023),
+            time = state.time.coerceIn(0, 2),
+            noteCount = count,
+            notes = safeNotes,
+            hitMask = state.hitMask,
+            accMask = state.accMask,
+            flags = state.flagsByte,
+            vel = state.vel.coerceIn(1, 127),
+            chance = if (state.cond > 0) 101 + state.cond else state.probability.coerceIn(0, 100),
+            ratchet = state.ratchet.coerceIn(1, 8),
+            nudge64 = state.nudge.coerceIn(-64, 63),
+        )
+    } else {
+        PresetCatalog.buildTrackStepSetFrame(
+            trk = trk.coerceIn(0, 7),
+            stepIndex = state.stepIndex.coerceIn(0, 63),
+            noteCount = count,
+            notes = safeNotes,
+            time = state.time.coerceIn(0, 2),
+            flags = state.flagsByte,
+            vel = state.vel.coerceIn(1, 127),
+            hitMask = state.hitMask,
+            accMask = state.accMask,
+            chance = state.probability.coerceIn(0, 100),
+            ratchet = state.ratchet.coerceIn(1, 8),
+            nudge = state.nudge.coerceIn(-8, 7),
+            cond = state.cond.coerceIn(0, 17),
+        )
+    }
     sendSysEx(frame)
+    if (state.gateOvr > 0) {
+        sendSysEx(WorkstationSysEx.seqProV555StepGate(trk, state.stepIndex, state.gateOvr))
+    }
     return frame
 }
 
@@ -214,7 +235,7 @@ fun StepPLockOverlay(
     val accent = theme.led.color
     val trk = ui.activePart.coerceIn(0, 7)
 
-    var stepIndex by remember(initialStepIndex) { mutableIntStateOf(initialStepIndex.coerceIn(0, 63)) }
+    var stepIndex by remember(initialStepIndex) { mutableIntStateOf(initialStepIndex.coerceIn(0, 1023)) }
     var stepState by remember { mutableStateOf(StepPLockUiState(stepIndex = stepIndex)) }
     var selectedVar by remember { mutableIntStateOf(0) }
     var varState by remember { mutableStateOf(NlockVarUiState(varIndex = 0)) }
@@ -341,7 +362,7 @@ fun StepPLockOverlay(
                 ) {
                     Column(Modifier.weight(1f)) {
                         BasicText(
-                            "STEP ${stepIndex + 1} / 64 · PG ${(stepIndex / 16) + 1} · T${trk + 1}",
+                            "STEP ${stepIndex + 1} / 1024 · PG ${(stepIndex / 16) + 1} · T${trk + 1}",
                             style = TextStyle(
                                 fontFamily = RfmFonts.hardware,
                                 fontWeight = FontWeight.Bold,
@@ -359,13 +380,13 @@ fun StepPLockOverlay(
                     }
 
                     PLockPill("◀", "plock-step-prev", Palette.sheetRaised, Palette.sheetText) {
-                        val prevIdx = (stepIndex + 63) % 64
+                        val prevIdx = (stepIndex + 1023) % 1024
                         stepIndex = prevIdx
                         stepState = stepState.copy(stepIndex = prevIdx, synced = false)
                         onStepIndexChanged(prevIdx)
                     }
                     PLockPill("▶", "plock-step-next", Palette.sheetRaised, Palette.sheetText) {
-                        val nextIdx = (stepIndex + 1) % 64
+                        val nextIdx = (stepIndex + 1) % 1024
                         stepIndex = nextIdx
                         stepState = stepState.copy(stepIndex = nextIdx, synced = false)
                         onStepIndexChanged(nextIdx)
@@ -625,7 +646,10 @@ private fun StepParamsCard(
                 }
             }
         }
-        val condLabels = listOf("ANY", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "FILL", "!FL")
+        val condLabels = listOf(
+            "ANY", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4",
+            "FILL", "!FL", "PRE", "!PRE", "1ST", "!1ST", "NEI", "!NEI",
+        )
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -637,7 +661,7 @@ private fun StepParamsCard(
                 style = TextStyle(fontFamily = RfmFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = dsp(12f), color = Palette.sheetText),
             )
             PLockPill("◀", "plock-cond-prev", Palette.sheetRaised, Palette.sheetText) {
-                onUpdate(stepState.copy(cond = (stepState.cond + 11) % 12))
+                onUpdate(stepState.copy(cond = (stepState.cond + 17) % 18))
             }
             Box(
                 Modifier.weight(1f).height(28.dp).clip(RoundedCornerShape(8.dp))
@@ -645,14 +669,23 @@ private fun StepParamsCard(
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(
-                    condLabels.getOrElse(stepState.cond.coerceIn(0, 11)) { "ANY" },
+                    condLabels.getOrElse(stepState.cond.coerceIn(0, 17)) { "ANY" },
                     style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(11.5f), color = accent),
                 )
             }
             PLockPill("▶", "plock-cond-next", Palette.sheetRaised, Palette.sheetText) {
-                onUpdate(stepState.copy(cond = (stepState.cond + 1) % 12))
+                onUpdate(stepState.copy(cond = (stepState.cond + 1) % 18))
             }
         }
+        PLockSliderRow(
+            title = "Gate Ovr",
+            value = stepState.gateOvr.toFloat(),
+            range = 0f..127f,
+            display = when (stepState.gateOvr) { 0 -> "TRK"; 127 -> "TIE"; else -> "${stepState.gateOvr}%" },
+            accent = accent,
+            tag = "plock-gate-ovr",
+            onValueChangeInt = { onUpdate(stepState.copy(gateOvr = it.coerceIn(0, 127))) },
+        )
 
         // Velocity 1..127
         PLockSliderRow(

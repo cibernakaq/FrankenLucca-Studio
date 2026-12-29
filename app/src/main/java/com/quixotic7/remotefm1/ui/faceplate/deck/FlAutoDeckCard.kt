@@ -41,7 +41,7 @@ object FlAutoSysEx {
         out[1] = 0x7D
         out[2] = 0x46
         out[3] = 0x4C
-        out[4] = WorkstationSysEx.CMD_C.toByte()
+        out[4] = WorkstationSysEx.CMD_C
         out[5] = 94
         for (i in data.indices) out[6 + i] = (data[i] and 0x7F).toByte()
         out[out.size - 1] = 0xF7.toByte()
@@ -58,7 +58,7 @@ object FlAutoSysEx {
         trigSecs: Boolean,
         interval: Int,
         action: Int,
-        paramId: Int = 13,
+        paramId: Int = 250,
         paramVal: Int = 96,
     ): ByteArray {
         val iv = interval.coerceIn(1, 256)
@@ -91,6 +91,7 @@ fun FlAutoDeckCard(
     var ruleTrigSecs by remember { mutableStateOf(false) }
     var ruleInterval by remember { mutableIntStateOf(4) }
     var ruleAction by remember { mutableIntStateOf(0) }
+    var ruleParamId by remember { mutableIntStateOf(250) } // 250=CUT, 251=RES, 252=DRV
     var scriptText by remember {
         mutableStateOf("EVERY 4 BARS TRK 1 NEXT_PRST\nEVERY 8 BARS TRK 2 PARAM CUT 96\n")
     }
@@ -141,8 +142,14 @@ fun FlAutoDeckCard(
                 DeckMiniBtn(AUTO_ACTION_LABELS[ruleAction % AUTO_ACTION_LABELS.size], "fl-auto-act", active = false, accent = accent, modifier = Modifier.weight(1.3f)) {
                     ruleAction = (ruleAction + 1) % AUTO_ACTION_LABELS.size
                 }
+                if (ruleAction == 6) {
+                    val pLbl = when (ruleParamId) { 250 -> "CUT"; 251 -> "RES"; 252 -> "DRV"; else -> "P$ruleParamId" }
+                    DeckMiniBtn(pLbl, "fl-auto-param", active = true, accent = Color(0xFF2DD4BF), modifier = Modifier.weight(0.75f)) {
+                        ruleParamId = when (ruleParamId) { 250 -> 251; 251 -> 252; else -> 250 }
+                    }
+                }
                 DeckMiniBtn("APPLY", "fl-auto-apply", active = true, accent = accent, modifier = Modifier.weight(0.9f)) {
-                    feed.sysexToFirmware(FlAutoSysEx.setRule(ruleIdx, true, ui.activePart, ruleTrigSecs, ruleInterval, ruleAction))
+                    feed.sysexToFirmware(FlAutoSysEx.setRule(ruleIdx, true, ui.activePart, ruleTrigSecs, ruleInterval, ruleAction, ruleParamId))
                     feed.toast.show("FL-AUTO R${ruleIdx + 1} -> T${ui.activePart + 1} (${AUTO_ACTION_LABELS[ruleAction % AUTO_ACTION_LABELS.size]})", ToastCenter.Tone.OK, 1.8)
                 }
             }

@@ -245,10 +245,14 @@ fun SoundLabAiSeqPanel(
             stopPreviewPlayback()
             return
         }
-        // v5.35 Thin-Host Contract: generate & play inside portable C11 core (op 94 sub 35) instead of Kotlin loop!
+        // v5.55: Audition the ACTUAL previewed buffer inside Core (no destructive overwrite with aiSeqGenerateC11!)
         isPlaying = true
-        val genreIdx = style.ordinal.coerceIn(0, 7)
-        feed.sysexToFirmware(WorkstationSysEx.aiSeqGenerateC11(trk, 3, genreIdx, density.coerceIn(0, 100), rootPc.coerceIn(0, 11), seed.coerceIn(0, 127), 16))
+        if (mode == AiSeqMode.GROOVE2G) {
+            val (nudges, velOffs) = bridge.extractGrooveTensor16(baseSteps, style, strength, seed)
+            val gpuActive = accelBadge.contains("GPU", ignoreCase = true)
+            feed.sysexToFirmware(WorkstationSysEx.aiSeqPushGrooveTensor(gpuActive, strength, nudges, velOffs))
+        }
+        commitAiSeqStepsToFirmware(trk, previewSteps) { frame -> feed.sysexToFirmware(frame) }
         feed.sysexToFirmware(WorkstationSysEx.encodeV524Transport(1))
         playJob = scope.launch {
             while (isActive) {
@@ -502,6 +506,36 @@ fun SoundLabAiSeqPanel(
                     ),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AiSeqMiniBtn("DL P7", "ai-seq-dl-p7") {
+                        val spec = com.quixotic7.remotefm1.forge.ForgeOfficialPackDownloader.specForId("symbolic-groove-v2") ?: return@AiSeqMiniBtn
+                        scope.launch {
+                            feed.toast.show("Downloading P7 Symbolic Groove...", ToastCenter.Tone.NEUTRAL, 2.0)
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val root = java.io.File(com.quixotic7.remotefm1.data.WorkspaceStorage.defaultRoot(ctx), "data/ai_models")
+                                    com.quixotic7.remotefm1.forge.ForgeOfficialPackDownloader.downloadAndInstall(root, spec)
+                                }
+                            }
+                            if (res.isSuccess) {
+                                accelBadge = withContext(Dispatchers.Default) { bridge.initialize(ctx.applicationContext) }
+                                feed.toast.show("P7 installed ($accelBadge)", ToastCenter.Tone.OK, 2.0)
+                            } else {
+                                feed.toast.show("P7 download failed", ToastCenter.Tone.BAD, 2.0)
+                            }
+                        }
+                    }
+                    AiSeqMiniBtn("PUSH CORE", "ai-seq-push-core") {
+                        if (mode == AiSeqMode.GROOVE2G) {
+                            val (nudges, velOffs) = bridge.extractGrooveTensor16(baseSteps, style, strength, seed)
+                            feed.sysexToFirmware(WorkstationSysEx.aiSeqPushGrooveTensor(accelBadge.contains("GPU", ignoreCase = true), strength, nudges, velOffs))
+                            feed.sysexToFirmware(WorkstationSysEx.aiSeqCoreHumanize(trk, style.id, strength))
+                        } else {
+                            val lo2 = minOf(maskStart, maskEnd)
+                            val hi2 = maxOf(maskStart, maskEnd)
+                            feed.sysexToFirmware(WorkstationSysEx.aiSeqCoreInpaint(trk, lo2, hi2, density, seed))
+                        }
+                        feed.toast.show("Pushed to C11 Core seqlock (op 94 sub 35)", ToastCenter.Tone.OK, 1.8)
+                    }
                     AiSeqMiniBtn("SEED #$seed", "ai-seq-seed") {
                         seed = (seed % 999) + 1
                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)

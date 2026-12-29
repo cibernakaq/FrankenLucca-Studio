@@ -372,6 +372,7 @@ internal enum class StudioDeckFloatingDrawer(
     MICROTONAL("MICROTONAL", StudioDeckTab.MUTATE_SEQ, "deck-drawer-microtonal"),
     MIDI_LIB("MIDI LIB", StudioDeckTab.MUTATE_SEQ, "deck-drawer-midi-lib"),
     SEQ_STUDIO("SEQ STUDIO", StudioDeckTab.MUTATE_SEQ, "deck-drawer-seq-studio"),
+    TESSERA("TESSERA", StudioDeckTab.MUTATE_SEQ, "deck-drawer-tessera"),
 }
 
 @Composable

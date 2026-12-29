@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,10 +50,12 @@ internal fun MotionLanesDeckCard(
     val pal = LocalDeckTheme.current
     val trk = ui.activePart.coerceIn(0, 7)
     var activeLane by remember { mutableIntStateOf(0) }
-    val steps = remember(trk, activeLane) { mutableStateListOf(*Array(16) { 0 }) }
+    var pageIdx by remember { mutableIntStateOf(0) } // 0..63 => steps 0..1023
+    var smoothOn by remember { mutableStateOf(false) }
+    val steps = remember(trk, activeLane, pageIdx) { mutableStateListOf(*Array(16) { 0 }) }
 
-    LaunchedEffect(trk, activeLane) {
-        feed.sysexToFirmware(WorkstationSysEx.encodeV527MotionLaneRead(trk, activeLane, 0))
+    LaunchedEffect(trk, activeLane, pageIdx) {
+        feed.sysexToFirmware(WorkstationSysEx.encodeV527MotionLaneRead(trk, activeLane, pageIdx * 16))
     }
 
     fun pushLane() {
@@ -74,10 +77,20 @@ internal fun MotionLanesDeckCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             BasicText(
-                "MOTION LANES (T${trk + 1} · 16 STEPS)",
+                "MOTION LANES (T${trk + 1} · PG ${pageIdx + 1}/64)",
                 style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(11.5f), color = accent),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DeckMiniBtn("◀", "motion-page-prev", active = false, accent = accent) {
+                    pageIdx = (pageIdx + 63) % 64
+                }
+                DeckMiniBtn("▶", "motion-page-next", active = false, accent = accent) {
+                    pageIdx = (pageIdx + 1) % 64
+                }
+                DeckMiniBtn(if (smoothOn) "SLEW ON" else "STEP", "motion-smooth-btn", active = smoothOn, accent = Color(0xFF3EE8C8)) {
+                    smoothOn = !smoothOn
+                    feed.sysexToFirmware(WorkstationSysEx.seqProV555Cfg(trk, 0, false, smoothOn, false, 0))
+                }
                 for (ln in 0 until 4) {
                     DeckMiniBtn("L${ln + 1}", "motion-lane-btn-$ln", active = activeLane == ln, accent = accent) {
                         activeLane = ln

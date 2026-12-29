@@ -372,6 +372,7 @@ fun StudioDeckScreen(
             StudioDeckFloatingDrawer.MICROTONAL -> MicrotonalDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
             StudioDeckFloatingDrawer.MIDI_LIB -> MidiLibraryDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
             StudioDeckFloatingDrawer.SEQ_STUDIO -> SeqStudioWorkspace(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
+            StudioDeckFloatingDrawer.TESSERA -> TesseraDeckCard(ui = ui, feed = feed, accent = StudioDeckTab.MUTATE_SEQ.accent)
         }
     }
 

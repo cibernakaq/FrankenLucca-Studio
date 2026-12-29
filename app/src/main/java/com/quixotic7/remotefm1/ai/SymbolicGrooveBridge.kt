@@ -127,9 +127,12 @@ class SymbolicGrooveBridge : AutoCloseable {
                 return activeAcceleratorTag
             }
 
-            val modelBytes = runCatching {
-                context.assets.open(assetName).use { it.readBytes() }
-            }.getOrNull()
+            val installedP7 = runCatching {
+                java.io.File(com.quixotic7.remotefm1.data.WorkspaceStorage.defaultRoot(context), "data/ai_models/symbolic-groove-v2/models/symbolic_groove_v2.tflite")
+            }.getOrNull()?.takeIf { it.isFile }
+            val modelBytes = installedP7?.let { runCatching { it.readBytes() }.getOrNull() }
+                ?: runCatching { context.assets.open(assetName).use { it.readBytes() } }.getOrNull()
+            val isP7External = installedP7 != null && modelBytes != null
 
             if (modelBytes == null || !validateModelHeader(modelBytes) || modelBytes.size >= MAX_MODEL_BYTES) {
                 hasValidModelAsset = false
@@ -150,8 +153,8 @@ class SymbolicGrooveBridge : AutoCloseable {
                 return activeAcceleratorTag
             }
 
+            // Hexagon NPU is deferred pending open-source licensing; LiteRT runs strictly on GPU (Adreno/Mali) -> CPU XNNPACK.
             val candidates = listOf(
-                Accelerator.NPU to TAG_HEXAGON_NPU,
                 Accelerator.GPU to TAG_LITERT_GPU,
                 Accelerator.CPU to TAG_LITERT_CPU,
             )
@@ -159,16 +162,15 @@ class SymbolicGrooveBridge : AutoCloseable {
             for ((accel, tag) in candidates) {
                 val model = try {
                     val opts = CompiledModel.Options(accel).apply {
-                        if (accel == Accelerator.NPU) {
-                            disableAutoFallbackToCpu()
-                            qualcommOptions = CompiledModel.QualcommOptions(
-                                htpPerformanceMode = CompiledModel.QualcommOptions.HtpPerformanceMode.HIGH_PERFORMANCE,
-                            )
-                        } else if (accel == Accelerator.GPU) {
+                        if (accel == Accelerator.GPU) {
                             disableAutoFallbackToCpu()
                         }
                     }
-                    CompiledModel.create(context.assets, assetName, opts, env)
+                    if (isP7External) {
+                        CompiledModel.create(installedP7.absolutePath, opts, env)
+                    } else {
+                        CompiledModel.create(context.assets, assetName, opts, env)
+                    }
                 } catch (_: Throwable) {
                     null
                 }
@@ -390,6 +392,18 @@ class SymbolicGrooveBridge : AutoCloseable {
             acceleratorTag = usedTag,
             inferenceUs = elapsedUs,
         )
+    }
+
+    /** Extracts a 16-step (nudges, velOffsets) pair to push directly into the C11 Core seqlock (`op 94 sub 35 sub 5`). */
+    fun extractGrooveTensor16(steps: List<AiSeqStep>, style: GrooveStyle, strength: Int, seed: Int): Pair<IntArray, IntArray> {
+        val res = humanizeGroove(steps.take(16), style, strength, seed)
+        val nudges = IntArray(16) { i -> res.steps.getOrNull(i)?.nudge ?: 0 }
+        val velOffs = IntArray(16) { i ->
+            val src = steps.getOrNull(i)?.vel ?: 96
+            val dst = res.steps.getOrNull(i)?.vel ?: src
+            if (src > 0 && dst > 0) (dst - src).coerceIn(-63, 63) else 0
+        }
+        return nudges to velOffs
     }
 
     override fun close() {
