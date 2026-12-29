@@ -30,7 +30,7 @@ class V549FlagshipAndDownloaderTest {
         assertEquals(listOf("mosaic_embed", "forge-oneshot-microflow-v1", "forge-singing-microdiff-v1"), ids)
         ForgeOfficialPackDownloader.OFFICIAL_PACKS.forEach { spec ->
             assertTrue(spec.latestUrl.startsWith("https://github.com/cibernakaq/FrankenLucca/releases/latest/download/"))
-            assertTrue(spec.pinnedUrl.contains("/v5.52/"))
+            assertTrue(spec.pinnedUrl.contains("/v5.53/"))
         }
     }
 

@@ -1906,11 +1906,12 @@ fun WorkstationNavKnobDeck(
     val scaledSize = knobSize * m.s
     val cell = FaceplateLayout.knobCell(scaledSize)
     val stepLock = ui?.knobStepLock == true || feed.effectivePrecision == KnobPrecision.STEP_ONE
-    PanelKnob.MAIN.forEachIndexed { idx, knob ->
-        val r = rects.getOrNull(idx) ?: return@forEachIndexed
-        val mapped = m.rect(r)
+    val pq = ui?.perfQuad ?: PerfQuadUiState()
+    val r0 = rects.getOrNull(0)
+    if (r0 != null) {
+        val mapped = m.rect(r0)
         KnobView(
-            knob = knob,
+            knob = PanelKnob.MASTER,
             size = scaledSize,
             theme = theme,
             feed = feed,
@@ -1918,6 +1919,268 @@ fun WorkstationNavKnobDeck(
             stepLock = stepLock,
             modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
         )
+    }
+    val bpmNorm = (((pq.bpm - 40) * 127) / 200).coerceIn(0, 127)
+    val bpmLbl = if (pq.bpmLocked) "BPM 🔒" else "BPM ${pq.bpm}"
+    rects.getOrNull(1)?.let { r ->
+        val mapped = m.rect(r)
+        PerfQuadKnobView(
+            tagLabel = "BPM",
+            displayLabel = bpmLbl,
+            normVal = bpmNorm,
+            rawVal = pq.bpm,
+            rawMin = 40,
+            rawMax = 240,
+            modDelta = 0,
+            size = scaledSize,
+            theme = theme,
+            feed = feed,
+            stepLock = stepLock,
+            labelWidth = mapped.w,
+            modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
+            onDelta = { d ->
+                feed.sysexToFirmware(WorkstationSysEx.perfQuadBpmDelta(d))
+                if (ui != null && !pq.bpmLocked) {
+                    val nb = (ui.perfQuad.bpm + d).coerceIn(40, 240)
+                    ui.perfQuad = ui.perfQuad.copy(bpm = nb, synced = true)
+                    ui.dawBpm = nb
+                }
+            },
+        )
+    }
+    rects.getOrNull(2)?.let { r ->
+        val mapped = m.rect(r)
+        PerfQuadKnobView(
+            tagLabel = "CUTOFF",
+            displayLabel = "CUTOFF",
+            normVal = pq.cutoff,
+            rawVal = pq.cutoff,
+            rawMin = 0,
+            rawMax = 127,
+            modDelta = pq.cutModDelta,
+            size = scaledSize,
+            theme = theme,
+            feed = feed,
+            stepLock = stepLock,
+            labelWidth = mapped.w,
+            modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
+            onDelta = { d ->
+                feed.sysexToFirmware(WorkstationSysEx.perfQuadCutoffDelta(d))
+                if (ui != null) {
+                    ui.perfQuad = ui.perfQuad.copy(cutoff = (ui.perfQuad.cutoff + d).coerceIn(0, 127), synced = true)
+                }
+            },
+        )
+    }
+    rects.getOrNull(3)?.let { r ->
+        val mapped = m.rect(r)
+        PerfQuadKnobView(
+            tagLabel = "RESO",
+            displayLabel = "RESO",
+            normVal = pq.reso,
+            rawVal = pq.reso,
+            rawMin = 0,
+            rawMax = 127,
+            modDelta = pq.resModDelta,
+            size = scaledSize,
+            theme = theme,
+            feed = feed,
+            stepLock = stepLock,
+            labelWidth = mapped.w,
+            modifier = Modifier.centredAt(mapped.midX, mapped.midY, cell.w, cell.h),
+            onDelta = { d ->
+                feed.sysexToFirmware(WorkstationSysEx.perfQuadResoDelta(d))
+                if (ui != null) {
+                    ui.perfQuad = ui.perfQuad.copy(reso = (ui.perfQuad.reso + d).coerceIn(0, 127), synced = true)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun PerfQuadKnobView(
+    tagLabel: String,
+    displayLabel: String,
+    normVal: Int,
+    rawVal: Int,
+    rawMin: Int,
+    rawMax: Int,
+    modDelta: Int,
+    size: Float,
+    theme: Theme,
+    feed: PanelFeed,
+    stepLock: Boolean,
+    modifier: Modifier = Modifier,
+    labelWidth: Float? = null,
+    onDelta: (Int) -> Unit,
+) {
+    val lf = FaceplateLayout.knobLabelHeight(size)
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current.density
+    var dragging by remember(tagLabel) { mutableStateOf(false) }
+    var holdLocal by remember(tagLabel) { mutableStateOf(false) }
+    var localRaw by remember(tagLabel) { mutableIntStateOf(rawVal) }
+    LaunchedEffect(dragging) {
+        if (dragging) {
+            holdLocal = true
+        } else if (holdLocal) {
+            delay(180L)
+            holdLocal = false
+        }
+    }
+    LaunchedEffect(rawVal, dragging) {
+        if (!dragging && !holdLocal) localRaw = rawVal
+    }
+    val span = max(1, rawMax - rawMin)
+    val shownNorm = if (dragging || holdLocal) (((localRaw - rawMin) * 127) / span).coerceIn(0, 127) else normVal.coerceIn(0, 127)
+    val shownLabel = if (tagLabel == "BPM" && (dragging || holdLocal) && !displayLabel.contains("🔒")) "BPM $localRaw" else displayLabel
+    val latestOnDelta by rememberUpdatedState(onDelta)
+    val latestStepLock by rememberUpdatedState(stepLock)
+
+    Column(
+        modifier
+            .size((size + 28).dp, (lf + 6 + size + 6).dp)
+            .testTag("knob-$tagLabel")
+            .semantics { contentDescription = "$shownLabel knob" }
+            .pointerInput(tagLabel, feed) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    if (feed.learnActive) {
+                        feed.learn.pick(tagLabel)
+                        return@awaitEachGesture
+                    }
+                    val centerX = this.size.width / 2f
+                    val centerY = (lf + 6f + size / 2f) * density
+                    var activePrecision = if (latestStepLock) KnobPrecision.STEP_ONE else feed.knobPrecision
+                    var anchorPos = down.position
+                    var sentDetents = 0
+                    var accumAngleDeg = 0f
+                    var prevAngleDeg: Float? = null
+                    var axis = 0
+                    localRaw = rawVal
+                    dragging = true
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            val twoFinger = ev.changes.count { it.pressed } >= 2
+                            val nextPrec = when {
+                                latestStepLock -> KnobPrecision.STEP_ONE
+                                twoFinger -> if (feed.knobPrecision == KnobPrecision.NORMAL) KnobPrecision.FINE else KnobPrecision.SUPER_FINE
+                                else -> feed.knobPrecision
+                            }
+                            if (nextPrec != activePrecision) {
+                                activePrecision = nextPrec
+                                anchorPos = c.position
+                                sentDetents = 0
+                                accumAngleDeg = 0f
+                                prevAngleDeg = KnobSpec.pointerAngleDeg(
+                                    (c.position.x - centerX) / density,
+                                    (c.position.y - centerY) / density,
+                                )
+                            }
+                            feed.activeModifierPrecision = if (twoFinger) nextPrec else null
+
+                            val dy = (c.position.y - anchorPos.y) / density
+                            val totalDx = (c.position.x - down.position.x) / density
+                            val totalDy = (c.position.y - down.position.y) / density
+                            if (!c.pressed) break
+                            c.consume()
+
+                            val mode = feed.touchMode
+                            if (axis == 0) {
+                                if (max(abs(totalDx), abs(totalDy)) <= 5f) continue
+                                if (mode == TouchMode.DIRECT) {
+                                    val curDxC = (c.position.x - centerX) / density
+                                    val curDyC = (c.position.y - centerY) / density
+                                    if (hypot(curDxC, curDyC) >= size * 0.28f && abs(totalDx) > abs(totalDy) * 0.9f) {
+                                        axis = 3
+                                        prevAngleDeg = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                                    } else {
+                                        axis = 1
+                                    }
+                                } else {
+                                    axis = 1
+                                }
+                            }
+
+                            val target = if (axis == 3) {
+                                val curDxC = (c.position.x - centerX) / density
+                                val curDyC = (c.position.y - centerY) / density
+                                val curA = KnobSpec.pointerAngleDeg(curDxC, curDyC)
+                                val prevA = prevAngleDeg ?: curA
+                                accumAngleDeg += KnobSpec.shortestAngleDelta(prevA, curA)
+                                prevAngleDeg = curA
+                                KnobSpec.angularDetents(accumAngleDeg, activePrecision)
+                            } else {
+                                KnobSpec.detents(dy, activePrecision, mode)
+                            }
+                            if (target != sentDetents) {
+                                val delta = target - sentDetents
+                                sentDetents = target
+                                localRaw = (localRaw + delta).coerceIn(rawMin, rawMax)
+                                latestOnDelta(delta)
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                        }
+                    } finally {
+                        dragging = false
+                        feed.activeModifierPrecision = null
+                    }
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val lw = max(size, min(size + 28, labelWidth ?: (size + 28)) - 2)
+        KnobLabelBadge(
+            label = shownLabel,
+            widthDp = lw,
+            labelHeightDp = lf,
+            theme = theme,
+            illuminated = true,
+            glowColor = theme.led.color,
+        )
+        Spacer(Modifier.height(3.dp))
+        Box(contentAlignment = Alignment.BottomCenter) {
+            Canvas(Modifier.size(size.dp)) {
+                drawRotaryKnobCap(
+                    sizeDp = size,
+                    theme = theme,
+                    pointerDeg = KnobSpec.ccAngle(shownNorm),
+                    arcStartDeg = 135f,
+                    arcSweepDeg = max(3f, (shownNorm / 127f) * 270f),
+                    directRing = false,
+                    modDelta = modDelta,
+                    joinDir = 0,
+                    joinActive = false,
+                )
+            }
+            LearnRing(tagLabel, size, theme, feed.learn)
+            val eff = feed.effectivePrecision
+            if (dragging && eff != KnobPrecision.NORMAL) {
+                Box(
+                    Modifier
+                        .offset(y = 3.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Palette.sheetBackground.copy(alpha = 0.92f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                        .testTag("knob-precision-badge"),
+                ) {
+                    BasicText(
+                        eff.badge,
+                        style = TextStyle(
+                            fontFamily = RfmFonts.hardware,
+                            fontSize = dsp(max(7f, Math.round(size * 0.14f).toFloat())),
+                            letterSpacing = dsp(0.5f),
+                            color = Palette.sheetAccent,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 

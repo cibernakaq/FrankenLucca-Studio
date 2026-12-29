@@ -331,6 +331,18 @@ fun smatDestLabel(index: Int): String = SMAT_DESTS.getOrElse(index) { "DST $inde
 fun smatCurveLabel(index: Int): String = SMAT_CURVES.getOrElse(index) { "CRV $index" }
 fun smatPolLabel(index: Int): String = SMAT_POLS.getOrElse(index) { "POL $index" }
 
+/** Live v5.53 Performance Quad state (BPM, CUTOFF, RESO + modulation deltas) decoded from ED_CRV op 112 sub 15. */
+data class PerfQuadUiState(
+    val trk: Int = 0,
+    val bpm: Int = 120,
+    val cutoff: Int = 100,
+    val reso: Int = 0,
+    val cutModDelta: Int = 0,
+    val resModDelta: Int = 0,
+    val bpmLocked: Boolean = false,
+    val synced: Boolean = false,
+)
+
 /** Live v5.52 FX/Master telemetry payload decoded from ED_CRV op 112 sub 13. */
 data class FxMasterTelemUi(
     val trk: Int = 0,
@@ -750,6 +762,7 @@ sealed class WorkstationSysExReply {
     data class FxMasterTelem(val telem: FxMasterTelemUi) : WorkstationSysExReply()
     data class QuickJumpAck(val pageIdx: Int, val ok: Boolean) : WorkstationSysExReply()
     data class QuickJumpPages(val trk: Int, val fam: Int, val pages: List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>) : WorkstationSysExReply()
+    data class PerfQuad(val state: PerfQuadUiState, val ok: Boolean) : WorkstationSysExReply()
 
     /** `ED_CRV op 88` (`0x58`): Global `PRESET FX` mode (`0=AUTHENTIC, 1=FULL, 2=DRY`). */
     data class PresetFxState(
@@ -2855,6 +2868,18 @@ object WorkstationSysEx {
     fun listVisibleCorePages(trk: Int, fam: Int = 127): ByteArray =
         cmdFrame(CMD_P, 14, 1, trk.coerceIn(0, 7), fam.coerceIn(0, 127))
 
+    /** v5.53 ED_CRV op 112 sub 15: Query live Performance Quad (BPM, CUTOFF, RESO, mod deltas, lock). */
+    fun perfQuadQuery(): ByteArray =
+        cmdFrame(CMD_P, 15, 0, 64)
+
+    /** v5.53 ED_CRV op 112 sub 15: Relative adjust (1=BPM, 2=CUTOFF, 3=RESO), delta clamped [-63..+63]. */
+    fun perfQuadAdjust(act: Int, delta: Int): ByteArray =
+        cmdFrame(CMD_P, 15, act.coerceIn(1, 3), (delta.coerceIn(-63, 63) + 64))
+
+    fun perfQuadBpmDelta(delta: Int): ByteArray = perfQuadAdjust(1, delta)
+    fun perfQuadCutoffDelta(delta: Int): ByteArray = perfQuadAdjust(2, delta)
+    fun perfQuadResoDelta(delta: Int): ByteArray = perfQuadAdjust(3, delta)
+
     fun fxRackSetRoute(trk: Int, topo: Int, splitIdx: Int, sendPre: Int, dlyToRev: Int, choToDly: Int, masterWidth: Int): ByteArray =
         cmdFrame(CMD_V524_CTRL, 36, 4, trk.coerceIn(0, 7), topo.coerceIn(0, 3), splitIdx.coerceIn(0, 127), sendPre.coerceIn(0, 7), dlyToRev.coerceIn(0, 127), choToDly.coerceIn(0, 127), masterWidth.coerceIn(0, 127))
 
@@ -3546,6 +3571,20 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     }
                     return WorkstationSysExReply.QuickJumpPages(trk, fam, pages)
                 }
+            }
+            if ((msg[6].toInt() and 0x7F) == 15 && msg.size >= 17) {
+                val trk = msg[7].toInt() and 7
+                val bpm = ((msg[8].toInt() and 0x7F) or ((msg[9].toInt() and 0x7F) shl 7)).coerceIn(40, 240)
+                val cut = (msg[10].toInt() and 0x7F).coerceIn(0, 127)
+                val res = (msg[11].toInt() and 0x7F).coerceIn(0, 127)
+                val cutMod = (msg[12].toInt() and 0x7F) - 64
+                val resMod = (msg[13].toInt() and 0x7F) - 64
+                val bpmLocked = (msg[14].toInt() and 1) != 0
+                val ok = (msg[15].toInt() and 1) != 0
+                return WorkstationSysExReply.PerfQuad(
+                    PerfQuadUiState(trk, bpm, cut, res, cutMod, resMod, bpmLocked, synced = true),
+                    ok = ok,
+                )
             }
             if (msg.size < WorkstationSysEx.CONTROL_REPLY_BYTES) return null
             val sub = msg[6].toInt() and 0x7F
@@ -5251,6 +5290,7 @@ class FaceplateUi {
     var modRings by mutableStateOf(FloatArray(16))
     var fxMasterTelem by mutableStateOf(FxMasterTelemUi())
     var quickJumpPages by mutableStateOf<List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>>(emptyList())
+    var perfQuad by mutableStateOf(PerfQuadUiState())
     var modxSyncSeq by mutableIntStateOf(0)
     var ffb914State by mutableStateOf(Ffb914UiState())
     var smartMutate by mutableStateOf(SmartMutateUiState())
@@ -5742,6 +5782,10 @@ class FaceplateUi {
                 quickJumpPages = reply.pages
             }
             is WorkstationSysExReply.QuickJumpAck -> Unit
+            is WorkstationSysExReply.PerfQuad -> {
+                perfQuad = reply.state
+                if (reply.state.bpm in 40..240) dawBpm = reply.state.bpm
+            }
             is WorkstationSysExReply.VoxPro2State -> {
                 if (reply.ok) {
                     voxpro2State = reply.state
@@ -6072,6 +6116,7 @@ class FaceplateUi {
         telemArmed = false
         dawMasterVol7 = 127
         dawBpm = 120
+        perfQuad = PerfQuadUiState()
         dawPlaying = false
         dawRecording = false
         dawClickOn = false

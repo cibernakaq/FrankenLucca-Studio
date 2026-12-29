@@ -285,6 +285,7 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
             if (sendSysEx(WorkstationSysEx.stateV090Query())) {
                 v090Dirty = false
             }
+            sendSysEx(WorkstationSysEx.perfQuadQuery())
             lastV090ReqMs = nowMs
         }
 
@@ -336,7 +337,8 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.NoteLockStatus,
                 is WorkstationSysExReply.ModRingsStatus,
                 is WorkstationSysExReply.FxMasterTelem,
-                is WorkstationSysExReply.QuickJumpPages -> Unit
+                is WorkstationSysExReply.QuickJumpPages,
+                is WorkstationSysExReply.PerfQuad -> Unit
                 is WorkstationSysExReply.QuickJumpAck -> if (reply.ok) {
                     dirty = true
                     v090Dirty = true

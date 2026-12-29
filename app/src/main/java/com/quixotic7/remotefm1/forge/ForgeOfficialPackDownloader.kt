@@ -25,7 +25,7 @@ data class OfficialAiPackSpec(
     val latestUrl: String
         get() = "https://github.com/cibernakaq/FrankenLucca/releases/latest/download/$fileName"
     val pinnedUrl: String
-        get() = "https://github.com/cibernakaq/FrankenLucca/releases/download/v5.52/$fileName"
+        get() = "https://github.com/cibernakaq/FrankenLucca/releases/download/v5.53/$fileName"
 }
 
 object ForgeOfficialPackDownloader {

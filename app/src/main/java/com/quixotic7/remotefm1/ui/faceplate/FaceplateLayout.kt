@@ -273,7 +273,7 @@ object FaceplateLayout {
      * Single Default Workstation Desktop Mode geometry:
      * - Center-top 4:3 (480x360) scaled LCD clamped inside [displayBay]
      * - 8 simultaneous rotary knobs directly BELOW the screen ([paramKnobs]: K1..K8 or MACROS 1-8)
-     * - Always-accessible Master/Nav knobs ([navKnobs]: MASTER, SELECT, PRESETS, ALGORITHM) + [quickNav]
+     * - Always-accessible Live Performance Quad knobs ([navKnobs]: MASTER, BPM, CUTOFF, RESO) + [quickNav]
      * - Quick engine switcher ([engineSwitcher]), direct part buttons ([partButtons]: T1..T4),
      *   performance controls ([perfButtons]: LATCH, TAP, MUTATE, UNDO), complete console strip, OCT well,
      *   left wheel bay, horizontal [ribbonStrip] directly above [keybed], and <= 40% vertical height keybed.
