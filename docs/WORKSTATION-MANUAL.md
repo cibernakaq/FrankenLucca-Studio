@@ -29,7 +29,7 @@ FrankenLucca Studio adapts automatically to four form factors (`PAD_LANDSCAPE`, 
 - **Link / Mode Chip:** Displays the active host mode (`NATIVE MC` or `NATIVE <N>C` when running adaptive multi-core native ARM64 `float32`, or `FM-1 linked` / `FM-1 in use` over USB) with a live status dot.
 - **Stereo VU & Proportional `Cxx% Ryy%` Health Pill (`VuHealthPill`) + In-App Update Pill (`⬆ v<ver>`):** Displays vertical `L|R` stereo output meters alongside two strictly proportional horizontal resource bars (**`CPU`** and process **`RAM`**) and crisp percentage readout (`C14% R08%`, never inflated past the bar edge), plus audio underrun alerts. When a newer release exists on GitHub Releases, an automatic launch dialog notifies the user immediately and a clickable amber **`⬆ v<ver>`** pill remains beside `VuHealthPill` whenever dismissed for later.
 - **Sheet Grabber:** Tap or swipe down on the centered handle to open the pull-down **Controls / Firmware / MIDI & audio / Settings** sheet.
-- **Knob Precision Pill (`1×` / `FINE` / `SFINE` / `STEP-1`):** Tap to cycle rotary precision (`1×`, `FINE`, `SFINE`, **`STEP-1`**); long-press to toggle directly. **`STEP-1`** locks rotary drags on `SELECT` and `PRESETS` into crisp single-step increments (`1-by-1` page and preset browsing) alongside hold-to-repeat **`PAGE -/+`** and **`PRST -/+`** OLED rail buttons.
+- **Knob Precision Pill (`1×` / `FINE` / `SFINE` / `STEP-1`):** Tap to cycle rotary precision (`1×`, `FINE`, `SFINE`, **`STEP-1`**); long-press to toggle directly. **`STEP-1`** locks rotary drags into crisp single-step increments (`1-by-1` BPM, cutoff/reso, and parameter adjustments) alongside hold-to-repeat **`PAGE -/+`** and **`PRST -/+`** OLED rail buttons.
 - **Firmware Wordmark:** Shows the active core name (e.g., `FRANKENLUCCA`). Tap to jump straight to the **Firmware** page.
 
 ### `4:3` (`800×600`) HD Interactive LCD (`touch1`)
@@ -46,15 +46,15 @@ FrankenLucca Studio adapts automatically to four form factors (`PAD_LANDSCAPE`, 
 
 - Supports direct `touch1` (`rfm1_touch`) canvas interaction: tap tabs, drag sliders, scrub waveforms, draw `VITALIS` curves/harmonics directly on the LCD, and trigger controls across every engine view.
 
-### 4 Navigation Knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`)
-Positioned beside the LCD in the `WS` faceplate so core navigation remains available regardless of the under-LCD knob bank:
+### Live Performance Quad (`MASTER` · `BPM` · `CUTOFF` · `RESO`, `ED_CRV op 112 sub 15`)
+Positioned beside the LCD in the `WS` faceplate (`2×2` on tablets, `row4` on compact viewports) so core live performance controls stay immediately reachable regardless of the under-LCD knob bank:
 - **`MASTER`:** Global output level (`0..1023`). Also syncs cleanly with learned hardware pots (with soft-pickup indicator).
-- **`SELECT`:** Navigates pages, lists, and parameter cursors.
-- **`PRESETS`:** Browses presets, banks, engines, and values (`VAL`).
-- **`ALGORITHM`:** Adjusts active engine mode, algorithm, or secondary macro parameter.
+- **`BPM`:** Direct global tempo (`40..240 BPM`) displaying the live value (`BPM 120` or `BPM 🔒` when `PREF_BPM_LOCK` is enabled).
+- **`CUTOFF`:** Per-track live filter cutoff with outer cyan modulation arc; targets the active engine's native `CUT`/`LPF`/`FILT` slot (`P_E0..P_E7`) and automatically falls back to the real per-track DJ filter (`crv_filt`) on engines without a native cutoff (e.g. `#12 FM6`).
+- **`RESO`:** Per-track live filter resonance (`RES`/`RESO`/`Q`/`EMPH`) with outer cyan modulation arc. *(Legacy `SELECT`, `PRESETS`, and `ALGORITHM` MIDI targets remain intact in the background for external physical MIDI controllers.)*
 
 ### Enlarged Stepper Bar, `2×3` Utility Deck & Active OLED Side Rails
-- **Enlarged `SEL -/+` & `VAL -/+` (`QuickNav`):** Dedicated full-height, wide touch-target steppers positioned cleanly over the `MASTER`/`SELECT` bay for comfortable `1-by-1` page and preset navigation without knob overshoot.
+- **Enlarged `SEL -/+` & `VAL -/+` (`QuickNav`):** Dedicated full-height, wide touch-target steppers positioned cleanly over the Live Performance Quad bay for comfortable `1-by-1` page and preset navigation without knob overshoot.
 - **`2×3` Utility Deck (`MST %`, `CMP`, `MOD`, `RST`, `LAB`):** Placed cleanly below `SEL`/`SAVE`/`GLO` alongside a compact **`OCT -/+`** pair:
   - **`MST %`:** Drag pill for `MASTER` level (`0..1023`).
   - **`CMP` (`ED_CRV op 114`):** Hardware Compare A/B toggle (long-press to capture fresh Snapshot A).
@@ -142,7 +142,7 @@ Tap **`DECK`** beside `HIDE KB` (or **`LAB`** in the quick-nav bar, or **Control
 
 ### Tab 5 — `5 · FX / BUS` (`PRESET FX`, `62`-Insert Rack `#60 DISPR`/`#61 DYNEQ`, Sends & `8`-Track + `GM Bus` Mixer)
 - **`PRESET FX GLOBAL MODE` (`ED_CRV op 88`):** Switch globally between **`AUTHENTIC`** *(default: preserves original dry/wet fidelity on classic engines while keeping modern flagship FX intact)*, **`FULL`**, and **`DRY`**.
-- **`V5.53 FX RACK`, Live Visualizers & `62`-Insert Selector (`INS 1..3`, `0..61`):** Quick-load buttons for **`#55 SPRNG`**, **`#56 NWDF`**, **`#57 SHFDN`**, **`#58 SPFRZ`**, **`#59 HTUNE`**, **`#60 DISPR`** (with live analytical **group-delay curve** $\tau(\omega)$), and **`#61 DYNEQ`** (with live **8-band hanging GR meter**), plus a persistent **`4× FIR TRUE-PEAK`** (`dBTP` / `LUFS M` / `GR`) strip (`op 112 sub 13`). Use **`JUMP`** in the `DECK` header (or the automatic contextual engine chips) to jump straight to any FX, drawer, or Core `800×600` page (`op 112 sub 14`), and **`PROBE SILICON`** inside `DECK › DSP/AI` to verify real `NPU`/`GPU`/`CPU` delegate status, and the **Live Performance Quad** (`MASTER · BPM · CUTOFF · RESO` via `ED_CRV op 112 sub 15`, replacing legacy FM-1 `SELECT`/`PRESETS`/`ALGORITHM` knobs).
+- **`V5.53 FX RACK`, Live Visualizers & `62`-Insert Selector (`INS 1..3`, `0..61`):** Quick-load buttons for **`#55 SPRNG`**, **`#56 NWDF`**, **`#57 SHFDN`**, **`#58 SPFRZ`**, **`#59 HTUNE`**, **`#60 DISPR`** (with live analytical **group-delay curve** $\tau(\omega)$), and **`#61 DYNEQ`** (with live **8-band hanging GR meter**), plus a persistent **`4× FIR TRUE-PEAK`** (`dBTP` / `LUFS M` / `GR`) strip (`op 112 sub 13`). Use **`JUMP`** in the `DECK` header (or the automatic contextual engine chips) to jump straight to any FX, drawer, or Core `800×600` page (`op 112 sub 14`), **`PROBE SILICON`** inside `DECK › DSP/AI` to verify real `NPU`/`GPU`/`CPU` delegate status, and the **Live Performance Quad** (`MASTER · BPM · CUTOFF · RESO` via `ED_CRV op 112 sub 15`, replacing legacy FM-1 `SELECT`/`PRESETS`/`ALGORITHM` knobs).
   - *Signal-flow tip:* Chain `#60 DISPR` (`INS 1`, punch/chirp) → `#61 DYNEQ` (`INS 2`, zero-latency resonance control) → Track Color (`TUBE RACK` / `DUELL VA` / `FEM 3D`) → Sends → **ITU-R BS.1770-4 49-tap 4× FIR True-Peak Master Limiter (`-1.0 dBTP`)**. See [Tutorial 36](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/36_phase_dispersion_dynamic_eq_and_true_peak_mastering.md).
 - **Track & Global Sends + `MB-SPLT / CONVL / NN-AMP` (`op 122`):** Dial `Drive/Dist`, `Chorus`, `Delay`, `Reverb`, `2-BAND`/`3-BAND` crossover, `8` convolution IRs (plus `USR1..USR4` `.wav` IR picker), and `NN-TUBE` / `NN-TAPE` neural preamp.
 - **`MIXING CONSOLE` & `GM BUS MIXER`:** Per-track `T1..T8` `ON/OFF` DSP power, `M`/`S`, levels, `SER/PAR/SPLIT` topology, and 16-channel `GM Bus` mixer.
