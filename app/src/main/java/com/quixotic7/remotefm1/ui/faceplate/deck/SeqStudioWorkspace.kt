@@ -431,7 +431,15 @@ private fun SeqStudioDrumGrooveTab(ui: FaceplateUi, feed: PanelFeed, trk: Int, a
 
     fun pushV555Cfg() {
         val outMask = if (midiNoteOut) (1 shl trk) else 0
-        feed.sysexToFirmware(WorkstationSysEx.seqProV555Cfg(trk, aksakMode, adaptiveSwing, false, midiClkOut, outMask))
+        feed.sysexToFirmware(
+            WorkstationSysEx.seqProV555CfgRaw(
+                trk = trk,
+                aksakMode = aksakMode,
+                adaptiveSwing = if (adaptiveSwing) 1 else 0,
+                midiClkOut = if (midiClkOut) 1 else 0,
+                midiOutMask = outMask,
+            ),
+        )
     }
 
     DeckCard {

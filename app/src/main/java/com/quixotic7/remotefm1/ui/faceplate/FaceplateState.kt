@@ -3016,17 +3016,28 @@ object WorkstationSysEx {
     /** v5.27 op 58 act=2/3/4: 16-step Motion Lane bulk read/write/clear. */
     fun encodeV527MotionLaneRead(trk: Int, lane: Int, baseStep: Int = 0): ByteArray =
         cmdFrame(58, 2, trk.coerceIn(0, 7), lane.coerceIn(0, 3), baseStep and 0x7F, (baseStep ushr 7) and 0x7F)
-    fun encodeV527MotionLaneWrite(trk: Int, lane: Int, values: IntArray): ByteArray {
-        val args = IntArray(19)
+    fun encodeV527MotionLaneWrite(trk: Int, lane: Int, values: IntArray, baseStep: Int = 0): ByteArray {
+        val hasBase = baseStep > 0
+        val args = IntArray(if (hasBase) 21 else 19)
         args[0] = 3; args[1] = trk.coerceIn(0, 7); args[2] = lane.coerceIn(0, 3)
         for (i in 0 until 16) {
             val v = if (i < values.size) values[i].coerceIn(-100, 100) else 0
             args[3 + i] = ((v + 100) / 2).coerceIn(0, 100)
         }
+        if (hasBase) {
+            val b = baseStep.coerceIn(0, 1023)
+            args[19] = b and 0x7F
+            args[20] = (b ushr 7) and 0x7F
+        }
         return cmdFrame(58.toByte(), *args)
     }
-    fun encodeV527MotionLaneClear(trk: Int, lane: Int): ByteArray =
-        cmdFrame(58, 4, trk.coerceIn(0, 7), lane.coerceIn(0, 3))
+    fun encodeV527MotionLaneClear(trk: Int, lane: Int, baseStep: Int = -1): ByteArray =
+        if (baseStep >= 0) {
+            val b = baseStep.coerceIn(0, 1023)
+            cmdFrame(58, 4, trk.coerceIn(0, 7), lane.coerceIn(0, 3), b and 0x7F, (b ushr 7) and 0x7F)
+        } else {
+            cmdFrame(58, 4, trk.coerceIn(0, 7), lane.coerceIn(0, 3))
+        }
     /** v5.27 op 66 act=3/4/5 & op 67 act=2: Sample waveform peaks, SFZ keyzones & 14-bit loop handles. */
     fun encodeV527SamplePeaksGet(slot: Int): ByteArray = cmdFrame(66, 3, slot.coerceIn(0, 3))
     fun encodeV527SampleKeyzoneSet(zone: Int, loKey: Int, hiKey: Int, rootKey: Int): ByteArray =
@@ -3447,11 +3458,31 @@ object WorkstationSysEx {
 
     /** `ED_CRV op 94 sub 55`: v5.55 Aksak, FS2002 Swing, Step Gate, Motion Smooth, MIDI Clock/Note Out, Canon Drift, Metric Mod. */
     fun seqProV555Cfg(trk: Int, aksakMode: Int, adaptiveSwing: Boolean, motionSmooth: Boolean, midiClkOut: Boolean, midiOutMask: Int): ByteArray =
-        cmdFrame(
-            CMD_V524_CTRL, 55, 1, trk.coerceIn(0, 7), aksakMode.coerceIn(0, 7),
-            if (adaptiveSwing) 1 else 0, if (motionSmooth) 1 else 0,
-            if (midiClkOut) 1 else 0, midiOutMask and 0x7F,
+        seqProV555CfgRaw(
+            trk = trk,
+            aksakMode = aksakMode.coerceIn(0, 7),
+            adaptiveSwing = if (adaptiveSwing) 1 else 0,
+            motionSmooth = if (motionSmooth) 1 else 0,
+            midiClkOut = if (midiClkOut) 1 else 0,
+            midiOutMask = midiOutMask and 0xFF,
         )
+    /** Sentinel-safe variant (`0x7F` / `-1` keeps field unchanged on Core) + full 8-track `midiOutMask` bit 7. */
+    fun seqProV555CfgRaw(
+        trk: Int,
+        aksakMode: Int = 0x7F,
+        adaptiveSwing: Int = 0x7F,
+        motionSmooth: Int = 0x7F,
+        midiClkOut: Int = 0x7F,
+        midiOutMask: Int = -1,
+    ): ByteArray {
+        val ak = if (aksakMode == 0x7F) 0x7F else aksakMode.coerceIn(0, 7)
+        val sw = if (adaptiveSwing == 0x7F) 0x7F else if (adaptiveSwing != 0) 1 else 0
+        val ms = if (motionSmooth == 0x7F) 0x7F else if (motionSmooth != 0) 1 else 0
+        val ck = if (midiClkOut == 0x7F) 0x7F else if (midiClkOut != 0) 1 else 0
+        val lo = if (midiOutMask < 0) 0x7F else midiOutMask and 0x7F
+        val hi = if (midiOutMask < 0) 0 else (midiOutMask ushr 7) and 1
+        return cmdFrame(CMD_V524_CTRL, 55, 1, trk.coerceIn(0, 7), ak, sw, ms, ck, lo, hi)
+    }
     fun seqProV555StepGate(trk: Int, stepIdx: Int, gate: Int): ByteArray {
         val s = stepIdx.coerceIn(0, 1023)
         return cmdFrame(CMD_V524_CTRL, 55, 2, trk.coerceIn(0, 7), s and 0x7F, (s ushr 7) and 7, gate.coerceIn(0, 127))

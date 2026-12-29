@@ -2403,7 +2403,7 @@ class PresetCatalog(
             chance.coerceIn(0, 100).toByte(),
             ratchet.coerceIn(1, 8).toByte(),
             (nudge.coerceIn(-8, 7) + 8).toByte(),
-            cond.coerceIn(0, 11).toByte(),
+            cond.coerceIn(0, 17).toByte(),
             WorkstationSysEx.SYSEX_END,
         )
 

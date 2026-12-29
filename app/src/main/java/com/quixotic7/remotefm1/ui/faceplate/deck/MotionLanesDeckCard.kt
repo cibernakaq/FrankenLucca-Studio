@@ -59,7 +59,7 @@ internal fun MotionLanesDeckCard(
     }
 
     fun pushLane() {
-        feed.sysexToFirmware(WorkstationSysEx.encodeV527MotionLaneWrite(trk, activeLane, steps.toIntArray()))
+        feed.sysexToFirmware(WorkstationSysEx.encodeV527MotionLaneWrite(trk, activeLane, steps.toIntArray(), pageIdx * 16))
     }
 
     fun setAt(x: Float, y: Float, w: Float, h: Float) {
@@ -89,7 +89,7 @@ internal fun MotionLanesDeckCard(
                 }
                 DeckMiniBtn(if (smoothOn) "SLEW ON" else "STEP", "motion-smooth-btn", active = smoothOn, accent = Color(0xFF3EE8C8)) {
                     smoothOn = !smoothOn
-                    feed.sysexToFirmware(WorkstationSysEx.seqProV555Cfg(trk, 0, false, smoothOn, false, 0))
+                    feed.sysexToFirmware(WorkstationSysEx.seqProV555CfgRaw(trk = trk, motionSmooth = if (smoothOn) 1 else 0))
                 }
                 for (ln in 0 until 4) {
                     DeckMiniBtn("L${ln + 1}", "motion-lane-btn-$ln", active = activeLane == ln, accent = accent) {
@@ -98,7 +98,7 @@ internal fun MotionLanesDeckCard(
                 }
                 DeckMiniBtn("CLR", "motion-lane-clear-btn", active = false, accent = Color(0xFFFF5E5E)) {
                     for (i in 0 until 16) steps[i] = 0
-                    feed.sysexToFirmware(WorkstationSysEx.encodeV527MotionLaneClear(trk, activeLane))
+                    feed.sysexToFirmware(WorkstationSysEx.encodeV527MotionLaneClear(trk, activeLane, pageIdx * 16))
                 }
             }
         }
