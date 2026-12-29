@@ -86,7 +86,7 @@ fun NpuForgeDeckCard(
     var probeReport by remember { mutableStateOf<com.quixotic7.remotefm1.forge.SiliconProbeReport?>(null) }
     var statusText by remember {
         mutableStateOf(
-            if (caps.forgeNpuAccelEnabled) "Ready — import SAF model pack"
+            if (caps.hasLiteRt) "Ready — LiteRT GPU (ML Drift) + CPU XNNPACK active; import or download a pack"
             else "NPU REQUIRED — OFF (CPU/GPU fallback if pack imported)"
         )
     }
@@ -152,21 +152,22 @@ fun NpuForgeDeckCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicText(
-                text = "NPU STUDIO FORGE",
+                text = "STUDIO FORGE (AI · GPU/NPU)",
                 style = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.ui, fontWeight = FontWeight.Bold, fontSize = 13.sp),
             )
-            val bestLive = probeReport?.results?.firstOrNull { it.available }
-            val badgeLabel = bestLive?.let { "${it.delegate.label} · ${it.inferMs}ms" } ?: caps.forgeNpuBackendLabel
+            val badgeActive = probeReport != null || caps.hasLiteRt || caps.forgeNpuAccelEnabled
+            val badgeLabel = probeReport?.activeHardwareSummary()
+                ?: if (caps.hasLiteRt) "GPU · ML DRIFT" else caps.forgeNpuBackendLabel
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(if (bestLive != null || caps.forgeNpuAccelEnabled) Palette.sheetAccent.copy(alpha = 0.22f) else Palette.sheetBorder)
+                    .background(if (badgeActive) Palette.sheetAccent.copy(alpha = 0.22f) else Palette.sheetBorder)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 BasicText(
                     text = badgeLabel,
                     style = TextStyle(
-                        color = if (bestLive != null || caps.forgeNpuAccelEnabled) Palette.sheetAccent else Palette.sheetMuted,
+                        color = if (badgeActive) Palette.sheetAccent else Palette.sheetMuted,
                         fontFamily = RfmFonts.hardware,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
@@ -495,6 +496,14 @@ fun NpuForgeDeckCard(
                             fontFamily = RfmFonts.mono,
                             fontSize = 9.5.sp,
                         ),
+                    )
+                }
+                val npuRes = rep.results.firstOrNull { it.delegate == com.quixotic7.remotefm1.forge.ForgeDelegate.NPU }
+                val gpuRes = rep.results.firstOrNull { it.delegate == com.quixotic7.remotefm1.forge.ForgeDelegate.GPU && it.available }
+                if (npuRes != null && !npuRes.available && gpuRes != null) {
+                    BasicText(
+                        text = "Note: GPU ML Drift (${gpuRes.inferMs}ms) is active primary; direct QNN NPU requires proprietary vendor libs not bundled in GPL-3.0 APKs.",
+                        style = TextStyle(color = Palette.sheetAccent, fontFamily = RfmFonts.mono, fontSize = 8.5.sp),
                     )
                 }
                 if (rep.fp32Summary.isNotBlank()) {

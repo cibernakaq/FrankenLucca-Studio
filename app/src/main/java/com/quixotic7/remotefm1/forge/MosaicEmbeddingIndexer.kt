@@ -186,7 +186,7 @@ object MosaicEmbeddingIndexer {
             if (envOpts.isNotEmpty()) Environment.create(ctx, envOpts) else Environment.create(ctx)
         }.getOrNull() ?: return null
         try {
-            for ((acc, label) in listOf(Accelerator.NPU to "NPU", Accelerator.GPU to "GPU", Accelerator.CPU to "CPU")) {
+            for ((acc, label) in listOf(Accelerator.GPU to "GPU", Accelerator.NPU to "NPU", Accelerator.CPU to "CPU")) {
                 val res = runCatching {
                     val opts = CompiledModel.Options(acc).apply {
                         if (acc == Accelerator.NPU || acc == Accelerator.GPU) disableAutoFallbackToCpu()

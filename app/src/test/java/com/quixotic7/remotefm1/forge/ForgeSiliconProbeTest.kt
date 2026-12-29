@@ -122,4 +122,57 @@ class ForgeSiliconProbeTest {
             fakeVendor.deleteRecursively()
         }
     }
+
+    @Test
+    fun defaultDelegateOrderPrioritizesGpuOverOpportunisticNpu() {
+        assertEquals(
+            listOf(ForgeDelegate.GPU, ForgeDelegate.NPU, ForgeDelegate.CPU),
+            DEFAULT_FORGE_DELEGATE_ORDER,
+        )
+    }
+
+    @Test
+    fun probeInvokesPostNpuCallbackBeforeGpuAndCpuRun() {
+        val events = mutableListOf<String>()
+        val fakeBackend = object : ForgeInferenceBackend {
+            override fun openModel(modelFile: File, delegateOrder: List<ForgeDelegate>): ForgeModelHandle {
+                val target = delegateOrder.first()
+                events.add("open:${target.label}")
+                if (target == ForgeDelegate.NPU) {
+                    throw IllegalStateException("proprietary QNN runtime not bundled")
+                }
+                return object : ForgeModelHandle {
+                    override val delegate: ForgeDelegate = target
+                    override fun runTensor(input: FloatArray, step: Int, totalSteps: Int): FloatArray = input
+                    override fun close() = Unit
+                }
+            }
+        }
+        val tmp = File.createTempFile("probe-order", ".tflite").apply { writeBytes(ByteArray(16)) }
+        try {
+            val rep = runSiliconAcceleratorProbe(
+                backend = fakeBackend,
+                modelFile = tmp,
+                socLabel = "SM8850P",
+                nativeLibDir = "/lib/arm64",
+                onAfterNpuProbe = { events.add("after:NPU") },
+            )
+            assertEquals(listOf("open:NPU", "after:NPU", "open:GPU", "open:CPU"), events)
+            assertTrue(rep.activeHardwareSummary().startsWith("GPU · "))
+
+            val npuOk = rep.copy(
+                results = listOf(SiliconDelegateProbe(ForgeDelegate.NPU, true, 10, 1, "active")) + rep.results.drop(1)
+            )
+            assertEquals("NPU · 1ms", npuOk.activeHardwareSummary())
+
+            val cpuOnly = rep.copy(
+                results = rep.results.map {
+                    if (it.delegate == ForgeDelegate.GPU) it.copy(available = false) else it
+                }
+            )
+            assertTrue(cpuOnly.activeHardwareSummary().startsWith("CPU · "))
+        } finally {
+            tmp.delete()
+        }
+    }
 }

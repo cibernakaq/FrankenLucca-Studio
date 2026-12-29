@@ -24,6 +24,13 @@ enum class ForgeDelegate(val label: String) {
     CPU("CPU"),
 }
 
+/** Default execution order: GPU (ML Drift, GPLv3-safe hardware accel) -> opportunistic NPU -> CPU (XNNPACK). */
+val DEFAULT_FORGE_DELEGATE_ORDER: List<ForgeDelegate> = listOf(
+    ForgeDelegate.GPU,
+    ForgeDelegate.NPU,
+    ForgeDelegate.CPU,
+)
+
 data class ForgeOneShotRequest(
     val prompt: String = "warm metallic pluck",
     val seed: Long = 1337L,
@@ -149,7 +156,7 @@ interface ForgeModelHandle : Closeable {
 interface ForgeInferenceBackend {
     fun openModel(
         modelFile: File,
-        delegateOrder: List<ForgeDelegate> = listOf(ForgeDelegate.NPU, ForgeDelegate.GPU, ForgeDelegate.CPU),
+        delegateOrder: List<ForgeDelegate> = DEFAULT_FORGE_DELEGATE_ORDER,
     ): ForgeModelHandle
 }
 
@@ -252,6 +259,16 @@ data class SiliconProbeReport(
     val fp32Summary: String = "",
     val nativeLogLines: List<String> = emptyList(),
 ) {
+    fun activeHardwareSummary(): String {
+        val npu = results.firstOrNull { it.delegate == ForgeDelegate.NPU && it.available }
+        if (npu != null) return "NPU · ${npu.inferMs}ms"
+        val gpu = results.firstOrNull { it.delegate == ForgeDelegate.GPU && it.available }
+        if (gpu != null) return "GPU · ${gpu.inferMs}ms"
+        val cpu = results.firstOrNull { it.delegate == ForgeDelegate.CPU && it.available }
+        if (cpu != null) return "CPU · ${cpu.inferMs}ms"
+        return "CPU XNNPACK"
+    }
+
     fun formatClipboardText(): String = buildString {
         appendLine("FrankenLucca Silicon Probe (LiteRT 2.4.1)")
         appendLine("SoC: $socLabel")
@@ -280,11 +297,12 @@ fun runSiliconAcceleratorProbe(
     inputSize: Int = 16,
     preloadDiag: String = "",
     vendorLibsDiag: String = "",
+    onAfterNpuProbe: (() -> Unit)? = null,
 ): SiliconProbeReport {
     val sampleIn = FloatArray(inputSize.coerceAtLeast(1)) { (it + 1) * 0.05f }
     val results = listOf(ForgeDelegate.NPU, ForgeDelegate.GPU, ForgeDelegate.CPU).map { del ->
         val t0 = System.nanoTime()
-        runCatching {
+        val probe = runCatching {
             backend.openModel(modelFile, listOf(del)).use { handle ->
                 val compileMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
                 val t1 = System.nanoTime()
@@ -308,6 +326,8 @@ fun runSiliconAcceleratorProbe(
                 detail = formatThrowableChain(ex, maxLen = 320),
             )
         }
+        if (del == ForgeDelegate.NPU) onAfterNpuProbe?.invoke()
+        probe
     }
     return SiliconProbeReport(
         socLabel = socLabel,
@@ -364,14 +384,29 @@ class LiteRtForgeBackend(
         )
     }
 
-    /** Probes pure-INT8 model first (with own-process native logcat), plus optional FP32 comparison summary. */
+    /** Probes pure-INT8 model first (capturing native logcat right after the NPU attempt), plus optional FP32 comparison summary. */
     fun probeAcceleratorsDual(
         int8ModelFile: File,
         fp32ModelFile: File?,
         inputSize: Int = 16,
     ): SiliconProbeReport {
-        val int8Rep = probeAccelerators(int8ModelFile, inputSize)
-        val logLines = captureOwnLiteRtLogcat(maxLines = 8)
+        val soc = currentSocLabel()
+        val vendor = detectSiliconVendor(soc)
+        val libDir = context?.applicationInfo?.nativeLibraryDir.orEmpty()
+        val preloadDiag = preloadVendorLiteRtLibs(vendor)
+        val vendorLibsDiag = probeVendorRuntimeLibs(libDir)
+        var npuLogLines: List<String> = emptyList()
+        val int8Rep = runSiliconAcceleratorProbe(
+            backend = this,
+            modelFile = int8ModelFile,
+            socLabel = soc,
+            nativeLibDir = libDir,
+            inputSize = inputSize,
+            preloadDiag = preloadDiag,
+            vendorLibsDiag = vendorLibsDiag,
+            onAfterNpuProbe = { npuLogLines = captureOwnLiteRtLogcat(maxLines = 8) },
+        )
+        val logLines = npuLogLines.ifEmpty { captureOwnLiteRtLogcat(maxLines = 8) }
         val fp32Summary = if (fp32ModelFile != null && fp32ModelFile.isFile) {
             val fp32Rep = runSiliconAcceleratorProbe(
                 backend = this,
