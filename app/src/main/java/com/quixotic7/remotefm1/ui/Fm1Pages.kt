@@ -312,7 +312,6 @@ private fun kindNote(s: InstallSummary): String {
         InstallSummary.Kind.SameIdentity -> "$to is already on the FM-1. Reinstalling it writes it again."
         InstallSummary.Kind.Reinstall -> "This can't be installed over itself."
         InstallSummary.Kind.MidUpdate -> "The FM-1 is waiting part-way through an update (it reports ${s.deviceIdentity}). Finish it with $to."
-        else -> ""
     }
 }
 

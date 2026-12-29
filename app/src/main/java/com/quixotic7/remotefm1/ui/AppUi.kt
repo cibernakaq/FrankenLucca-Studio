@@ -65,6 +65,7 @@ data class UiLaunch(
     companion object {
         fun from(b: Bundle?): UiLaunch {
             if (b == null) return UiLaunch()
+            @Suppress("DEPRECATION")
             fun s(k: String) = b.get(k)?.toString()
             fun flag(k: String) = s(k).let { it == "true" || it == "1" || it == "on" }
             // (A8) the demos (made-up data, a simulated install, a replaced MIDI map) only in debug builds

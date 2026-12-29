@@ -3,7 +3,7 @@
 // What the sheet's pages need from the milestones built beside A3, as small interfaces: the firmware library and
 // catalog (A4: firmware/), the data safety pages (A5: data/), the FM-1's own firmware and cartridges (A7: install/,
 // cart/), MIDI (A6). Each has a stand-in here (the built-in cores only; empty lists) used until its package is wired
-// in (TODO(wire) in MainScreen.kt), and by the previews and tests. The pages follow RemoteFM1IOS's MainScreen.swift.
+// in via MainScreen.kt, and by the previews and tests. The pages follow RemoteFM1IOS's MainScreen.swift.
 package com.quixotic7.remotefm1.ui.sheet
 
 import android.content.Context
@@ -103,7 +103,7 @@ interface FM1PagesModel {
 
 // ---------------------------------------------------------------- the stand-ins
 
-/** the built-in cores only, thumbnails from assets/thumbs (TODO(wire) A4: firmware/'s library and catalog) */
+/** Default built-in firmware model (used by previews, tests, and standalone fallback). */
 class BuiltInFirmwarePages(private val ctx: Context, private val list: () -> List<FirmwareEntry>) : FirmwarePagesModel {
     private val thumbs = HashMap<String, ImageBitmap?>()
     override val entries get() = list()
@@ -122,7 +122,7 @@ class BuiltInFirmwarePages(private val ctx: Context, private val list: () -> Lis
     override fun delete(e: FirmwareEntry): (() -> Unit)? = null
 }
 
-/** no states or copies yet (TODO(wire) A5: data/'s StateLibrary, FlashHistory, Backup) */
+/** Default empty data-pages model (used by previews, tests, and standalone fallback). */
 open class EmptyDataPages : DataPagesModel {
     override val states: List<StateItem> = emptyList()
     override val safetyCopies: List<SafetyItem> = emptyList()
@@ -144,7 +144,7 @@ open class EmptyDataPages : DataPagesModel {
     override val message get() = note
 }
 
-/** (TODO(wire) A7: install/ and cart/) */
+/** Default no-op FM-1 hardware model (used by previews, tests, and standalone fallback). */
 object NoFM1Pages : FM1PagesModel {
     override val installBadge: String? = null
     override val cartBusy = false
