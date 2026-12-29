@@ -334,7 +334,13 @@ class WorkstationTelemPoller(private val throttleMs: Long = PanelFeed.TELEM_THRO
                 is WorkstationSysExReply.ConvlIrStatus,
                 is WorkstationSysExReply.FlavourStatus,
                 is WorkstationSysExReply.NoteLockStatus,
-                is WorkstationSysExReply.ModRingsStatus -> Unit
+                is WorkstationSysExReply.ModRingsStatus,
+                is WorkstationSysExReply.FxMasterTelem,
+                is WorkstationSysExReply.QuickJumpPages -> Unit
+                is WorkstationSysExReply.QuickJumpAck -> if (reply.ok) {
+                    dirty = true
+                    v090Dirty = true
+                }
                 is WorkstationSysExReply.ResetAck -> if (reply.ok) {
                     dirty = true
                     v090Dirty = true

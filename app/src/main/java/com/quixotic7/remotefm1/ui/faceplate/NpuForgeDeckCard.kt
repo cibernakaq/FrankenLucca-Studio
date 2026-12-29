@@ -83,6 +83,7 @@ fun NpuForgeDeckCard(
     var p6Bpm by remember { mutableIntStateOf(120) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
+    var probeReport by remember { mutableStateOf<com.quixotic7.remotefm1.forge.SiliconProbeReport?>(null) }
     var statusText by remember {
         mutableStateOf(
             if (caps.forgeNpuAccelEnabled) "Ready — import SAF model pack"
@@ -413,6 +414,71 @@ fun NpuForgeDeckCard(
             text = statusText,
             style = TextStyle(color = Palette.sheetMuted, fontFamily = RfmFonts.hardware, fontSize = 10.sp),
         )
+
+        // v5.52 1-Tap Silicon Delegate Probe (NPU / GPU / CPU) + Copy Report
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ForgeChip("PROBE SILICON", false) {
+                if (busy) return@ForgeChip
+                busy = true
+                statusText = "Probing NPU / GPU / CPU delegates..."
+                scope.launch {
+                    val rep = withContext(Dispatchers.IO) {
+                        val candidate = selectedPack?.let { p ->
+                            p.manifest.files.firstOrNull()?.let { File(p.directory, it.path) }
+                        }?.takeIf { it.isFile } ?: run {
+                            val probeFile = File(ctx.cacheDir, "probe_identity.tflite")
+                            runCatching {
+                                ctx.assets.open("forge/probe_identity.tflite").use { inp ->
+                                    probeFile.outputStream().use { out -> inp.copyTo(out) }
+                                }
+                            }
+                            probeFile
+                        }
+                        LiteRtForgeBackend(ctx).probeAccelerators(candidate, inputSize = 16)
+                    }
+                    probeReport = rep
+                    statusText = rep.results.joinToString(" | ") { r ->
+                        "${r.delegate.label}:${if (r.available) "OK ${r.inferMs}ms" else "OFF"}"
+                    }
+                    busy = false
+                }
+            }
+            if (probeReport != null) {
+                ForgeChip("COPY REPORT", true) {
+                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("FrankenLucca Silicon Probe", probeReport!!.formatClipboardText()))
+                    statusText = "Probe report copied to clipboard"
+                }
+            }
+        }
+        probeReport?.let { rep ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Palette.sheetBackground.copy(alpha = 0.65f))
+                    .border(1.dp, Palette.sheetBorder, RoundedCornerShape(8.dp))
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                BasicText(
+                    text = "SoC: ${rep.socLabel} · ${rep.modelUsed}",
+                    style = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                )
+                rep.results.forEach { r ->
+                    val line = if (r.available) "${r.delegate.label}: OK (${r.compileMs}ms cmp, ${r.inferMs}ms inf)"
+                               else "${r.delegate.label}: OFF — ${r.detail}"
+                    BasicText(
+                        text = line,
+                        style = TextStyle(
+                            color = if (r.available) Palette.sheetAccent else Palette.sheetMuted,
+                            fontFamily = RfmFonts.mono,
+                            fontSize = 9.5.sp,
+                        ),
+                    )
+                }
+            }
+        }
     }
 }
 

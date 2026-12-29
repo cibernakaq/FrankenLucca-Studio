@@ -121,6 +121,7 @@ fun StudioDeckScreen(
     val initial = remember(ui.soundLabStartTab) { resolveStartTab(ui.soundLabStartTab) }
     var activeTab by remember { mutableStateOf(initial.first) }
     var openDrawer by remember { mutableStateOf(initial.second) }
+    var quickJumpOpen by remember { mutableStateOf(false) }
     var qrSaveMode by remember { mutableStateOf(false) }
     var miniKbdOpen by remember { mutableStateOf(false) }
     var lcdSync by remember { mutableStateOf(true) }
@@ -790,6 +791,16 @@ fun StudioDeckScreen(
                         openDrawer = if (openDrawer != null) null else defaultDrawerForContext()
                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     }
+                    DeckMiniBtn(
+                        label = "JUMP",
+                        tag = "deck-quick-jump-btn",
+                        active = quickJumpOpen,
+                        accent = DECK_ACCENT_FLT,
+                    ) {
+                        feed.sysexToFirmware(WorkstationSysEx.listVisibleCorePages(trk, 127))
+                        quickJumpOpen = true
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
                     if (embeddedInSheet) QuickRecallRow()
                 }
             }
@@ -896,6 +907,38 @@ fun StudioDeckScreen(
                         ) {
                             openDrawer = if (openDrawer != null) null else defaultDrawerForContext()
                             haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                        DeckMiniBtn(
+                            label = "JUMP",
+                            tag = "deck-quick-jump-btn",
+                            active = quickJumpOpen,
+                            accent = DECK_ACCENT_FLT,
+                        ) {
+                            feed.sysexToFirmware(WorkstationSysEx.listVisibleCorePages(trk, 127))
+                            quickJumpOpen = true
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                        val ctxChips = remember(engId) { QuickJumpCatalog.contextualChipsForEngine(engId) }
+                        ctxChips.forEach { chip ->
+                            DeckMiniBtn(
+                                label = if (chip.kind == QuickJumpKind.INSERT_FX) chip.title.substringAfter(" ") else chip.title.substringBefore(" "),
+                                tag = "deck-ctx-${chip.id}",
+                                active = false,
+                                accent = sectionAccent,
+                            ) {
+                                when (chip.kind) {
+                                    QuickJumpKind.DRAWER -> openDrawer = chip.drawer
+                                    QuickJumpKind.DECK_TAB -> chip.deckTab?.let { activeTab = it }
+                                    QuickJumpKind.INSERT_FX -> {
+                                        activeTab = StudioDeckTab.FX_BUS
+                                        feed.sysexToFirmware(WorkstationSysEx.fxRackSetIns(1, trk, chip.fxId, 64, 64, 64, 127))
+                                    }
+                                    QuickJumpKind.CORE_PAGE -> if (chip.corePageId >= 0) {
+                                        feed.sysexToFirmware(WorkstationSysEx.jumpToCorePage(chip.corePageId))
+                                    }
+                                }
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
                         }
                     }
                     QuickRecallRow()
@@ -1053,6 +1096,27 @@ fun StudioDeckScreen(
                         FloatingDrawerBody(modalDrawer)
                     }
                 }
+            }
+            if (quickJumpOpen) {
+                DeckQuickJumpDialog(
+                    dynamicCorePages = ui.quickJumpPages,
+                    accent = sectionAccent,
+                    onDismiss = { quickJumpOpen = false },
+                    onSelect = { entry ->
+                        when (entry.kind) {
+                            QuickJumpKind.CORE_PAGE -> if (entry.corePageId >= 0) {
+                                feed.sysexToFirmware(WorkstationSysEx.jumpToCorePage(entry.corePageId))
+                            }
+                            QuickJumpKind.DECK_TAB -> entry.deckTab?.let { activeTab = it }
+                            QuickJumpKind.DRAWER -> openDrawer = entry.drawer
+                            QuickJumpKind.INSERT_FX -> {
+                                activeTab = StudioDeckTab.FX_BUS
+                                feed.sysexToFirmware(WorkstationSysEx.fxRackSetIns(1, trk, entry.fxId, 64, 64, 64, 127))
+                            }
+                        }
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    },
+                )
             }
         }
     }

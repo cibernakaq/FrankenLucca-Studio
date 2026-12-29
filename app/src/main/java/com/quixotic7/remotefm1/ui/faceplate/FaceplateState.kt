@@ -331,6 +331,23 @@ fun smatDestLabel(index: Int): String = SMAT_DESTS.getOrElse(index) { "DST $inde
 fun smatCurveLabel(index: Int): String = SMAT_CURVES.getOrElse(index) { "CRV $index" }
 fun smatPolLabel(index: Int): String = SMAT_POLS.getOrElse(index) { "POL $index" }
 
+/** Live v5.52 FX/Master telemetry payload decoded from ED_CRV op 112 sub 13. */
+data class FxMasterTelemUi(
+    val trk: Int = 0,
+    val slot: Int = 0,
+    val dyneqGrDb: FloatArray = FloatArray(8),
+    val dyneqActiveMask: Int = 0,
+    val truePeakDbtp: Float = -48f,
+    val momentaryLufs: Float = -60f,
+    val limiterGrDb: Float = 0f,
+    val disprA: Int = 56,
+    val disprB: Int = 72,
+    val disprC: Int = 64,
+    val activeFxType: Int = 0,
+) {
+    val activeDyneqBandCount: Int get() = Integer.bitCount(dyneqActiveMask and 0xFF)
+}
+
 /** Decoded Workstation SysEx replies from FrankenLucca Unleashed (`ED_CRV` ops 112..118). */
 sealed class WorkstationSysExReply {
     /** `ED_CRV op 113` (`0x71`): live 8-slot parameter labels/values + active track/engine/arp/compare state. */
@@ -730,6 +747,9 @@ sealed class WorkstationSysExReply {
     data class FlavourStatus(val trk: Int, val flavour: Int, val sssEnabled: Boolean, val lockMask: Int) : WorkstationSysExReply()
     data class NoteLockStatus(val trk: Int, val pc12: Int, val entry: com.quixotic7.remotefm1.ui.faceplate.deck.NoteLockEntry) : WorkstationSysExReply()
     data class ModRingsStatus(val trk: Int, val deltas: FloatArray) : WorkstationSysExReply()
+    data class FxMasterTelem(val telem: FxMasterTelemUi) : WorkstationSysExReply()
+    data class QuickJumpAck(val pageIdx: Int, val ok: Boolean) : WorkstationSysExReply()
+    data class QuickJumpPages(val trk: Int, val fam: Int, val pages: List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>) : WorkstationSysExReply()
 
     /** `ED_CRV op 88` (`0x58`): Global `PRESET FX` mode (`0=AUTHENTIC, 1=FULL, 2=DRY`). */
     data class PresetFxState(
@@ -2821,6 +2841,20 @@ object WorkstationSysEx {
     fun fxRackSetIns(slot: Int, trk: Int, typeId: Int, a: Int, b: Int, c: Int, mix: Int): ByteArray =
         cmdFrame(CMD_V524_CTRL, 36, slot.coerceIn(1, 3), trk.coerceIn(0, 7), typeId.coerceIn(0, 61), a.coerceIn(0, 127), b.coerceIn(0, 127), c.coerceIn(0, 127), mix.coerceIn(0, 127))
 
+    /** v5.52 ED_CRV op 112 sub 13: Live #61 DYNEQ 8-band GR, #60 DISPR state, and 4x FIR True-Peak / LUFS M / GR. */
+    fun queryFxMasterTelem(trk: Int, slot: Int = 0): ByteArray =
+        cmdFrame(CMD_P, 13, trk.coerceIn(0, 7), slot.coerceIn(0, 2))
+
+    /** v5.52 ED_CRV op 112 sub 14 act 0: Jump directly to any Core 800x600 LCD page index. */
+    fun jumpToCorePage(pageIdx: Int): ByteArray {
+        val p = pageIdx.coerceIn(0, 255)
+        return cmdFrame(CMD_P, 14, 0, p and 0x7F, (p shr 7) and 1)
+    }
+
+    /** v5.52 ED_CRV op 112 sub 14 act 1: List visible Core pages (fam=127 for ALL families). */
+    fun listVisibleCorePages(trk: Int, fam: Int = 127): ByteArray =
+        cmdFrame(CMD_P, 14, 1, trk.coerceIn(0, 7), fam.coerceIn(0, 127))
+
     fun fxRackSetRoute(trk: Int, topo: Int, splitIdx: Int, sendPre: Int, dlyToRev: Int, choToDly: Int, masterWidth: Int): ByteArray =
         cmdFrame(CMD_V524_CTRL, 36, 4, trk.coerceIn(0, 7), topo.coerceIn(0, 3), splitIdx.coerceIn(0, 127), sendPre.coerceIn(0, 7), dlyToRev.coerceIn(0, 127), choToDly.coerceIn(0, 127), masterWidth.coerceIn(0, 127))
 
@@ -3467,6 +3501,51 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
                 val deltas = FloatArray(16) { i -> ((msg[8 + i].toInt() and 0x7F) - 64) / 63f }
                 return WorkstationSysExReply.ModRingsStatus(trk, deltas)
+            }
+            if (msg.size >= 26 && (msg[6].toInt() and 0x7F) == 13) {
+                val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
+                val slot = (msg[8].toInt() and 0x7F).coerceIn(0, 2)
+                val grDb = FloatArray(8) { k -> -((msg[9 + k].toInt() and 0x7F) * (12f / 127f)) }
+                val actMask = (msg[17].toInt() and 0x7F) or ((msg[18].toInt() and 1) shl 7)
+                val tpDbtp = -48f + (msg[19].toInt() and 0x7F) * (54f / 127f)
+                val lufsM = -60f + (msg[20].toInt() and 0x7F) * (60f / 127f)
+                val limGr = (msg[21].toInt() and 0x7F) * (18f / 127f)
+                val disprA = msg[22].toInt() and 0x7F
+                val disprB = msg[23].toInt() and 0x7F
+                val disprC = msg[24].toInt() and 0x7F
+                val fxType = msg[25].toInt() and 0x7F
+                return WorkstationSysExReply.FxMasterTelem(
+                    FxMasterTelemUi(
+                        trk = trk, slot = slot, dyneqGrDb = grDb, dyneqActiveMask = actMask,
+                        truePeakDbtp = tpDbtp, momentaryLufs = lufsM, limiterGrDb = limGr,
+                        disprA = disprA, disprB = disprB, disprC = disprC, activeFxType = fxType,
+                    )
+                )
+            }
+            if ((msg[6].toInt() and 0x7F) == 14 && msg.size >= 11) {
+                val act = msg[7].toInt() and 0x7F
+                if (act == 0 && msg.size >= 12) {
+                    val pi = (msg[8].toInt() and 0x7F) or ((msg[9].toInt() and 1) shl 7)
+                    val ok = (msg[10].toInt() and 0x7F) != 0
+                    return WorkstationSysExReply.QuickJumpAck(pi, ok)
+                }
+                if (act == 1 && msg.size >= 12) {
+                    val trk = (msg[8].toInt() and 0x7F).coerceIn(0, 7)
+                    val fam = msg[9].toInt() and 0x7F
+                    val cnt = (msg[10].toInt() and 0x7F).coerceAtMost(16)
+                    val pages = ArrayList<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>(cnt)
+                    var o = 11
+                    for (i in 0 until cnt) {
+                        if (o + 9 >= msg.size) break
+                        val pi = (msg[o].toInt() and 0x7F) or ((msg[o + 1].toInt() and 1) shl 7)
+                        val chars = CharArray(6) { j ->
+                            (msg[o + 3 + j].toInt() and 0x7F).let { if (it in 0x20..0x7E) it.toChar() else ' ' }
+                        }
+                        pages.add(com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary(pi, String(chars).trim()))
+                        o += 9
+                    }
+                    return WorkstationSysExReply.QuickJumpPages(trk, fam, pages)
+                }
             }
             if (msg.size < WorkstationSysEx.CONTROL_REPLY_BYTES) return null
             val sub = msg[6].toInt() and 0x7F
@@ -5170,6 +5249,8 @@ class FaceplateUi {
     var convlIrState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.ConvlIrUiState())
     var flavourLocksState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.FlavourLocksUiState())
     var modRings by mutableStateOf(FloatArray(16))
+    var fxMasterTelem by mutableStateOf(FxMasterTelemUi())
+    var quickJumpPages by mutableStateOf<List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>>(emptyList())
     var modxSyncSeq by mutableIntStateOf(0)
     var ffb914State by mutableStateOf(Ffb914UiState())
     var smartMutate by mutableStateOf(SmartMutateUiState())
@@ -5654,6 +5735,13 @@ class FaceplateUi {
             is WorkstationSysExReply.ModRingsStatus -> {
                 modRings = reply.deltas
             }
+            is WorkstationSysExReply.FxMasterTelem -> {
+                fxMasterTelem = reply.telem
+            }
+            is WorkstationSysExReply.QuickJumpPages -> {
+                quickJumpPages = reply.pages
+            }
+            is WorkstationSysExReply.QuickJumpAck -> Unit
             is WorkstationSysExReply.VoxPro2State -> {
                 if (reply.ok) {
                     voxpro2State = reply.state

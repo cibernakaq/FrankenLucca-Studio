@@ -152,6 +152,77 @@ interface ForgeInferenceBackend {
     ): ForgeModelHandle
 }
 
+data class SiliconDelegateProbe(
+    val delegate: ForgeDelegate,
+    val available: Boolean,
+    val compileMs: Long,
+    val inferMs: Long,
+    val detail: String,
+)
+
+data class SiliconProbeReport(
+    val socLabel: String,
+    val nativeLibDir: String,
+    val modelUsed: String,
+    val results: List<SiliconDelegateProbe>,
+) {
+    fun formatClipboardText(): String = buildString {
+        appendLine("FrankenLucca Silicon Probe (LiteRT 2.4.1)")
+        appendLine("SoC: $socLabel")
+        appendLine("Model: $modelUsed")
+        appendLine("NativeLibDir: $nativeLibDir")
+        results.forEach { r ->
+            val status = if (r.available) "OK (${r.compileMs}ms compile, ${r.inferMs}ms infer)" else "UNAVAILABLE"
+            appendLine("  ${r.delegate.label}: $status — ${r.detail}")
+        }
+    }.trimEnd()
+}
+
+/** Pure helper that probes NPU/GPU/CPU sequentially without cross-delegate CPU fallback masking. */
+fun runSiliconAcceleratorProbe(
+    backend: ForgeInferenceBackend,
+    modelFile: File,
+    socLabel: String,
+    nativeLibDir: String,
+    inputSize: Int = 16,
+): SiliconProbeReport {
+    val sampleIn = FloatArray(inputSize.coerceAtLeast(1)) { (it + 1) * 0.05f }
+    val results = listOf(ForgeDelegate.NPU, ForgeDelegate.GPU, ForgeDelegate.CPU).map { del ->
+        val t0 = System.nanoTime()
+        runCatching {
+            backend.openModel(modelFile, listOf(del)).use { handle ->
+                val compileMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+                val t1 = System.nanoTime()
+                handle.runTensor(sampleIn, 1, 1)
+                val inferMs = ((System.nanoTime() - t1) / 1_000_000L).coerceAtLeast(0L)
+                SiliconDelegateProbe(
+                    delegate = del,
+                    available = handle.delegate == del,
+                    compileMs = compileMs,
+                    inferMs = inferMs,
+                    detail = if (handle.delegate == del) "active" else "redirected to ${handle.delegate.label}",
+                )
+            }
+        }.getOrElse { ex ->
+            val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+            val msg = "${ex.javaClass.simpleName}: ${ex.message ?: ex.cause?.message ?: "no detail"}"
+            SiliconDelegateProbe(
+                delegate = del,
+                available = false,
+                compileMs = elapsedMs,
+                inferMs = 0L,
+                detail = msg.take(160),
+            )
+        }
+    }
+    return SiliconProbeReport(
+        socLabel = socLabel,
+        nativeLibDir = nativeLibDir,
+        modelUsed = modelFile.name,
+        results = results,
+    )
+}
+
 /** Real LiteRT 2.4.1 file-path mmap backend with explicit NPU library dirs + ML Drift GPU + honest CPU probing. */
 class LiteRtForgeBackend(
     private val context: Context? = null,
@@ -166,6 +237,16 @@ class LiteRtForgeBackend(
                 Environment.Option.CompilerPluginLibraryDir to dir,
             )
         }
+    }
+
+    fun probeAccelerators(modelFile: File, inputSize: Int = 16): SiliconProbeReport {
+        val soc = runCatching {
+            val h = android.os.Build.HARDWARE.orEmpty()
+            val m = android.os.Build.MODEL.orEmpty()
+            if (android.os.Build.VERSION.SDK_INT >= 31) "${android.os.Build.SOC_MODEL} ($m / $h)" else "$m / $h"
+        }.getOrDefault("JVM/Desktop")
+        val libDir = context?.applicationInfo?.nativeLibraryDir.orEmpty()
+        return runSiliconAcceleratorProbe(this, modelFile, soc, libDir, inputSize)
     }
 
     override fun openModel(modelFile: File, delegateOrder: List<ForgeDelegate>): ForgeModelHandle {

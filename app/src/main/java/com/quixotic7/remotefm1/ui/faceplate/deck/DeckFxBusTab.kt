@@ -3,6 +3,7 @@
 // Studio Deck Tab 5 (5 · FX / BUS) — Multi-Column Hardware Effects & Mix Bus Cockpit
 package com.quixotic7.remotefm1.ui.faceplate.deck
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,8 +18,16 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import com.quixotic7.remotefm1.ai.HexagonAiCompanion
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -310,6 +319,13 @@ internal fun FxV530RackCard(
     var pC by remember(trk) { mutableIntStateOf(64) }
     var pMix by remember(trk) { mutableIntStateOf(48) }
 
+    LaunchedEffect(trk, activeFx) {
+        while (true) {
+            feed.sysexToFirmware(WorkstationSysEx.queryFxMasterTelem(trk, 0))
+            delay(75L)
+        }
+    }
+
     fun loadFx(typeId: Int, a: Int = pA, b: Int = pB, c: Int = pC, mix: Int = pMix) {
         activeFx = typeId; pA = a; pB = b; pC = c; pMix = mix
         feed.sysexToFirmware(WorkstationSysEx.trackParamSet(P_IDX_ITYPE, typeId))
@@ -410,6 +426,177 @@ internal fun FxV530RackCard(
             }
             DeckHardwareKnob("MIX", pMix, 0f..127f, "$pMix", accent, "fx530-pmix", knobSize = 40.dp, modifier = Modifier.weight(1f)) { v ->
                 pMix = v; feed.sysexToFirmware(WorkstationSysEx.trackParamSet(P_IDX_IMIX, v))
+            }
+        }
+        // v5.52 Live 4x FIR True-Peak / LUFS M / GR strip + DISPR group-delay curve / DYNEQ 8-band GR meter
+        val telem = ui.fxMasterTelem
+        MasterTruePeakStrip(telem = telem, accent = accent)
+        if (activeFx == 60) {
+            DisprGroupDelayCanvas(aFreq = pA, bPnch = pB, cStag = pC, accent = accent)
+        } else if (activeFx == 61) {
+            Dyneq8BandGrCanvas(grDb = telem.dyneqGrDb, activeMask = telem.dyneqActiveMask, bFreq = pB, accent = accent)
+        }
+    }
+}
+
+@Composable
+internal fun MasterTruePeakStrip(
+    telem: com.quixotic7.remotefm1.ui.faceplate.FxMasterTelemUi,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val pal = LocalDeckTheme.current
+    val tpNorm = ((telem.truePeakDbtp + 48f) / 54f).coerceIn(0f, 1f)
+    val tpColor = when {
+        telem.truePeakDbtp > -1.2f -> Color(0xFFFF5252)
+        telem.truePeakDbtp > -3.0f -> Color(0xFFFFB74D)
+        else -> accent
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(pal.oled)
+            .border(1.dp, pal.border.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .testTag("master-tp4x-strip"),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            BasicText(
+                "4× FIR TRUE-PEAK",
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = pal.textMuted),
+            )
+            BasicText(
+                "${"%.1f".format(telem.truePeakDbtp)} dBTP · M ${"%.1f".format(telem.momentaryLufs)} LUFS · GR -${"%.1f".format(telem.limiterGrDb)} dB",
+                style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = tpColor),
+                maxLines = 1,
+            )
+        }
+        Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+            drawRect(color = pal.border.copy(alpha = 0.45f), size = size)
+            drawRect(color = tpColor, size = Size(size.width * tpNorm, size.height))
+            val ceilX = size.width * ((48f - 1.0f) / 54f)
+            drawLine(color = Color.White.copy(alpha = 0.7f), start = Offset(ceilX, 0f), end = Offset(ceilX, size.height), strokeWidth = 2f)
+        }
+    }
+}
+
+@Composable
+internal fun DisprGroupDelayCanvas(
+    aFreq: Int,
+    bPnch: Int,
+    cStag: Int,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val pal = LocalDeckTheme.current
+    val fs = 44100.0
+    val fc = (60.0 * 2.0.pow((aFreq.coerceIn(0, 127) / 127.0) * 7.0588937)).coerceAtMost(fs * 0.44)
+    val r = 0.25 + 0.69 * (bPnch.coerceIn(0, 127) / 127.0)
+    val stages = (4 + ((cStag.coerceIn(0, 127) * 28 + 63) / 127)).coerceIn(4, 32)
+    val w0 = 2.0 * PI * fc / fs
+    val r2 = r * r
+    val num = 1.0 - r2
+    val taus = FloatArray(64)
+    var pkMs = 0.01f
+    for (i in 0 until 64) {
+        val fq = 60.0 * 2.0.pow((i / 63.0) * 8.0588937) // 60 Hz .. 16 kHz
+        val w = 2.0 * PI * fq / fs
+        val d1 = (1.0 - 2.0 * r * cos(w - w0) + r2).coerceAtLeast(1e-6)
+        val d2 = (1.0 - 2.0 * r * cos(w + w0) + r2).coerceAtLeast(1e-6)
+        val ms = (stages * (num / d1 + num / d2) * (1000.0 / fs)).toFloat()
+        taus[i] = ms
+        if (ms > pkMs) pkMs = ms
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(pal.oled)
+            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag("dispr-group-delay-canvas"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            BasicText(
+                "DISPR GROUP DELAY · ${fc.roundToInt()} Hz · r=${"%.2f".format(r)}",
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = accent),
+            )
+            BasicText(
+                "PK ${"%.1f".format(pkMs)} ms · ${stages}ST",
+                style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = pal.textPrimary),
+            )
+        }
+        Canvas(Modifier.fillMaxWidth().height(54.dp)) {
+            val h = size.height
+            val w = size.width
+            drawLine(pal.border.copy(alpha = 0.4f), Offset(0f, h - 2f), Offset(w, h - 2f), strokeWidth = 1f)
+            drawLine(pal.border.copy(alpha = 0.25f), Offset(0f, h * 0.5f), Offset(w, h * 0.5f), strokeWidth = 1f)
+            val path = Path()
+            for (i in 0 until 64) {
+                val x = (i / 63f) * w
+                val y = (h - 4f) - (taus[i] / pkMs) * (h - 10f)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, color = accent, style = Stroke(width = 2.6f))
+        }
+    }
+}
+
+@Composable
+internal fun Dyneq8BandGrCanvas(
+    grDb: FloatArray,
+    activeMask: Int,
+    bFreq: Int,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val pal = LocalDeckTheme.current
+    val mults = floatArrayOf(0.35f, 0.47f, 0.64f, 0.86f, 1.16f, 1.57f, 2.12f, 2.85f)
+    val fc = 250f * 2f.pow((bFreq.coerceIn(0, 127) / 127f) * 4.5849625f)
+    val activeCnt = Integer.bitCount(activeMask and 0xFF)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(pal.oled)
+            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag("dyneq-8band-gr-canvas"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            BasicText(
+                "DYNEQ 8-BAND GR (0 .. -12 dB)",
+                style = TextStyle(fontFamily = RfmFonts.hardware, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = accent),
+            )
+            BasicText(
+                if (activeCnt > 0) "$activeCnt ACT" else "FLAT / IDLE",
+                style = TextStyle(fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = dsp(9.5f), color = if (activeCnt > 0) Color(0xFFFFB74D) else pal.textMuted),
+            )
+        }
+        Canvas(Modifier.fillMaxWidth().height(50.dp)) {
+            val slotW = size.width / 8f
+            drawLine(pal.border.copy(alpha = 0.6f), Offset(0f, 2f), Offset(size.width, 2f), strokeWidth = 1.5f)
+            for (k in 0 until 8) {
+                val g = if (k < grDb.size) (-grDb[k]).coerceIn(0f, 12f) else 0f
+                val bx = k * slotW + 5f
+                val bw = (slotW - 10f).coerceAtLeast(6f)
+                drawRect(pal.border.copy(alpha = 0.25f), Offset(bx, 3f), Size(bw, size.height - 6f))
+                if (g > 0.05f) {
+                    val bh = (g / 12f) * (size.height - 6f)
+                    val col = if ((activeMask and (1 shl k)) != 0) Color(0xFFFFB74D) else accent
+                    drawRect(col, Offset(bx, 3f), Size(bw, bh))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            for (k in 0 until 8) {
+                val fk = (fc * mults[k]).coerceIn(80f, 18500f)
+                val lbl = if (fk >= 1000f) "${"%.1f".format(fk / 1000f)}k" else "${fk.roundToInt()}"
+                BasicText(lbl, style = TextStyle(fontFamily = RfmFonts.mono, fontSize = dsp(8.5f), color = pal.textMuted))
             }
         }
     }
