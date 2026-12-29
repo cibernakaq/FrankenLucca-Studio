@@ -160,17 +160,81 @@ data class SiliconDelegateProbe(
     val detail: String,
 )
 
+enum class SiliconVendor(val label: String) {
+    QUALCOMM("qualcomm"),
+    MEDIATEK("mediatek"),
+    UNKNOWN("unknown"),
+}
+
+private val QUALCOMM_REGEX = Regex("qcom|qualcomm|\\bsm\\d|\\bsdm|\\bqcs", RegexOption.IGNORE_CASE)
+private val MEDIATEK_REGEX = Regex("mediatek|dimensity|\\bmt\\d", RegexOption.IGNORE_CASE)
+
+fun detectSiliconVendor(socLabel: String): SiliconVendor = when {
+    QUALCOMM_REGEX.containsMatchIn(socLabel) -> SiliconVendor.QUALCOMM
+    MEDIATEK_REGEX.containsMatchIn(socLabel) -> SiliconVendor.MEDIATEK
+    else -> SiliconVendor.UNKNOWN
+}
+
+fun formatThrowableChain(ex: Throwable, maxLen: Int = 320): String =
+    generateSequence(ex) { it.cause }
+        .take(5)
+        .map { t ->
+            val m = t.message?.trim().orEmpty()
+            if (m.isNotEmpty()) "${t.javaClass.simpleName}: $m" else t.javaClass.simpleName
+        }
+        .joinToString(" <- ")
+        .take(maxLen)
+
+fun probeVendorRuntimeLibs(
+    nativeLibDir: String,
+    extraDirs: List<File> = listOf(File("/vendor/lib64"), File("/odm/lib64"), File("/system/vendor/lib64")),
+): String {
+    val appLibs = runCatching {
+        File(nativeLibDir).listFiles()
+            ?.map { it.name }
+            ?.filter { it.startsWith("libLiteRt") && it.endsWith(".so") }
+            ?.sorted()
+            .orEmpty()
+    }.getOrDefault(emptyList())
+    val targets = listOf("libQnnHtp.so", "libQnnSystem.so", "libcdsprpc.so", "libneuron_adapter.so")
+    val foundVendor = targets.filter { name ->
+        extraDirs.any { dir -> runCatching { File(dir, name).exists() }.getOrDefault(false) }
+    }
+    return "AppLibs=[${appLibs.joinToString(",")}] | VendorQnn=[${foundVendor.joinToString(",")}]"
+}
+
+private fun preloadVendorLiteRtLibs(vendor: SiliconVendor): String {
+    val libs = when (vendor) {
+        SiliconVendor.QUALCOMM -> listOf("LiteRtDispatch_Qualcomm", "LiteRtCompilerPlugin_Qualcomm")
+        SiliconVendor.MEDIATEK -> listOf("LiteRtDispatch_MediaTek", "LiteRtCompilerPlugin_MediaTek")
+        SiliconVendor.UNKNOWN -> emptyList()
+    }
+    if (libs.isEmpty()) return "none (vendor=${vendor.label})"
+    return libs.joinToString("; ") { lib ->
+        runCatching {
+            System.loadLibrary(lib)
+            "$lib=OK"
+        }.getOrElse { ex ->
+            "$lib=ERR(${formatThrowableChain(ex, 120)})"
+        }
+    }
+}
+
 data class SiliconProbeReport(
     val socLabel: String,
     val nativeLibDir: String,
     val modelUsed: String,
     val results: List<SiliconDelegateProbe>,
+    val preloadDiag: String = "",
+    val vendorLibsDiag: String = "",
 ) {
     fun formatClipboardText(): String = buildString {
         appendLine("FrankenLucca Silicon Probe (LiteRT 2.4.1)")
         appendLine("SoC: $socLabel")
         appendLine("Model: $modelUsed")
         appendLine("NativeLibDir: $nativeLibDir")
+        if (preloadDiag.isNotBlank()) appendLine("Preload: $preloadDiag")
+        if (vendorLibsDiag.isNotBlank()) appendLine("Libs: $vendorLibsDiag")
         results.forEach { r ->
             val status = if (r.available) "OK (${r.compileMs}ms compile, ${r.inferMs}ms infer)" else "UNAVAILABLE"
             appendLine("  ${r.delegate.label}: $status — ${r.detail}")
@@ -185,6 +249,8 @@ fun runSiliconAcceleratorProbe(
     socLabel: String,
     nativeLibDir: String,
     inputSize: Int = 16,
+    preloadDiag: String = "",
+    vendorLibsDiag: String = "",
 ): SiliconProbeReport {
     val sampleIn = FloatArray(inputSize.coerceAtLeast(1)) { (it + 1) * 0.05f }
     val results = listOf(ForgeDelegate.NPU, ForgeDelegate.GPU, ForgeDelegate.CPU).map { del ->
@@ -205,13 +271,12 @@ fun runSiliconAcceleratorProbe(
             }
         }.getOrElse { ex ->
             val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
-            val msg = "${ex.javaClass.simpleName}: ${ex.message ?: ex.cause?.message ?: "no detail"}"
             SiliconDelegateProbe(
                 delegate = del,
                 available = false,
                 compileMs = elapsedMs,
                 inferMs = 0L,
-                detail = msg.take(160),
+                detail = formatThrowableChain(ex, maxLen = 320),
             )
         }
     }
@@ -220,10 +285,12 @@ fun runSiliconAcceleratorProbe(
         nativeLibDir = nativeLibDir,
         modelUsed = modelFile.name,
         results = results,
+        preloadDiag = preloadDiag,
+        vendorLibsDiag = vendorLibsDiag,
     )
 }
 
-/** Real LiteRT 2.4.1 file-path mmap backend with explicit NPU library dirs + ML Drift GPU + honest CPU probing. */
+/** Real LiteRT 2.4.1 file-path mmap backend with vendor-gated NPU preload + ML Drift GPU + honest CPU probing. */
 class LiteRtForgeBackend(
     private val context: Context? = null,
 ) : ForgeInferenceBackend {
@@ -239,24 +306,46 @@ class LiteRtForgeBackend(
         }
     }
 
+    private fun currentSocLabel(): String = runCatching {
+        val h = android.os.Build.HARDWARE.orEmpty()
+        val m = android.os.Build.MODEL.orEmpty()
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val mfr = android.os.Build.SOC_MANUFACTURER.orEmpty()
+            val tail = if (mfr.isNotBlank()) "$m / $h / $mfr" else "$m / $h"
+            "${android.os.Build.SOC_MODEL} ($tail)"
+        } else {
+            "$m / $h"
+        }
+    }.getOrDefault("JVM/Desktop")
+
     fun probeAccelerators(modelFile: File, inputSize: Int = 16): SiliconProbeReport {
-        val soc = runCatching {
-            val h = android.os.Build.HARDWARE.orEmpty()
-            val m = android.os.Build.MODEL.orEmpty()
-            if (android.os.Build.VERSION.SDK_INT >= 31) "${android.os.Build.SOC_MODEL} ($m / $h)" else "$m / $h"
-        }.getOrDefault("JVM/Desktop")
+        val soc = currentSocLabel()
+        val vendor = detectSiliconVendor(soc)
         val libDir = context?.applicationInfo?.nativeLibraryDir.orEmpty()
-        return runSiliconAcceleratorProbe(this, modelFile, soc, libDir, inputSize)
+        val preloadDiag = preloadVendorLiteRtLibs(vendor)
+        val vendorLibsDiag = probeVendorRuntimeLibs(libDir)
+        return runSiliconAcceleratorProbe(
+            backend = this,
+            modelFile = modelFile,
+            socLabel = soc,
+            nativeLibDir = libDir,
+            inputSize = inputSize,
+            preloadDiag = preloadDiag,
+            vendorLibsDiag = vendorLibsDiag,
+        )
     }
 
     override fun openModel(modelFile: File, delegateOrder: List<ForgeDelegate>): ForgeModelHandle {
         require(modelFile.isFile) { "Model file missing: ${modelFile.absolutePath}" }
-        val env = context?.let { ctx ->
+        val vendor = detectSiliconVendor(currentSocLabel())
+        preloadVendorLiteRtLibs(vendor)
+        val envCustom = context?.let { ctx ->
             val opts = buildEnvOptions(ctx.applicationInfo?.nativeLibraryDir)
             runCatching {
                 if (opts.isNotEmpty()) Environment.create(ctx, opts) else Environment.create(ctx)
             }.getOrNull()
         }
+        val errors = mutableListOf<String>()
         var lastErr: Throwable? = null
         for (del in delegateOrder) {
             val acc = when (del) {
@@ -264,29 +353,49 @@ class LiteRtForgeBackend(
                 ForgeDelegate.GPU -> Accelerator.GPU
                 ForgeDelegate.CPU -> Accelerator.CPU
             }
-            val res = runCatching {
-                val opts = CompiledModel.Options(acc).apply {
-                    if (del == ForgeDelegate.NPU) {
-                        disableAutoFallbackToCpu()
-                        qualcommOptions = CompiledModel.QualcommOptions(
-                            htpPerformanceMode = CompiledModel.QualcommOptions.HtpPerformanceMode.HIGH_PERFORMANCE,
-                        )
-                    } else if (del == ForgeDelegate.GPU) {
-                        disableAutoFallbackToCpu()
-                    }
-                }
-                val cm = if (env != null) {
-                    CompiledModel.create(modelFile.absolutePath, opts, env)
-                } else {
-                    CompiledModel.create(modelFile.absolutePath, opts)
-                }
-                LiteRtModelHandle(cm, env, del)
+            val envCandidates: List<Environment?> = if (del == ForgeDelegate.NPU) {
+                val envDefault = context?.let { ctx -> runCatching { Environment.create(ctx) }.getOrNull() }
+                listOfNotNull(envCustom, envDefault).ifEmpty { listOf(null) }
+            } else {
+                listOf(envCustom)
             }
-            if (res.isSuccess) return res.getOrThrow()
-            lastErr = res.exceptionOrNull()
+            for ((attemptIdx, env) in envCandidates.withIndex()) {
+                val res = runCatching {
+                    val opts = CompiledModel.Options(acc).apply {
+                        if (del == ForgeDelegate.NPU) {
+                            disableAutoFallbackToCpu()
+                            if (vendor == SiliconVendor.QUALCOMM) {
+                                qualcommOptions = CompiledModel.QualcommOptions(
+                                    htpPerformanceMode = CompiledModel.QualcommOptions.HtpPerformanceMode.HIGH_PERFORMANCE,
+                                )
+                            }
+                        } else if (del == ForgeDelegate.GPU) {
+                            disableAutoFallbackToCpu()
+                        }
+                    }
+                    val cm = if (env != null) {
+                        CompiledModel.create(modelFile.absolutePath, opts, env)
+                    } else {
+                        CompiledModel.create(modelFile.absolutePath, opts)
+                    }
+                    LiteRtModelHandle(cm, env, del)
+                }
+                if (res.isSuccess) {
+                    if (envCustom != null && envCustom !== env) runCatching { envCustom.close() }
+                    return res.getOrThrow()
+                }
+                val ex = res.exceptionOrNull()
+                if (ex != null) {
+                    lastErr = ex
+                    val envTag = if (attemptIdx == 0) "customEnv" else "defaultEnv"
+                    errors.add("${del.label}/$envTag: ${formatThrowableChain(ex, 160)}")
+                }
+                if (env != null && env !== envCustom) runCatching { env.close() }
+            }
         }
-        runCatching { env?.close() }
-        throw IllegalStateException("Unable to load LiteRT model ${modelFile.name}", lastErr)
+        runCatching { envCustom?.close() }
+        val detail = if (errors.isNotEmpty()) errors.joinToString(" | ") else "no backend attempt succeeded"
+        throw IllegalStateException("Unable to load LiteRT model ${modelFile.name} [$detail]", lastErr)
     }
 
     private class LiteRtModelHandle(

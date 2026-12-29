@@ -155,16 +155,18 @@ fun NpuForgeDeckCard(
                 text = "NPU STUDIO FORGE",
                 style = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.ui, fontWeight = FontWeight.Bold, fontSize = 13.sp),
             )
+            val bestLive = probeReport?.results?.firstOrNull { it.available }
+            val badgeLabel = bestLive?.let { "${it.delegate.label} · ${it.inferMs}ms" } ?: caps.forgeNpuBackendLabel
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(if (caps.forgeNpuAccelEnabled) Palette.sheetAccent.copy(alpha = 0.22f) else Palette.sheetBorder)
+                    .background(if (bestLive != null || caps.forgeNpuAccelEnabled) Palette.sheetAccent.copy(alpha = 0.22f) else Palette.sheetBorder)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 BasicText(
-                    text = caps.forgeNpuBackendLabel,
+                    text = badgeLabel,
                     style = TextStyle(
-                        color = if (caps.forgeNpuAccelEnabled) Palette.sheetAccent else Palette.sheetMuted,
+                        color = if (bestLive != null || caps.forgeNpuAccelEnabled) Palette.sheetAccent else Palette.sheetMuted,
                         fontFamily = RfmFonts.hardware,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
@@ -465,6 +467,18 @@ fun NpuForgeDeckCard(
                     text = "SoC: ${rep.socLabel} · ${rep.modelUsed}",
                     style = TextStyle(color = Palette.sheetText, fontFamily = RfmFonts.mono, fontWeight = FontWeight.Bold, fontSize = 10.sp),
                 )
+                if (rep.preloadDiag.isNotBlank()) {
+                    BasicText(
+                        text = "Preload: ${rep.preloadDiag}",
+                        style = TextStyle(color = Palette.sheetMuted, fontFamily = RfmFonts.mono, fontSize = 8.5.sp),
+                    )
+                }
+                if (rep.vendorLibsDiag.isNotBlank()) {
+                    BasicText(
+                        text = "Libs: ${rep.vendorLibsDiag}",
+                        style = TextStyle(color = Palette.sheetMuted, fontFamily = RfmFonts.mono, fontSize = 8.5.sp),
+                    )
+                }
                 rep.results.forEach { r ->
                     val line = if (r.available) "${r.delegate.label}: OK (${r.compileMs}ms cmp, ${r.inferMs}ms inf)"
                                else "${r.delegate.label}: OFF — ${r.detail}"

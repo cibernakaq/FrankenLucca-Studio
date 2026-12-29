@@ -51,4 +51,49 @@ class ForgeSiliconProbeTest {
         assertTrue("Missing embedded probe TFLite asset: ${asset.absolutePath}", asset.isFile)
         assertTrue("Invalid TFL3 magic header", ForgeModelManifest.verifyTfl3File(asset))
     }
+
+    @Test
+    fun formatThrowableChainUnwrapsNestedNativeCause() {
+        val root = UnsatisfiedLinkError("dlopen failed: library \"libQnnHtp.so\" not found")
+        val wrapped = IllegalStateException("Unable to load LiteRT model microflow_oneshot_v2.tflite", root)
+        val formatted = formatThrowableChain(wrapped)
+        assertTrue("Must contain wrapper: $formatted", formatted.contains("IllegalStateException"))
+        assertTrue("Must unwrap root cause: $formatted", formatted.contains("libQnnHtp.so"))
+    }
+
+    @Test
+    fun detectSiliconVendorClassifiesQualcommAndMediaTek() {
+        assertEquals(SiliconVendor.QUALCOMM, detectSiliconVendor("SM8850P (OPD2514 / qcom)"))
+        assertEquals(SiliconVendor.MEDIATEK, detectSiliconVendor("MT6991 (Dimensity 9400 / mediatek)"))
+        assertEquals(SiliconVendor.UNKNOWN, detectSiliconVendor("Generic Emulator"))
+    }
+
+    @Test
+    fun probeVendorRuntimeLibsAndClipboardIncludeDiagLines() {
+        val tmpDir = kotlin.io.path.createTempDirectory("fl-libs-test").toFile()
+        val fakeVendor = kotlin.io.path.createTempDirectory("fl-vendor-test").toFile()
+        try {
+            File(tmpDir, "libLiteRtDispatch_Qualcomm.so").writeBytes(ByteArray(4))
+            File(tmpDir, "libLiteRt.so").writeBytes(ByteArray(4))
+            File(fakeVendor, "libQnnHtp.so").writeBytes(ByteArray(4))
+            val diag = probeVendorRuntimeLibs(tmpDir.absolutePath, listOf(fakeVendor))
+            assertTrue("Missing app lib in $diag", diag.contains("libLiteRtDispatch_Qualcomm.so"))
+            assertTrue("Missing vendor QNN lib in $diag", diag.contains("libQnnHtp.so"))
+
+            val rep = SiliconProbeReport(
+                socLabel = "SM8850P (OPD2514 / qcom)",
+                nativeLibDir = tmpDir.absolutePath,
+                modelUsed = "probe.tflite",
+                results = emptyList(),
+                preloadDiag = "LiteRtDispatch_Qualcomm=OK",
+                vendorLibsDiag = diag,
+            )
+            val txt = rep.formatClipboardText()
+            assertTrue(txt.contains("Preload: LiteRtDispatch_Qualcomm=OK"))
+            assertTrue(txt.contains("Libs: $diag"))
+        } finally {
+            tmpDir.deleteRecursively()
+            fakeVendor.deleteRecursively()
+        }
+    }
 }
