@@ -135,7 +135,7 @@ void RtNeuralInsert::setParams(int model, float drive01, float bias01)
     drive_.store(d, std::memory_order_relaxed);
     bias_.store(b, std::memory_order_relaxed);
     if (prev != m && m == MODEL_OFF) {
-        reset();
+        resetPending_.store(true, std::memory_order_release);
     }
 }
 
@@ -150,6 +150,9 @@ bool RtNeuralInsert::neonAvailable()
 
 void RtNeuralInsert::process(float *L, float *R, uint32_t nframes)
 {
+    if (resetPending_.exchange(false, std::memory_order_acquire)) {
+        reset();
+    }
     const int m = model_.load(std::memory_order_relaxed);
     if (m == MODEL_OFF || nframes == 0) {
         return;

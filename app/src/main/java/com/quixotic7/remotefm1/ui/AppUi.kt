@@ -107,6 +107,8 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
     val ui = FaceplateUi()
     /** (A6: process-wide, in AppMidi, so the OMX-27 and MIDI learn keep it across a rotation) */
     val feed: PanelFeed = model.midi.feed
+    private val presetApplyExec: java.util.concurrent.ExecutorService =
+        java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "LkPresetApply") }
     /** (A6) the MIDI mode page's mapping (its source id) */
     var modeSource by mutableStateOf<String?>(launch.modeSource)
     val themes = ThemeStore(prefs, ThemeStore.tokens(ctx), launch.theme)
@@ -191,9 +193,6 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
         }
         val weakUi = java.lang.ref.WeakReference(this)
         val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-        val presetApplyExec = java.util.concurrent.Executors.newSingleThreadExecutor {
-            Thread(it, "LkPresetApply")
-        }
         model.midi.attachUiState(
             stateProvider = {
                 val u = weakUi.get() ?: return@attachUiState null
@@ -422,6 +421,10 @@ class AppUi(ctx: Context, val model: AppModel, val launch: UiLaunch) {
 
     // ---- the view per sound source (iOS: the last view used with that source)
     private fun viewKey(s: Source) = "rfm1.view.${if (s == Source.FM1) "fm1" else "phone"}"
+
+    fun dispose() {
+        presetApplyExec.shutdownNow()
+    }
 
     fun saveView() {
         prefs.edit().putString(viewKey(model.source), "${ui.page.raw},${ui.deck.raw},${ui.knobSet.raw}").apply()

@@ -40,6 +40,7 @@ private:
     std::atomic<int> model_{MODEL_OFF};
     std::atomic<float> drive_{0.35f};
     std::atomic<float> bias_{0.50f};
+    std::atomic<bool> resetPending_{false};
     double sr_ = 48000.0;
     alignas(16) float hL_[kHidden]{};
     alignas(16) float hR_[kHidden]{};

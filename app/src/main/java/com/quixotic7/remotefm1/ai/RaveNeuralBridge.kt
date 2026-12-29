@@ -348,7 +348,8 @@ class RaveNeuralBridge : AutoCloseable {
     ): String? {
         val env = try {
             Environment.create(context)
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("RaveNeuralBridge", "LiteRT Environment.create failed: ${e.message}") }
             return null
         }
 
@@ -371,7 +372,9 @@ class RaveNeuralBridge : AutoCloseable {
                     }
                 }
                 createModel(opts, env)
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                runCatching { android.util.Log.w("RaveNeuralBridge", "LiteRT model skipped ($tag): ${e.message}") }
                 null
             }
             if (model != null) {

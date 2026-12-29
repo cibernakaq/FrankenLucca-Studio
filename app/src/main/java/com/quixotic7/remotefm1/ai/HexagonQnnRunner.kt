@@ -129,7 +129,9 @@ class HexagonQnnRunner : AutoCloseable {
 
             val env = try {
                 Environment.create(context)
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                runCatching { android.util.Log.w("HexagonQnnRunner", "LiteRT Environment.create failed: ${e.message}") }
                 activeAcceleratorTag = TAG_LOCAL_Q8
                 return activeAcceleratorTag
             }
@@ -153,19 +155,23 @@ class HexagonQnnRunner : AutoCloseable {
                         }
                     }
                     CompiledModel.create(context.assets, assetName, opts, env)
-                } catch (_: Throwable) {
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    runCatching { android.util.Log.w("HexagonQnnRunner", "LiteRT CompiledModel skipped ($tag): ${e.message}") }
                     null
                 }
 
                 if (model != null) {
                     val ins = try {
                         model.createInputBuffers()
-                    } catch (_: Throwable) {
+                    } catch (e: Exception) {
+                        runCatching { android.util.Log.w("HexagonQnnRunner", "createInputBuffers failed ($tag): ${e.message}") }
                         emptyList()
                     }
                     val outs = try {
                         model.createOutputBuffers()
-                    } catch (_: Throwable) {
+                    } catch (e: Exception) {
+                        runCatching { android.util.Log.w("HexagonQnnRunner", "createOutputBuffers failed ($tag): ${e.message}") }
                         emptyList()
                     }
                     if (ins.isNotEmpty() && outs.isNotEmpty()) {
@@ -241,7 +247,9 @@ class HexagonQnnRunner : AutoCloseable {
                     } else {
                         null
                     }
-                } catch (_: Throwable) {
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    runCatching { android.util.Log.w("HexagonQnnRunner", "LiteRT infer failed, falling back to LOCAL_Q8: ${e.message}") }
                     null
                 }
                 if (litertResult != null) return litertResult

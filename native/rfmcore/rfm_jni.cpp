@@ -189,51 +189,65 @@ JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeDestroy(JNIE
 
 JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeLoad(JNIEnv *env, jclass, jlong p, jstring id)
 {
-    Lock l(host(p)->ctl);
+    Host *h = host(p);
+    if (!h) return utf(env, "engine destroyed");
+    Lock l(h->ctl);
     char err[512] = {};
-    const int ok = rfme_load(host(p)->e, jstr(env, id).c_str(), err, sizeof err);
+    const int ok = rfme_load(h->e, jstr(env, id).c_str(), err, sizeof err);
     return utf(env, ok ? "" : (err[0] ? err : "load failed"));
 }
 
 JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeBoot(JNIEnv *env, jclass, jlong p, jbyteArray flash)
 {
-    Lock l(host(p)->ctl);
+    Host *h = host(p);
+    if (!h) return JNI_FALSE;
+    Lock l(h->ctl);
     std::vector<uint8_t> img;
     if (flash) {
         img.resize((size_t)env->GetArrayLength(flash));
         env->GetByteArrayRegion(flash, 0, (jsize)img.size(), reinterpret_cast<jbyte *>(img.data()));
     }
-    return rfme_boot(host(p)->e, img.empty() ? nullptr : img.data(), (uint32_t)img.size()) ? JNI_TRUE : JNI_FALSE;
+    return rfme_boot(h->e, img.empty() ? nullptr : img.data(), (uint32_t)img.size()) ? JNI_TRUE : JNI_FALSE;
 }
 
 // attached: the engine plays the link's panel and shows on the unit; the link's test pattern stands aside
 JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeAttach(JNIEnv *, jclass, jlong p, jboolean on)
 {
-    rfme_attach(host(p)->e, on ? 1 : 0);
+    Host *h = host(p);
+    if (!h) return;
+    rfme_attach(h->e, on ? 1 : 0);
 }
 
 // tests: the echo core (its MIDI in back out, silence)
 JNIEXPORT jboolean JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeTestLoadEcho(JNIEnv *, jclass, jlong p)
 {
-    Lock l(host(p)->ctl);
-    return rfme_test_load_echo(host(p)->e) ? JNI_TRUE : JNI_FALSE;
+    Host *h = host(p);
+    if (!h) return JNI_FALSE;
+    Lock l(h->ctl);
+    return rfme_test_load_echo(h->e) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeSetMidi(JNIEnv *, jclass, jlong p, jint keyChannel,
                                                                              jint transpose, jboolean keyNotes,
                                                                              jboolean useMap)
 {
-    rfme_set_midi(host(p)->e, keyChannel, transpose, keyNotes ? 1 : 0, useMap ? 1 : 0);
+    Host *h = host(p);
+    if (!h) return;
+    rfme_set_midi(h->e, keyChannel, transpose, keyNotes ? 1 : 0, useMap ? 1 : 0);
 }
 
 JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeMidiOutEnable(JNIEnv *, jclass, jlong p, jint on)
 {
-    rfme_midi_out_enable(host(p)->e, on);
+    Host *h = host(p);
+    if (!h) return;
+    rfme_midi_out_enable(h->e, on);
 }
 
 JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeSetOffline(JNIEnv *, jclass, jlong p, jboolean on)
 {
-    rfme_set_offline(host(p)->e, on ? 1 : 0);
+    Host *h = host(p);
+    if (!h) return;
+    rfme_set_offline(h->e, on ? 1 : 0);
 }
 
 // tests (the caller set RFME_CLOCK_AUDIO, offline): `count` renders of `frames` at `rate` (rfme_render_midi, no host
@@ -244,6 +258,8 @@ JNIEXPORT jintArray JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeRenderB
                                                                                       jdouble rate, jdoubleArray level)
 {
     Host *h = host(p);
+    if (!h || count <= 0 || frames <= 0 || frames > 65536)
+        return env->NewIntArray(0);
     std::vector<float> L((size_t)frames), R((size_t)frames);
     std::vector<jint> pk;
     double sum = 0, peak = 0, n = 0;
@@ -954,27 +970,31 @@ JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeAinSet(JNIEn
 JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeAinPush(JNIEnv *env, jclass, jlong p, jshortArray s,
                                                                           jint frames)
 {
-    if (!s || frames <= 0)
+    Host *h = host(p);
+    if (!h || !s || frames <= 0 || frames > 65536)
         return;
     const jsize n = env->GetArrayLength(s);
-    if (frames * 2 > n)
+    if ((int64_t)frames * 2 > (int64_t)n)
         frames = n / 2;
+    if (frames <= 0)
+        return;
     std::vector<int16_t> v((size_t)frames * 2);
     env->GetShortArrayRegion(s, 0, frames * 2, reinterpret_cast<jshort *>(v.data()));
-    rfme_ain_push(host(p)->e, v.data(), (uint32_t)frames);
+    rfme_ain_push(h->e, v.data(), (uint32_t)frames);
 }
 
 // (tests) float input at its own rate through the engine's resampler, as the Oboe input's callback hands it over
 JNIEXPORT void JNICALL Java_com_quixotic7_remotefm1_RfmEngine_nativeAinPushF32(JNIEnv *env, jclass, jlong p, jfloatArray l,
                                                                              jfloatArray r, jint frames, jdouble rate)
 {
-    if (!l || frames <= 0 || env->GetArrayLength(l) < frames || (r && env->GetArrayLength(r) < frames))
+    Host *h = host(p);
+    if (!h || !l || frames <= 0 || frames > 65536 || env->GetArrayLength(l) < frames || (r && env->GetArrayLength(r) < frames))
         return;
     std::vector<float> L((size_t)frames), R(r ? (size_t)frames : 0);
     env->GetFloatArrayRegion(l, 0, frames, L.data());
     if (r)
         env->GetFloatArrayRegion(r, 0, frames, R.data());
-    rfme_ain_push_f32(host(p)->e, L.data(), r ? R.data() : nullptr, (uint32_t)frames, rate);
+    rfme_ain_push_f32(h->e, L.data(), r ? R.data() : nullptr, (uint32_t)frames, rate);
 }
 
 // (may block in Android: the audio-control thread's) the input opened on `device` (0: the default mic) and started;

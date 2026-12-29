@@ -89,16 +89,24 @@ class MainActivity : ComponentActivity() {
     private val photo = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
         if (u != null) appUi.backgroundPicked { contentResolver.openInputStream(u)?.use { it.readBytes() } }
     }
+    private val ioExec = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "MainIo") }
+
     private val folder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->
         if (u != null) {
-            val (ok, mig) = com.quixotic7.remotefm1.data.WorkspaceStorage.onSafFolderPicked(this, u, migrateExisting = true)
-            com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(this)
-            appUi.appData.folderPicked(ok)
-            if (ok && mig != null && mig.copied > 0) {
-                appUi.feed.toast.show(
-                    "Workspace migrated: ${mig.copied} files copied safely",
-                    com.quixotic7.remotefm1.ui.faceplate.ToastCenter.Tone.OK,
-                )
+            ioExec.execute {
+                val (ok, mig) = com.quixotic7.remotefm1.data.WorkspaceStorage.onSafFolderPicked(applicationContext, u, migrateExisting = true)
+                com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(applicationContext)
+                runOnUiThread {
+                    if (!isDestroyed) {
+                        appUi.appData.folderPicked(ok)
+                        if (ok && mig != null && mig.copied > 0) {
+                            appUi.feed.toast.show(
+                                "Workspace migrated: ${mig.copied} files copied safely",
+                                com.quixotic7.remotefm1.ui.faceplate.ToastCenter.Tone.OK,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -183,23 +191,39 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (com.quixotic7.remotefm1.data.WorkspaceStorage.mode(this) ==
-            com.quixotic7.remotefm1.data.WorkspaceMode.DEFAULT_APP_EXTERNAL
-        ) {
-            if (com.quixotic7.remotefm1.data.WorkspaceStorage.hasAllFilesAccess()) {
-                val target = com.quixotic7.remotefm1.data.WorkspaceStorage.defaultRoot(this)
-                com.quixotic7.remotefm1.data.WorkspaceStorage.ensureDefaultLayout(target)
-                val legacy = com.quixotic7.remotefm1.data.WorkspaceStorage.legacyAppExternalRoot(this)
-                if (legacy.isDirectory && legacy != target) {
-                    com.quixotic7.remotefm1.data.WorkspaceStorage.copyNonDestructive(
-                        com.quixotic7.remotefm1.data.FileTree(legacy),
-                        com.quixotic7.remotefm1.data.FileTree(target),
-                    )
+        ioExec.execute {
+            if (com.quixotic7.remotefm1.data.WorkspaceStorage.mode(applicationContext) ==
+                com.quixotic7.remotefm1.data.WorkspaceMode.DEFAULT_APP_EXTERNAL
+            ) {
+                if (com.quixotic7.remotefm1.data.WorkspaceStorage.hasAllFilesAccess()) {
+                    val target = com.quixotic7.remotefm1.data.WorkspaceStorage.defaultRoot(applicationContext)
+                    com.quixotic7.remotefm1.data.WorkspaceStorage.ensureDefaultLayout(target)
+                    val legacy = com.quixotic7.remotefm1.data.WorkspaceStorage.legacyAppExternalRoot(applicationContext)
+                    if (legacy.isDirectory && legacy != target) {
+                        com.quixotic7.remotefm1.data.WorkspaceStorage.copyNonDestructive(
+                            com.quixotic7.remotefm1.data.FileTree(legacy),
+                            com.quixotic7.remotefm1.data.FileTree(target),
+                        )
+                    }
                 }
+                com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(applicationContext)
             }
-            com.quixotic7.remotefm1.folder.RemoteFolderHost.refresh(this)
+            com.quixotic7.remotefm1.folder.RemoteFolderHost.noteChanged()
         }
-        com.quixotic7.remotefm1.folder.RemoteFolderHost.noteChanged()
+    }
+
+    override fun onDestroy() {
+        if (::appUi.isInitialized) {
+            appUi.appFm1.keepAwake = {}
+            appUi.dispose()
+        }
+        if (::model.isInitialized) {
+            model.onConcertWindowChanged = null
+        }
+        com.quixotic7.remotefm1.managers.ManagerBridge.picker = null
+        com.quixotic7.remotefm1.managers.ManagerBridge.share = null
+        ioExec.shutdown()
+        super.onDestroy()
     }
 
     // the app goes to the background: the flash saved (iOS's didEnterBackground); the sound and link go on
@@ -275,17 +299,25 @@ class MainActivity : ComponentActivity() {
         }
         val states = uris.filter { Incoming.name(contentResolver, it).lowercase().endsWith(".${StateFile.EXTENSION}") }
         if (states.isNotEmpty()) {
-            var note = ""
-            for (u in states) {
-                Incoming.importState(contentResolver, u, model.stateLib).onSuccess { r ->
-                    val c = model.catalog.firstOrNull { it.firmwareID == r.state.firmwareID }
-                    if (c != null && c.id != model.selected) model.select(c.id)
-                    note = Incoming.notice(r, c != null, model.fw.store.available.value.any { it.id == r.state.firmwareID })
-                }.onFailure { note = it.message ?: "Not imported." }
+            ioExec.execute {
+                var note = ""
+                var selId: String? = null
+                for (u in states) {
+                    Incoming.importState(contentResolver, u, model.stateLib).onSuccess { r ->
+                        val c = model.catalog.firstOrNull { it.firmwareID == r.state.firmwareID }
+                        if (c != null && c.id != model.selected) selId = c.id
+                        note = Incoming.notice(r, c != null, model.fw.store.available.value.any { it.id == r.state.firmwareID })
+                    }.onFailure { note = it.message ?: "Not imported." }
+                }
+                runOnUiThread {
+                    if (!isDestroyed) {
+                        selId?.let { model.select(it) }
+                        model.showMessage(note)
+                        appUi.openData(SheetPageId.STATES, null)
+                        appUi.ui.sheetOpen = true
+                    }
+                }
             }
-            appUi.data.let { model.showMessage(note) }
-            appUi.openData(SheetPageId.STATES, null)
-            appUi.ui.sheetOpen = true
             return
         }
         // (A7) a DX7 cartridge: the cartridge page

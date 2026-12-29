@@ -167,10 +167,14 @@ JNIEXPORT jstring JNICALL Java_com_quixotic7_remotefm1_dsp_UserDspNative_nativeV
     rfm::UserDspWasm dsp;
     char err[512] = {};
     if (!dsp.loadBytes(buf.data(), (uint32_t)buf.size(), "test.wasm", err, sizeof(err))) {
-        std::string msg = "{\"ok\":false,\"error\":\"";
-        msg += err;
-        msg += "\"}";
-        return utf(env, msg);
+        std::string esc;
+        for (const char *p = err; *p; ++p) {
+            if (*p == '"' || *p == '\\') { esc.push_back('\\'); esc.push_back(*p); }
+            else if (*p == '\n') esc += "\\n";
+            else if (*p == '\r') esc += "\\r";
+            else if ((unsigned char)*p >= 0x20u) esc.push_back(*p);
+        }
+        return utf(env, std::string("{\"ok\":false,\"error\":\"") + esc + "\"}");
     }
     dsp.setSampleRate(48000);
     dsp.setMode(rfm::UserDspWasm::kModeSynth);

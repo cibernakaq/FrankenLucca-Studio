@@ -54,7 +54,7 @@ object BleMidiManager {
     private val BATTERY_SERVICE_UUID: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
     private val BATTERY_LEVEL_UUID: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
 
-    private val handler = Handler(Looper.getMainLooper())
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
     private var appCtx: Context? = null
     private var midiManager: MidiManager? = null
     private var btManager: BluetoothManager? = null
@@ -66,6 +66,24 @@ object BleMidiManager {
 
     private val _statuses = MutableStateFlow<List<BleMidiDeviceStatus>>(emptyList())
     val statuses: StateFlow<List<BleMidiDeviceStatus>> = _statuses.asStateFlow()
+
+    internal var outSenderOverride: ((String, ByteArray) -> Boolean)? = null
+    internal var closeBluetoothOverride: ((String) -> Unit)? = null
+
+    internal fun resetForTest() {
+        devices.clear()
+        openMidi.clear()
+        outPorts.clear()
+        gattMap.clear()
+        outSenderOverride = null
+        closeBluetoothOverride = null
+        _statuses.value = emptyList()
+    }
+
+    internal fun seedDeviceForTest(status: BleMidiDeviceStatus) {
+        devices[status.address] = status
+        emit()
+    }
 
     var autoReconnect: Boolean = true
         private set
@@ -161,7 +179,13 @@ object BleMidiManager {
                         runCatching { g.discoverServices() }
                     } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                         flushAllNotesOff(addr)
-                        updateStatus(addr) { it.copy(connected = false) }
+                        outPorts.remove(addr)?.let { runCatching { it.close() } }
+                        openMidi.remove(addr)
+                        if (gattMap[addr] === g) {
+                            gattMap.remove(addr)
+                        }
+                        runCatching { g.close() }
+                        updateStatus(addr) { it.copy(connected = false, hasMidiOut = false) }
                     }
                 }
 
@@ -185,7 +209,9 @@ object BleMidiManager {
                     }
                 }
             })
-            if (gatt != null) gattMap[addr] = gatt
+            if (gatt != null) {
+                gattMap.put(addr, gatt)?.let { prev -> runCatching { prev.disconnect(); prev.close() } }
+            }
         }
 
         val isUmp = if (Build.VERSION.SDK_INT >= 33) {
@@ -209,11 +235,20 @@ object BleMidiManager {
         RfmMidi.openBluetooth(device) { ok ->
             handler.post {
                 if (ok) {
+                    val dev = RfmMidi.bluetoothDevice(addr)
+                    if (dev != null) {
+                        openMidi[addr] = dev
+                        if (!outPorts.containsKey(addr) && dev.info.inputPortCount > 0) {
+                            runCatching { dev.openInputPort(0) }.getOrNull()?.let { port ->
+                                outPorts[addr] = port
+                            }
+                        }
+                    }
                     updateStatus(addr) {
                         it.copy(
                             connected = true,
                             hasMidiIn = true,
-                            hasMidiOut = outPorts.containsKey(addr) || true,
+                            hasMidiOut = outPorts.containsKey(addr),
                         )
                     }
                 }
@@ -224,29 +259,35 @@ object BleMidiManager {
 
     /** Send MIDI bytes out to a specific connected BLE MIDI device (if output port is open). */
     fun sendMidiOut(addr: String, bytes: ByteArray): Boolean {
+        outSenderOverride?.let { return it(addr, bytes) }
         val p = outPorts[addr] ?: return false
         return runCatching { p.send(bytes, 0, bytes.size); true }.getOrDefault(false)
     }
 
     /** Broadcast CC 120 (All Sound Off) + CC 123 (All Notes Off) on all 16 channels to prevent stuck notes. */
     fun flushAllNotesOff(addr: String) {
-        val p = outPorts[addr] ?: return
+        val hasSender = outSenderOverride != null || outPorts.containsKey(addr)
+        if (!hasSender) return
         for (ch in 0..15) {
             val status = (0xB0 or ch).toByte()
-            runCatching {
-                p.send(byteArrayOf(status, 120, 0), 0, 3)
-                p.send(byteArrayOf(status, 123, 0), 0, 3)
-            }
+            sendMidiOut(addr, byteArrayOf(status, 120, 0))
+            sendMidiOut(addr, byteArrayOf(status, 123, 0))
         }
     }
 
     fun disconnect(addr: String) {
         flushAllNotesOff(addr)
         outPorts.remove(addr)?.let { runCatching { it.close() } }
-        openMidi.remove(addr)?.let { runCatching { it.close() } }
+        openMidi.remove(addr)
+        val closeBt = closeBluetoothOverride
+        if (closeBt != null) {
+            closeBt(addr)
+        } else {
+            runCatching { RfmMidi.closeBluetooth(addr) }
+        }
         gattMap.remove(addr)?.let { runCatching { it.disconnect(); it.close() } }
-        updateStatus(addr) { it.copy(connected = false) }
-        Log.i(TAG, "Disconnected BLE MIDI $addr (CC 120/123 flushed)")
+        updateStatus(addr) { it.copy(connected = false, hasMidiOut = false) }
+        runCatching { Log.i(TAG, "Disconnected BLE MIDI $addr (CC 120/123 flushed)") }
     }
 
     fun connectedCount(): Int = devices.values.count { it.connected }

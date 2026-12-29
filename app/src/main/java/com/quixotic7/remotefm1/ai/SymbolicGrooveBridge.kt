@@ -171,7 +171,9 @@ class SymbolicGrooveBridge : AutoCloseable {
                     } else {
                         CompiledModel.create(context.assets, assetName, opts, env)
                     }
-                } catch (_: Throwable) {
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    runCatching { android.util.Log.w("SymbolicGrooveBridge", "LiteRT model skipped ($tag): ${e.message}") }
                     null
                 }
 
@@ -229,7 +231,9 @@ class SymbolicGrooveBridge : AutoCloseable {
                 ins[0].writeInt8(feat)
                 model.run(ins, outs)
                 outs[0].readInt8()
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                runCatching { android.util.Log.w("SymbolicGrooveBridge", "LiteRT groove prior infer failed: ${e.message}") }
                 null
             }
         }
@@ -459,7 +463,8 @@ class SymbolicGrooveBridge : AutoCloseable {
                         nativeLoaded = try {
                             System.loadLibrary("rfmcore")
                             true
-                        } catch (_: Throwable) {
+                        } catch (e: UnsatisfiedLinkError) {
+                            runCatching { android.util.Log.w("SymbolicGrooveBridge", "rfmcore unavailable: ${e.message}") }
                             false
                         }
                     }

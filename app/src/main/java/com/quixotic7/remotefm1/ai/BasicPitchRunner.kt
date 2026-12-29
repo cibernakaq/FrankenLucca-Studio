@@ -229,7 +229,9 @@ class BasicPitchRunner : AutoCloseable {
                         }
                     }
                     CompiledModel.create(context.assets, assetName, opts, env)
-                } catch (_: Throwable) {
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    runCatching { android.util.Log.w("BasicPitchRunner", "LiteRT init skipped ($tag): ${e.message}") }
                     null
                 }
 

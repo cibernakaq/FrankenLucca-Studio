@@ -42,7 +42,7 @@ object RfmMidi {
         private set
     private val entries = LinkedHashMap<Int, Entry>()          // by MidiDeviceInfo.id
     private val open = HashMap<Int, MidiDevice>()              // open devices (handed down or being)
-    private val bleOpen = HashMap<String, MidiDevice>()        // openBluetoothDevice's, by address
+    private val bleOpen = java.util.concurrent.ConcurrentHashMap<String, MidiDevice>() // openBluetoothDevice's, by address
     private val blePending = HashSet<String>()                 // openBluetoothDevice called, no answer yet
     private val listeners = mutableListOf<() -> Unit>()
     @Volatile var changes = 0
@@ -190,6 +190,10 @@ object RfmMidi {
         if (nid <= 0) {
             Log.w(TAG, "#$id ${d.displayName}: the native back end refused it")
             put(id, Entry(d, c, error = "AMidi could not take it"))
+            if (bleOpen.values.none { it.info.id == id }) {
+                open.remove(id)
+                runCatching { dev.close() }
+            }
             return
         }
         Log.i(TAG, "#$id ${d.displayName}: handed to the link (native $nid; input port ${c.inPort} we send to, " +
@@ -218,7 +222,10 @@ object RfmMidi {
                 done(true)
                 return@post
             }
-            if (!blePending.add(device.address)) return@post
+            if (!blePending.add(device.address)) {
+                done(false)
+                return@post
+            }
             val t0 = SystemClock.elapsedRealtime()
             Log.i(TAG, "opening Bluetooth ${device.address}")
             try {
@@ -261,6 +268,8 @@ object RfmMidi {
     }
 
     fun bluetoothOpen(address: String): Boolean = bleOpen.containsKey(address)
+
+    fun bluetoothDevice(address: String): MidiDevice? = bleOpen[address]
 
     /** The native list (Diagnostics): [{"id","name","transport","in","out","linked","gone"}] */
     fun nativeList(): String = nativeDevices()
