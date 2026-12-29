@@ -3500,6 +3500,87 @@ object WorkstationSysEx {
     fun tesseraCommitToSteps(trk: Int): ByteArray =
         cmdFrame(CMD_V524_CTRL, 56, 3, trk.coerceIn(0, 7))
 
+    /** `ED_CRV op 94 sub 57`: v5.57 Unified GEN LAB PRO (40 engines), FL-GEN-EDIT & Tessera Architect. */
+    fun genUnifiedSetTrk(trk: Int, eng: Int, runMode: Int, p0: Int = 64, p1: Int = 64, p2: Int = 64, p3: Int = 16): ByteArray =
+        cmdFrame(
+            CMD_V524_CTRL, 57, 1,
+            trk.coerceIn(0, 7),
+            eng.coerceIn(0, 39),
+            runMode.coerceIn(0, 2),
+            p0.coerceIn(0, 127),
+            p1.coerceIn(0, 127),
+            p2.coerceIn(0, 127),
+            p3.coerceIn(0, 127),
+        )
+
+    fun genEditorSendCode(trk: Int, eng: Int, expr: String): ByteArray {
+        val clean = expr.take(120).map { ch -> (ch.code and 0x7F) }
+        val args = IntArray(4 + clean.size)
+        args[0] = 2
+        args[1] = trk.coerceIn(0, 7)
+        args[2] = eng.coerceIn(0, 127)
+        args[3] = clean.size
+        clean.forEachIndexed { i, b -> args[4 + i] = b }
+        return cmdFrame(CMD_V524_CTRL, 57, *args)
+    }
+
+    fun genEditorSetGrid(trk: Int, kind: Int, x: Int, y: Int, value: Int): ByteArray =
+        cmdFrame(
+            CMD_V524_CTRL, 57, 3,
+            trk.coerceIn(0, 7),
+            kind.coerceIn(0, 1),
+            x.coerceIn(0, 15),
+            y.coerceIn(0, 15),
+            value.coerceIn(0, 127),
+        )
+
+    fun genEditorSetTable(trk: Int, kind: Int, idx: Int, value: Int): ByteArray =
+        cmdFrame(
+            CMD_V524_CTRL, 57, 4,
+            trk.coerceIn(0, 7),
+            kind.coerceIn(0, 5),
+            idx.coerceIn(0, 15),
+            value.coerceIn(0, 127),
+        )
+
+    fun tesseraArchitect(
+        subOp: Int,
+        styleOrTrk: Int = 0,
+        meterOrBars: Int = 0,
+        durOrPrt: Int = 0,
+        speac: Int = 1,
+        seed: Int = 17,
+    ): ByteArray =
+        cmdFrame(
+            CMD_V524_CTRL, 57, 5,
+            subOp.coerceIn(0, 4),
+            styleOrTrk.coerceIn(0, 14),
+            meterOrBars.coerceIn(0, 64),
+            durOrPrt.coerceIn(0, 3),
+            speac.coerceIn(0, 1),
+            seed.coerceIn(1, 127),
+        )
+
+    fun tesseraCord32Set(
+        idx: Int,
+        on: Boolean,
+        src: Int,
+        dst: Int,
+        amt: Int,
+        srcTrk: Int = 0,
+        dstTrk: Int = 0,
+    ): ByteArray =
+        cmdFrame(
+            CMD_V524_CTRL, 57, 6,
+            idx.coerceIn(0, 31),
+            if (on) 1 else 0,
+            src.coerceIn(0, 30),
+            dst.coerceIn(0, 63),
+            (amt + 64).coerceIn(0, 127),
+            srcTrk.coerceIn(0, 7),
+            dstTrk.coerceIn(0, 7),
+        )
+
     fun parseReply(msg: ByteArray): WorkstationSysExReply? = parseWorkstationSysExReply(msg)
 }
 

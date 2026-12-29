@@ -34,13 +34,15 @@ class GenLabAndRaveTest {
 
     @Test
     fun genLabAll31ModesAndOp87Ns2Sub2To6SysExAndInteractiveState() {
-        assertEquals(31, GenLabMode.entries.size)
+        assertEquals(40, GenLabMode.entries.size)
         assertEquals(0, GenLabMode.GRIDS.id)
         assertEquals(17, GenLabMode.GENET.id)
         assertEquals(18, GenLabMode.ORACL.id)
         assertEquals(27, GenLabMode.MAPEL.id)
         assertEquals(30, GenLabMode.PETRI.id)
-        assertEquals((0..30).toList(), GenLabMode.entries.map { it.id })
+        assertEquals(31, GenLabMode.TURNG.id)
+        assertEquals(39, GenLabMode.POLY.id)
+        assertEquals((0..39).toList(), GenLabMode.entries.map { it.id })
 
         // Verify ED_CRV op 87 ns=2 sub=2..6 byte framing (7-bit clean)
         val sent = mutableListOf<ByteArray>()

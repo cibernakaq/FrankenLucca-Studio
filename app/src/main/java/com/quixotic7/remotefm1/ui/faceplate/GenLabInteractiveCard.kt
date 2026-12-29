@@ -55,8 +55,16 @@ import com.quixotic7.remotefm1.ui.theme.Theme
 import com.quixotic7.remotefm1.ui.theme.color
 import kotlin.math.roundToInt
 
-/** All 31 `G3:GEN LAB` generative sequencer modes aligned 1:1 with `seq_gen.c` (`SGEN_GRIDS..SGEN_PETRI_NET`). */
-enum class GenLabFamily(val label: String) { ALL("ALL 31"), CLASSIC("CLASSIC"), THEORY("THEORY"), ACADEMIC("ACADEMIC"), FRONTIER("FRONTIER") }
+/** All 40 `G3:GEN LAB PRO` generative engines aligned 1:1 with `seq_gen.c` (`SGEN_GRIDS..SGEN_TS_POLY`). */
+enum class GenLabFamily(val label: String) {
+    ALL("ALL 40"),
+    RHYTHM("RHYTHM"),
+    MELODY("MELODY"),
+    HARMONY("HARM"),
+    PHYSICS("PHYS"),
+    ACADEMIC("ACAD"),
+    FRONTIER("FRONT"),
+}
 
 enum class GenLabMode(
     val id: Int,
@@ -68,32 +76,32 @@ enum class GenLabMode(
     val p1Max: Int = 127,
     val p2Max: Int = 127,
     val p3Max: Int = 127,
-    val family: GenLabFamily = GenLabFamily.CLASSIC,
+    val family: GenLabFamily = GenLabFamily.RHYTHM,
 ) {
-    GRIDS(0, "GRIDS", "Grids Drum Map", "MAP X", "MAP Y", "FILL", family = GenLabFamily.CLASSIC),
-    MARBL(1, "MARBL", "Marbles Deja Vu", "DEJA", "BIAS", "STEPS", 127, 127, 32, GenLabFamily.CLASSIC),
-    TB3PO(2, "TB3PO", "TB-3PO Acid 303", "DENS", "ACCENT", "SLIDE", family = GenLabFamily.CLASSIC),
-    HARM(3, "HARM", "Harmony Composer", "PROG", "DENS", "OCT", 5, 100, 5, GenLabFamily.CLASSIC),
-    CA1D(4, "CA 1D", "Wolfram 1D CA", "RULE", "DENS", "OCT", 3, 100, 3, GenLabFamily.CLASSIC),
-    EUCMK(5, "EUCMK", "Euclidean + Markov", "STEPS", "PULSES", "LEAP", 32, 32, 100, GenLabFamily.CLASSIC),
-    CNTPT(6, "CNTPT", "Counterpoint & Canon", "MOTION", "REF TRK", "DENS", 3, 8, 100, GenLabFamily.CLASSIC),
-    TONNTZ(7, "TONNTZ", "Tonnetz Lattice", "ROOT", "RULE", "VOICING", 11, 5, 3, GenLabFamily.THEORY),
-    L_SYS(8, "L-SYS", "Lindenmayer L-System", "AXIOM", "GEN", "ANGLE", 5, 4, 7, GenLabFamily.THEORY),
-    TINTN(9, "TINTN", "Tintinnabuli 2-Voice", "MODE", "M-DIR", "T-CHRD", 5, 4, 3, GenLabFamily.THEORY),
-    SIEVE(10, "SIEVE", "Xenakis Sieves", "EXPR", "MOD 1", "MOD 2", 5, 13, 13, GenLabFamily.THEORY),
-    MESSN(11, "MESSN", "Messiaen Symmetric", "MODE", "TRANSP", "PALIN", 6, 11, 5, GenLabFamily.THEORY),
-    V_LDR(12, "V-LDR", "Voice-Leading Graph", "PROG", "ORN %", "BASS", 5, 100, 1, GenLabFamily.THEORY),
-    LIFE2(13, "LIFE2", "Conway Life 2D 16x16", "PRESET", "RULE", "GENS", 5, 3, 32, GenLabFamily.THEORY),
-    PENDL(14, "PENDL", "Coupled Pendulums", "COUNT", "SPREAD", "GRAV", 8, 127, 127, GenLabFamily.THEORY),
-    BOIDS(15, "BOIDS", "Boids 3D Flock", "SEP", "ALIGN", "COHES", family = GenLabFamily.THEORY),
-    RUNGL(16, "RUNGL", "Benjolin Rungler", "CHAOS", "RATIO", "BITS", 127, 16, 16, GenLabFamily.THEORY),
-    GENET(17, "GENET", "Genetic Breeder", "TARGET", "MUT %", "XOVER %", 5, 100, 100, GenLabFamily.THEORY),
+    GRIDS(0, "GRIDS", "Grids Drum Map", "MAP X", "MAP Y", "FILL", family = GenLabFamily.RHYTHM),
+    MARBL(1, "MARBL", "Marbles Deja Vu", "DEJA", "BIAS", "STEPS", 127, 127, 32, GenLabFamily.MELODY),
+    TB3PO(2, "TB3PO", "TB-3PO Acid 303", "DENS", "ACCENT", "SLIDE", family = GenLabFamily.MELODY),
+    HARM(3, "HARM", "Harmony Composer", "PROG", "DENS", "OCT", 5, 100, 5, GenLabFamily.HARMONY),
+    CA1D(4, "CA 1D", "Wolfram 1D CA", "RULE", "DENS", "OCT", 3, 100, 3, GenLabFamily.PHYSICS),
+    EUCMK(5, "EUCMK", "Euclidean + Markov", "STEPS", "PULSES", "LEAP", 32, 32, 100, GenLabFamily.RHYTHM),
+    CNTPT(6, "CNTPT", "Counterpoint & Canon", "MOTION", "REF TRK", "DENS", 3, 8, 100, GenLabFamily.HARMONY),
+    TONNTZ(7, "TONNTZ", "Tonnetz Lattice", "ROOT", "RULE", "VOICING", 11, 5, 3, GenLabFamily.HARMONY),
+    L_SYS(8, "L-SYS", "Lindenmayer L-System", "AXIOM", "GEN", "ANGLE", 5, 4, 7, GenLabFamily.ACADEMIC),
+    TINTN(9, "TINTN", "Tintinnabuli 2-Voice", "MODE", "M-DIR", "T-CHRD", 5, 4, 3, GenLabFamily.HARMONY),
+    SIEVE(10, "SIEVE", "Xenakis Sieves", "EXPR", "MOD 1", "MOD 2", 5, 13, 13, GenLabFamily.ACADEMIC),
+    MESSN(11, "MESSN", "Messiaen Symmetric", "MODE", "TRANSP", "PALIN", 6, 11, 5, GenLabFamily.ACADEMIC),
+    V_LDR(12, "V-LDR", "Voice-Leading Graph", "PROG", "ORN %", "BASS", 5, 100, 1, GenLabFamily.HARMONY),
+    LIFE2(13, "LIFE2", "Conway Life 2D 16x16", "PRESET", "RULE", "GENS", 5, 3, 32, GenLabFamily.PHYSICS),
+    PENDL(14, "PENDL", "Coupled Pendulums", "COUNT", "SPREAD", "GRAV", 8, 127, 127, GenLabFamily.PHYSICS),
+    BOIDS(15, "BOIDS", "Boids 3D Flock", "SEP", "ALIGN", "COHES", family = GenLabFamily.PHYSICS),
+    RUNGL(16, "RUNGL", "Benjolin Rungler", "CHAOS", "RATIO", "BITS", 127, 16, 16, GenLabFamily.PHYSICS),
+    GENET(17, "GENET", "Genetic Breeder", "TARGET", "MUT %", "XOVER %", 5, 100, 100, GenLabFamily.FRONTIER),
     // v5.55 Wave 4A Academic Expansion (18..26)
     ORACL(18, "ORACL", "Factor Oracle (OMax)", "RECOMB %", "MIN LRS", "REF TRK", 100, 8, 7, GenLabFamily.ACADEMIC),
-    VITER(19, "VITER", "HMM + Viterbi Harmonizer", "REF TRK", "STYLE", "CCOND", 7, 1, 1, GenLabFamily.ACADEMIC),
-    PCFG(20, "PCFG", "Rohrmeier PCFG Harmony", "DEPTH", "SEC DOM%", "BARS", 3, 100, 16, GenLabFamily.ACADEMIC),
-    WITEK(21, "WITEK", "Witek Inverted-U Syncop.", "SYNC %", "BARS", "MODE", 100, 4, 1, GenLabFamily.ACADEMIC),
-    XRONO(22, "XRONO", "XronoMorph MOS / Balance", "MODE", "A", "B", 2, 32, 16, GenLabFamily.ACADEMIC),
+    VITER(19, "VITER", "HMM + Viterbi Harmonizer", "REF TRK", "STYLE", "CCOND", 7, 1, 1, GenLabFamily.HARMONY),
+    PCFG(20, "PCFG", "Rohrmeier PCFG Harmony", "DEPTH", "SEC DOM%", "BARS", 3, 100, 16, GenLabFamily.HARMONY),
+    WITEK(21, "WITEK", "Witek Inverted-U Syncop.", "SYNC %", "BARS", "MODE", 100, 4, 1, GenLabFamily.RHYTHM),
+    XRONO(22, "XRONO", "XronoMorph MOS / Balance", "MODE", "A", "B", 2, 32, 16, GenLabFamily.RHYTHM),
     SCHIL(23, "SCHIL", "Schillinger Resultants", "GEN A", "GEN B", "KIND", 9, 9, 1, GenLabFamily.ACADEMIC),
     HAWKS(24, "HAWKS", "Hawkes Self-Exciting", "BASE %", "EXCITE%", "DECAY %", 100, 100, 100, GenLabFamily.ACADEMIC),
     XENAK(25, "XENAK", "Xenakis Poisson/Weibull", "DIST", "SHAPE %", "RATE %", 1, 100, 100, GenLabFamily.ACADEMIC),
@@ -102,7 +110,19 @@ enum class GenLabMode(
     MAPEL(27, "MAPEL", "MAP-Elites 6x6 Archive", "DENS BIN", "SYNC BIN", "ITERS", 5, 5, 127, GenLabFamily.FRONTIER),
     CHIMR(28, "CHIMR", "Kuramoto Chimera / Izhk", "MODE", "PRESET", "DRIVE", 1, 3, 127, GenLabFamily.FRONTIER),
     HILBR(29, "HILBR", "Hilbert Curve Tonnetz", "ORDER", "VEL %", "CUT %", 4, 100, 100, GenLabFamily.FRONTIER),
-    PETRI(30, "PETRI", "Haus Petri Net Tokens", "TOPO", "TOKENS", "PROB %", 2, 8, 100, GenLabFamily.FRONTIER);
+    PETRI(30, "PETRI", "Haus Petri Net Tokens", "TOPO", "TOKENS", "PROB %", 2, 8, 100, GenLabFamily.FRONTIER),
+    // v5.57 Unified GEN LAB PRO Live Engines (31..39, streamed via Tessera core)
+    TURNG(31, "TURNG", "32-bit Turing Shift Reg", "LEN", "PROB %", "SPAN", 32, 100, 4, GenLabFamily.MELODY),
+    BOUNC(32, "BOUNC", "Tabachnikov f32 Billiard", "BALLS", "SPEED", "ANGLE", 5, 64, 85, GenLabFamily.PHYSICS),
+    CNSTL(33, "CNSTL", "Whitney Polar Orbits", "CENTER Y", "SIZE", "DENS %", 14, 7, 100, GenLabFamily.PHYSICS),
+    SERIS(34, "SERIS", "Norgard OEIS / 12T Row", "START/M", "INTV", "LOOP", 67, 7, 16, GenLabFamily.ACADEMIC),
+    ANSWR(35, "ANSWR", "Eno Prime / Continuator", "MODE", "VARY %", "FADE", 2, 100, 100, GenLabFamily.FRONTIER),
+    MORPH(36, "MORPH", "Toussaint OT Swap Morph", "POS", "SLOT A", "SLOT B", 127, 7, 7, GenLabFamily.RHYTHM),
+    AWAKE(37, "AWAKE", "Awake Dual Polyrhythm", "LEN A", "LEN B", "PROB %", 16, 16, 100, GenLabFamily.MELODY),
+    QUAD(38, "QUAD", "4x4 Matrix Sequencer", "DIR", "PROB %", "RANGE", 4, 100, 2, GenLabFamily.RHYTHM),
+    POLY(39, "POLY", "4-Voice Polyrhythm", "SPAN", "DIV 1", "DIV 2", 4, 16, 16, GenLabFamily.RHYTHM);
+
+    val isLiveTessera: Boolean get() = id >= 31
 
     companion object {
         fun fromId(id: Int): GenLabMode = entries.getOrElse(id.coerceIn(0, entries.lastIndex)) { TONNTZ }
@@ -323,23 +343,34 @@ fun GenLabInteractiveCard(
             .testTag("genlab-card"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Header + Track badge + Preview / Print -> Step + Close
+        // Header + Track badge + Run Mode + FL-GEN-EDIT + Preview / Print -> Step + Close
+        var runMode by remember(trk) { mutableIntStateOf(0) } // 0=PRINT, 1=LIVE, 2=AUTO-S
+        var showGenEdit by remember { mutableStateOf(false) }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             BasicText(
-                "G3:GEN LAB · T${trk + 1}",
+                "GEN LAB PRO · T${trk + 1}",
                 style = TextStyle(
                     fontFamily = RfmFonts.hardware,
                     fontWeight = FontWeight.Bold,
-                    fontSize = dsp(10.5f),
-                    letterSpacing = dsp(0.6f),
+                    fontSize = dsp(10f),
+                    letterSpacing = dsp(0.5f),
                     color = cyan,
                 ),
             )
             Spacer(Modifier.weight(1f))
+            GenLabActionPill(listOf("PRINT", "LIVE", "AUTO-S")[runMode], Palette.sheetRaised, cyan, "genlab-runmode") {
+                runMode = (runMode + 1) % 3
+                feed.sysexToFirmware(
+                    WorkstationSysEx.genUnifiedSetTrk(trk, controller.mode.id, runMode, controller.param1, controller.param2, controller.param3, controller.seed),
+                )
+            }
+            GenLabActionPill("EDIT", if (showGenEdit) violet else Palette.sheetRaised, if (showGenEdit) Color.White else Palette.sheetText, "genlab-edit") {
+                showGenEdit = !showGenEdit
+            }
             GenLabActionPill("PREVIEW", Palette.sheetRaised, Palette.sheetText, "genlab-preview") {
                 controller.preview(trk) { feed.sysexToFirmware(it) }
                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -357,7 +388,22 @@ fun GenLabInteractiveCard(
             }
         }
 
-        // Family filter pills + scrollable 31-mode selector strip (GRIDS .. PETRI)
+        if (showGenEdit) {
+            com.quixotic7.remotefm1.ui.faceplate.deck.UniversalGenEditorSheet(
+                trk = trk,
+                initialTab = when (controller.mode) {
+                    GenLabMode.QUAD, GenLabMode.LIFE2 -> 1
+                    GenLabMode.SERIS, GenLabMode.AWAKE, GenLabMode.POLY -> 2
+                    else -> 0
+                },
+                initialEng = controller.mode.id,
+                feed = feed,
+                accent = cyan,
+                onClose = { showGenEdit = false },
+            )
+        }
+
+        // Category filter pills + scrollable 40-engine selector strip (GRIDS .. POLY)
         var familyFilter by remember { mutableStateOf(GenLabFamily.ALL) }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -401,7 +447,13 @@ fun GenLabInteractiveCard(
                         .border(1.dp, if (selected) cyan else Palette.sheetBorder, RoundedCornerShape(7.dp))
                         .clickable(remember { MutableInteractionSource() }, null) {
                             ui.genLabModeIdx = m.id
-                            controller.selectMode(m, trk) { feed.sysexToFirmware(it) }
+                            if (m.isLiveTessera) {
+                                feed.sysexToFirmware(
+                                    WorkstationSysEx.genUnifiedSetTrk(trk, m.id, 1, controller.param1, controller.param2, controller.param3, controller.seed),
+                                )
+                            } else {
+                                controller.selectMode(m, trk) { feed.sysexToFirmware(it) }
+                            }
                             haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         }
                         .padding(horizontal = 8.dp)
