@@ -26,3 +26,6 @@
 ## Verification (100% Desktop-Only)
 - Core: `audit` (`17/17`) · `quick` (`14/14`) · `sbc` (`6/6`) · `dsp` (`28/28`) · `clarity` (`0` engine flags) · `diversity` (`73/73`, `low_div=0`) · `bench` (`3/3`, `0` NaN) · `v539` (`5/5`) · `65/65` standalone · `2,404` fuzz cases.
 - Android Host: JVM unit tests (`testDebugUnitTest`), `lintDebug`, and signed R8 Release APK (`FrankenLuccaStudio-5.5.23.apk`) verified on desktop.
+
+### Deep Documentation Refresh & New `Tutorial 44`
+- Updated [`docs/WORKSTATION-MANUAL.md`](WORKSTATION-MANUAL.md) to `5.5.23` (`versionCode = 94`) / `v5.68` (V1 Gold) and linked **[Tutorial 44 — V1 Gold: Portable SIMD Optimization, 65/65 Isolation & Parser Fuzz CI](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/44_v1_gold_simd_top6_isolation_and_parser_fuzz_ci.md)**.
