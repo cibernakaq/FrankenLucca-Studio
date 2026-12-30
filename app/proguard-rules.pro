@@ -46,3 +46,15 @@
 # 5. AndroidX WebKit / Oboe / org.json / test-only reflective lookup guard.
 -keep class org.json.** { *; }
 -dontwarn androidx.test.platform.app.InstrumentationRegistry
+
+# 6. Transitive AndroidX Room / WorkManager / Startup (pulled by litert-npu-runtime-qualcomm;
+#    Room reflectively instantiates *_Impl via canonicalName + "_Impl" on app startup).
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.startup.Initializer {
+    public <init>();
+}
