@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -57,6 +58,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -98,6 +100,7 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                   dataPackInstaller: BundledDataPackInstaller? = null,
                   onOpenPresetBrowser: (() -> Unit)? = null) {
     val ctx = LocalContext.current
+    val isTabletConfig by rememberUpdatedState(LocalConfiguration.current.smallestScreenWidthDp >= 600)
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     LaunchedEffect(feed) {
         feed.syncSettingsFromPrefs(prefs)
@@ -126,7 +129,7 @@ fun FaceplateView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: PanelChi
                 HostKeybedMode.PREF_KEY,
                 KeybedZoomPrefs.KEY,
                 KeybedSettingsStore.ALWAYS_SHOW_RIBBON_PREF_KEY -> {
-                    val tablet = ctx.resources.configuration.smallestScreenWidthDp >= 600
+                    val tablet = isTabletConfig
                     KeybedSettingsStore.reload(p, isTablet = tablet)
                 }
                 KeybedTheme.PREF_KEY -> KeybedThemeStore.reload(p)
@@ -805,6 +808,7 @@ private fun FullView(feed: PanelFeed, ui: FaceplateUi, theme: Theme, chip: Panel
     val m = FaceplateLayout.Mapper(kind.ref, PSize(w, h))
     val s = m.s
     val ctx = LocalContext.current
+    val isTabletConfig by rememberUpdatedState(LocalConfiguration.current.smallestScreenWidthDp >= 600)
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     Box(Modifier.fillMaxSize()) {
         if (chrome && L.status != null) {

@@ -29,8 +29,8 @@ android {
         applicationId = "org.frankenlucca.studio"
         minSdk = 29
         targetSdk = 36
-        versionCode = 87
-        versionName = "5.5.16"
+        versionCode = 88
+        versionName = "5.5.17"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
@@ -81,8 +81,8 @@ android {
         jniLibs { useLegacyPackaging = true }
     }
     lint {
-        // Wave 2: emit full HTML/SARIF report in CI without failing on LiteRT RestrictedApi or legacy Compose lint items.
-        abortOnError = false
+        // v5.5.17 LTS: 0 lint errors enforced in CI.
+        abortOnError = true
         checkReleaseBuilds = false
     }
 }

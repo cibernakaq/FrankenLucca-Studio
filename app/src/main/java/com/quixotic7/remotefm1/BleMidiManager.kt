@@ -285,7 +285,14 @@ object BleMidiManager {
         } else {
             runCatching { RfmMidi.closeBluetooth(addr) }
         }
-        gattMap.remove(addr)?.let { runCatching { it.disconnect(); it.close() } }
+        gattMap.remove(addr)?.let { gatt ->
+            try {
+                gatt.disconnect()
+                gatt.close()
+            } catch (_: SecurityException) {
+            } catch (_: Throwable) {
+            }
+        }
         updateStatus(addr) { it.copy(connected = false, hasMidiOut = false) }
         runCatching { Log.i(TAG, "Disconnected BLE MIDI $addr (CC 120/123 flushed)") }
     }

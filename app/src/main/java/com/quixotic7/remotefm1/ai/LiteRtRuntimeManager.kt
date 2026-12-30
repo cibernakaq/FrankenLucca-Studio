@@ -4,6 +4,7 @@
 // safe buffer fitting, and onTrimMemory() eviction across Forge, Mosaic, and AI runners.
 package com.quixotic7.remotefm1.ai
 
+import android.annotation.SuppressLint
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.util.Log
@@ -118,6 +119,7 @@ object LiteRtRuntimeManager {
         }
     }
 
+    @SuppressLint("RestrictedApi")
     private fun loadIntoCacheLocked(
         context: Context,
         modelFile: File,

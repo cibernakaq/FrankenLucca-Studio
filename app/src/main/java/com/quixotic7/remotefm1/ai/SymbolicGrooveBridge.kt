@@ -7,6 +7,7 @@
 // native C++ `SymbolicGrooveEngine` JNI (`librfmcore.so`), with pure-JVM INT8 fallback for unit tests.
 package com.quixotic7.remotefm1.ai
 
+import android.annotation.SuppressLint
 import android.content.Context
 import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
@@ -118,6 +119,7 @@ class SymbolicGrooveBridge : AutoCloseable {
      * Probes LiteRT / NPU availability and reads [assetName] (`assets/models/symbolic_groove_int8.tflite`).
      * Safe to call with `null` in pure-JVM tests; never throws.
      */
+    @SuppressLint("RestrictedApi")
     fun initialize(context: Context?, assetName: String = MODEL_ASSET_NAME): String {
         synchronized(lock) {
             releaseLiteRtLocked()

@@ -4,6 +4,7 @@
 // & P6 (Rule-based G2P + F0 -> Acoustic -> closed -> Vocoder) multi-tensor LiteRT 2.4.1 runner.
 package com.quixotic7.remotefm1.forge
 
+import android.annotation.SuppressLint
 import android.content.Context
 import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
@@ -419,6 +420,7 @@ class LiteRtForgeBackend(
         return int8Rep.copy(fp32Summary = fp32Summary, nativeLogLines = logLines)
     }
 
+    @SuppressLint("RestrictedApi")
     override fun openModel(modelFile: File, delegateOrder: List<ForgeDelegate>): ForgeModelHandle {
         require(modelFile.isFile) { "Model file missing: ${modelFile.absolutePath}" }
         val vendor = detectSiliconVendor(currentSocLabel())

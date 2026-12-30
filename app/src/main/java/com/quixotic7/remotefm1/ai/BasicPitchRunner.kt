@@ -7,6 +7,7 @@
 //      scale/grid quantization + Standard MIDI File (SmfFile) export for MidiFileBridge (ED_CRV op 125).
 package com.quixotic7.remotefm1.ai
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
@@ -183,6 +184,7 @@ class BasicPitchRunner : AutoCloseable {
      * Tries Qualcomm Hexagon NPU (`Accelerator.NPU` with `disableAutoFallbackToCpu()`), then GPU, then CPU.
      * Safe to call with `null` in pure-JVM unit tests.
      */
+    @SuppressLint("RestrictedApi")
     fun initialize(context: Context?, assetName: String = MODEL_ASSET_NAME): String {
         synchronized(lock) {
             releaseNativeLocked()

@@ -7,6 +7,7 @@
 //   - Injects continuous 16-D latent vector into native core lock-free via `PanelFeed.injectRaveLatent` -> `fl_rave_inject_latent`
 package com.quixotic7.remotefm1.ai
 
+import android.annotation.SuppressLint
 import android.content.Context
 import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
@@ -342,6 +343,7 @@ class RaveNeuralBridge : AutoCloseable {
         }
     }
 
+    @SuppressLint("RestrictedApi")
     private fun tryInitLiteRtLocked(
         context: Context,
         createModel: (CompiledModel.Options, Environment) -> CompiledModel,

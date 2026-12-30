@@ -338,8 +338,9 @@ private fun CatalogDetail(a: AppUi, store: FirmwareStore, e: AvailableFirmware, 
                           notes: @Composable () -> Unit, back: () -> Unit) {
     val m = a.model
     val lib = m.fw.library
+    val libFiles by lib.files.collectAsState()
     val state = store.state(e)
-    val mine = lib.files.value.filter { it.error == null && (it.coreID == e.id || it.sha256 == e.sha256) }
+    val mine = libFiles.filter { it.error == null && (it.coreID == e.id || it.sha256 == e.sha256) }
     val here = mine.filter { it.coreID == e.id }.reduceOrNull { x, y -> if (FirmwareVersion.less(x.version, y.version)) y else x }
     val uri = LocalUriHandler.current
     var asking by remember(e.id) { mutableStateOf(false) }
@@ -370,7 +371,7 @@ private fun CatalogDetail(a: AppUi, store: FirmwareStore, e: AvailableFirmware, 
                                  style = ui(13, 500, Palette.sheetMuted2))
                         }
                         is InstallState.Installed -> {
-                            val f = here ?: lib.files.value.firstOrNull { it.error == null && it.sha256 == e.sha256 }
+                            val f = here ?: libFiles.firstOrNull { it.error == null && it.sha256 == e.sha256 }
                             if (f != null) SheetButton("Play ${f.name}", accent = true, tag = "catalog-play") { play(a, f) }
                             Text("✓ Installed ${state.version}", style = ui(13, 600, Palette.sheetMuted2))
                         }
@@ -417,7 +418,7 @@ private fun OlderVersions(a: AppUi, store: FirmwareStore, e: AvailableFirmware, 
     val others = store.versions(e.id).filter { it.version != e.version }
     if (others.isEmpty()) return
     val busy = store.progress.collectAsState().value != null
-    val files = a.model.fw.library.files.value
+    val files by a.model.fw.library.files.collectAsState()
     SheetSectionTitle("Older versions")
     SheetList {
         others.forEachIndexed { i, o ->

@@ -123,7 +123,9 @@ object RfmMidi {
         val bt: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33)
             p.getParcelable(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE, BluetoothDevice::class.java)
         else @Suppress("DEPRECATION") p.getParcelable(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE)
-        val btName = if (bt != null && mayConnect()) runCatching { bt.name }.getOrNull() else null
+        val btName = if (bt != null && mayConnect()) {
+            try { bt.name } catch (_: SecurityException) { null }
+        } else null
         val ports = info.ports
         val ins = ports.filter { it.type == MidiDeviceInfo.PortInfo.TYPE_INPUT }.sortedBy { it.portNumber }.map { it.name }
         val outs = ports.filter { it.type == MidiDeviceInfo.PortInfo.TYPE_OUTPUT }.sortedBy { it.portNumber }.map { it.name }

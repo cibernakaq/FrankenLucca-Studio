@@ -4,6 +4,7 @@
 // graceful GPU -> CPU -> deterministic INT8-quantized SIREN + DDSP modal fallback.
 package com.quixotic7.remotefm1.ai
 
+import android.annotation.SuppressLint
 import android.content.Context
 import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
@@ -107,6 +108,7 @@ class HexagonQnnRunner : AutoCloseable {
      * Safe to call with `null` (selects `LOCAL Q8`); never throws on JVM unit tests or devices
      * lacking NPU/GPU/JNI native libraries.
      */
+    @SuppressLint("RestrictedApi")
     fun initialize(context: Context?, assetName: String = MODEL_ASSET_NAME): String {
         synchronized(lock) {
             releaseNativeLocked()

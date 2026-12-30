@@ -861,11 +861,13 @@ private fun SettingsPage(a: AppUi, onOpenStressBenchmark: (() -> Unit)? = null) 
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("rfm1", Context.MODE_PRIVATE) }
     val isTablet = a.deviceWord == "tablet"
-    remember(prefs) { DisplayScaleStore.ensureLoaded(prefs) }
-    remember(prefs) { DisplayToneStore.ensureLoaded(prefs) }
-    remember(prefs, isTablet) { KeybedSettingsStore.ensureLoaded(prefs, isTablet = isTablet) }
-    remember(prefs) { KeybedThemeStore.ensureLoaded(prefs) }
-    remember(prefs) { SupportPrefsStore.ensureLoaded(prefs) }
+    LaunchedEffect(prefs, isTablet) {
+        DisplayScaleStore.ensureLoaded(prefs)
+        DisplayToneStore.ensureLoaded(prefs)
+        KeybedSettingsStore.ensureLoaded(prefs, isTablet = isTablet)
+        KeybedThemeStore.ensureLoaded(prefs)
+        SupportPrefsStore.ensureLoaded(prefs)
+    }
     var confirmResetStudio by remember { mutableStateOf(false) }
     SheetPage("Settings", back = { a.page = null }) {
         BackgroundSection(a)
