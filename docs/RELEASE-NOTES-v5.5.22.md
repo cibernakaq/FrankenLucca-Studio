@@ -15,3 +15,6 @@
 ## Verification (100% Desktop-Only)
 - Core: `audit` + `sbc` (`6/6`) + `quick` (`14/14`) + `dsp` (`28/28`) + `clarity` (`73/73`) + `diversity` (`73/73`) + `v539` (`5/5`) + `DAW CTest 4/4` + `Wasm emu: all ok`.
 - Android Host: JVM unit tests (`testDebugUnitTest`), `lintDebug` (`0` errors), and R8 signed Release APK (`FrankenLuccaStudio-5.5.22.apk`) verified on desktop.
+
+### Documentation Refresh & New `Tutorial 43`
+- Updated [`docs/WORKSTATION-MANUAL.md`](WORKSTATION-MANUAL.md) to `5.5.22` (`versionCode = 93`) / `v5.67` (`71` isolated zero-GPL Core files, `Ola R6` splits) and linked **[Tutorial 43 — Complete Engine Kernel Isolation (`fl_orig/`), Callback Injection & Modular Core Splits](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/43_tier2c_full_engine_isolation_and_god_file_modularity.md)**.
