@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.quixotic7.remotefm1.ui.faceplate.FaceplateUi
 import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 
 private val B3_FOOTAGES = listOf("16'", "5⅓'", "8'", "4'", "2⅔'", "2'", "1⅗'", "1⅓'", "1'")
 private val B3_CV_LABELS = listOf("AUTO", "OFF", "V1", "V2", "V3", "C1", "C2", "C3")
@@ -187,8 +188,7 @@ internal fun SliceProDeckCard(ui: FaceplateUi, feed: PanelFeed, accent: Color) {
     var lazyArm by remember(trk) { mutableIntStateOf(0) }
 
     fun pushSlice() {
-        val f = byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 99, 37, 6, trk.toByte(), slIdx.toByte(), (pitch + 24).coerceIn(0, 48).toByte(), gain.toByte(), rev.toByte(), choke.toByte(), tlock.toByte(), 0xF7.toByte())
-        feed.sysexToFirmware(f)
+        feed.sysexToFirmware(WorkstationSysEx.sliceEdit(trk, slIdx, pitch, gain, rev, choke, tlock))
     }
 
     DeckRackModule(title = "#13 SLICE · PER-SLICE EDIT, TIME-LOCK & LAZY CHOP", accent = accent, ledOn = tlock != 0 || lazyArm != 0) {
@@ -209,10 +209,10 @@ internal fun SliceProDeckCard(ui: FaceplateUi, feed: PanelFeed, accent: Color) {
             DeckMiniBtn(if (tlock != 0) "TLOCK: ON" else "TLOCK: OFF", "slice-tlock", active = tlock != 0, accent = DECK_ACCENT_MOD, modifier = Modifier.weight(1f)) { tlock = if (tlock == 0) 1 else 0; pushSlice() }
             DeckMiniBtn(if (lazyArm != 0) "LAZY ARM" else "LAZY OFF", "slice-lazy", active = lazyArm != 0, accent = DECK_ACCENT_SEQ, modifier = Modifier.weight(1f)) {
                 lazyArm = if (lazyArm == 0) 1 else 0
-                feed.sysexToFirmware(byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 99, 37, 7, trk.toByte(), lazyArm.toByte(), 0xF7.toByte()))
+                feed.sysexToFirmware(WorkstationSysEx.sliceLazyChop(trk, lazyArm))
             }
             DeckMiniBtn("TAP CHOP", "slice-tap", active = lazyArm != 0, accent = DECK_ACCENT_SEQ, modifier = Modifier.weight(1f)) {
-                feed.sysexToFirmware(byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 99, 37, 7, trk.toByte(), 2, 0xF7.toByte()))
+                feed.sysexToFirmware(WorkstationSysEx.sliceLazyChop(trk, 2))
             }
         }
     }

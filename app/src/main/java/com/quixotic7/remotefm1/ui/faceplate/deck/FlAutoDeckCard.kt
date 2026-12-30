@@ -35,18 +35,7 @@ import com.quixotic7.remotefm1.ui.faceplate.dsp
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 
 object FlAutoSysEx {
-    private fun frame(vararg data: Int): ByteArray {
-        val out = ByteArray(data.size + 7)
-        out[0] = 0xF0.toByte()
-        out[1] = 0x7D
-        out[2] = 0x46
-        out[3] = 0x4C
-        out[4] = WorkstationSysEx.CMD_C
-        out[5] = 94
-        for (i in data.indices) out[6 + i] = (data[i] and 0x7F).toByte()
-        out[out.size - 1] = 0xF7.toByte()
-        return out
-    }
+    private fun frame(vararg data: Int): ByteArray = WorkstationSysEx.crvFrame(94, *data)
 
     fun setEnabled(enabled: Boolean): ByteArray = frame(45, 1, if (enabled) 1 else 0)
     fun setUseScript(useScript: Boolean): ByteArray = frame(45, 5, if (useScript) 1 else 0)

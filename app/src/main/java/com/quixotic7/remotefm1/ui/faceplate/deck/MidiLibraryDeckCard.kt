@@ -50,39 +50,21 @@ object MidiLibrarySysEx {
     val PLAYLIST_NAMES = listOf("ALL", "FAVS", "LIVE 1", "LIVE 2", "LIVE 3", "ROCK", "ELECTRO", "MICRO")
     val QUANT_LABELS = listOf("1/4", "1/8", "1/16", "1/32")
 
-    fun querySummary(): ByteArray =
-        byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, WorkstationSysEx.CMD_C.toByte(), 92, 20, 0xF7.toByte())
+    fun querySummary(): ByteArray = WorkstationSysEx.midiLibQuerySummary()
 
     fun playlistOp(act: Int, listIdx: Int, arg: Int): ByteArray =
-        byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, WorkstationSysEx.CMD_C.toByte(), 92, 22, (act and 7).toByte(), (listIdx and 7).toByte(), (arg and 127).toByte(), 0xF7.toByte())
+        WorkstationSysEx.midiLibPlaylistOp(act, listIdx, arg)
 
-    fun setTrackMap(src: Int, dstMode: Int, dstIdx: Int, engineId: Int, presetIdx: Int, mute: Boolean, solo: Boolean, transpose: Int): ByteArray {
-        val tr = (transpose.coerceIn(-24, 24) + 24) and 127
-        return byteArrayOf(
-            0xF0.toByte(), 0x7D, 0x46, 0x4C, WorkstationSysEx.CMD_C.toByte(), 92, 23,
-            (src and 15).toByte(), (dstMode and 3).toByte(), (dstIdx and 15).toByte(),
-            (engineId and 127).toByte(), (presetIdx and 127).toByte(), ((presetIdx shr 7) and 1).toByte(),
-            (if (mute) 1 else 0).toByte(), (if (solo) 1 else 0).toByte(), tr.toByte(),
-            0xF7.toByte(),
-        )
-    }
+    fun setTrackMap(src: Int, dstMode: Int, dstIdx: Int, engineId: Int, presetIdx: Int, mute: Boolean, solo: Boolean, transpose: Int): ByteArray =
+        WorkstationSysEx.midiLibSetTrackMap(src, dstMode, dstIdx, engineId, presetIdx, mute, solo, transpose)
 
-    fun applyMap(): ByteArray =
-        byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, WorkstationSysEx.CMD_C.toByte(), 92, 25, 0xF7.toByte())
+    fun applyMap(): ByteArray = WorkstationSysEx.midiLibApplyMap()
 
-    fun exportToStepSeq(startBar: Int, endBar: Int, qdiv: Int, mode: Int = 0): ByteArray {
-        val sb = startBar.coerceAtLeast(1)
-        val eb = if (endBar <= 0) 0 else endBar.coerceAtLeast(sb)
-        return byteArrayOf(
-            0xF0.toByte(), 0x7D, 0x46, 0x4C, WorkstationSysEx.CMD_C.toByte(), 92, 26,
-            (sb and 127).toByte(), ((sb shr 7) and 127).toByte(),
-            (eb and 127).toByte(), ((eb shr 7) and 127).toByte(),
-            (qdiv and 3).toByte(), (mode.coerceIn(0, 2) and 3).toByte(), 0xF7.toByte(),
-        )
-    }
+    fun exportToStepSeq(startBar: Int, endBar: Int, qdiv: Int, mode: Int = 0): ByteArray =
+        WorkstationSysEx.midiLibExportToStepSeq(startBar, endBar, qdiv, mode)
 
     fun splitToSongChain(qdiv: Int, mode: Int = 1): ByteArray =
-        byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, WorkstationSysEx.CMD_C.toByte(), 92, 27, (qdiv and 3).toByte(), (mode.coerceIn(0, 2) and 3).toByte(), 0xF7.toByte())
+        WorkstationSysEx.midiLibSplitToSongChain(qdiv, mode)
 
     /** Linear MIDI transport delegated to canonical WorkstationSysEx (op 92 sub 1: 0=stop, 1=play, 2=pause). */
     fun transport(act: Int): ByteArray = when (act) {

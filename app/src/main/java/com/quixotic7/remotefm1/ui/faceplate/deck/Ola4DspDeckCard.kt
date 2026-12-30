@@ -36,14 +36,7 @@ import com.quixotic7.remotefm1.ui.faceplate.dsp
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
 
 object Ola4DspSysEx {
-    private fun frame(vararg data: Int): ByteArray {
-        val out = ByteArray(data.size + 7)
-        out[0] = 0xF0.toByte(); out[1] = 0x7D; out[2] = 0x46; out[3] = 0x4C
-        out[4] = WorkstationSysEx.CMD_C; out[5] = 94
-        for (i in data.indices) out[6 + i] = (data[i] and 0x7F).toByte()
-        out[out.size - 1] = 0xF7.toByte()
-        return out
-    }
+    private fun frame(vararg data: Int): ByteArray = WorkstationSysEx.crvFrame(94, *data)
 
     fun waveScanCfg(targetVtl: Boolean, trk: Int, enabled: Boolean, pos: Int, modAmt: Int): ByteArray =
         frame(46, trk and 7, if (targetVtl) 1 else 0, 0, if (enabled) 1 else 0, pos and 127, (modAmt + 64).coerceIn(0, 127))

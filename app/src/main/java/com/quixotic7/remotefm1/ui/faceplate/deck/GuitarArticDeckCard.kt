@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,15 +49,8 @@ internal object GuitarArticSpec {
 
     fun isStringEngine(engId: Int): Boolean = engId == 51 || engId == 37 || engId == 95
 
-    fun encodeSetSysEx(ti: Int, tech: Int, pickPos: Int, depth: Int, flags: Int): ByteArray = byteArrayOf(
-        0xF0.toByte(), 0x7D, 0x46, 0x4C, 99, 98, 1,
-        ti.coerceIn(0, 7).toByte(),
-        tech.coerceIn(0, 9).toByte(),
-        pickPos.coerceIn(0, 127).toByte(),
-        depth.coerceIn(0, 127).toByte(),
-        (flags and 0x0F).toByte(),
-        0xF7.toByte(),
-    )
+    fun encodeSetSysEx(ti: Int, tech: Int, pickPos: Int, depth: Int, flags: Int): ByteArray =
+        WorkstationSysEx.guitarArticSet(ti, tech, pickPos, depth, flags)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

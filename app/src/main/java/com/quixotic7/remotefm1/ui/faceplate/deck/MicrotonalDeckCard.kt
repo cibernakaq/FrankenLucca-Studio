@@ -82,22 +82,15 @@ object MicrotonalSpec {
 
     /** ED_CRV op 79: [0x63, 79, 1, ti, scaleIdx] */
     fun buildSelectScaleSysEx(track: Int, scaleIdx: Int): ByteArray =
-        byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, WorkstationSysEx.CMD_C.toByte(), 79, 1, (track and 7).toByte(), (scaleIdx.coerceIn(0, 127)).toByte(), 0xF7.toByte())
+        WorkstationSysEx.microtonalSelectScale(track, scaleIdx)
 
     /** ED_CRV op 79 sub 7: [0x63, 79, 7, ti, setharesOn(0/1)] */
     fun buildSetharesSysEx(track: Int, on: Boolean): ByteArray =
-        byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, WorkstationSysEx.CMD_C.toByte(), 79, 7, (track and 7).toByte(), (if (on) 1 else 0).toByte(), 0xF7.toByte())
+        WorkstationSysEx.microtonalSethares(track, on)
 
     /** ED_CRV op 79 sub 2 (.scl) or sub 4 (.kbm) payload import (7-bit ASCII bytes). */
-    fun buildScalaImportSysEx(sub: Int, ascii: ByteArray): ByteArray {
-        val clean = ascii.filter { it in 0..127 }.toByteArray()
-        val out = ByteArray(8 + clean.size)
-        out[0] = 0xF0.toByte(); out[1] = 0x7D; out[2] = 0x46; out[3] = 0x4C
-        out[4] = WorkstationSysEx.CMD_C.toByte(); out[5] = 79; out[6] = (sub and 127).toByte()
-        System.arraycopy(clean, 0, out, 7, clean.size)
-        out[out.size - 1] = 0xF7.toByte()
-        return out
-    }
+    fun buildScalaImportSysEx(sub: Int, ascii: ByteArray): ByteArray =
+        WorkstationSysEx.microtonalScalaImport(sub, ascii)
 }
 
 @Composable

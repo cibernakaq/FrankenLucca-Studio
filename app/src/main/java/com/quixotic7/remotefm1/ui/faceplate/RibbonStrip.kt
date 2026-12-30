@@ -241,11 +241,7 @@ object RibbonStripSpec {
 
     fun formatSpiceReadout(spice7: Int): String = "SP ${spice7.coerceIn(CC_MIN, CC_MAX)}"
     fun formatMorphReadout(morph7: Int): String = "MRP ${morph7.coerceIn(CC_MIN, CC_MAX)}"
-    fun morphPosSysEx(pos7: Int): ByteArray = byteArrayOf(
-        0xF0.toByte(), 0x7D, 0x46, 0x4C, 99, 94, 53,
-        pos7.coerceIn(CC_MIN, CC_MAX).toByte(),
-        0xF7.toByte(),
-    )
+    fun morphPosSysEx(pos7: Int): ByteArray = WorkstationSysEx.morphPosOp94(pos7)
 }
 
 /**

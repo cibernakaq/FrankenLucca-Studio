@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,19 +56,7 @@ internal object CrossMorphSpec {
         pos: Int,
         rate: Int,
         depth: Int,
-    ): ByteArray = byteArrayOf(
-        0xF0.toByte(), 0x7D, 0x46, 0x4C, 99, 97, 1,
-        if (en) 1 else 0,
-        ta.coerceIn(0, 7).toByte(),
-        tb.coerceIn(0, 7).toByte(),
-        mode.coerceIn(0, 3).toByte(),
-        traj.coerceIn(0, 3).toByte(),
-        if (mirror) 1 else 0,
-        pos.coerceIn(0, 127).toByte(),
-        rate.coerceIn(0, 127).toByte(),
-        depth.coerceIn(0, 127).toByte(),
-        0xF7.toByte(),
-    )
+    ): ByteArray = WorkstationSysEx.crossMorphSet(en, ta, tb, mode, traj, mirror, pos, rate, depth)
 }
 
 @Composable

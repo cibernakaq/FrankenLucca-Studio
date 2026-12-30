@@ -259,7 +259,7 @@ internal fun rememberDeckSrcOscTabSpec(
                 fun pushMrd() {
                     val rc = feed.morphoRdSet(ui.activePart, mrdImp, mrdTraj, mrdPos)
                     if (rc < 0) {
-                        feed.sysexToFirmware(byteArrayOf(0xF0.toByte(), 0x7D, 0x46, 0x4C, 99, 96, 1, ui.activePart.coerceIn(0, 7).toByte(), mrdImp.toByte(), mrdTraj.toByte(), mrdPos.toByte(), 0xF7.toByte()))
+                        feed.sysexToFirmware(WorkstationSysEx.morphoRdSetFallback(ui.activePart, mrdImp, mrdTraj, mrdPos))
                     }
                 }
                 DeckRackModule(title = "MORPHO-RD · IMPACT & A↔B TRAJECTORY", accent = Color(0xFF2DD4BF), ledOn = true) {
