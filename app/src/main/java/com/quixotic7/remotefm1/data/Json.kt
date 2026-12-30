@@ -13,38 +13,40 @@ import java.math.BigDecimal
 class JsonError(msg: String) : IOException(msg)
 
 object Json {
-    /** [v] as Swift's JSONEncoder writes it: pretty, sorted keys ([pretty] false: compact, sorted) */
-    fun write(v: Any?, pretty: Boolean = true): String = StringBuilder().also { put(it, v, 0, pretty) }.toString()
+    /** [v] as Swift's JSONEncoder writes it: pretty, sorted keys ([pretty] false: compact, [escapeSlash] false: keep '/'). */
+    fun write(v: Any?, pretty: Boolean = true, sortKeys: Boolean = true, escapeSlash: Boolean = true): String =
+        StringBuilder().also { put(it, v, 0, pretty, sortKeys, escapeSlash) }.toString()
 
-    private fun put(b: StringBuilder, v: Any?, depth: Int, pretty: Boolean) {
+    private fun put(b: StringBuilder, v: Any?, depth: Int, pretty: Boolean, sortKeys: Boolean, escapeSlash: Boolean) {
         when (v) {
             null -> b.append("null")
-            is String -> quote(b, v)
+            is String -> quote(b, v, escapeSlash)
             is Boolean -> b.append(v)
             is Int, is Long, is Short, is Byte -> b.append(v.toString())
-            is Double -> b.append(number(v))
-            is Float -> b.append(number(v.toDouble()))
+            is Double -> b.append(if (v.isFinite()) number(v) else "null")
+            is Float -> b.append(if (v.isFinite()) number(v.toDouble()) else "null")
             is Map<*, *> -> {
-                val keys = v.keys.map { it as String }.sorted()
-                if (keys.isEmpty()) { b.append(if (pretty) "{\n\n${ind(depth)}}" else "{}"); return }
+                val keys = v.keys.map { it as String }.let { if (sortKeys) it.sorted() else it }
+                if (keys.isEmpty()) { b.append(if (pretty && sortKeys && escapeSlash) "{\n\n${ind(depth)}}" else "{}"); return }
                 b.append('{')
                 keys.forEachIndexed { i, k ->
                     if (i > 0) b.append(',')
                     if (pretty) b.append('\n').append(ind(depth + 1))
-                    quote(b, k)
+                    quote(b, k, escapeSlash)
                     b.append(if (pretty) " : " else ":")
-                    put(b, v[k], depth + 1, pretty)
+                    put(b, v[k], depth + 1, pretty, sortKeys, escapeSlash)
                 }
                 if (pretty) b.append('\n').append(ind(depth))
                 b.append('}')
             }
-            is List<*> -> {
-                if (v.isEmpty()) { b.append(if (pretty) "[\n\n${ind(depth)}]" else "[]"); return }
+            is Iterable<*> -> {
+                val list = if (v is List<*>) v else v.toList()
+                if (list.isEmpty()) { b.append(if (pretty && sortKeys && escapeSlash) "[\n\n${ind(depth)}]" else "[]"); return }
                 b.append('[')
-                v.forEachIndexed { i, x ->
+                list.forEachIndexed { i, x ->
                     if (i > 0) b.append(',')
                     if (pretty) b.append('\n').append(ind(depth + 1))
-                    put(b, x, depth + 1, pretty)
+                    put(b, x, depth + 1, pretty, sortKeys, escapeSlash)
                 }
                 if (pretty) b.append('\n').append(ind(depth))
                 b.append(']')
@@ -57,14 +59,16 @@ object Json {
 
     /** whole seconds without a fraction; else the shortest decimal (as Swift prints a Double) */
     fun number(d: Double): String =
-        if (d == Math.floor(d) && Math.abs(d) < 1e15) d.toLong().toString() else BigDecimal.valueOf(d).toPlainString()
+        if (!d.isFinite()) "null"
+        else if (d == Math.floor(d) && Math.abs(d) < 1e15) d.toLong().toString()
+        else BigDecimal.valueOf(d).toPlainString()
 
-    private fun quote(b: StringBuilder, s: String) {
+    private fun quote(b: StringBuilder, s: String, escapeSlash: Boolean) {
         b.append('"')
         for (c in s) when {
             c == '"' -> b.append("\\\"")
             c == '\\' -> b.append("\\\\")
-            c == '/' -> b.append("\\/")
+            c == '/' -> if (escapeSlash) b.append("\\/") else b.append('/')
             c == '\n' -> b.append("\\n")
             c == '\r' -> b.append("\\r")
             c == '\t' -> b.append("\\t")
@@ -73,6 +77,9 @@ object Json {
         }
         b.append('"')
     }
+
+    /** any JSON text (UTF-8 bytes); numbers come back as Long when integral and in range, else Double */
+    fun parse(bytes: ByteArray): Any? = parse(String(bytes, Charsets.UTF_8))
 
     /** any JSON text; numbers come back as Long when integral and in range, else Double */
     fun parse(text: String): Any? {

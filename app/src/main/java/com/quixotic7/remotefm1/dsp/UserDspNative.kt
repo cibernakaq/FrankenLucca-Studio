@@ -867,7 +867,7 @@ object UserDspNative {
     }
 
     fun validateAndTestNative(bytes: ByteArray, param0: Float = 0.5f, param1: Float = 0.8f): JSONObject {
-        System.loadLibrary("rfmcore")
+        com.quixotic7.remotefm1.NativeLibs.loadCore()
         return JSONObject(nativeValidateAndTestWasm(bytes, param0, param1))
     }
 
@@ -881,12 +881,12 @@ object UserDspNative {
         cc1: Int = 64,
         frames: Int = 512,
     ): JSONObject {
-        System.loadLibrary("rfmcore")
+        com.quixotic7.remotefm1.NativeLibs.loadCore()
         return JSONObject(nativeTestWasmMidi(bytes, metaJson, note, velocity, pitchBend14, cc1, frames))
     }
 
     fun neuralProcessBlockNative(model: Int, drive01: Float, bias01: Float, left: FloatArray, right: FloatArray? = null): Boolean {
-        System.loadLibrary("rfmcore")
+        com.quixotic7.remotefm1.NativeLibs.loadCore()
         return nativeNeuralProcessBlock(model, drive01, bias01, left, right)
     }
 

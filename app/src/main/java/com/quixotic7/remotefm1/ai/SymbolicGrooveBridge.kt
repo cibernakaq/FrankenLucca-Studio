@@ -145,10 +145,8 @@ class SymbolicGrooveBridge : AutoCloseable {
             hasValidModelAsset = true
             modelByteSize = modelBytes.size
 
-            val env = try {
-                Environment.create(context)
-            } catch (t: Throwable) {
-                lastError = t.message
+            val env = LiteRtRuntimeManager.createEnvironment(context) ?: run {
+                lastError = "LiteRT Environment init failed"
                 activeAcceleratorTag = if (isNativeReady()) TAG_NATIVE_JNI else TAG_LOCAL_Q8
                 return activeAcceleratorTag
             }
@@ -461,7 +459,7 @@ class SymbolicGrooveBridge : AutoCloseable {
                     if (!nativeAttempted) {
                         nativeAttempted = true
                         nativeLoaded = try {
-                            System.loadLibrary("rfmcore")
+                            com.quixotic7.remotefm1.NativeLibs.loadCore()
                             true
                         } catch (e: UnsatisfiedLinkError) {
                             runCatching { android.util.Log.w("SymbolicGrooveBridge", "rfmcore unavailable: ${e.message}") }

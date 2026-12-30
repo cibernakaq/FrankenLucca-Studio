@@ -110,8 +110,11 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
     /** Tests: every stream close blocks [closeMs] inside, every open [openMs] before it opens (0 0: normal). */
     fun testAudioHang(closeMs: Int, openMs: Int = 0) = nativeTestAudioHang(handle, closeMs, openMs)
 
+    /** Raw JSON status string (`rfme_status`, `rfmo_status`) to skip redundant `JSONObject` parses during polling. */
+    fun statusRaw(): String = nativeStatus(handle)
+
     /** The engine's and the audio stream's status (rfme_status, rfmo_status). */
-    fun status(): JSONObject = JSONObject(nativeStatus(handle))
+    fun status(): JSONObject = JSONObject(statusRaw())
 
     fun resetStats() = nativeResetStats(handle)
 
@@ -415,7 +418,7 @@ class RfmEngine(link: RfmLink? = null) : AutoCloseable {
         const val MIDI_OUT_CLOCK = 2
 
         init {
-            System.loadLibrary("rfmcore")
+            NativeLibs.loadCore()
         }
 
         /** Finds the cores in [dir] (the app's nativeLibraryDir); returns how many. */

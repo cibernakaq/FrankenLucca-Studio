@@ -7,6 +7,7 @@
 package com.quixotic7.remotefm1.ui.faceplate
 
 import android.content.SharedPreferences
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,6 +82,7 @@ enum class DisplayTonePreset(
 }
 
 /** Calibrated host LCD tone parameters converted into a 4x5 GPU ColorMatrix without CPU pixel copies. */
+@Immutable
 data class DisplayTone(
     val preset: DisplayTonePreset = DisplayTonePreset.DEFAULT,
     val saturation: Float = preset.saturation,
@@ -243,6 +245,7 @@ object DisplayToneStore {
 }
 
 /** Felucca Unleashed real-time performance macro encoder specification (MIDI CC 56..63). */
+@Immutable
 data class MacroSpec(val index: Int, val label: String, val cc: Int, val defaultVal: Int = 64)
 
 val WORKSTATION_MACROS: List<MacroSpec> = listOf(
@@ -257,11 +260,13 @@ val WORKSTATION_MACROS: List<MacroSpec> = listOf(
 )
 
 /** Live firmware telemetry for one Workstation parameter slot (`KN1..K4` = 0..3, `K5..K8` = 4..7). */
+@Immutable
 data class SlotTelem(val label: String = "", val normVal: Int = -1) {
     val isPopulated: Boolean get() = label.isNotBlank() && normVal in 0..127
 }
 
 /** One slot of Felucca Unleashed's 40-slot per-track Super-Matrix (`ul_smat[NTRK][40]`). */
+@Immutable
 data class ModMatrixSlot(
     val slotIndex: Int,
     val src: Int = 0,
@@ -332,6 +337,7 @@ fun smatCurveLabel(index: Int): String = SMAT_CURVES.getOrElse(index) { "CRV $in
 fun smatPolLabel(index: Int): String = SMAT_POLS.getOrElse(index) { "POL $index" }
 
 /** Live v5.53 Performance Quad state (BPM, CUTOFF, RESO + modulation deltas) decoded from ED_CRV op 112 sub 15. */
+@Immutable
 data class PerfQuadUiState(
     val trk: Int = 0,
     val bpm: Int = 120,
@@ -944,6 +950,7 @@ data class VoxPro2UiState(
 }
 
 /** Per-operator state for `#55 HYPER8 v2` (`ED_CRV op 90 sub 4` + `op 75`). */
+@Immutable
 data class Hyper8V2OpUiState(
     val wave: Int = 0,       // 0..95
     val mode: Int = 0,       // 0..6 (PM, FM, PW, SYNC, PD1, PD2, PD3)
@@ -5059,6 +5066,7 @@ object VitalisWavetableMath {
 }
 
 /** One selectable FrankenLucca Unleashed synthesis engine (firmware ID 0..84, skipping retired DIGITAL=1). */
+@Immutable
 data class FrankenLuccaEngine(val id: Int, val name: String, val family: String)
 
 data class FrankenLuccaFamily(val title: String, val engines: List<FrankenLuccaEngine>)

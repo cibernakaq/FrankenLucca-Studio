@@ -33,7 +33,7 @@ class FakeUnit(sxRateBps: Int = 0) : AutoCloseable {
 
     companion object {
         init {
-            System.loadLibrary("rfmcore")
+            NativeLibs.loadCore()
         }
 
         @JvmStatic private external fun nativeNew(sxRateBps: Int): Long

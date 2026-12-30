@@ -344,15 +344,8 @@ class LiteRtForgeBackend(
     private val context: Context? = null,
 ) : ForgeInferenceBackend {
     companion object {
-        /** Builds Environment.Option map pointing LiteRT to packaged NPU dispatch & compiler plugin libs. */
-        fun buildEnvOptions(nativeLibraryDir: String?): Map<Environment.Option, String> {
-            val dir = nativeLibraryDir?.trim().orEmpty()
-            if (dir.isEmpty()) return emptyMap()
-            return mapOf(
-                Environment.Option.DispatchLibraryDir to dir,
-                Environment.Option.CompilerPluginLibraryDir to dir,
-            )
-        }
+        fun buildEnvOptions(nativeLibraryDir: String?): Map<Environment.Option, String> =
+            com.quixotic7.remotefm1.ai.LiteRtRuntimeManager.buildEnvOptions(nativeLibraryDir)
     }
 
     private fun currentSocLabel(): String = runCatching {
@@ -494,46 +487,42 @@ class LiteRtForgeBackend(
         private val env: Environment?,
         override val delegate: ForgeDelegate,
     ) : ForgeModelHandle {
+        // Pre-allocate input/output TensorBuffers ONCE per model open (eliminates per-step allocation churn).
+        private val inBufs: List<com.google.ai.edge.litert.TensorBuffer> = model.createInputBuffers()
+        private val outBufs: List<com.google.ai.edge.litert.TensorBuffer> = model.createOutputBuffers()
+        private val expectedInputSizes: IntArray = com.quixotic7.remotefm1.ai.LiteRtRuntimeManager.probeInputSizes(inBufs)
+
         override fun runTensor(input: FloatArray, step: Int, totalSteps: Int): FloatArray =
             runMultiTensor(mapOf(0 to input), step, totalSteps)
 
         override fun runMultiTensor(inputs: Map<Int, FloatArray>, step: Int, totalSteps: Int): FloatArray {
-            val inBufs = model.createInputBuffers()
-            val outBufs = model.createOutputBuffers()
-            return try {
-                for ((idx, arr) in inputs) {
-                    if (idx in inBufs.indices) {
-                        val fitted = fitBuffer(arr, arr.size)
-                        val wroteFloat = runCatching { inBufs[idx].writeFloat(fitted) }.isSuccess
-                        if (!wroteFloat) {
-                            val q = ByteArray(fitted.size) { i ->
-                                (fitted[i] * 64f).toInt().coerceIn(-127, 127).toByte()
-                            }
-                            inBufs[idx].writeInt8(q)
+            for ((idx, arr) in inputs) {
+                if (idx in inBufs.indices) {
+                    val target = if (idx < expectedInputSizes.size) expectedInputSizes[idx] else 0
+                    val fitted = com.quixotic7.remotefm1.ai.LiteRtRuntimeManager.fitFloatBuffer(arr, target)
+                    val wroteFloat = runCatching { inBufs[idx].writeFloat(fitted) }.isSuccess
+                    if (!wroteFloat) {
+                        val q = ByteArray(fitted.size) { i ->
+                            (fitted[i] * 64f).toInt().coerceIn(-127, 127).toByte()
                         }
+                        inBufs[idx].writeInt8(q)
                     }
                 }
-                model.run(inBufs, outBufs)
-                if (outBufs.isNotEmpty()) {
-                    runCatching { outBufs[0].readFloat() }.getOrElse {
-                        val q = outBufs[0].readInt8()
-                        FloatArray(q.size) { i -> q[i].toFloat() / 64f }
-                    }
-                } else {
-                    FloatArray(0)
+            }
+            model.run(inBufs, outBufs)
+            return if (outBufs.isNotEmpty()) {
+                runCatching { outBufs[0].readFloat() }.getOrElse {
+                    val q = outBufs[0].readInt8()
+                    FloatArray(q.size) { i -> q[i].toFloat() / 64f }
                 }
-            } finally {
-                inBufs.forEach { runCatching { it.close() } }
-                outBufs.forEach { runCatching { it.close() } }
+            } else {
+                FloatArray(0)
             }
         }
 
-        private fun fitBuffer(src: FloatArray, target: Int): FloatArray {
-            if (src.size == target || target <= 0) return src
-            return FloatArray(target) { i -> if (i < src.size) src[i] else 0f }
-        }
-
         override fun close() {
+            inBufs.forEach { runCatching { it.close() } }
+            outBufs.forEach { runCatching { it.close() } }
             runCatching { model.close() }
             runCatching { env?.close() }
         }

@@ -44,7 +44,7 @@ object AudioToMidiNative {
         if (!loaded) {
             synchronized(this) {
                 if (!loaded) {
-                    System.loadLibrary("rfmcore")
+                    com.quixotic7.remotefm1.NativeLibs.loadCore()
                     loaded = true
                 }
             }
@@ -202,11 +202,9 @@ class BasicPitchRunner : AutoCloseable {
                 return activeAcceleratorTag
             }
 
-            val env = try {
-                Environment.create(context)
-            } catch (t: Throwable) {
+            val env = LiteRtRuntimeManager.createEnvironment(context) ?: run {
                 activeAcceleratorTag = TAG_UNINITIALIZED
-                lastError = "LiteRT Environment init failed: ${t.message ?: t.javaClass.simpleName}"
+                lastError = "LiteRT Environment init failed"
                 return activeAcceleratorTag
             }
 

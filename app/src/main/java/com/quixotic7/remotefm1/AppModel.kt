@@ -144,7 +144,14 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     private val adpfHint = AdpfHintBridge(this.ctx)
     private var concertWakeLock: android.os.PowerManager.WakeLock? = null
     private var concertAudioFocusReq: android.media.AudioFocusRequest? = null
+    private val ramExec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "RamStatm").apply { isDaemon = true }
+    }
+    @Volatile private var ramSampling = false
     private var lastRamReadMs = 0L
+    private var lastEngineStatusRaw = ""
+    private var lastLinkStatusRaw = ""
+    private var lastLinkStatusObj = JSONObject()
     /** Optional UI/Window hook for Concert Mode (`FLAG_KEEP_SCREEN_ON` & `setSustainedPerformanceMode`). */
     var onConcertWindowChanged: ((Boolean) -> Unit)? = null
         set(value) {
@@ -687,13 +694,9 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         val fid = c?.firmwareID ?: "frankenlucca"
         if (on && !audioIn.granted) {
             audioIn.set(fid, false)
-            val nowMs = SystemClock.elapsedRealtime()
-        if (nowMs - lastRamReadMs >= 1500L) {
-            lastRamReadMs = nowMs
-            midi.feed.telemetry.updateRamPct(sampleProcessRamPct())
-        }
-        audioIn.refreshPeak()
-        updateAudioIn()
+            scheduleAsyncRamSample(SystemClock.elapsedRealtime())
+            audioIn.refreshPeak()
+            updateAudioIn()
             return false
         }
         if (on) {
@@ -704,11 +707,7 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
             }
         }
         audioIn.set(fid, on)
-        val nowMs = SystemClock.elapsedRealtime()
-        if (nowMs - lastRamReadMs >= 1500L) {
-            lastRamReadMs = nowMs
-            midi.feed.telemetry.updateRamPct(sampleProcessRamPct())
-        }
+        scheduleAsyncRamSample(SystemClock.elapsedRealtime())
         audioIn.refreshPeak()
         updateAudioIn()
         return on
@@ -778,6 +777,20 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
             } else {
                 concertAudioFocusReq?.let { req -> runCatching { am.abandonAudioFocusRequest(req) } }
                 concertAudioFocusReq = null
+            }
+        }
+    }
+
+    private fun scheduleAsyncRamSample(nowMs: Long) {
+        if (nowMs - lastRamReadMs < 2000L || ramSampling) return
+        lastRamReadMs = nowMs
+        ramSampling = true
+        ramExec.execute {
+            try {
+                val pct = sampleProcessRamPct()
+                main.post { midi.feed.telemetry.updateRamPct(pct) }
+            } finally {
+                ramSampling = false
             }
         }
     }
@@ -962,7 +975,13 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
     }
 
     fun refresh() {
-        val st = link.status()
+        val rawLink = link.statusRaw()
+        val st = if (rawLink == lastLinkStatusRaw) {
+            lastLinkStatusObj
+        } else {
+            lastLinkStatusRaw = rawLink
+            JSONObject(rawLink).also { lastLinkStatusObj = it }
+        }
         val (s, searching) = LinkState.of(st.optInt("state"), st.optInt("session_state", -1), st.optInt("wanted") != 0,
                                           st.optInt("ble") != 0, st.optString("text"),
                                           searchingSince?.let { SystemClock.elapsedRealtime() - it })
@@ -982,14 +1001,14 @@ class AppModel private constructor(private val ctx: Context, val options: Launch
         if (p[1] != heldButtons) heldButtons = p[1]
         val mv = if (p[2] < 0) null else p[2].toInt()
         if (mv != master) master = mv
-        engineStatus = engine.status()
+        val rawEng = engine.statusRaw()
+        if (rawEng != lastEngineStatusRaw) {
+            lastEngineStatusRaw = rawEng
+            engineStatus = JSONObject(rawEng)
+        }
         perf.apply(engine, engineStatus, nameOf(selected)).let { if (it != perfNote) perfNote = it }
         if (mode == Mode.CORE) adpfHint.report(engineStatus) else adpfHint.close()
-        val nowMs = SystemClock.elapsedRealtime()
-        if (nowMs - lastRamReadMs >= 1500L) {
-            lastRamReadMs = nowMs
-            midi.feed.telemetry.updateRamPct(sampleProcessRamPct())
-        }
+        scheduleAsyncRamSample(SystemClock.elapsedRealtime())
         audioIn.refreshPeak()
         updateAudioIn()
         (mode == Mode.CORE && engineStatus.optInt("booted") != 0).let { if (it != coreRunning) coreRunning = it }

@@ -7,7 +7,7 @@ package com.quixotic7.remotefm1.folder
 
 object RemoteFolderNative : RemoteFolderHost.Listener {
     init {
-        System.loadLibrary("rfmcore")
+        com.quixotic7.remotefm1.NativeLibs.loadCore()
     }
 
     @Volatile private var started = false

@@ -212,6 +212,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        com.quixotic7.remotefm1.ai.LiteRtRuntimeManager.onTrimMemory(level)
+    }
+
     override fun onDestroy() {
         if (::appUi.isInitialized) {
             appUi.appFm1.keepAwake = {}

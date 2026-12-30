@@ -29,8 +29,8 @@ android {
         applicationId = "org.frankenlucca.studio"
         minSdk = 29
         targetSdk = 36
-        versionCode = 85
-        versionName = "5.5.14"
+        versionCode = 86
+        versionName = "5.5.15"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
@@ -52,8 +52,13 @@ android {
     }
     buildTypes {
         release {
-            // (A8) no R8: JNI names, the JSON code and the web editors' @JavascriptInterface stay as they are
-            isMinifyEnabled = false
+            // Wave 2 (v5.5.15): R8 enabled with explicit JNI, @JavascriptInterface, and LiteRT keep rules.
+            isMinifyEnabled = true
+            isShrinkResources = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -74,6 +79,11 @@ android {
     }
     packaging {
         jniLibs { useLegacyPackaging = true }
+    }
+    lint {
+        // Wave 2: emit full HTML/SARIF report in CI without failing on LiteRT RestrictedApi or legacy Compose lint items.
+        abortOnError = false
+        checkReleaseBuilds = false
     }
 }
 

@@ -346,12 +346,7 @@ class RaveNeuralBridge : AutoCloseable {
         context: Context,
         createModel: (CompiledModel.Options, Environment) -> CompiledModel,
     ): String? {
-        val env = try {
-            Environment.create(context)
-        } catch (e: Exception) {
-            runCatching { android.util.Log.w("RaveNeuralBridge", "LiteRT Environment.create failed: ${e.message}") }
-            return null
-        }
+        val env = LiteRtRuntimeManager.createEnvironment(context) ?: return null
 
         val candidates = listOf(
             Accelerator.NPU to TAG_HEXAGON_NPU,

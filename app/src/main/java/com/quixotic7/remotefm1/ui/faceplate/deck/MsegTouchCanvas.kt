@@ -3,12 +3,12 @@
 // v5.49 Interactive 8-Node Touch MSEG Canvas (Pigments 6 / Serum 2 UX) inside DECK > MOD.
 package com.quixotic7.remotefm1.ui.faceplate.deck
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -94,7 +95,7 @@ internal fun MsegTouchCanvasCard(
                 }
             }
         }
-        Canvas(
+        Box(
             Modifier
                 .fillMaxWidth()
                 .height(92.dp)
@@ -131,30 +132,36 @@ internal fun MsegTouchCanvasCard(
                             apply(c.position.y)
                         }
                     }
+                }
+                .drawWithCache {
+                    val path = Path()
+                    val stroke = Stroke(width = 2.6f, cap = StrokeCap.Round)
+                    val gridColor = Color.White.copy(alpha = 0.14f)
+                    onDrawBehind {
+                        val w = size.width
+                        val h = size.height
+                        val pad = 8f
+                        val midY = h * 0.5f
+                        drawLine(gridColor, Offset(pad, midY), Offset(w - pad, midY), 1f)
+                        path.rewind()
+                        for (i in 0 until 8) {
+                            val x = pad + (i / 7f) * (w - 2f * pad)
+                            val y = pad + (1f - (levels[i] + 100f) / 200f) * (h - 2f * pad)
+                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawPath(path, color = accent, style = stroke)
+                        for (i in 0 until 8) {
+                            val x = pad + (i / 7f) * (w - 2f * pad)
+                            val y = pad + (1f - (levels[i] + 100f) / 200f) * (h - 2f * pad)
+                            drawCircle(
+                                color = if (i == selPt) Color.White else accent,
+                                radius = if (i == selPt) 6f else 4.2f,
+                                center = Offset(x, y),
+                            )
+                        }
+                    }
                 },
-        ) {
-            val w = size.width
-            val h = size.height
-            val pad = 8f
-            val midY = h * 0.5f
-            drawLine(Color.White.copy(alpha = 0.14f), Offset(pad, midY), Offset(w - pad, midY), 1f)
-            val path = Path()
-            for (i in 0 until 8) {
-                val x = pad + (i / 7f) * (w - 2f * pad)
-                val y = pad + (1f - (levels[i] + 100f) / 200f) * (h - 2f * pad)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            drawPath(path, color = accent, style = Stroke(width = 2.6f, cap = StrokeCap.Round))
-            for (i in 0 until 8) {
-                val x = pad + (i / 7f) * (w - 2f * pad)
-                val y = pad + (1f - (levels[i] + 100f) / 200f) * (h - 2f * pad)
-                drawCircle(
-                    color = if (i == selPt) Color.White else accent,
-                    radius = if (i == selPt) 6f else 4.2f,
-                    center = Offset(x, y),
-                )
-            }
-        }
+        )
         DeckSliderRow(
             title = "CURVE P${selPt + 1}",
             value = curves[selPt],

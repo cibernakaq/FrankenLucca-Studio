@@ -45,15 +45,17 @@ target_compile_options(rfmlzfse PRIVATE -O2 -Wno-unused-parameter)
 target_link_options(rfmlzfse PRIVATE -Wl,-z,max-page-size=16384)
 
 # wasm3 v0.5.0 (native/wasm3, MIT; its release flags in every build, as on iOS: the
-# interpreter needs the optimiser's tail calls), linked into rfmcore for #63 USER DSP (UserDspWasm.cpp)
+# interpreter needs the optimiser's tail calls), built ONCE as a shared library (libfl_wasm3.so)
+# and linked into BOTH rfmcore and fm1core_frankenlucca (zero static duplication).
 set(W3 ${CMAKE_CURRENT_SOURCE_DIR}/wasm3/source)
-add_library(wasm3 STATIC ${W3}/m3_bind.c ${W3}/m3_code.c ${W3}/m3_compile.c ${W3}/m3_core.c ${W3}/m3_emit.c
+add_library(fl_wasm3 SHARED ${W3}/m3_bind.c ${W3}/m3_code.c ${W3}/m3_compile.c ${W3}/m3_core.c ${W3}/m3_emit.c
     ${W3}/m3_env.c ${W3}/m3_exec.c ${W3}/m3_function.c ${W3}/m3_info.c ${W3}/m3_module.c ${W3}/m3_optimize.c
     ${W3}/m3_parse.c)
-target_include_directories(wasm3 PUBLIC ${W3})
-target_compile_definitions(wasm3 PRIVATE NASSERTS)
-target_compile_options(wasm3 PRIVATE -std=gnu11 -O3 -ffast-math -fno-math-errno -UDEBUG -fomit-frame-pointer -fno-stack-check -fno-stack-protector -w)
-target_link_libraries(rfmcore PRIVATE wasm3)
+target_include_directories(fl_wasm3 PUBLIC ${W3})
+target_compile_definitions(fl_wasm3 PRIVATE NASSERTS)
+target_compile_options(fl_wasm3 PRIVATE -std=gnu11 -O3 -ffast-math -fno-math-errno -UDEBUG -fomit-frame-pointer -fno-stack-check -fno-stack-protector -w)
+target_link_options(fl_wasm3 PRIVATE -Wl,-z,max-page-size=16384)
+target_link_libraries(rfmcore PRIVATE fl_wasm3)
 
 # Native core host file API (RFMFileApi.cpp) and the RemoteFM1 folder over JNI (android/rfm_folder_jni.cpp)
 target_sources(rfmcore PRIVATE ${R}/RFMFileApi.cpp ${R}/android/rfm_folder_jni.cpp)
@@ -198,5 +200,5 @@ if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
         -O3 -DNDEBUG -DFELUCCA_CPU2=1 -DFM1CORE_NATIVE_FS1=1 -Wall -Wno-unused-parameter
     )
     target_link_options(fm1core_frankenlucca PRIVATE -Wl,-z,max-page-size=16384)
-    target_link_libraries(fm1core_frankenlucca PRIVATE fl_mi_dsp wasm3 m log)
+    target_link_libraries(fm1core_frankenlucca PRIVATE fl_mi_dsp fl_wasm3 m log)
 endif()

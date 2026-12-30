@@ -12,8 +12,7 @@ package com.quixotic7.remotefm1.forge
 
 import android.content.Context
 import com.google.ai.edge.litert.Accelerator
-import com.google.ai.edge.litert.CompiledModel
-import com.google.ai.edge.litert.Environment
+import com.quixotic7.remotefm1.ai.LiteRtRuntimeManager
 import com.quixotic7.remotefm1.data.WorkspaceStorage
 import java.io.File
 import kotlin.math.PI
@@ -179,39 +178,19 @@ object MosaicEmbeddingIndexer {
         return dir.listFiles()?.firstOrNull { it.isFile && it.extension.equals("tflite", ignoreCase = true) }
     }
 
-    /** Tries optional LiteRT NPU/GPU/CPU embedder for a single atom, returning null cleanly on miss. */
-    fun runOptionalTfliteAtom(ctx: Context, modelFile: File, atom: FloatArray): Pair<FloatArray, String>? {
-        val envOpts = LiteRtForgeBackend.buildEnvOptions(ctx.applicationInfo?.nativeLibraryDir)
-        val env = runCatching {
-            if (envOpts.isNotEmpty()) Environment.create(ctx, envOpts) else Environment.create(ctx)
-        }.getOrNull() ?: return null
-        try {
-            for ((acc, label) in listOf(Accelerator.GPU to "GPU", Accelerator.NPU to "NPU", Accelerator.CPU to "CPU")) {
-                val res = runCatching {
-                    val opts = CompiledModel.Options(acc).apply {
-                        if (acc == Accelerator.NPU || acc == Accelerator.GPU) disableAutoFallbackToCpu()
-                    }
-                    CompiledModel.create(modelFile.absolutePath, opts, env).use { cm ->
-                        val inBufs = cm.createInputBuffers()
-                        val outBufs = cm.createOutputBuffers()
-                        try {
-                            val fitted = if (atom.size >= 512) atom.copyOf(512) else FloatArray(512) { atom.getOrElse(it) { 0f } }
-                            if (inBufs.isNotEmpty()) inBufs[0].writeFloat(fitted)
-                            cm.run(inBufs, outBufs)
-                            val raw = if (outBufs.isNotEmpty()) outBufs[0].readFloat() else return@use null
-                            val v16 = FloatArray(EMBED_DIM) { idx -> raw.getOrElse(idx) { 0f } }
-                            normalizeL2(v16) to label
-                        } finally {
-                            inBufs.forEach { runCatching { it.close() } }
-                            outBufs.forEach { runCatching { it.close() } }
-                        }
-                    }
-                }.getOrNull()
-                if (res != null) return res
-            }
-            return null
-        } finally {
-            runCatching { env.close() }
+    /** Reuses a cached LiteRT NPU/GPU/CPU embedder and pre-allocated buffers across all corpus atoms. */
+    fun runOptionalTfliteAtom(ctx: Context, modelFile: File, atom: FloatArray): Pair<FloatArray, String>? =
+        LiteRtRuntimeManager.withCachedModel(
+            context = ctx,
+            modelFile = modelFile,
+            delegateOrder = listOf(Accelerator.GPU to "GPU", Accelerator.NPU to "NPU", Accelerator.CPU to "CPU"),
+        ) { cm, inBufs, outBufs, label, expectedSizes ->
+            val target = expectedSizes.firstOrNull()?.takeIf { it > 0 } ?: 512
+            val fitted = LiteRtRuntimeManager.fitFloatBuffer(atom, target)
+            if (inBufs.isNotEmpty()) inBufs[0].writeFloat(fitted)
+            cm.run(inBufs, outBufs)
+            val raw = if (outBufs.isNotEmpty()) outBufs[0].readFloat() else return@withCachedModel null
+            val v16 = FloatArray(EMBED_DIM) { idx -> raw.getOrElse(idx) { 0f } }
+            normalizeL2(v16) to label
         }
-    }
 }

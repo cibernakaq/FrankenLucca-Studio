@@ -275,7 +275,7 @@ object RfmMidi {
     fun nativeList(): String = nativeDevices()
 
     init {
-        System.loadLibrary("rfmcore")
+        NativeLibs.loadCore()
     }
 
     @JvmStatic private external fun nativeAddDevice(device: MidiDevice, name: String, transport: Int, inPort: Int,

@@ -342,8 +342,8 @@ class WorkstationSysExTest {
 
     @Test
     fun buildConfigMatchesHostVersionMetadata() {
-        assertEquals(84, BuildConfig.VERSION_CODE)
-        assertEquals("5.5.13", BuildConfig.VERSION_NAME)
+        assertEquals(86, BuildConfig.VERSION_CODE)
+        assertEquals("5.5.15", BuildConfig.VERSION_NAME)
         val xyzQ = WorkstationSysEx.xyzQuerySchema(0)
         assertEquals(62, xyzQ[5].toInt() and 0x7F)
         assertEquals(2, xyzQ[6].toInt() and 0x7F)

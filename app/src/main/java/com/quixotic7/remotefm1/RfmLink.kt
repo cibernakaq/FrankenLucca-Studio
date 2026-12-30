@@ -25,7 +25,10 @@ class RfmLink(val backend: Backend, fps: Int = 20, hostName: String = HOST_NAME,
     fun setKeyTouch(flags: Int) = nativeSetKeyTouch(handle, flags)
 
     /** rfmc_status as JSON (RFMCore.h rfmc_status_t's field names). */
-    fun status(): JSONObject = JSONObject(nativeStatus(handle))
+    /** Raw JSON status string to skip redundant `JSONObject` parses during 15 Hz polling. */
+    fun statusRaw(): String = nativeStatus(handle)
+
+    fun status(): JSONObject = JSONObject(statusRaw())
 
     /** The panel's events after seq [after], oldest first. */
     fun events(after: Long): List<PanelEvent> {
@@ -65,7 +68,7 @@ class RfmLink(val backend: Backend, fps: Int = 20, hostName: String = HOST_NAME,
         const val HOST_NAME = "RFM1 Android"     // HELLO's body (at most 16 bytes)
 
         init {
-            System.loadLibrary("rfmcore")
+            NativeLibs.loadCore()
         }
 
         @JvmStatic private external fun nativeNew(backend: Int, fakeBle: Boolean, fakeNoTouch: Boolean, fps: Int,

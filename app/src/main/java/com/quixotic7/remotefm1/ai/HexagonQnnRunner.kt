@@ -127,11 +127,7 @@ class HexagonQnnRunner : AutoCloseable {
             }
             loadedModelChecksumHex = computeChecksumHex(modelBytes)
 
-            val env = try {
-                Environment.create(context)
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                runCatching { android.util.Log.w("HexagonQnnRunner", "LiteRT Environment.create failed: ${e.message}") }
+            val env = LiteRtRuntimeManager.createEnvironment(context) ?: run {
                 activeAcceleratorTag = TAG_LOCAL_Q8
                 return activeAcceleratorTag
             }
