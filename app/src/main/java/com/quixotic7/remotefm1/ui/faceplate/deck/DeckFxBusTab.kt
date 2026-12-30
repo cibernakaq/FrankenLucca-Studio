@@ -2,6 +2,7 @@
 // Copyright (C) 2026 RemoteFM1 contributors
 // Studio Deck Tab 5 (5 · FX / BUS) — Multi-Column Hardware Effects & Mix Bus Cockpit
 package com.quixotic7.remotefm1.ui.faceplate.deck
+import com.quixotic7.remotefm1.ui.faceplate.protocol.*
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background

@@ -4,6 +4,8 @@
 // Provides 1-tap search across 61 active Insert FX, 6 DECK tabs, floating drawers, and Core 800x600 pages.
 package com.quixotic7.remotefm1.ui.faceplate.deck
 
+import com.quixotic7.remotefm1.ui.faceplate.protocol.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable

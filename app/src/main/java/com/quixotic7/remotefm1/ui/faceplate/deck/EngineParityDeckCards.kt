@@ -3,6 +3,7 @@
 // v5.48 Engine Parity Deck Cards: #17 WSEQ, #13 SLICE, #57 SEEDS, #22 VECTOR,
 // #7 TONEWHEEL (9 drawbars + C/V + Leslie), #75 SUBHARM (4 independent dividers 1..16).
 package com.quixotic7.remotefm1.ui.faceplate.deck
+import com.quixotic7.remotefm1.ui.faceplate.protocol.*
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import com.quixotic7.remotefm1.dsp.UserDspNative
 import com.quixotic7.remotefm1.preset.PresetSysExReply
+import com.quixotic7.remotefm1.ui.faceplate.protocol.*
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -433,23 +434,23 @@ class FaceplateUi {
     var faunaV2State by mutableStateOf(FaunaV2UiState())
     var modxCords by mutableStateOf<List<ModxCordUiState>>(emptyList())
     var modxCfg by mutableStateOf(ModxCfgUiState())
-    var waveScanH8 by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.WaveScanUiState(targetVtl = false))
-    var waveScanVtl by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.WaveScanUiState(targetVtl = true))
+    var waveScanH8 by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.WaveScanUiState(targetVtl = false))
+    var waveScanVtl by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.WaveScanUiState(targetVtl = true))
     var mosaicEmbedReady by mutableStateOf(false)
     var mosaicEmbedCount by mutableIntStateOf(0)
-    var wseqState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.WseqCfgUiState())
-    var seedsState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.SeedsCfgUiState())
-    var vectorEnvState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.VectorEnvUiState())
-    var b3State by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.TonewheelB3UiState())
-    var subharmState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.SubharmDivUiState())
-    var morphoRdState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.MorphoRdUiState())
-    var guitarArticState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticUiState())
-    var corePagesState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.CorePagesUiState())
-    var convlIrState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.ConvlIrUiState())
-    var flavourLocksState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.deck.FlavourLocksUiState())
+    var wseqState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.WseqCfgUiState())
+    var seedsState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.SeedsCfgUiState())
+    var vectorEnvState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.VectorEnvUiState())
+    var b3State by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.TonewheelB3UiState())
+    var subharmState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.SubharmDivUiState())
+    var morphoRdState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.MorphoRdUiState())
+    var guitarArticState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.GuitarArticUiState())
+    var corePagesState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.CorePagesUiState())
+    var convlIrState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.ConvlIrUiState())
+    var flavourLocksState by mutableStateOf(com.quixotic7.remotefm1.ui.faceplate.protocol.FlavourLocksUiState())
     var modRings by mutableStateOf(FloatArray(16))
     var fxMasterTelem by mutableStateOf(FxMasterTelemUi())
-    var quickJumpPages by mutableStateOf<List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>>(emptyList())
+    var quickJumpPages by mutableStateOf<List<com.quixotic7.remotefm1.ui.faceplate.protocol.CorePageSummary>>(emptyList())
     var perfQuad by mutableStateOf(PerfQuadUiState())
     var modxSyncSeq by mutableIntStateOf(0)
     var ffb914State by mutableStateOf(Ffb914UiState())
@@ -922,7 +923,7 @@ class FaceplateUi {
                 corePagesState = corePagesState.copy(activePageIndex = reply.pageIndex, slots = reply.slots)
             }
             is WorkstationSysExReply.ConvlIrStatus -> {
-                convlIrState = com.quixotic7.remotefm1.ui.faceplate.deck.ConvlIrUiState(reply.trk, reply.selectedIr, reply.loadedMask)
+                convlIrState = com.quixotic7.remotefm1.ui.faceplate.protocol.ConvlIrUiState(reply.trk, reply.selectedIr, reply.loadedMask)
             }
             is WorkstationSysExReply.FlavourStatus -> {
                 flavourLocksState = flavourLocksState.copy(trk = reply.trk, flavour = reply.flavour, sssEnabled = reply.sssEnabled, lockMask = reply.lockMask)

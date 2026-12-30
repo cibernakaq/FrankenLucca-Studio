@@ -10,7 +10,7 @@ import com.quixotic7.remotefm1.forge.ForgeOfficialPackDownloader
 import com.quixotic7.remotefm1.preset.PackDownloadTransport
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
-import com.quixotic7.remotefm1.ui.faceplate.deck.V548ParitySysEx
+import com.quixotic7.remotefm1.ui.faceplate.protocol.V548ParitySysEx
 import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

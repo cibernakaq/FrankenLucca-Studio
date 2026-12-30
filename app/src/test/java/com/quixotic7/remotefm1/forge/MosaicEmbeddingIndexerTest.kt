@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.quixotic7.remotefm1.forge
 
-import com.quixotic7.remotefm1.ui.faceplate.deck.V548ParitySysEx
+import com.quixotic7.remotefm1.ui.faceplate.protocol.V548ParitySysEx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

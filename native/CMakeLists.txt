@@ -68,6 +68,10 @@ target_sources(rfmcore PRIVATE ${R}/AudioToMidiPyin.cpp ${R}/rfm_audio_midi_jni.
 
 # (T5-B) Symbolic Groove & Scale-Aware Masked Inpainter (Sound Lab > AI SEQ) + dedicated JNI bridge
 target_sources(rfmcore PRIVATE ${R}/SymbolicGrooveEngine.cpp ${R}/rfm_ai_seq_jni.cpp)
+if(EXISTS "${FL_ROOT}/firmware/src/fl_orig/seq/symbolic_groove_kernel.h")
+    target_include_directories(rfmcore PRIVATE "${FL_ROOT}/firmware/src")
+    target_compile_definitions(rfmcore PRIVATE FL_HAS_ORIG_SYMGROOVE=1)
+endif()
 
 # (Wave 2B) User DSP .wasm sandbox (UserDspWasm.cpp, wasm3) + ARM64 NEON neural preamp (RtNeuralInsert.cpp) + JNI
 target_sources(rfmcore PRIVATE ${R}/UserDspWasm.cpp ${R}/RtNeuralInsert.cpp ${R}/rfm_v100_jni.cpp)

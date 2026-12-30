@@ -2,6 +2,10 @@
 // Copyright (C) 2026 RemoteFM1 contributors
 #include "SymbolicGrooveEngine.h"
 
+#ifdef FL_HAS_ORIG_SYMGROOVE
+#include "fl_orig/seq/symbolic_groove_kernel.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -177,6 +181,13 @@ bool SymbolicGrooveEngine::isTonalScale(int scaleId) noexcept
 int32_t SymbolicGrooveEngine::snapNoteToScale(int32_t rawMidi, int rootPc, int scaleId) noexcept
 {
     const int32_t clamped = clampI32(rawMidi, kSymbolicGrooveMinMidi, kSymbolicGrooveMaxMidi);
+#ifdef FL_HAS_ORIG_SYMGROOVE
+    const int sid = clampI32(scaleId, 0, kSymbolicGrooveNumScales - 1);
+    const uint16_t rawMask = kScaleBitmasks[static_cast<size_t>(sid)];
+    const int root = ((rootPc % 12) + 12) % 12;
+    const uint8_t snapped = fl_sg_snap_mask(clamped, static_cast<uint8_t>(root), rawMask);
+    return clampI32(static_cast<int32_t>(snapped), kSymbolicGrooveMinMidi, kSymbolicGrooveMaxMidi);
+#else
     const uint16_t mask = buildScaleMask(rootPc, scaleId);
     if ((mask & (1u << (clamped % 12))) != 0u) {
         return clamped;
@@ -208,6 +219,7 @@ int32_t SymbolicGrooveEngine::snapNoteToScale(int32_t rawMidi, int rootPc, int s
     }
     (void)bestDist;
     return clampI32(bestNote, kSymbolicGrooveMinMidi, kSymbolicGrooveMaxMidi);
+#endif
 }
 
 void SymbolicGrooveEngine::runInt8Mlp(

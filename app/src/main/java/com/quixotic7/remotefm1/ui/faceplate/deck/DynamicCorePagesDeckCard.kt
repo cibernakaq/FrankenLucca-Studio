@@ -4,6 +4,7 @@
 // Projects every Core engine-specific page (#32 P5, #48 POLY-600, #12 FM6, #29 WAVE+,
 // #35 PLAITS+, #38 BRAIDS+, #69 ATTRACTOR, #56 VA PRO, #10/#34/#40 LANES, + all 14 v5.48 pages).
 package com.quixotic7.remotefm1.ui.faceplate.deck
+import com.quixotic7.remotefm1.ui.faceplate.protocol.*
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi

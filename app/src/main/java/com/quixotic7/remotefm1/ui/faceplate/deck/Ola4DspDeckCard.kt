@@ -2,6 +2,7 @@
 // Ola 4+5+6 DSP Deck Card: WaveScan (#55/#61), TUBE RACK (+4 HellRaiser macros),
 // DUELL VA, Additive 64/256/512, Ambisonics FOA/VBAP, 3D FEM Cavities & MOSAIC Embeddings.
 package com.quixotic7.remotefm1.ui.faceplate.deck
+import com.quixotic7.remotefm1.ui.faceplate.protocol.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

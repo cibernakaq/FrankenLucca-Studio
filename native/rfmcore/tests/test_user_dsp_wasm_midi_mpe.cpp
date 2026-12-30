@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 FrankenLucca Studio Contributors
 // Standalone host unit test for UserDspWasm (#63 USER DSP):
 //   1. Heavy ABI 0xF8 single-byte __hv_midiin fix (no spurious d1=0) + __hv_clock/__hv_start/__hv_stop/clock_bpm/transport_play
 //   2. Live setPolyVoices(1 -> 4 -> 1) switching without module reload

@@ -1,11 +1,12 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MPL-2.0 OR GPL-3.0-only
 // Copyright (C) 2026 FrankenLucca Studio Contributors
 // v5.48 Parity SysEx encoders/models: WaveScan (94/46), MOSAIC (94/52),
 // WSEQ (94/64), SEEDS (94/65), VECTOR (94/66), TONEWHEEL (94/67), SUBHARM (94/68),
 // MORPHO-RD (96), Guitar Artic (98), Core page introspection (112/9..11).
-package com.quixotic7.remotefm1.ui.faceplate.deck
+package com.quixotic7.remotefm1.ui.faceplate.protocol
 
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
+
 
 data class WaveScanUiState(
     val trk: Int = 0,

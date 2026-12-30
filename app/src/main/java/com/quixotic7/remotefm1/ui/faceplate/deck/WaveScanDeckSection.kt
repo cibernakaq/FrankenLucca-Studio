@@ -2,6 +2,7 @@
 // Copyright (C) 2026 FrankenLucca Studio Contributors
 // Reusable 8-slot WaveScan editor embedded directly in #55 HYPER8 and #61 VITALIS panels.
 package com.quixotic7.remotefm1.ui.faceplate.deck
+import com.quixotic7.remotefm1.ui.faceplate.protocol.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

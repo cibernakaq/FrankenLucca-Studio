@@ -5,6 +5,7 @@ package com.quixotic7.remotefm1.ui.faceplate
 
 import com.quixotic7.remotefm1.dsp.UserDspNative
 import com.quixotic7.remotefm1.preset.PresetSysExReply
+import com.quixotic7.remotefm1.ui.faceplate.protocol.*
 
 /** Decoded Workstation SysEx replies from FrankenLucca Unleashed (`ED_CRV` ops 112..118). */
 sealed class WorkstationSysExReply {
@@ -388,26 +389,26 @@ sealed class WorkstationSysExReply {
     ) : WorkstationSysExReply()
 
     /** v5.48 Parity replies (`op 94 sub 46/52/64..68`, `op 96`, `op 98`, `op 112 sub 9..11`). */
-    data class WaveScanState(val state: com.quixotic7.remotefm1.ui.faceplate.deck.WaveScanUiState) : WorkstationSysExReply()
+    data class WaveScanState(val state: com.quixotic7.remotefm1.ui.faceplate.protocol.WaveScanUiState) : WorkstationSysExReply()
     data class MosaicEmbedStatus(val ready: Boolean, val count: Int) : WorkstationSysExReply()
     data class WseqCfgState(val trk: Int, val usrIdx: Int, val syncDiv: Int, val seqLen: Int) : WorkstationSysExReply()
     data class WseqStepState(val trk: Int, val usrIdx: Int, val step: Int, val wave: Int, val semi: Int, val lvl: Int, val xf: Int, val durQ4: Int) : WorkstationSysExReply()
     data class SeedsCfgState(val trk: Int, val customWpEn: Boolean, val autoTraj: Boolean, val loopMode: Int, val envMode: Int, val decay: Int, val spread: Int, val ms4: List<Int>) : WorkstationSysExReply()
     data class SeedsWpState(val trk: Int, val wpIdx: Int, val r4: List<Int>, val a4: List<Int>, val modDepth: Int, val color: Int) : WorkstationSysExReply()
-    data class VectorEnvState(val state: com.quixotic7.remotefm1.ui.faceplate.deck.VectorEnvUiState) : WorkstationSysExReply()
-    data class TonewheelB3State(val state: com.quixotic7.remotefm1.ui.faceplate.deck.TonewheelB3UiState) : WorkstationSysExReply()
-    data class SubharmDivState(val state: com.quixotic7.remotefm1.ui.faceplate.deck.SubharmDivUiState) : WorkstationSysExReply()
-    data class MorphoRdState(val state: com.quixotic7.remotefm1.ui.faceplate.deck.MorphoRdUiState) : WorkstationSysExReply()
-    data class GuitarArticState(val state: com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticUiState) : WorkstationSysExReply()
-    data class CoreEngPagesState(val trk: Int, val engId: Int, val pages: List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>) : WorkstationSysExReply()
-    data class CorePageSlotsState(val pageIndex: Int, val slots: List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSlot>) : WorkstationSysExReply()
+    data class VectorEnvState(val state: com.quixotic7.remotefm1.ui.faceplate.protocol.VectorEnvUiState) : WorkstationSysExReply()
+    data class TonewheelB3State(val state: com.quixotic7.remotefm1.ui.faceplate.protocol.TonewheelB3UiState) : WorkstationSysExReply()
+    data class SubharmDivState(val state: com.quixotic7.remotefm1.ui.faceplate.protocol.SubharmDivUiState) : WorkstationSysExReply()
+    data class MorphoRdState(val state: com.quixotic7.remotefm1.ui.faceplate.protocol.MorphoRdUiState) : WorkstationSysExReply()
+    data class GuitarArticState(val state: com.quixotic7.remotefm1.ui.faceplate.protocol.GuitarArticUiState) : WorkstationSysExReply()
+    data class CoreEngPagesState(val trk: Int, val engId: Int, val pages: List<com.quixotic7.remotefm1.ui.faceplate.protocol.CorePageSummary>) : WorkstationSysExReply()
+    data class CorePageSlotsState(val pageIndex: Int, val slots: List<com.quixotic7.remotefm1.ui.faceplate.protocol.CorePageSlot>) : WorkstationSysExReply()
     data class ConvlIrStatus(val trk: Int, val selectedIr: Int, val loadedMask: Int) : WorkstationSysExReply()
     data class FlavourStatus(val trk: Int, val flavour: Int, val sssEnabled: Boolean, val lockMask: Int) : WorkstationSysExReply()
-    data class NoteLockStatus(val trk: Int, val pc12: Int, val entry: com.quixotic7.remotefm1.ui.faceplate.deck.NoteLockEntry) : WorkstationSysExReply()
+    data class NoteLockStatus(val trk: Int, val pc12: Int, val entry: com.quixotic7.remotefm1.ui.faceplate.protocol.NoteLockEntry) : WorkstationSysExReply()
     data class ModRingsStatus(val trk: Int, val deltas: FloatArray) : WorkstationSysExReply()
     data class FxMasterTelem(val telem: FxMasterTelemUi) : WorkstationSysExReply()
     data class QuickJumpAck(val pageIdx: Int, val ok: Boolean) : WorkstationSysExReply()
-    data class QuickJumpPages(val trk: Int, val fam: Int, val pages: List<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>) : WorkstationSysExReply()
+    data class QuickJumpPages(val trk: Int, val fam: Int, val pages: List<com.quixotic7.remotefm1.ui.faceplate.protocol.CorePageSummary>) : WorkstationSysExReply()
     data class PerfQuad(val state: PerfQuadUiState, val ok: Boolean) : WorkstationSysExReply()
 
     /** `ED_CRV op 88` (`0x58`): Global `PRESET FX` mode (`0=AUTHENTIC, 1=FULL, 2=DRY`). */
@@ -618,13 +619,13 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                 val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
                 val engId = msg[8].toInt() and 0x7F
                 val cnt = (msg[9].toInt() and 0x7F).coerceAtMost(12)
-                val pages = ArrayList<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>(cnt)
+                val pages = ArrayList<com.quixotic7.remotefm1.ui.faceplate.protocol.CorePageSummary>(cnt)
                 var o = 10
                 for (i in 0 until cnt) {
                     if (o + 8 >= msg.size) break
                     val pi = (msg[o].toInt() and 0x7F) or ((msg[o + 1].toInt() and 1) shl 7)
                     val chars = CharArray(6) { j -> (msg[o + 2 + j].toInt() and 0x7F).let { if (it in 0x20..0x7E) it.toChar() else ' ' } }
-                    pages.add(com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary(pi, String(chars).trim()))
+                    pages.add(com.quixotic7.remotefm1.ui.faceplate.protocol.CorePageSummary(pi, String(chars).trim()))
                     o += 8
                 }
                 return WorkstationSysExReply.CoreEngPagesState(trk, engId, pages)
@@ -632,14 +633,14 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
             if ((subPre == 10 || subPre == 11) && msg.size >= 10) {
                 val pi = (msg[7].toInt() and 0x7F) or ((msg[8].toInt() and 1) shl 7)
                 val cnt = (msg[9].toInt() and 0x7F).coerceAtMost(4)
-                val slots = ArrayList<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSlot>(cnt)
+                val slots = ArrayList<com.quixotic7.remotefm1.ui.faceplate.protocol.CorePageSlot>(cnt)
                 var o = 10
                 for (i in 0 until cnt) {
                     if (o + 13 >= msg.size) break
                     val v7 = msg[o].toInt() and 0x7F
                     val lb = String(CharArray(6) { j -> (msg[o + 1 + j].toInt() and 0x7F).let { if (it in 0x20..0x7E) it.toChar() else ' ' } }).trim()
                     val vt = String(CharArray(6) { j -> (msg[o + 7 + j].toInt() and 0x7F).let { if (it in 0x20..0x7E) it.toChar() else ' ' } }).trim()
-                    slots.add(com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSlot(v7, lb, vt))
+                    slots.add(com.quixotic7.remotefm1.ui.faceplate.protocol.CorePageSlot(v7, lb, vt))
                     o += 13
                 }
                 return WorkstationSysExReply.CorePageSlotsState(pi, slots)
@@ -680,7 +681,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     val trk = (msg[8].toInt() and 0x7F).coerceIn(0, 7)
                     val fam = msg[9].toInt() and 0x7F
                     val cnt = (msg[10].toInt() and 0x7F).coerceAtMost(16)
-                    val pages = ArrayList<com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary>(cnt)
+                    val pages = ArrayList<com.quixotic7.remotefm1.ui.faceplate.protocol.CorePageSummary>(cnt)
                     var o = 11
                     for (i in 0 until cnt) {
                         if (o + 9 >= msg.size) break
@@ -688,7 +689,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                         val chars = CharArray(6) { j ->
                             (msg[o + 3 + j].toInt() and 0x7F).let { if (it in 0x20..0x7E) it.toChar() else ' ' }
                         }
-                        pages.add(com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary(pi, String(chars).trim()))
+                        pages.add(com.quixotic7.remotefm1.ui.faceplate.protocol.CorePageSummary(pi, String(chars).trim()))
                         o += 9
                     }
                     return WorkstationSysExReply.QuickJumpPages(trk, fam, pages)
@@ -1792,7 +1793,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     val tgtVtl = hasExt && (msg[11].toInt() and 1) != 0
                     val slots = if (hasExt) List(8) { i -> msg[12 + i].toInt() and 0x7F } else List(8) { it * 4 }
                     WorkstationSysExReply.WaveScanState(
-                        com.quixotic7.remotefm1.ui.faceplate.deck.WaveScanUiState(
+                        com.quixotic7.remotefm1.ui.faceplate.protocol.WaveScanUiState(
                             trk = trk, targetVtl = tgtVtl, enabled = en, pos = pos, modAmt = modAmt, slots = slots, synced = true,
                         )
                     )
@@ -1842,7 +1843,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     if (msg.size < 28) return null
                     val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
                     WorkstationSysExReply.VectorEnvState(
-                        com.quixotic7.remotefm1.ui.faceplate.deck.VectorEnvUiState(
+                        com.quixotic7.remotefm1.ui.faceplate.protocol.VectorEnvUiState(
                             trk = trk, enabled = (msg[9].toInt() and 1) != 0, loopMode = msg[10].toInt() and 3,
                             xs = List(4) { i -> (msg[11 + i].toInt() and 0x7F) - 64 },
                             ys = List(4) { i -> (msg[15 + i].toInt() and 0x7F) - 64 },
@@ -1855,7 +1856,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     if (msg.size < 20) return null
                     val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
                     WorkstationSysExReply.TonewheelB3State(
-                        com.quixotic7.remotefm1.ui.faceplate.deck.TonewheelB3UiState(
+                        com.quixotic7.remotefm1.ui.faceplate.protocol.TonewheelB3UiState(
                             trk = trk, customEn = (msg[8].toInt() and 1) != 0,
                             bars = List(9) { i -> (msg[9 + i].toInt() and 0x7F).coerceIn(0, 8) },
                             cvOverride = msg[18].toInt() and 7, leslieMic = msg[19].toInt() and 3, synced = true,
@@ -1866,7 +1867,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                     if (msg.size < 18) return null
                     val trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7)
                     WorkstationSysExReply.SubharmDivState(
-                        com.quixotic7.remotefm1.ui.faceplate.deck.SubharmDivUiState(
+                        com.quixotic7.remotefm1.ui.faceplate.protocol.SubharmDivUiState(
                             trk = trk, customEn = (msg[8].toInt() and 1) != 0,
                             divs = List(4) { i -> (msg[9 + i].toInt() and 0x7F).coerceIn(1, 16) },
                             lvls = List(4) { i -> msg[13 + i].toInt() and 0x7F }, synced = true,
@@ -1889,7 +1890,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
                         WorkstationSysExReply.NoteLockStatus(
                             trk = trk,
                             pc12 = (msg[9].toInt() and 0x7F).coerceIn(0, 11),
-                            entry = com.quixotic7.remotefm1.ui.faceplate.deck.NoteLockEntry(
+                            entry = com.quixotic7.remotefm1.ui.faceplate.protocol.NoteLockEntry(
                                 enabled = (msg[10].toInt() and 1) != 0,
                                 cut = (msg[11].toInt() and 0x7F) - 64,
                                 shp = (msg[12].toInt() and 0x7F) - 64,
@@ -1912,7 +1913,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
         96.toByte() -> {
             if (msg.size < 12) return null
             WorkstationSysExReply.MorphoRdState(
-                com.quixotic7.remotefm1.ui.faceplate.deck.MorphoRdUiState(
+                com.quixotic7.remotefm1.ui.faceplate.protocol.MorphoRdUiState(
                     trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
                     impact = msg[8].toInt() and 0x7F, traj = msg[9].toInt() and 3, manualPos = msg[10].toInt() and 0x7F, synced = true,
                 )
@@ -1921,7 +1922,7 @@ fun parseWorkstationSysExReply(msg: ByteArray): WorkstationSysExReply? {
         98.toByte() -> {
             if (msg.size < 13) return null
             WorkstationSysExReply.GuitarArticState(
-                com.quixotic7.remotefm1.ui.faceplate.deck.GuitarArticUiState(
+                com.quixotic7.remotefm1.ui.faceplate.protocol.GuitarArticUiState(
                     trk = (msg[7].toInt() and 0x7F).coerceIn(0, 7),
                     tech = msg[8].toInt() and 0x7F, pickPos = msg[9].toInt() and 0x7F, depth = msg[10].toInt() and 0x7F, flags = msg[11].toInt() and 15, synced = true,
                 )

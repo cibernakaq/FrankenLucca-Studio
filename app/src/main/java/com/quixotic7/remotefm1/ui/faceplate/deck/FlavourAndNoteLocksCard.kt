@@ -3,6 +3,7 @@
 // v5.49 Global Voice FLAVOUR (analog dispersion) + Iridium-style Per-Note Parameter Locks
 // + Seamless Sound Switching (SSS) toggle — wired live to ED_CRV op 94 sub 70.
 package com.quixotic7.remotefm1.ui.faceplate.deck
+import com.quixotic7.remotefm1.ui.faceplate.protocol.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 RemoteFM1 contributors
 // Studio Deck Tab 1 (1 · OSC / ENG) — Multi-Column Hardware Oscillator & Engine Cockpit
 package com.quixotic7.remotefm1.ui.faceplate.deck
+import com.quixotic7.remotefm1.ui.faceplate.protocol.*
 
 import android.content.SharedPreferences
 import androidx.compose.foundation.background

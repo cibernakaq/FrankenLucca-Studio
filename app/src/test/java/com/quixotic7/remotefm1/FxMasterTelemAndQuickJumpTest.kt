@@ -4,7 +4,7 @@ package com.quixotic7.remotefm1
 
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysExReply
-import com.quixotic7.remotefm1.ui.faceplate.deck.CorePageSummary
+import com.quixotic7.remotefm1.ui.faceplate.protocol.CorePageSummary
 import com.quixotic7.remotefm1.ui.faceplate.deck.QuickJumpCatalog
 import com.quixotic7.remotefm1.ui.faceplate.deck.QuickJumpKind
 import com.quixotic7.remotefm1.ui.faceplate.parseWorkstationSysExReply
