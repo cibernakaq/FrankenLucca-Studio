@@ -116,7 +116,7 @@ class WorkstationFaceplateUiTest {
 
         rule.onNodeWithTag("bank-panel").assertIsDisplayed()
         rule.onNodeWithTag("bank-macros").assertIsDisplayed()
-        for (lbl in listOf("Master", "Select", "Presets", "Algorithm", "KN1", "KN2", "KN3", "KN4", "K5", "K6", "K7", "K8")) {
+        for (lbl in listOf("Master", "BPM", "CUTOFF", "RESO", "KN1", "KN2", "KN3", "KN4", "K5", "K6", "K7", "K8")) {
             rule.onNodeWithTag("knob-$lbl").assertIsDisplayed()
         }
 
@@ -137,7 +137,7 @@ class WorkstationFaceplateUiTest {
         tick()
         assertEquals(FaceplateUi.KnobBank.MACROS, ui.knobBank)
         // Always-accessible Master/Nav knobs stay visible even in MACROS 1-8 mode!
-        for (lbl in listOf("Master", "Select", "Presets", "Algorithm")) {
+        for (lbl in listOf("Master", "BPM", "CUTOFF", "RESO")) {
             rule.onNodeWithTag("knob-$lbl").assertIsDisplayed()
         }
         for (spec in WORKSTATION_MACROS) {

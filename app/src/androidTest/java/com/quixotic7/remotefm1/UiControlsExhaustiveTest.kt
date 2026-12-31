@@ -52,6 +52,7 @@ import com.quixotic7.remotefm1.ui.faceplate.PanelFeed
 import com.quixotic7.remotefm1.ui.faceplate.PanelKnob
 import com.quixotic7.remotefm1.ui.faceplate.PanelLabel
 import com.quixotic7.remotefm1.ui.faceplate.PitchModSpec
+import com.quixotic7.remotefm1.ui.faceplate.RailSlotAction
 import com.quixotic7.remotefm1.ui.faceplate.ScreenProtector
 import com.quixotic7.remotefm1.ui.faceplate.WorkstationSysEx
 import com.quixotic7.remotefm1.ui.theme.ThemeTokens
@@ -186,10 +187,19 @@ class UiControlsExhaustiveTest {
         rule.onNodeWithTag("preset-browser-close").performClick()
         tick()
 
-        // ---- 2. PLAY, REC, HELP, OCT-/OCT+, HOME, SAVE, EDIT console buttons
+        // ---- 2. PLAY (v5.24 transport SysEx), REC, HELP, OCT-/OCT+, HOME, SAVE, EDIT console buttons
+        e.sysexEvents.clear()
+        rule.onNodeWithTag("button-PLAY", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performTouchInput { down(center); up() }
+        tick(120)
+        assertTrue(
+            "Expected v5.24 transport Play SysEx for PLAY",
+            e.sysexEvents.any { it.contentEquals(WorkstationSysEx.encodeV524Transport(1)) },
+        )
+
         e.events.clear()
         for (lbl in listOf(
-            PanelLabel.PLAY,
             PanelLabel.REC,
             PanelLabel.HOME,
             PanelLabel.SAVE,
@@ -255,13 +265,13 @@ class UiControlsExhaustiveTest {
         // ---- 5. Side-rail buttons (OLED left/right rails) & bank steppers & utility pills & ribbon
         rule.onNodeWithTag("oled-left-rail", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("oled-right-rail", useUnmergedTree = true).assertIsDisplayed()
-        e.events.clear()
+        e.sysexEvents.clear()
         rule.onNodeWithTag("rail-page-plus", useUnmergedTree = true).performTouchInput { down(center); up() }
         tick(120)
         rule.onNodeWithTag("rail-page-minus", useUnmergedTree = true).performTouchInput { down(center); up() }
         tick(120)
-        assertTrue(e.of(RfmEngine.EV_ENC).any { it.second == PanelKnob.SELECT.ordinal + 200 && it.third == 1 })
-        assertTrue(e.of(RfmEngine.EV_ENC).any { it.second == PanelKnob.SELECT.ordinal + 200 && it.third == -1 })
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.pageStep(1)) })
+        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.pageStep(-1)) })
 
         e.sysexEvents.clear()
         rule.onNodeWithTag("rail-preset-minus", useUnmergedTree = true).performTouchInput { down(center); up() }
@@ -271,21 +281,31 @@ class UiControlsExhaustiveTest {
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.presetStepInEngine(-1)) })
         assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.presetStepInEngine(1)) })
 
-        val stepLockBefore = ui.knobStepLock
-        rule.onNodeWithTag("rail-step-lock", useUnmergedTree = true).performClick()
-        tick()
-        assertEquals(!stepLockBefore, ui.knobStepLock)
+        for (def in RailSlotAction.DEFAULT_LEFT + RailSlotAction.DEFAULT_RIGHT) {
+            rule.onNodeWithTag(def.tag, useUnmergedTree = true).assertIsDisplayed()
+        }
 
-        rule.onNodeWithTag("rail-fine", useUnmergedTree = true).performClick()
-        tick()
-        assertEquals(KnobPrecision.FINE, feed.knobPrecision)
-        rule.onNodeWithTag("rail-fine", useUnmergedTree = true).performClick()
-        tick()
+        if (rule.onAllNodesWithTag("rail-step-lock", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+            val stepLockBefore = ui.knobStepLock
+            rule.onNodeWithTag("rail-step-lock", useUnmergedTree = true).performClick()
+            tick()
+            assertEquals(!stepLockBefore, ui.knobStepLock)
+        }
 
-        rule.onNodeWithTag("rail-hold", useUnmergedTree = true).performClick()
-        tick()
-        assertTrue(ui.arpLatchActive)
-        assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.arpLatch(null)) })
+        if (rule.onAllNodesWithTag("rail-fine", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+            rule.onNodeWithTag("rail-fine", useUnmergedTree = true).performClick()
+            tick()
+            assertEquals(KnobPrecision.FINE, feed.knobPrecision)
+            rule.onNodeWithTag("rail-fine", useUnmergedTree = true).performClick()
+            tick()
+        }
+
+        if (rule.onAllNodesWithTag("rail-hold", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+            rule.onNodeWithTag("rail-hold", useUnmergedTree = true).performClick()
+            tick()
+            assertTrue(ui.arpLatchActive)
+            assertTrue(e.sysexEvents.any { it.contentEquals(WorkstationSysEx.arpLatch(null)) })
+        }
 
         if (rule.onAllNodesWithTag("rail-snap", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
             e.sysexEvents.clear()
