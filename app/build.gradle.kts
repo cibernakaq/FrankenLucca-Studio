@@ -7,6 +7,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.detekt)
 }
 
 // (A8) The release key, outside the repo: a properties file with storeFile, storePassword, keyAlias, keyPassword.
@@ -29,8 +30,8 @@ android {
         applicationId = "org.frankenlucca.studio"
         minSdk = 29
         targetSdk = 36
-        versionCode = 94
-        versionName = "5.5.23"
+        versionCode = 95
+        versionName = "5.5.24"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
@@ -85,6 +86,13 @@ android {
         abortOnError = true
         checkReleaseBuilds = false
     }
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    parallel = true
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    baseline = rootProject.file("config/detekt/baseline.xml")
 }
 
 // (A8) a release build without the key stops here

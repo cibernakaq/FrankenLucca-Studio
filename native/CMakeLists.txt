@@ -44,16 +44,47 @@ add_library(rfmlzfse SHARED ${RFM_LZFSE_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/lzfse/l
 target_compile_options(rfmlzfse PRIVATE -O2 -Wno-unused-parameter)
 target_link_options(rfmlzfse PRIVATE -Wl,-z,max-page-size=16384)
 
-# wasm3 v0.5.0 (native/wasm3, MIT; its release flags in every build, as on iOS: the
-# interpreter needs the optimiser's tail calls), built ONCE as a shared library (libfl_wasm3.so)
-# and linked into BOTH rfmcore and fm1core_frankenlucca (zero static duplication).
-set(W3 ${CMAKE_CURRENT_SOURCE_DIR}/wasm3/source)
-add_library(fl_wasm3 SHARED ${W3}/m3_bind.c ${W3}/m3_code.c ${W3}/m3_compile.c ${W3}/m3_core.c ${W3}/m3_emit.c
-    ${W3}/m3_env.c ${W3}/m3_exec.c ${W3}/m3_function.c ${W3}/m3_info.c ${W3}/m3_module.c ${W3}/m3_optimize.c
-    ${W3}/m3_parse.c)
+# Auto-detect FrankenLucca Unleashed Core repo root BEFORE fl_wasm3 and rfmcore
+# so wasm3, UserDspWasm, and fl_orig kernels are compiled from ONE single source of truth.
+if(NOT DEFINED FL_ROOT OR NOT EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
+    get_filename_component(_FL_CAND_NEW "${RFM_ROOT}/../FrankenLucca" ABSOLUTE)
+    get_filename_component(_FL_CAND_OLD "${RFM_ROOT}/../Felucca Unleashed" ABSOLUTE)
+    if(EXISTS "${_FL_CAND_NEW}/daw/src/fl_android_native.c")
+        set(FL_ROOT "${_FL_CAND_NEW}")
+    else()
+        set(FL_ROOT "${_FL_CAND_OLD}")
+    endif()
+endif()
+set(FL_HAS_CORE_REPO OFF)
+if(EXISTS "${FL_ROOT}/firmware/src/unleashed/userdsp_wasm.cpp")
+    set(FL_HAS_CORE_REPO ON)
+endif()
+
+# wasm3 v0.5.0 (MIT; release flags in every build: the interpreter needs the optimiser's
+# tail calls), built ONCE as libfl_wasm3.so and linked into BOTH rfmcore and fm1core_frankenlucca.
+# When Core is present, compile third_party/wasm3 + userdsp_wasm.cpp once here (zero duplication).
+if(EXISTS "${FL_ROOT}/third_party/wasm3/source/m3_core.c")
+    set(W3 "${FL_ROOT}/third_party/wasm3/source")
+else()
+    set(W3 "${CMAKE_CURRENT_SOURCE_DIR}/wasm3/source")
+endif()
+set(FL_WASM3_C_SRCS
+    ${W3}/m3_bind.c ${W3}/m3_code.c ${W3}/m3_compile.c ${W3}/m3_core.c ${W3}/m3_emit.c
+    ${W3}/m3_env.c ${W3}/m3_exec.c ${W3}/m3_function.c ${W3}/m3_info.c ${W3}/m3_module.c
+    ${W3}/m3_optimize.c ${W3}/m3_parse.c)
+add_library(fl_wasm3 SHARED ${FL_WASM3_C_SRCS})
 target_include_directories(fl_wasm3 PUBLIC ${W3})
 target_compile_definitions(fl_wasm3 PRIVATE NASSERTS)
-target_compile_options(fl_wasm3 PRIVATE -std=gnu11 -O3 -ffast-math -fno-math-errno -UDEBUG -fomit-frame-pointer -fno-stack-check -fno-stack-protector -w)
+set_source_files_properties(${FL_WASM3_C_SRCS} PROPERTIES
+    COMPILE_OPTIONS "-std=gnu11;-O3;-ffast-math;-fno-math-errno;-UDEBUG;-fomit-frame-pointer;-fno-stack-check;-fno-stack-protector;-w")
+if(FL_HAS_CORE_REPO)
+    target_sources(fl_wasm3 PRIVATE "${FL_ROOT}/firmware/src/unleashed/userdsp_wasm.cpp")
+    set_target_properties(fl_wasm3 PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    target_include_directories(fl_wasm3 PRIVATE "${FL_ROOT}/firmware/src/unleashed" "${FL_ROOT}/firmware/src")
+    target_compile_definitions(fl_wasm3 PRIVATE FL_USERDSP_WASM=1 FL_USERDSP_EXPORT=1)
+    set_source_files_properties("${FL_ROOT}/firmware/src/unleashed/userdsp_wasm.cpp" PROPERTIES
+        COMPILE_OPTIONS "-O3;-Wall;-Wextra;-Wno-unused-parameter;-Wno-unused-function")
+endif()
 target_link_options(fl_wasm3 PRIVATE -Wl,-z,max-page-size=16384)
 target_link_libraries(rfmcore PRIVATE fl_wasm3)
 
@@ -73,19 +104,14 @@ if(EXISTS "${FL_ROOT}/firmware/src/fl_orig/seq/symbolic_groove_kernel.h")
     target_compile_definitions(rfmcore PRIVATE FL_HAS_ORIG_SYMGROOVE=1)
 endif()
 
-# (Wave 2B) User DSP .wasm sandbox (UserDspWasm.cpp, wasm3) + ARM64 NEON neural preamp (RtNeuralInsert.cpp) + JNI
-target_sources(rfmcore PRIVATE ${R}/UserDspWasm.cpp ${R}/RtNeuralInsert.cpp ${R}/rfm_v100_jni.cpp)
+# (Wave 2B / v5.69 unified) User DSP .wasm uses single-source Core userdsp_wasm.cpp via libfl_wasm3.so
+if(FL_HAS_CORE_REPO)
+    target_include_directories(rfmcore PRIVATE "${FL_ROOT}/firmware/src")
+    target_compile_definitions(rfmcore PRIVATE FL_USERDSP_WASM=1 FL_HAS_CORE_USERDSP=1)
+endif()
+target_sources(rfmcore PRIVATE ${R}/RtNeuralInsert.cpp ${R}/rfm_v100_jni.cpp)
 
 # (Track G / Lote 3B) FrankenLucca Unleashed native ARM64 ABI 6 core (libfm1core_frankenlucca.so)
-if(NOT DEFINED FL_ROOT OR NOT EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
-    get_filename_component(_FL_CAND_NEW "${RFM_ROOT}/../FrankenLucca" ABSOLUTE)
-    get_filename_component(_FL_CAND_OLD "${RFM_ROOT}/../Felucca Unleashed" ABSOLUTE)
-    if(EXISTS "${_FL_CAND_NEW}/daw/src/fl_android_native.c")
-        set(FL_ROOT "${_FL_CAND_NEW}")
-    else()
-        set(FL_ROOT "${_FL_CAND_OLD}")
-    endif()
-endif()
 if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
     set(FL_MI_DIR "${FL_ROOT}/firmware/src/unleashed/mi")
     add_library(fl_mi_dsp STATIC
@@ -176,7 +202,6 @@ if(EXISTS "${FL_ROOT}/daw/src/fl_android_native.c")
 
     add_library(fm1core_frankenlucca SHARED
         "${FL_ROOT}/daw/src/fl_android_native.c"
-        "${FL_ROOT}/firmware/src/unleashed/userdsp_wasm.cpp"
         "${FM1VST}/core-glue/common/nor.c"
     )
     set_target_properties(fm1core_frankenlucca PROPERTIES

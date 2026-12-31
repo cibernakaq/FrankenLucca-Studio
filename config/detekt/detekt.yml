@@ -1,0 +1,65 @@
+# FrankenLucca Studio — detekt 2.0 configuration (bug/safety/complexity focused; no formatting noise)
+config:
+  validation: true
+  warningsAsErrors: false
+
+style:
+  active: true
+  MaxLineLength:
+    active: false
+  MagicNumber:
+    active: false
+  ReturnCount:
+    active: false
+  ThrowsCount:
+    active: false
+  LoopWithTooManyJumpStatements:
+    active: false
+  WildcardImport:
+    active: false
+  UnusedPrivateProperty:
+    active: true
+  UnusedParameter:
+    active: false
+
+naming:
+  active: false
+
+comments:
+  active: false
+
+complexity:
+  active: true
+  LongMethod:
+    active: false
+  LongParameterList:
+    active: false
+  CyclomaticComplexMethod:
+    active: false
+  TooManyFunctions:
+    active: false
+  LargeClass:
+    active: false
+  NestedBlockDepth:
+    active: false
+  ComplexCondition:
+    active: true
+    allowedConditions: 6
+
+exceptions:
+  active: true
+  SwallowedException:
+    active: true
+  TooGenericExceptionCaught:
+    active: true
+  TooGenericExceptionThrown:
+    active: true
+
+potential-bugs:
+  active: true
+  UnsafeCast:
+    active: true
+  UnreachableCode:
+    active: true
+  EqualsWithHashCodeExist:
+    active: true
