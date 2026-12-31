@@ -134,7 +134,7 @@ void RtNeuralInsert::setParams(int model, float drive01, float bias01)
     const int prev = model_.exchange(m, std::memory_order_relaxed);
     drive_.store(d, std::memory_order_relaxed);
     bias_.store(b, std::memory_order_relaxed);
-    if (prev != m && m == MODEL_OFF) {
+    if (prev != m) {
         resetPending_.store(true, std::memory_order_release);
     }
 }

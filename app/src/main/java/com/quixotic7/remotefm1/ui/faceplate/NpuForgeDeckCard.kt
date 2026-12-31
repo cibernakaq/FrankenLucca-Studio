@@ -49,6 +49,7 @@ import com.quixotic7.remotefm1.forge.LiteRtForgeBackend
 import com.quixotic7.remotefm1.forge.NpuForgeRunner
 import com.quixotic7.remotefm1.ui.theme.Palette
 import com.quixotic7.remotefm1.ui.theme.RfmFonts
+import com.quixotic7.remotefm1.util.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,7 +97,7 @@ fun NpuForgeDeckCard(
         scope.launch {
             busy = true
             statusText = "Importing model pack..."
-            runCatching {
+            runCatchingCancellable {
                 withContext(Dispatchers.IO) {
                     ForgeModelPackImporter.importZipFromUri(ctx, uri) { msg ->
                         statusText = msg
@@ -119,7 +120,7 @@ fun NpuForgeDeckCard(
         scope.launch {
             busy = true
             statusText = "Copying model folder..."
-            runCatching {
+            runCatchingCancellable {
                 withContext(Dispatchers.IO) {
                     ForgeModelPackImporter.importTreeFromUri(ctx, uri) { msg ->
                         statusText = msg
@@ -202,7 +203,7 @@ fun NpuForgeDeckCard(
                 progress = 0.05f
                 statusText = "Downloading ${spec.title}..."
                 scope.launch {
-                    runCatching {
+                    runCatchingCancellable {
                         withContext(Dispatchers.IO) {
                             val root = File(WorkspaceStorage.defaultRoot(ctx), "data/ai_models")
                             com.quixotic7.remotefm1.forge.ForgeOfficialPackDownloader.downloadAndInstall(
@@ -233,7 +234,7 @@ fun NpuForgeDeckCard(
                 progress = 0.05f
                 statusText = "Downloading ${spec.title}..."
                 scope.launch {
-                    runCatching {
+                    runCatchingCancellable {
                         withContext(Dispatchers.IO) {
                             val root = File(WorkspaceStorage.defaultRoot(ctx), "data/ai_models")
                             com.quixotic7.remotefm1.forge.ForgeOfficialPackDownloader.downloadAndInstall(
@@ -390,7 +391,7 @@ fun NpuForgeDeckCard(
                 busy = true
                 progress = 0f
                 scope.launch {
-                    runCatching {
+                    runCatchingCancellable {
                         withContext(Dispatchers.IO) {
                             val seedNum = p5Seed.toLongOrNull() ?: 1337L
                             val clampedSt = steps.coerceIn(ForgeModelManifest.MIN_STEPS, ForgeModelManifest.MAX_STEPS)

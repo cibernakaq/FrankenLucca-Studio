@@ -50,7 +50,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -123,18 +124,6 @@
                 <data android:scheme="file" />
                 <data android:host="*" />
                 <data android:mimeType="*/*" />
-                <data android:pathPattern=".*\\.syx" />
-                <data android:pathPattern=".*\\..*\\.syx" />
-                <data android:pathPattern=".*\\..*\\..*\\.syx" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\.syx" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:host="*" />
                 <data android:pathPattern=".*\\.syx" />
                 <data android:pathPattern=".*\\..*\\.syx" />
                 <data android:pathPattern=".*\\..*\\..*\\.syx" />

@@ -24,6 +24,7 @@ import com.quixotic7.remotefm1.midi.SmfNote
 import com.quixotic7.remotefm1.midi.SmfTempoEvent
 import com.quixotic7.remotefm1.midi.SmfTrack
 import com.quixotic7.remotefm1.ui.faceplate.PadScale
+import com.quixotic7.remotefm1.util.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -872,7 +873,7 @@ class BasicPitchRunner : AutoCloseable {
             uri: Uri,
             maxSeconds: Int = 90,
         ): Result<DecodedAudioPcm> = withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingCancellable {
                 val extractor = MediaExtractor()
                 var codec: MediaCodec? = null
                 try {

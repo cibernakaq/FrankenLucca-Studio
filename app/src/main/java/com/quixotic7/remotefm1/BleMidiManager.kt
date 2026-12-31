@@ -290,7 +290,7 @@ object BleMidiManager {
                 gatt.disconnect()
                 gatt.close()
             } catch (_: SecurityException) {
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
             }
         }
         updateStatus(addr) { it.copy(connected = false, hasMidiOut = false) }
