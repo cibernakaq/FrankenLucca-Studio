@@ -13,3 +13,5 @@
 ## Verification (100% Desktop-Only)
 - Core: `audit` (`17/17`) · `quick` (`14/14`) · `sbc` (`6/6`) · `dsp` (`28/28`) · `clarity` (`0` engine flags) · `diversity` (`73/73`, `low_div=0`) · `bench` (`3/3`, `0` NaN) · `v539` (`5/5`) · `65/65` standalone · `2,404` fuzz cases · `TSan` host functional pass.
 - Android Host: JVM unit tests (`testDebugUnitTest`), `lintDebug` (`0` errors), `detekt` (`0` new issues), and signed R8 Release APK (`FrankenLuccaStudio-5.5.24.apk`) verified on desktop.
+
+**Guide:** See [Tutorial 45 — V1 Gold Final: Single-Source UserDspWasm, Top-12 SIMD (1.71×), Ola R8 & TSan/detekt CI](https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/45_v1_gold_final_userdsp_simd_top12_ola_r8_and_tsan_detekt_ci.md).
